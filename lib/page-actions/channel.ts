@@ -12,6 +12,7 @@ import {
   type PageActionOutcome,
   type PageActionMessage,
   type PageActionRequest,
+  type PageSearchSource,
 } from './types';
 
 function post(msg: PageActionMessage): void {
@@ -22,6 +23,11 @@ function post(msg: PageActionMessage): void {
 /** 内容脚本：点击悬浮球，请求 toggle 当前窗口的侧边栏。 */
 export function toggleSidePanel(): void {
   post({ kind: PAGE_ACTION_KIND, type: 'toggle_sidepanel' });
+}
+
+export async function quotePageSelection(text: string, requestId: string): Promise<boolean> {
+  return browser.runtime.sendMessage({ kind: PAGE_ACTION_KIND, type: 'quote_selection', text: text.slice(0, 20_000), requestId })
+    .then((result) => result === true, () => false);
 }
 
 /** 侧边栏：上报「本窗口侧边栏已打开」。 */
@@ -71,6 +77,7 @@ export function announcePresent(): void {
 /** {@link runPageAction} 的流式回调。 */
 export interface PageActionStreamHandlers {
   onDelta: (delta: string) => void;
+  onSources: (sources: PageSearchSource[]) => void;
   /** 终态：`transformed` 存在则用它替换展示，`transformError` 表示后处理脚本失败。 */
   onDone: (outcome: PageActionOutcome) => void;
   onError: (message?: string) => void;
@@ -97,6 +104,7 @@ export function runPageAction(
   port.onMessage.addListener((msg: unknown) => {
     if (!isPageActionStreamMessage(msg)) return;
     if (msg.type === 'chunk') handlers.onDelta(msg.delta);
+    else if (msg.type === 'sources') handlers.onSources(msg.sources);
     else if (msg.type === 'done') {
       // msg 已过守卫（两个字段互斥），直接把结局原样交给回调。
       const outcome: PageActionOutcome =

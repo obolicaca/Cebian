@@ -50,11 +50,9 @@ export function MicButton({ state, onClick, disabled }: MicButtonProps) {
             variant="ghost"
             size="icon-xs"
             onClick={onClick}
-            // 准备语言包时禁用点击（下载不可中断）；派发中也禁用，但听写中允许
-            // 点击以停止。
-            disabled={preparing || (disabled && !listening)}
-            aria-label={label}
-            aria-pressed={listening}
+            disabled={disabled && !listening && !preparing}
+            aria-label={preparing ? t('chat.composer.voiceStop') : label}
+            aria-pressed={listening || preparing}
             className={
               listening
                 ? 'size-7 relative bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary'

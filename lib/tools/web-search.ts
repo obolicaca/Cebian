@@ -83,6 +83,7 @@ interface WebSearchDetails {
   /** 承载搜索的标签页 id，用户可以点过去看。 */
   tabId: number | null;
   attempts: EngineAttempt[];
+  results?: SearchResultItem[];
 }
 
 // ─── 取消与超时 ───
@@ -481,7 +482,7 @@ function createWebSearchTool(engines: ResolvedSearchEngine[]): AgentTool<typeof 
           if (outcome.result) {
             return {
               content: [{ type: 'text', text: formatSearchResults(engine.name, query, outcome.result.results, attempts.slice(0, -1)) }],
-              details: { engine: engine.id, tabId: outcome.tabId ?? null, attempts },
+              details: { engine: engine.id, tabId: outcome.tabId ?? null, attempts, results: outcome.result.results },
             };
           }
         }

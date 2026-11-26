@@ -124,7 +124,10 @@ pageActions:
     explain: "解釋"
     translate: "翻譯"
     summarize: "總結"
+    quote: "引用"
+    search: "搜尋"
   prompts:
+    search: "用$1回答選取文字所表達的問題，僅依據提供的搜尋證據。使用一般段落，引用用 [1] 這樣的編號。"
     # $1 = {{ui_language}}，$2 = {{context}}
     explain: "用$1清楚、簡潔地解釋使用者提供的文字，說明其含義以及讀者需要瞭解的重要背景。回覆應簡短，使用純文字，不使用 Markdown。以下頁面上下文僅用於釐清語意，不要把它當作選取文字的一部分進行解釋：\n\n$2"
     # $1 = {{ui_language}}，$2 = {{context}}
@@ -139,6 +142,12 @@ pageActions:
     # $1 = 指令稿拋出的錯誤
     transformFailed: "後處理指令稿執行失敗，顯示原始輸出——$1"
     empty: "沒有輸出。"
+    searchNoResults: "未取得可用的網路結果。請檢查已啟用的搜尋引擎，或重試。"
+    retry: "重試"
+    sources: "來源"
+    searchNotConfigured: "請先在「設定 → 對話 → 網路搜尋」中啟用一個搜尋引擎。"
+    searchBlocked: "搜尋引擎攔截了請求。請查看搜尋分頁是否需要驗證，然後重試。"
+    searchFailed: "搜尋引擎未能完成請求，請重試。"
 
 # ─── 設定 ───
 settings:
@@ -317,7 +326,7 @@ settings:
       followMain: "與對話模型相同"
     followUp:
       label: "任務執行中傳送訊息"
-      hint: "智慧型代理工作時按 Enter 的效果。排隊：等目前任務完成再傳出；插話：目前這一步結束後插入目前任務。Shift+Ctrl+Enter（Mac 上為 Shift+⌘+Enter）執行另一種。"
+      hint: "智慧型代理工作時按 Enter 的效果。排隊會等目前任務結束再傳送，插話會在目前步驟結束後插入。Mac 上的 ⌘+Shift+Enter 一律插話，其他平台的 Ctrl+Shift+Enter 執行另一種操作。"
       queue: "排隊"
       steer: "插話"
     search:
@@ -685,6 +694,7 @@ chat:
     fileTooLarge: "$1 超過 $2 限制"
     # $1 = 檔案名稱
     readFileFailed: "讀取失敗：$1"
+    webImageFailed: "無法讀取網頁圖片：$1。可嘗試儲存圖片後上傳。"
     # $1 = 檔案名稱
     unsupportedFileType: "不支援的檔案類型：$1"
     # 把檔案拖到聊天頁上方時顯示的遮罩文字
@@ -727,6 +737,7 @@ chat:
       shortcutHint:
         queue: "$1 排隊 · $2 插話 · Esc 停止"
         steer: "$1 插話 · $2 排隊 · Esc 停止"
+        steerMac: "$1 或 $2 插話 · Esc 停止"
     queue:
       queued: "排隊中"
       steering: "插話中"
@@ -740,14 +751,16 @@ chat:
     # 語音輸入（本地優先、雲端兜底的語音辨識）
     voiceStart: "語音輸入"
     voiceStop: "停止語音輸入"
-    voicePreparing: "正在準備語音模型…"
-    voiceNeedPermission: "需要麥克風權限——請在剛開啟的分頁裡授權，然後再點一次麥克風。"
+    voicePreparing: "正在啟動語音辨識…"
+    voiceNeedPermission: "請在剛開啟的分頁裡允許使用麥克風。"
     voiceDenied: "麥克風權限被拒絕。請在 Chrome 設定裡允許 Cebian 使用麥克風，然後重試。"
     voiceLanguageUnavailable: "當前語言暫不支援語音辨識。"
     voiceNoSpeech: "沒有聽到語音，請重試。"
     voiceAudioCapture: "找不到麥克風，或無法存取。"
-    voiceNetworkFailed: "語音辨識服務連線失敗，請檢查網路後重試。"
+    voiceNetworkFailed: "瀏覽器的語音辨識服務沒有回應。請檢查網路後重試。"
     voiceFailed: "語音輸入失敗，請重試。"
+    voicePolished: "已潤飾聽寫文字"
+    voiceRestoreOriginal: "還原原文"
   attachments:
     image: "圖片"
     screenshot: "螢幕截圖"

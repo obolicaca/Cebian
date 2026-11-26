@@ -21,11 +21,7 @@
 
 import { getUiLanguage } from '@/lib/i18n';
 
-/** 识别模式选择（供上层决定走哪条路径，并预留给将来的用户开关）：
- *  - `auto`：本地优先、云端兜底（默认）。
- *  - `on-device`：强制本地，本地不可用即报错、不退云端。
- *  - `cloud`：强制云端，跳过本地语言包检查。 */
-export type SpeechMode = 'auto' | 'on-device' | 'cloud';
+type SpeechMode = 'on-device' | 'cloud';
 
 /** on-device 语言包可用性。对应 `SpeechRecognition.available()` 的返回。 */
 export type SpeechAvailability = 'available' | 'downloadable' | 'downloading' | 'unavailable';
@@ -40,6 +36,8 @@ export type SpeechErrorKind =
   | 'audio-capture'
   // 走了云端且网络失败（强制本地后理论上不该出现）
   | 'network'
+  | 'startup-timeout'
+  | 'service-unavailable'
   // 该语言本地不可用
   | 'language-unavailable'
   // 主动 abort，正常停止，非真错误
@@ -48,6 +46,9 @@ export type SpeechErrorKind =
 
 /** 一次识别会话的回调集合。 */
 export interface SpeechSessionCallbacks {
+  onStart: () => void;
+  onSpeechStart: () => void;
+  onSpeechEnd: () => void;
   /** 实时中间结果（临时、会被后续覆盖）。 */
   onInterim: (text: string) => void;
   /** 一段最终结果（原始文本，未清洗）。 */
@@ -92,8 +93,9 @@ function mapUiLangToRecognitionLang(uiLang: string): string {
 function normalizeSpeechError(error: string): SpeechErrorKind {
   switch (error) {
     case 'not-allowed':
-    case 'service-not-allowed':
       return 'not-allowed';
+    case 'service-not-allowed':
+      return 'service-unavailable';
     case 'no-speech':
       return 'no-speech';
     case 'audio-capture':
@@ -153,9 +155,7 @@ export async function installLanguage(lang: string): Promise<boolean> {
   }
 }
 
-/** 启动一次识别会话。调用前应确保语言包 `available`（本地路径）且麦克风已
- *  授权。`mode` 决定走本地 on-device（`'on-device'`）还是云端（`'cloud'`）；
- *  `'auto'` 是上层策略，到这一层时已被决议成具体的两者之一。
+/** 启动一次识别会话。调用前应确保语言包 `available`（本地路径）且麦克风已授权。
  *
  *  返回 handle 用 `abort()` 兜底停止（实测 `abort()` 能可靠触发 `onend`，
  *  而 continuous 模式下 `stop()` 有时迟迟不结束）。`stop()` 仍保留用于
@@ -167,13 +167,15 @@ export async function installLanguage(lang: string): Promise<boolean> {
 export function startSpeechSession(
   lang: string,
   cb: SpeechSessionCallbacks,
-  mode: Exclude<SpeechMode, 'auto'>,
+  mode: SpeechMode,
 ): SpeechSessionHandle | null {
   const Ctor = getRecognitionCtor();
   if (!Ctor) return null;
 
   const rec = new Ctor();
-  rec.lang = lang;
+  rec.lang = mode === 'cloud'
+    ? lang === 'cmn-Hans-CN' ? 'zh-CN' : lang === 'cmn-Hant-TW' ? 'zh-TW' : lang
+    : lang;
   rec.interimResults = true;
   rec.continuous = true;
   try {
@@ -203,6 +205,9 @@ export function startSpeechSession(
   };
 
   rec.onend = () => cb.onEnd();
+  rec.onstart = () => cb.onStart();
+  rec.onspeechstart = () => cb.onSpeechStart();
+  rec.onspeechend = () => cb.onSpeechEnd();
 
   try {
     rec.start();

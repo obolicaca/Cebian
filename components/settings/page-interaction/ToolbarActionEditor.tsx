@@ -81,7 +81,7 @@ export function ToolbarActionEditor({ initial, onSave, saving, onBack }: Toolbar
         />
       </div>
 
-      <div className="space-y-1.5">
+      {draft.id !== 'quote' && <div className="space-y-1.5">
         <Label id={promptLabelId} className="text-sm">
           {t('settings.pageInteraction.actions.prompt')}
         </Label>
@@ -109,7 +109,7 @@ export function ToolbarActionEditor({ initial, onSave, saving, onBack }: Toolbar
             ])}
           />
         </div>
-      </div>
+      </div>}
 
       <div className="space-y-1.5">
         <Label className="text-sm">{t('settings.pageInteraction.actions.pages')}</Label>
@@ -119,7 +119,7 @@ export function ToolbarActionEditor({ initial, onSave, saving, onBack }: Toolbar
         />
       </div>
 
-      <div className="space-y-1.5">
+      {draft.id !== 'quote' && <div className="space-y-1.5">
         <Label id={transformLabelId} className="text-sm">
           {t('settings.pageInteraction.actions.transform')}
         </Label>
@@ -136,7 +136,7 @@ export function ToolbarActionEditor({ initial, onSave, saving, onBack }: Toolbar
             placeholder={t('settings.pageInteraction.actions.transformPlaceholder')}
           />
         </div>
-      </div>
+      </div>}
 
       <div className="flex items-center justify-between gap-2 pb-2">
         {isBuiltin ? (

@@ -345,9 +345,8 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
     const extensions: Extension[] = [
       history(),
       keymap.of([
-        { key: 'Shift-Enter', run: insertNewline },
         { key: 'Mod-Enter', run: () => true },
-        ...defaultKeymap,
+        ...defaultKeymap.filter(({ key }) => key !== 'Enter'),
         ...historyKeymap,
       ]),
       EditorView.lineWrapping,
@@ -373,7 +372,14 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       }),
       EditorView.contentAttributes.of({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': placeholder }),
       Prec.highest(EditorView.domEventHandlers({
-        keydown: (e) => propsRef.current.onKeyDown(e),
+        keydown: (e, view) => {
+          // An IME confirmation can report key code 229 after isComposing has cleared.
+          if (e.isComposing || e.keyCode === 229 || view.composing) return false;
+          if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+            return insertNewline(view);
+          }
+          return propsRef.current.onKeyDown(e);
+        },
         paste: (e) => {
           e.preventDefault();
           const text = e.clipboardData?.getData('text/plain') ?? '';

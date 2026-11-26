@@ -8,7 +8,8 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { Copy, Check, Sparkles, Languages, ScrollText, Wand2, GripVertical } from 'lucide-react';
+import { Copy, Check, Sparkles, Languages, ScrollText, Wand2, GripVertical, Quote, Search } from 'lucide-react';
+import { quotePageSelection } from '@/lib/page-actions/channel';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import {
   pageActionsConfig,
@@ -268,7 +269,7 @@ function ToolButton({
 }: {
   icon: React.ReactNode;
   label: string;
-  onClick: () => void;
+  onClick: React.MouseEventHandler<HTMLButtonElement>;
 }) {
   const [hover, setHover] = useState(false);
   return (
@@ -291,6 +292,8 @@ const BUILTIN_ICONS: Record<string, typeof Sparkles> = {
   explain: Sparkles,
   translate: Languages,
   summarize: ScrollText,
+  quote: Quote,
+  search: Search,
 };
 
 function actionIcon(id: string, size: number) {
@@ -327,12 +330,14 @@ export function SelectionToolbar() {
   // text / context / lines 在点击时捕获，卡片独立于后续选区变化。
   const [action, setAction] = useState<{
     id: PageActionId;
+    quoteRequestId?: string;
     label: string;
     text: string;
     /** 点击那刻的页面侧模板变量（context / page_url / page_title）。 */
     vars: Record<string, string>;
     lines: SelectionLines;
   } | null>(null);
+  const quoting = useRef(false);
   // 拖拽 / 复制反馈的清理句柄：组件卸载（含拖拽中途）时统一收尾，避免残留监听 / 定时器。
   const dragCleanupRef = useRef<(() => void) | null>(null);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -431,12 +436,21 @@ export function SelectionToolbar() {
   const startAction = useCallback(
     (id: PageActionId, label: string) => {
       if (!anchor) return;
+      if (id === 'quote') {
+        if (quoting.current) return;
+        quoting.current = true;
+        const quoteRequestId = crypto.randomUUID();
+        void quotePageSelection(anchor.text, quoteRequestId).then((ok) => {
+          if (!ok) setAction({ id, label, quoteRequestId, text: anchor.text, vars: {}, lines: { first: anchor.first, last: anchor.last } });
+        }).finally(() => { quoting.current = false; });
+        return;
+      }
       // 点击时选区仍在（onMouseDown preventDefault），此刻采集页面侧变量。
       setAction({
         id,
         label,
         text: anchor.text,
-        vars: gatherPageVars(),
+        vars: id === 'search' ? {} : gatherPageVars(),
         lines: { first: anchor.first, last: anchor.last },
       });
     },
@@ -452,6 +466,7 @@ export function SelectionToolbar() {
     return (
       <ResultCard
         actionId={action.id}
+        quoteRequestId={action.quoteRequestId}
         title={action.label}
         text={action.text}
         vars={action.vars}
@@ -495,7 +510,7 @@ export function SelectionToolbar() {
           key={a.id}
           icon={actionIcon(a.id, iconSize)}
           label={a.label}
-          onClick={() => startAction(a.id, a.label)}
+          onClick={(event) => { if (event.nativeEvent.isTrusted) startAction(a.id, a.label); }}
         />
       ))}
     </div>

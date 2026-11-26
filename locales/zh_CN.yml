@@ -124,7 +124,10 @@ pageActions:
     explain: "解释"
     translate: "翻译"
     summarize: "总结"
+    quote: "引用"
+    search: "搜索"
   prompts:
+    search: "用$1回答选中文字所表达的问题，仅依据提供的搜索证据。使用普通段落，引用用 [1] 这样的编号。"
     # $1 = {{ui_language}}，$2 = {{context}}
     explain: "用$1清晰、简洁地解释用户提供的文本，说明其含义以及读者需要了解的重要背景。回答应简短，使用纯文本，不使用 Markdown。以下页面上下文仅用于消歧，不要把它当作选中文本的一部分进行解释：\n\n$2"
     # $1 = {{ui_language}}，$2 = {{context}}
@@ -139,6 +142,12 @@ pageActions:
     # $1 = 脚本抛出的错误
     transformFailed: "后处理脚本执行失败，显示原始输出——$1"
     empty: "没有输出。"
+    searchNoResults: "未获取到可用的联网结果。请检查已启用的搜索引擎，或重试。"
+    retry: "重试"
+    sources: "来源"
+    searchNotConfigured: "请先在「设置 → 对话 → 联网搜索」中启用一个搜索引擎。"
+    searchBlocked: "搜索引擎拦截了请求。请查看搜索标签页是否需要验证，然后重试。"
+    searchFailed: "搜索引擎未能完成请求，请重试。"
 
 # ─── 设置 ───
 settings:
@@ -317,7 +326,7 @@ settings:
       followMain: "与对话模型相同"
     followUp:
       label: "任务运行中发送消息"
-      hint: "智能体工作时按 Enter 的效果。排队：等当前任务跑完再发出；插话：当前这一步结束后插入当前任务。Shift+Ctrl+Enter（Mac 上为 Shift+⌘+Enter）执行另一种。"
+      hint: "智能体工作时按 Enter 的效果。排队会等当前任务结束再发送，插话会在当前步骤结束后插入。Mac 上的 ⌘+Shift+Enter 始终插话，其他平台的 Ctrl+Shift+Enter 执行另一种操作。"
       queue: "排队"
       steer: "插话"
     search:
@@ -685,6 +694,7 @@ chat:
     fileTooLarge: "$1 超过 $2 限制"
     # $1 = 文件名
     readFileFailed: "读取失败：$1"
+    webImageFailed: "无法读取网页图片：$1。可尝试保存图片后上传。"
     # $1 = 文件名
     unsupportedFileType: "不支持的文件类型：$1"
     # 把文件拖到聊天页上方时显示的遮罩文字
@@ -727,6 +737,7 @@ chat:
       shortcutHint:
         queue: "$1 排队 · $2 插话 · Esc 停止"
         steer: "$1 插话 · $2 排队 · Esc 停止"
+        steerMac: "$1 或 $2 插话 · Esc 停止"
     queue:
       queued: "排队中"
       steering: "插话中"
@@ -740,14 +751,16 @@ chat:
     # 语音输入（本地优先、云端兜底的语音识别）
     voiceStart: "语音输入"
     voiceStop: "停止语音输入"
-    voicePreparing: "正在准备语音模型…"
-    voiceNeedPermission: "需要麦克风权限——请在刚打开的标签页里授权，然后再点一次麦克风。"
+    voicePreparing: "正在启动语音识别…"
+    voiceNeedPermission: "请在刚打开的标签页里允许使用麦克风。"
     voiceDenied: "麦克风权限被拒绝。请在 Chrome 设置里允许 Cebian 使用麦克风，然后重试。"
     voiceLanguageUnavailable: "当前语言暂不支持语音识别。"
     voiceNoSpeech: "没有听到语音，请重试。"
     voiceAudioCapture: "没有找到麦克风，或无法访问。"
-    voiceNetworkFailed: "语音识别服务连接失败，请检查网络后重试。"
+    voiceNetworkFailed: "浏览器的语音识别服务没有响应。请检查网络后重试。"
     voiceFailed: "语音输入失败，请重试。"
+    voicePolished: "已润色听写文字"
+    voiceRestoreOriginal: "恢复原文"
   attachments:
     image: "图片"
     screenshot: "截图"

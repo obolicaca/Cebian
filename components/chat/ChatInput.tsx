@@ -40,6 +40,7 @@ import { useRecorder } from '@/hooks/useRecorder';
 import { useComposerAttachments } from '@/hooks/useComposerAttachments';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
 import { appendTranscript, cleanTranscript } from '@/lib/speech/transcript';
+import { correctTranscript } from '@/lib/speech/correction-channel';
 import { openPermissionPage, openPermissionSettings, queryPermission } from '@/lib/ui/user-permission';
 import { useMobileEmulation } from '@/hooks/useMobileEmulation';
 import { downloadFile, formatCompactCount, isApplePlatform } from '@/lib/utils';
@@ -97,6 +98,7 @@ export interface ChatInputHandle {
   insertQuote: (text: string) => boolean;
   /** 聊天页拖放区放下的文件；`folders` 是被排除的文件夹名，只用来提示。 */
   addFiles: (files: readonly File[], folders: readonly string[]) => void;
+  addWebImages: (urls: readonly string[], unreadable: boolean) => void;
 }
 
 const MENU_SEARCH_CLASS =
@@ -246,7 +248,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   const [draft, setDraft] = useState('');
   const { supported: mobileSupported, isActiveTabMobile, toggle: toggleMobile } = useMobileEmulation();
   const editorRef = useRef<ComposerEditorHandle>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const slashMenuRef = useRef<HTMLDivElement>(null);
   const slashTriggerRef = useRef<HTMLButtonElement>(null);
   const slashSearchRef = useRef<HTMLInputElement>(null);
@@ -258,13 +259,20 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   }, []);
   const sessionIdRef = useRef<string | null>(sessionId ?? null);
   sessionIdRef.current = sessionId ?? null;
+  const webDropDraft = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const draft = new AbortController();
+    webDropDraft.current = draft;
+    return () => draft.abort();
+  }, [sessionId]);
 
   const [providers] = useStorageItem(providerCredentials, {});
   const [customProviderList] = useStorageItem(customProvidersStorage, []);
   // 任务运行中按 Enter 的交付方式（设置项）；Shift+⌘/Ctrl+Enter 用另一种（issue #96）
   const [defaultDelivery] = useStorageItem(followUpDelivery, 'queue');
   const otherDelivery: FollowUpDelivery = defaultDelivery === 'queue' ? 'steer' : 'queue';
-  const otherShortcut = isApplePlatform() ? 'Shift+⌘+Enter' : 'Shift+Ctrl+Enter';
+  const applePlatform = isApplePlatform();
+  const otherShortcut = applePlatform ? '⌘+Shift+Enter' : 'Ctrl+Shift+Enter';
 
   // 当前模型解析成 pi-ai Model（内置 + 自定义统一走 resolveModel）。是否支持图片 /
   // 支持哪些思考档 等能力派生共用这一次解析，避免多份内联解析各自漂移
@@ -312,7 +320,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
   const isComposerLocked = useCallback(() => isDispatchingRef.current, []);
   const {
-    attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, waitForIntake,
+    attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, waitForIntake,
   } = useComposerAttachments({ supportsImage, isLocked: isComposerLocked });
 
   const attachmentIds = useRef(new WeakMap<InlineAttachment, string>());
@@ -354,13 +362,21 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   valueRef.current = value;
   const interimSuffixRef = useRef('');
   const lastSpeechValueRef = useRef(value);
+  const dictationRef = useRef<{ base: string; model: ModelIdentity | null; edited: boolean } | null>(null);
+  const polishRequestRef = useRef(0);
+  const micRequestRef = useRef(0);
+  const sendingDictationRef = useRef(false);
+  const awaitingMicPermission = useRef<(() => void) | null>(null);
 
   // 计算本次语音写入的 base：value 自上次语音写入后被外部改动 → 以当前 value 为
   // base（不剥后缀）；否则按已知后缀长度精确剥掉。
   const speechBase = (): string => {
     const cur = valueRef.current;
     // 外部改过 value（用户/历史/斜杠菜单），丢弃旧后缀跟踪，以当前 value 为 base。
-    if (cur !== lastSpeechValueRef.current) return cur;
+    if (cur !== lastSpeechValueRef.current) {
+      if (dictationRef.current) dictationRef.current.edited = true;
+      return cur;
+    }
     const suffixLen = interimSuffixRef.current.length;
     return suffixLen > 0 ? cur.slice(0, cur.length - suffixLen) : cur;
   };
@@ -380,7 +396,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     writeSpeechValue(next, next.slice(base.length));
   }, []);
 
-  // 每段 final（已清洗 + 经 correctTranscript）：以当前 base 追加正式文本，清空后缀。
+  // Show final recognition results immediately, before the model call.
   const commitTranscript = useCallback((text: string) => {
     const base = speechBase();
     const next = appendTranscript(base, text);
@@ -391,11 +407,41 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   // 前，确保「正在说的那句」不丢、且 CJK 空格被清掉。
   const finalizePendingInterim = useCallback((): string => {
     if (!interimSuffixRef.current) return valueRef.current;
+    if (valueRef.current !== lastSpeechValueRef.current) {
+      interimSuffixRef.current = '';
+      return valueRef.current;
+    }
     const base = speechBase();
     const finalized = appendTranscript(base, cleanTranscript(interimSuffixRef.current));
     writeSpeechValue(finalized, '');
     return finalized;
   }, []);
+
+  const finishDictation = () => {
+    const draftWasEdited = valueRef.current !== lastSpeechValueRef.current;
+    const rawDraft = finalizePendingInterim();
+    const dictation = dictationRef.current;
+    dictationRef.current = null;
+    if (sendingDictationRef.current || !dictation?.model || dictation.edited ||
+      draftWasEdited || !rawDraft.startsWith(dictation.base)) return;
+    const transcript = rawDraft.slice(dictation.base.length).trim();
+    if (!transcript) return;
+    const request = ++polishRequestRef.current;
+    const model = dictation.model;
+    void correctTranscript(transcript, model).then((polished) => {
+      if (request !== polishRequestRef.current || valueRef.current !== rawDraft || polished === transcript) return;
+      const polishedDraft = appendTranscript(dictation.base, polished);
+      writeSpeechValue(polishedDraft, '');
+      toast(t('chat.composer.voicePolished'), {
+        action: {
+          label: t('chat.composer.voiceRestoreOriginal'),
+          onClick: () => {
+            if (request === polishRequestRef.current && valueRef.current === polishedDraft) writeSpeechValue(rawDraft, '');
+          },
+        },
+      });
+    });
+  };
 
   // 归一化错误 → toast / 引导。`not-allowed` 兜底处理「query 返回 unknown 后
   // 实际未授权」的情况：打开授权页。
@@ -417,6 +463,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         break;
       // network：云端识别连不上（如国内云端被墙 / 断网）——给网络专属提示。
       case 'network':
+      case 'startup-timeout':
+      case 'service-unavailable':
         toast.error(t('chat.composer.voiceNetworkFailed'));
         break;
       // unknown：无法归类，通用失败提示。
@@ -432,23 +480,33 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   const speech = useSpeechRecognition({
     onInterim: handleInterim,
     onFinal: commitTranscript,
+    onSegmentEnd: finalizePendingInterim,
+    onFinish: finishDictation,
     onError: handleSpeechError,
   });
 
   const speechActive = speech.state === 'listening' || speech.state === 'preparing';
+  const startDictation = useCallback(() => {
+    if (dictationRef.current || isDispatchingRef.current || sendingDictationRef.current) return;
+    polishRequestRef.current++;
+    lastSpeechValueRef.current = valueRef.current;
+    interimSuffixRef.current = '';
+    dictationRef.current = { base: valueRef.current, model: modelUsable ? currentModel ?? null : null, edited: false };
+    void speech.start();
+  }, [speech.start, currentModel, modelUsable]);
 
-  // 点击麦克风：听写中→定稿当前 interim 并停止；否则按授权态决定直接听写 /
-  // 开授权页 / 开设置页。
   const handleMicClick = useCallback(async () => {
     if (speechActive) {
-      finalizePendingInterim();
-      speech.stop();
+      void speech.stop();
       return;
     }
+    const request = ++micRequestRef.current;
+    const isCurrent = () => request === micRequestRef.current;
     const perm = await queryPermission('microphone');
+    if (!isCurrent()) return;
     if (perm === 'granted' || perm === 'unknown') {
-      // unknown：无法探测，乐观尝试；若实际未授权，识别会回 not-allowed 走引导。
-      void speech.start();
+      awaitingMicPermission.current?.();
+      startDictation();
       return;
     }
     if (perm === 'denied') {
@@ -457,11 +515,33 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       });
       return;
     }
-    // prompt：尚未授权，打开授权页让用户在普通标签页完成一次授权。
-    void openPermissionPage('microphone').then((opened) => {
-      if (opened) toast.info(t('chat.composer.voiceNeedPermission'));
-    });
-  }, [speechActive, finalizePendingInterim, speech]);
+    awaitingMicPermission.current?.();
+    const permission = await navigator.permissions.query({ name: 'microphone' as PermissionName }).catch(() => null);
+    if (!isCurrent()) return;
+    if (permission) {
+      const resume = () => {
+        if (!isCurrent()) return;
+        if (permission.state === 'denied') {
+          cleanup();
+        } else if (permission.state === 'granted' && document.visibilityState === 'visible') {
+          cleanup();
+          startDictation();
+        }
+      };
+      const cleanup = () => {
+        permission.removeEventListener('change', resume);
+        document.removeEventListener('visibilitychange', resume);
+        awaitingMicPermission.current = null;
+      };
+      awaitingMicPermission.current = cleanup;
+      permission.addEventListener('change', resume);
+      document.addEventListener('visibilitychange', resume);
+    }
+    const opened = await openPermissionPage('microphone');
+    if (!isCurrent()) return;
+    if (opened) toast.info(t('chat.composer.voiceNeedPermission'));
+    else awaitingMicPermission.current?.();
+  }, [speechActive, speech.stop, startDictation]);
 
   // 输入框高度由 ComposerEditor 的 scroller 驱动（min-h-13 / max-h-37.5）；
   // 提示词标记是内联 widget，随内容自然滚动 / 换行，无需手动同步偏移。
@@ -499,7 +579,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   /** `delivery`：任务运行中发送时的交付方式；空闲时不传。 */
   const handleSend = async (delivery?: FollowUpDelivery) => {
     if (!canSend) return;
-    if (isDispatchingRef.current) return;
+    if (isDispatchingRef.current || sendingDictationRef.current) return;
     // 没选模型 → 引导去选；选了但已失效（下架 / 凭据被删）→ 说明原因并让用户重选。
     // 在这里拦住，用户输入的文案就还留在输入框里，不会因为后台 throw 而白打一遍。
     if (!currentModel || !modelUsable) {
@@ -509,16 +589,24 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       return;
     }
 
-    // 发送前停止听写并把当前未定稿的 interim 就地清洗定稿，确保「正在说的那句」
-    // 一并发出、且 CJK 空格被清掉。
-    let outgoingText = value;
-    if (speechActive) {
-      outgoingText = finalizePendingInterim();
-      speech.stop();
+    const dispatchSessionId = sessionIdRef.current;
+    polishRequestRef.current++;
+    if (dictationRef.current) {
+      const micRequest = micRequestRef.current;
+      sendingDictationRef.current = true;
+      try {
+        await speech.stop();
+        if (micRequest !== micRequestRef.current || dispatchSessionId !== sessionIdRef.current) return;
+      } finally {
+        sendingDictationRef.current = false;
+      }
+    } else {
+      micRequestRef.current++;
+      awaitingMicPermission.current?.();
     }
+    let outgoingText = valueRef.current;
 
-    // Snapshot the text BEFORE any await so a fast follow-up edit doesn't
-    // leak into the outgoing message.
+    // Snapshot the text before dispatch preparation can race with draft edits.
     // 内联 Skill pill 与手敲的完整命令走同一条结构化路径：pill 从正文剥掉，
     // Skill 本体走信封里的 <selected-skills> 块。
     const tokens = findSkillTokens(outgoingText, skills, promptNames);
@@ -536,8 +624,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       ...tokens.map(({ name, from, to }) => ({ kind: 'skill' as const, name, from, to })),
       ...promptTokens.map(({ name, from, to }) => ({ kind: 'prompt' as const, name, from, to })),
     ];
-
-    const dispatchSessionId = sessionIdRef.current;
 
     isDispatchingRef.current = true;
     setIsDispatching(true);
@@ -635,7 +721,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   // Reset history navigation when switching sessions. Also stop any active
   // dictation and drop the pending interim tracking so a late final from the
   // previous session can't append into the new session's composer
-  // （speech.stop 在空闲时是无副作用的 no-op）。
   useEffect(() => {
     setHistoryIndex(null);
     setDraft('');
@@ -643,12 +728,19 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     setSlashToken(null);
     slashPromptSeqRef.current++;
     interimSuffixRef.current = '';
-    speech.stop();
-  }, [sessionId, speech.stop]);
+    dictationRef.current = null;
+    polishRequestRef.current++;
+    speech.reset();
+    return () => {
+      micRequestRef.current++;
+      polishRequestRef.current++;
+      awaitingMicPermission.current?.();
+    };
+  }, [sessionId, speech.reset]);
 
   /** ComposerEditor 的 keydown 代理：返回 true 表示已消费（CM 不再接手）。 */
   const handleReferenceKeyDown = (e: globalThis.KeyboardEvent, fromComposer = false): boolean => {
-    if (!tabMenu || e.isComposing) return false;
+    if (!tabMenu || e.isComposing || e.keyCode === 229) return false;
     if (e.key === 'Escape') {
       setTabMenu(null);
       editorRef.current?.focus();
@@ -678,7 +770,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
   const handleKeyDown = (e: globalThis.KeyboardEvent): boolean => {
     // Don't intercept anything while the IME is composing (e.g. Chinese pinyin).
-    if (e.isComposing) return false;
+    if (e.isComposing || e.keyCode === 229) return false;
     if (handleReferenceKeyDown(e, true)) return true;
 
     if (isSlashMenuVisible && e.key === 'Tab' && !e.shiftKey && slashSearchRef.current) {
@@ -767,14 +859,15 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       }
     }
 
-    // 任务运行中：Enter 按设置排队 / 插话，Shift+⌘/Ctrl+Enter 用另一种；空闲时两者都是普通发送
-    if (e.key === 'Enter' && e.shiftKey && (e.metaKey || e.ctrlKey)) {
+    if (e.key === 'Enter' && e.shiftKey && !e.altKey &&
+      (applePlatform ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) {
       // 斜杠菜单开着时不发：`/xxx` 还没选成提示词，原样发出去不是用户想要的
-      if (!isDispatching && !isSlashMenuVisible) void handleSend(isAgentRunning ? otherDelivery : undefined);
+      const delivery = applePlatform ? 'steer' : otherDelivery;
+      if (!e.repeat && !isDispatching && !isSlashMenuVisible) void handleSend(isAgentRunning ? delivery : undefined);
       return true;
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
-      if (!isDispatching) void handleSend(isAgentRunning ? defaultDelivery : undefined);
+    if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (!e.repeat && !isDispatching) void handleSend(isAgentRunning ? defaultDelivery : undefined);
       return true;
     }
     return false;
@@ -846,7 +939,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   // 已被处理过的（斜杠菜单关菜单、Radix 弹层关闭都会 preventDefault）、从门户弹层冒泡上来的、
   // 输入法组字中、拾取元素中（document 上的监听负责取消拾取）。
   const handleFooterKeyDown = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return;
+    if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (!e.currentTarget.contains(e.target as Node)) return;
     if (!canStop || isPicking) return;
     e.preventDefault();
@@ -854,6 +947,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   };
 
   const handleEditorUpdate = (text: string, caret: number, userTyped: boolean) => {
+    if (text !== valueRef.current) {
+      if (dictationRef.current) dictationRef.current.edited = true;
+      interimSuffixRef.current = '';
+      polishRequestRef.current++;
+      valueRef.current = text;
+    }
     setValue(text);
     const activeIds = new Set(findAttachmentTokens(text).map(({ id }) => id));
     const removed = [...previousAttachmentTokens.current].filter((id) => !activeIds.has(id) && inlineAttachments.has(id));
@@ -1194,6 +1293,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   useImperativeHandle(ref, () => ({
     fill,
     addFiles: addDroppedFiles,
+    addWebImages: (urls, unreadable) => {
+      if (unreadable) toast.error(t('chat.composer.webImageFailed', [t('chat.attachments.image')]));
+      const draft = webDropDraft.current;
+      if (draft) ingestWebImages(urls, draft.signal);
+    },
     insertQuote: (text) => {
       if (isDispatchingRef.current || !editorRef.current) return false;
       const editor = editorRef.current;
@@ -1293,7 +1397,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 setSelectedPromptIndex(0);
               }}
               onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return;
+                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
                 if (!['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(event.key)) return;
                 event.preventDefault();
                 event.stopPropagation();
@@ -1317,7 +1421,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         <p className="mb-1.5 px-1 text-[0.85em] text-muted-foreground">
           {defaultDelivery === 'queue'
             ? t('chat.composer.followUp.shortcutHint.queue', ['Enter', otherShortcut])
-            : t('chat.composer.followUp.shortcutHint.steer', ['Enter', otherShortcut])}
+            : t(applePlatform ? 'chat.composer.followUp.shortcutHint.steerMac' : 'chat.composer.followUp.shortcutHint.steer', ['Enter', otherShortcut])}
         </p>
       )}
 
@@ -1388,13 +1492,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         )}
         {/* Top row: tools + attachments */}
         <div className="flex items-center gap-0.5 px-2.5 pt-2.5 pb-2">
-          <ComposerUploadButton disabled={isDispatching} onUpload={() => fileInputRef.current?.click()} />
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
+          <ComposerUploadButton
             accept={`${supportsImage ? 'image/*,' : ''}.txt,.md,.csv,.tsv,.log,.js,.ts,.jsx,.tsx,.mjs,.cjs,.py,.java,.c,.cpp,.h,.hpp,.go,.rs,.rb,.php,.sh,.bash,.sql,.yaml,.yml,.toml,.ini,.cfg,.json,.xml,.html,.htm,.css,.scss,.less,.env,.gitignore,.editorconfig`}
-            className="hidden"
             disabled={isDispatching}
             onChange={handleFileUpload}
           />

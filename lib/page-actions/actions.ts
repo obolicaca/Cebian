@@ -53,6 +53,9 @@ const REGISTRY = {
   translate: TRANSLATE,
   explain: EXPLAIN,
   summarize: SUMMARIZE,
+  quote: { id: 'quote', getLabel: () => t('pageActions.toolbar.quote'), getSystemPrompt: () => '' },
+  search: { id: 'search', getLabel: () => t('pageActions.toolbar.search'),
+    getSystemPrompt: () => t('pageActions.prompts.search', ['{{ui_language}}']) },
 } satisfies Record<BuiltinPageActionId, PageActionDef>;
 
 /** 按 id 取内置动作定义；未知 id 返回 undefined（由调用方诚实报错）。

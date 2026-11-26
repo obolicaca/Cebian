@@ -10,6 +10,11 @@ import type { PageScope } from './match';
 
 /** 页面交互 runtime 消息的统一 kind 标记（区分于 recorder 等其它 runtime 消息）。 */
 export const PAGE_ACTION_KIND = 'cebian_page_action';
+export const PAGE_QUOTE_KEY_PREFIX = 'cebian.pageQuote.';
+export const SEARCH_NO_RESULTS = 'page-search-no-results';
+export const SEARCH_NOT_CONFIGURED = 'page-search-not-configured';
+export const SEARCH_BLOCKED = 'page-search-blocked';
+export const SEARCH_FAILED = 'page-search-failed';
 
 /**
  * 内容脚本 / 侧边栏 → background 的消息：
@@ -23,6 +28,7 @@ export type PageActionMessage =
   | { kind: typeof PAGE_ACTION_KIND; type: 'sidepanel_present'; windowId: number }
   | { kind: typeof PAGE_ACTION_KIND; type: 'sidepanel_gone'; windowId: number }
   | { kind: typeof PAGE_ACTION_KIND; type: 'present' }
+  | { kind: typeof PAGE_ACTION_KIND; type: 'quote_selection'; text: string; requestId: string }
   | {
       kind: typeof PAGE_ACTION_KIND;
       type: 'continue_in_sidepanel';
@@ -54,6 +60,8 @@ export function isPageActionMessage(m: unknown): m is PageActionMessage {
   const r = m as Record<string, unknown>;
   if (r.kind !== PAGE_ACTION_KIND) return false;
   if (r.type === 'toggle_sidepanel' || r.type === 'present') return true;
+  if (r.type === 'quote_selection') return typeof r.text === 'string' && !!r.text.trim() && r.text.length <= 20_000
+    && typeof r.requestId === 'string' && /^[0-9a-f-]{36}$/.test(r.requestId);
   if (r.type === 'sidepanel_present' || r.type === 'sidepanel_gone') {
     return typeof r.windowId === 'number';
   }
@@ -95,7 +103,7 @@ export function isSuppressMessage(m: unknown): m is SuppressMessage {
  * 内置动作的缺省提示词定义在 i18n 文案里（见 lib/page-actions/actions.ts），用户可通过
  * overlay 覆盖；未覆盖时随界面语言使用本地化默认值。
  */
-export const BUILTIN_PAGE_ACTION_IDS = ['explain', 'translate', 'summarize'] as const;
+export const BUILTIN_PAGE_ACTION_IDS = ['explain', 'translate', 'summarize', 'quote', 'search'] as const;
 
 export type BuiltinPageActionId = (typeof BUILTIN_PAGE_ACTION_IDS)[number];
 
@@ -225,10 +233,16 @@ export type PageActionOutcome =
 
 export type PageActionStreamMessage =
   | { type: 'chunk'; delta: string }
+  | { type: 'sources'; sources: PageSearchSource[] }
   | { type: 'done'; transformed?: undefined; transformError?: undefined }
   | { type: 'done'; transformed: string; transformError?: undefined }
   | { type: 'done'; transformed?: undefined; transformError: string }
   | { type: 'error'; message?: string };
+
+export interface PageSearchSource {
+  title: string;
+  url: string;
+}
 
 export function isPageActionRequest(m: unknown): m is PageActionRequest {
   if (typeof m !== 'object' || m === null) return false;
@@ -245,6 +259,8 @@ export function isPageActionStreamMessage(m: unknown): m is PageActionStreamMess
   if (typeof m !== 'object' || m === null) return false;
   const r = m as Record<string, unknown>;
   if (r.type === 'chunk') return typeof r.delta === 'string';
+  if (r.type === 'sources') return Array.isArray(r.sources) && r.sources.every((source) =>
+    typeof source?.title === 'string' && typeof source.url === 'string' && /^https?:\/\//i.test(source.url));
   if (r.type === 'done') {
     // 两个字段互斥：同时出现视为非法消息，不让歧义流进展示层。
     if (r.transformed !== undefined && r.transformError !== undefined) return false;

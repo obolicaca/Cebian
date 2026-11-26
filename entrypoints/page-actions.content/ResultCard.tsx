@@ -7,8 +7,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Copy, Check, Loader2, X, PanelRight } from 'lucide-react';
-import { runPageAction, continueInSidePanel } from '@/lib/page-actions/channel';
-import type { PageActionId } from '@/lib/page-actions/types';
+import { runPageAction, continueInSidePanel, quotePageSelection } from '@/lib/page-actions/channel';
+import { SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS, type PageActionId, type PageSearchSource } from '@/lib/page-actions/types';
 import { oneLine, truncate } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { copyText } from './clipboard';
@@ -120,6 +120,7 @@ export interface SelectionLines {
 
 interface ResultCardProps {
   actionId: PageActionId;
+  quoteRequestId?: string;
   /** 卡片标题：发起方已解析好的动作显示名（内置跟随界面语言，自定义为用户起的名）。 */
   title: string;
   text: string;
@@ -136,7 +137,7 @@ interface ResultCardProps {
  * 页内渲染 markdown；富文本交给「在侧边栏继续」）。「短暂调用」：动作本身不落库、
  * 历史查不到；只有点「在侧边栏继续」才把本次交互固化成会话。
  */
-export function ResultCard({ actionId, title, text, vars, lines, onClose }: ResultCardProps) {
+export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines, onClose }: ResultCardProps) {
   const [content, setContent] = useState('');
   // 后处理脚本的产物：非 null 即替换展示与复制内容（原始输出仍用于「在侧边栏继续」，
   // 那是模型真正说过的话，固化成历史才不会错位）。
@@ -145,6 +146,10 @@ export function ResultCard({ actionId, title, text, vars, lines, onClose }: Resu
   // 基本没法调试，故如实显示（截断）而不是只给一句笼统提示。
   const [transformError, setTransformError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>('streaming');
+  const [error, setError] = useState<string>();
+  const [sources, setSources] = useState<PageSearchSource[]>([]);
+  const [attempt, setAttempt] = useState(0);
+  const quoteRetrying = useRef(false);
   const [copied, setCopied] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   // placement：按选区算一次的锚定位（top=向下生长 / bottom=向上生长）；dragPos：拖拽后
@@ -160,6 +165,7 @@ export function ResultCard({ actionId, title, text, vars, lines, onClose }: Resu
 
   // 发起流式动作；卸载即取消（断端口 → background abort）。
   useEffect(() => {
+    if (actionId === 'quote') { setStatus('error'); return; }
     let acc = '';
     const cancel = runPageAction(
       { actionId, text, params: vars },
@@ -168,19 +174,44 @@ export function ResultCard({ actionId, title, text, vars, lines, onClose }: Resu
           acc += delta;
           setContent(acc);
         },
+        onSources: setSources,
         onDone: ({ transformed: out, transformError: failure }) => {
           if (out !== undefined) setTransformed(out);
           if (failure !== undefined) setTransformError(failure);
           setStatus('done');
         },
-        onError: () => setStatus((s) => (s === 'streaming' ? 'error' : s)),
+        onError: (message) => {
+          setError(message);
+          setStatus((s) => (s === 'streaming' ? 'error' : s));
+        },
       },
     );
     return () => {
       cancel();
       if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
     };
-  }, [actionId, text, vars]);
+  }, [actionId, text, vars, attempt]);
+
+  const retry = () => {
+    if (actionId === 'quote') {
+      if (!quoteRequestId || quoteRetrying.current) return;
+      quoteRetrying.current = true;
+      void quotePageSelection(text, quoteRequestId).then((ok) => { if (ok) onClose(); })
+        .finally(() => { quoteRetrying.current = false; });
+      return;
+    }
+    setContent('');
+    setSources([]);
+    setError(undefined);
+    setStatus('streaming');
+    setAttempt((value) => value + 1);
+  };
+
+  const errorLabel = error === SEARCH_NO_RESULTS ? t('pageActions.result.searchNoResults')
+    : error === SEARCH_BLOCKED ? t('pageActions.result.searchBlocked')
+    : error === SEARCH_NOT_CONFIGURED ? t('pageActions.result.searchNotConfigured')
+    : error === SEARCH_FAILED ? t('pageActions.result.searchFailed')
+    : t('pageActions.result.error');
 
   // 点击卡片外部关闭。卡片在 Shadow DOM 里，document 层的 event.target 会被重定向成
   // shadow host，无法区分内外；用 composedPath()（穿透 shadow、含真实点击节点）判断。
@@ -317,7 +348,14 @@ export function ResultCard({ actionId, title, text, vars, lines, onClose }: Resu
 
       <div style={bodyStyle}>
         {status === 'error' ? (
-          <span style={{ color: '#b4432f' }}>{t('pageActions.result.error')}</span>
+          <div>
+            <p style={{ color: '#b4432f' }}>
+              {errorLabel}
+            </p>
+            <button type="button" style={iconBtnStyle} onClick={(event) => {
+              if (event.nativeEvent.isTrusted) retry();
+            }}>{t('pageActions.result.retry')}</button>
+          </div>
         ) : hasContent ? (
           <span
             // 后处理结果是在流式结束后整段换掉的，淡入一下让这次跳变不突兀。
@@ -334,6 +372,16 @@ export function ResultCard({ actionId, title, text, vars, lines, onClose }: Resu
         {transformError !== null && (
           <div style={transformErrorStyle}>
             {t('pageActions.result.transformFailed', [truncate(oneLine(transformError), 200)])}
+          </div>
+        )}
+        {status !== 'error' && sources.length > 0 && (
+          <div style={transformErrorStyle}>
+            <strong>{t('pageActions.result.sources')}</strong>
+            <ol style={{ paddingLeft: 20 }}>
+              {sources.map(({ title, url }, index) => (
+                <li key={url + index}><a href={url} target="_blank" rel="noopener noreferrer">{title || url}</a></li>
+              ))}
+            </ol>
           </div>
         )}
       </div>

@@ -129,7 +129,10 @@ pageActions:
     explain: "Explain"
     translate: "Translate"
     summarize: "Summarize"
+    quote: "Quote"
+    search: "Search"
   prompts:
+    search: "Answer the question implied by the selected text in $1, using only the supplied evidence. Use plain prose and numbered citations such as [1]."
     # $1 = {{ui_language}}, $2 = {{context}}
     explain: "Explain the user's text clearly and concisely in $1. Cover its meaning and any important context a reader would need. Keep the response brief and use plain prose without Markdown. The surrounding page context below is only for disambiguation; do not explain it as part of the selected text:\n\n$2"
     # $1 = {{ui_language}}, $2 = {{context}}
@@ -144,6 +147,12 @@ pageActions:
     # $1 = the error thrown by the script
     transformFailed: "Post-process script failed, showing the original output — $1"
     empty: "No output."
+    searchNoResults: "No usable web results. Check the enabled search engines or try again."
+    retry: "Retry"
+    sources: "Sources"
+    searchNotConfigured: "Enable a search engine in Settings → Chat → Web search."
+    searchBlocked: "A search engine blocked the request. Check the search tab for a verification prompt, then retry."
+    searchFailed: "The search engines did not respond successfully. Try again."
 
 # ─── Settings hub ───
 settings:
@@ -322,7 +331,7 @@ settings:
       followMain: "Same as conversation model"
     followUp:
       label: "Sending while a task runs"
-      hint: "What Enter does while the agent is working. Queue sends your message after the current task finishes; Steer adds it to the current task as soon as the current step finishes. Shift+Ctrl+Enter (Shift+⌘+Enter on Mac) does the other one."
+      hint: "What Enter does while the agent is working. Queue sends your message after the current task finishes; Steer adds it after the current step. On Mac, ⌘+Shift+Enter always steers. On other platforms, Ctrl+Shift+Enter uses the other option."
       queue: "Queue"
       steer: "Steer"
     search:
@@ -690,6 +699,7 @@ chat:
     fileTooLarge: "$1 exceeds $2"
     # $1 = file name
     readFileFailed: "Failed to read: $1"
+    webImageFailed: "Couldn't read the web image: $1. Try saving the image and uploading it."
     # $1 = file name
     unsupportedFileType: "Unsupported file type: $1"
     # Overlay shown while files are dragged over the chat page
@@ -732,6 +742,7 @@ chat:
       shortcutHint:
         queue: "$1 to queue · $2 to steer · Esc to stop"
         steer: "$1 to steer · $2 to queue · Esc to stop"
+        steerMac: "$1 or $2 to steer · Esc to stop"
     queue:
       queued: "Queued"
       steering: "Steering"
@@ -745,14 +756,16 @@ chat:
     # Voice input (local-first speech recognition with cloud fallback)
     voiceStart: "Voice input"
     voiceStop: "Stop voice input"
-    voicePreparing: "Preparing the speech model…"
-    voiceNeedPermission: "Microphone access is needed — grant it in the tab that just opened, then click the mic again."
+    voicePreparing: "Starting speech recognition…"
+    voiceNeedPermission: "Allow microphone access in the tab that just opened."
     voiceDenied: "Microphone access is blocked. Allow it for Cebian in Chrome settings, then try again."
     voiceLanguageUnavailable: "Speech recognition isn't available for the current language."
     voiceNoSpeech: "No speech detected. Try again."
     voiceAudioCapture: "No microphone was found, or it couldn't be accessed."
-    voiceNetworkFailed: "Couldn't reach the speech recognition service. Check your network and try again."
+    voiceNetworkFailed: "The browser's speech service didn't respond. Check your connection and try again."
     voiceFailed: "Voice input failed. Please try again."
+    voicePolished: "Dictation polished"
+    voiceRestoreOriginal: "Restore original"
   attachments:
     image: "Image"
     screenshot: "Screenshot"
