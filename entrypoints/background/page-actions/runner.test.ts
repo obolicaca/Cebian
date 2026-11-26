@@ -5,6 +5,7 @@ import { materializeHandoff, runPageActionStream } from './runner';
 
 const mocks = vi.hoisted(() => ({
   stream: vi.fn(),
+  complete: vi.fn(),
   resolveModel: vi.fn(),
   resolveProviderApiKey: vi.fn(),
   createWithMessages: vi.fn(),
@@ -17,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   search: vi.fn(),
 }));
 
-vi.mock('@earendil-works/pi-ai/compat', () => ({ stream: mocks.stream }));
+vi.mock('@earendil-works/pi-ai/compat', () => ({ stream: mocks.stream, complete: mocks.complete }));
 
 vi.mock('@/lib/i18n', () => ({
   t: (key: string, substitutions?: string[]) =>
@@ -142,6 +143,31 @@ describe('page-action runner prompt contract', () => {
       signal: new AbortController().signal, onDelta: vi.fn(),
     })).rejects.toThrow('page-search-no-results');
     expect(mocks.stream).not.toHaveBeenCalled();
+  });
+
+  it('searches with distilled terms but sends the full selection to the answer model', async () => {
+    const text = 'A long selection about Kingsoft WPS office software and reports of file deletion in its cloud service.';
+    const query = 'Kingsoft WPS file deletion official response';
+    mocks.complete.mockResolvedValue({ stopReason: 'stop', content: [{ type: 'text', text: query }] });
+    mocks.search.mockResolvedValue({ details: { results: [{ title: 'Source', url: 'https://example.test/' }] } });
+    mocks.stream.mockImplementation(async function* () { yield { type: 'text_delta', delta: 'answer' }; });
+    const signal = new AbortController().signal;
+    await runPageActionStream({ actionId: 'search', text, params: {} }, { signal, onDelta: vi.fn() });
+    expect(mocks.search).toHaveBeenCalledWith(expect.any(String), { query, maxResults: 6 }, signal);
+    expect(mocks.stream).toHaveBeenCalledWith(MODEL, expect.objectContaining({
+      messages: [expect.objectContaining({ content: text })],
+    }), expect.any(Object));
+  });
+
+  it('distills a short Chinese sentence before searching', async () => {
+    const text = '金山办公回应了WPS本地文件删除传闻，这是真的吗？';
+    const query = '金山办公 WPS 本地文件 删除 官方回应';
+    mocks.complete.mockResolvedValue({ stopReason: 'stop', content: [{ type: 'text', text: query }] });
+    mocks.search.mockResolvedValue({ details: { results: [{ title: 'Source', url: 'https://example.test/' }] } });
+    mocks.stream.mockImplementation(async function* () { yield { type: 'text_delta', delta: 'answer' }; });
+    const signal = new AbortController().signal;
+    await runPageActionStream({ actionId: 'search', text, params: {} }, { signal, onDelta: vi.fn() });
+    expect(mocks.search).toHaveBeenCalledWith(expect.any(String), { query, maxResults: 6 }, signal);
   });
 
   it('在侧边栏继续时固化的 user 消息保持选中文本原文', async () => {

@@ -123,6 +123,10 @@ common:
 
 # ─── In-page injected UI (floating ball, selection toolbar) ───
 pageActions:
+  searchMode:
+    label: "Selection search"
+    ai: "AI search"
+    engine: "Open search engine"
   ball:
     tooltip: "Open or close the Cebian sidebar"
   toolbar:

@@ -9,7 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Copy, Check, Sparkles, Languages, ScrollText, Wand2, GripVertical, Quote, Search } from 'lucide-react';
-import { quotePageSelection } from '@/lib/page-actions/channel';
+import { openSearchEngine, quotePageSelection } from '@/lib/page-actions/channel';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import {
   pageActionsConfig,
@@ -23,7 +23,7 @@ import { matchesPageScope } from '@/lib/page-actions/match';
 import { t } from '@/lib/i18n';
 import { copyText } from './clipboard';
 import { gatherPageVars } from './context';
-import { ResultCard, type SelectionLines } from './ResultCard';
+import { ResultCard, type SelectionLines } from '@/components/chat/SelectionActionCard';
 import { useCurrentUrl } from './useCurrentUrl';
 
 /** 选区锚点：选中的文本 + 其首末行在视口中的矩形。 */
@@ -326,6 +326,7 @@ export function SelectionToolbar() {
   const [computed, setComputed] = useState<Position | null>(null);
   const [dragPos, setDragPos] = useState<Position | null>(null);
   const [copied, setCopied] = useState(false);
+  const [engineError, setEngineError] = useState<'disabled' | 'failed'>();
   // 当前打开的结果卡（解释 / 翻译 / 总结）；非 null 时展示卡片、隐藏工具条。
   // text / context / lines 在点击时捕获，卡片独立于后续选区变化。
   const [action, setAction] = useState<{
@@ -366,6 +367,7 @@ export function SelectionToolbar() {
   useEffect(() => {
     setDragPos(null);
     setCopied(false);
+    setEngineError(undefined);
   }, [selectionText]);
 
   // 锚定定位：测量工具条尺寸，按设置居中于选区首行上方或末行下方（放不下则翻到另一侧），
@@ -436,6 +438,18 @@ export function SelectionToolbar() {
   const startAction = useCallback(
     (id: PageActionId, label: string) => {
       if (!anchor) return;
+      if (id === 'search') {
+        setEngineError(undefined);
+        void pageInteractionSettings.getValue().then(async (value) => {
+          if (resolvePageInteractionSettings(value).searchMode === 'engine') {
+            const result = await openSearchEngine(anchor.text);
+            if (result !== 'opened') setEngineError(result);
+          } else {
+            setAction({ id, label, text: anchor.text, vars: {}, lines: { first: anchor.first, last: anchor.last } });
+          }
+        }).catch(() => setEngineError('failed'));
+        return;
+      }
       if (id === 'quote') {
         if (quoting.current) return;
         quoting.current = true;
@@ -450,7 +464,7 @@ export function SelectionToolbar() {
         id,
         label,
         text: anchor.text,
-        vars: id === 'search' ? {} : gatherPageVars(),
+        vars: gatherPageVars(),
         lines: { first: anchor.first, last: anchor.last },
       });
     },
@@ -465,6 +479,7 @@ export function SelectionToolbar() {
   if (action) {
     return (
       <ResultCard
+        copyText={copyText}
         actionId={action.id}
         quoteRequestId={action.quoteRequestId}
         title={action.label}
@@ -513,6 +528,8 @@ export function SelectionToolbar() {
           onClick={(event) => { if (event.nativeEvent.isTrusted) startAction(a.id, a.label); }}
         />
       ))}
+      {engineError && <span role="alert">{engineError === 'disabled'
+        ? t('settings.chat.search.allDisabled') : t('errors.openTabFailed')}</span>}
     </div>
   );
 }

@@ -28,6 +28,7 @@ export type PageActionMessage =
   | { kind: typeof PAGE_ACTION_KIND; type: 'sidepanel_present'; windowId: number }
   | { kind: typeof PAGE_ACTION_KIND; type: 'sidepanel_gone'; windowId: number }
   | { kind: typeof PAGE_ACTION_KIND; type: 'present' }
+  | { kind: typeof PAGE_ACTION_KIND; type: 'open_search_engine'; text: string }
   | { kind: typeof PAGE_ACTION_KIND; type: 'quote_selection'; text: string; requestId: string }
   | {
       kind: typeof PAGE_ACTION_KIND;
@@ -60,6 +61,7 @@ export function isPageActionMessage(m: unknown): m is PageActionMessage {
   const r = m as Record<string, unknown>;
   if (r.kind !== PAGE_ACTION_KIND) return false;
   if (r.type === 'toggle_sidepanel' || r.type === 'present') return true;
+  if (r.type === 'open_search_engine') return typeof r.text === 'string' && !!r.text.trim() && r.text.length <= 20_000;
   if (r.type === 'quote_selection') return typeof r.text === 'string' && !!r.text.trim() && r.text.length <= 20_000
     && typeof r.requestId === 'string' && /^[0-9a-f-]{36}$/.test(r.requestId);
   if (r.type === 'sidepanel_present' || r.type === 'sidepanel_gone') {

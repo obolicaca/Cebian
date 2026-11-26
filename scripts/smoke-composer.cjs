@@ -21,6 +21,7 @@ const heldPrompt = 'Hold this task for keyboard checks';
 const rawDictation = '今天嗯天气不错';
 const polishedDictation = '今天天气不错。';
 const imageReply = 'Three images received';
+const searchReply = 'Grounded search response [1] and [99]';
 
 function serveFixture(request, response) {
   if (request.url?.startsWith('/toolbar-search?')) {
@@ -57,7 +58,10 @@ function serveFixture(request, response) {
     const userContent = request.messages.find((message) => message.role === 'user')?.content;
     const userText = typeof userContent === 'string' ? userContent : userContent?.map((part) => part.text).join('');
     const imageCount = Array.isArray(userContent) ? userContent.filter((part) => part.type === 'image_url').length : 0;
-    const answer = isDictation && userText === rawDictation ? polishedDictation : imageCount === 3 ? imageReply : reply;
+    const isToolbarSearch = request.messages.some((message) =>
+      message.role === 'system' && JSON.stringify(message.content).includes('following search results as evidence'));
+    const answer = isToolbarSearch ? searchReply
+      : isDictation && userText === rawDictation ? polishedDictation : imageCount === 3 ? imageReply : reply;
     for (const [delta, finish_reason] of [[{ role: 'assistant', content: answer }, null], [{}, 'stop']]) {
       response.write(`data: ${JSON.stringify({
         id: 'smoke', object: 'chat.completion.chunk', created: 1, model: 'smoke-model',
@@ -344,12 +348,40 @@ async function verifyPageToolbar(context, origin) {
   await searchButton.evaluate((button) => button.click());
   assert.ok(await searchButton.isVisible(), 'Page scripts must not trigger AI search');
   await searchButton.click();
-  await source.getByText(reply, { exact: true }).waitFor({ timeout: 15000 });
-  assert.equal(await source.getByRole('link', { name: 'Toolbar source' }).getAttribute('href'), origin + '/fixture');
+  await source.getByText(searchReply, { exact: true }).waitFor({ timeout: 15000 });
+  assert.equal(await source.getByRole('link', { name: '[1] Toolbar source', exact: true }).getAttribute('href', { timeout: 5000 }), origin + '/fixture');
+  const inlineSource = source.getByRole('link', { name: '[1]', exact: true });
+  assert.equal(await inlineSource.getAttribute('href'), origin + '/fixture');
+  assert.equal(await inlineSource.getAttribute('target'), '_blank');
+  assert.equal(await source.getByRole('link', { name: '[99]', exact: true }).count(), 0);
+  const [sourceTab] = await Promise.all([context.waitForEvent('page'), inlineSource.click()]);
+  await sourceTab.waitForURL(origin + '/fixture');
+  assert.ok(await source.getByText(searchReply, { exact: true }).isVisible());
+  await sourceTab.close();
   await source.getByRole('button', { name: 'Close', exact: true }).click();
   await select();
   await source.getByRole('button', { name: 'Quote', exact: true }).click();
   await expectWorkerQuote(worker);
+
+  const standaloneComposer = extensionPage.locator('footer .cm-content');
+  await extensionPage.bringToFront();
+  await standaloneComposer.click();
+  await extensionPage.keyboard.insertText('Keep my standalone draft');
+  await worker.evaluate(() => {
+    globalThis.restoreQuoteOpen = chrome.sidePanel.open;
+    globalThis.restoreQuoteContexts = chrome.runtime.getContexts;
+    chrome.sidePanel.open = async () => { throw new Error('Simulated Chrome side panel open failure'); };
+    chrome.runtime.getContexts = async () => [];
+  });
+  await source.bringToFront();
+  await select();
+  await source.getByRole('button', { name: 'Quote', exact: true }).click();
+  await standaloneComposer.locator('[data-quote-pill]').waitFor({ timeout: 5000 });
+  assert.match(await standaloneComposer.innerText(), /Keep my standalone draft/);
+  await worker.evaluate(() => {
+    chrome.sidePanel.open = globalThis.restoreQuoteOpen;
+    chrome.runtime.getContexts = globalThis.restoreQuoteContexts;
+  });
 
   // Exercise the panel's attachment consumer in an instrumentable extension view.
   const panel = await context.newPage();
@@ -370,7 +402,36 @@ async function verifyPageToolbar(context, origin) {
   await select();
   await searchButton.waitFor({ timeout: 5000 });
   await source.getByRole('button', { name: 'Quote', exact: true }).waitFor({ state: 'hidden', timeout: 5000 });
-  console.log('PASS: in-page search shows a source link and quote delivery preserves the existing sidebar draft');
+  await composer.click();
+  await panel.keyboard.press('Enter');
+  const replyText = panel.locator('[data-quote-source]').getByText(reply, { exact: true });
+  await replyText.waitFor({ timeout: 10000 });
+  const selectReply = () => replyText.evaluate((element) => {
+    const selection = document.getSelection();
+    selection.removeAllRanges();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    selection.addRange(range);
+    element.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+  });
+  await selectReply();
+  const sidebarSearch = panel.getByRole('button', { name: 'Search', exact: true });
+  await sidebarSearch.click();
+  await panel.getByText(searchReply, { exact: true }).waitFor({ timeout: 15000 });
+  assert.equal(await panel.getByRole('link', { name: '[1]', exact: true }).getAttribute('href'), origin + '/fixture');
+  assert.equal(await panel.getByRole('link', { name: '[1] Toolbar source', exact: true }).getAttribute('href', { timeout: 5000 }), origin + '/fixture');
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await worker.evaluate(() => chrome.storage.local.set({ pageInteractionSettings: { searchMode: 'engine' } }));
+  await selectReply();
+  const [engineTab] = await Promise.all([context.waitForEvent('page'), sidebarSearch.click()]);
+  await engineTab.waitForURL(url => url.pathname === '/toolbar-search' && url.searchParams.get('q') === reply);
+  await engineTab.close();
+  await select();
+  const [webEngineTab] = await Promise.all([context.waitForEvent('page'), searchButton.click()]);
+  await webEngineTab.waitForURL(url => url.pathname === '/toolbar-search' && url.searchParams.get('q') === 'Local browser test content.');
+  await webEngineTab.close();
+  console.log('PASS: web and sidebar support both selection search modes, with inline citations and draft-preserving quotes');
   await panel.close();
   await source.close();
 }

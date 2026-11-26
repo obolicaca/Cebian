@@ -62,11 +62,11 @@ function isCancelledToolResult(tr: ToolResultMessage): boolean {
 
 // ─── ChatPage ───
 
-export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, receivePageQuotes, onPageQuote }: {
+export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote }: {
   onOpenSettings?: (section?: string) => void;
   onNavigateChat: (path: string, replace?: boolean) => void;
   onTitleChange?: (title: string) => void;
-  receivePageQuotes?: boolean;
+  pageQuoteTabId?: number;
   onPageQuote?: () => void;
 }) {
   const { sessionId: routeSessionId } = useParams<{ sessionId?: string }>();
@@ -128,9 +128,9 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, receiv
   const [composerDispatching, setComposerDispatching] = useState(false);
   const handledPageQuotes = useRef(new Set<string>());
   useEffect(() => {
-    if (!receivePageQuotes || composerDispatching) return;
+    if (composerDispatching) return;
     let cancelled = false;
-    let prefix: string | undefined;
+    let prefix = pageQuoteTabId === undefined ? undefined : PAGE_QUOTE_KEY_PREFIX + 'tab.' + pageQuoteTabId + '.';
     let draining = false;
     let pending = false;
     const consume = async () => {
@@ -167,16 +167,19 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, receiv
       if (area === 'session' && prefix && Object.keys(changes).some((key) => key.startsWith(prefix!))) run();
     };
     chrome.storage.onChanged.addListener(onChanged);
-    void chrome.windows.getCurrent().then(({ id }) => {
-      if (cancelled || id === undefined) return;
-      prefix = PAGE_QUOTE_KEY_PREFIX + id + '.';
-      run();
-    }).catch((err) => console.warn('[page-quotes] window lookup failed:', err));
+    if (prefix) run();
+    else {
+      void chrome.windows.getCurrent().then(({ id }) => {
+        if (cancelled || id === undefined) return;
+        prefix = PAGE_QUOTE_KEY_PREFIX + id + '.';
+        run();
+      }).catch((err) => console.warn('[page-quotes] window lookup failed:', err));
+    }
     return () => {
       cancelled = true;
       chrome.storage.onChanged.removeListener(onChanged);
     };
-  }, [composerDispatching, onPageQuote, receivePageQuotes, routeSessionId]);
+  }, [composerDispatching, onPageQuote, pageQuoteTabId, routeSessionId]);
   const handleFileDrop = useCallback(({ files, folders, imageUrls, unreadableImage }: FileDrop) => {
     inputRef.current?.addFiles(files, folders);
     inputRef.current?.addWebImages(imageUrls, unreadableImage);

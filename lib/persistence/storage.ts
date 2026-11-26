@@ -482,6 +482,7 @@ export interface PageInteractionSettings {
   showSelectionToolbar: boolean;
   /** 划词工具条放在选区上方还是下方。默认 'above' */
   toolbarPlacement: ToolbarPlacement;
+  searchMode: 'ai' | 'engine';
   /** 工具条专用模型；缺省回退主模型 */
   toolbarModel?: ModelIdentity;
   /** 悬浮球的页面生效范围（include 空 = 所有页面，exclude 优先扣除） */
@@ -495,6 +496,7 @@ const DEFAULT_PAGE_INTERACTION: PageInteractionSettings = {
   showFloatingBall: true,
   showSelectionToolbar: true,
   toolbarPlacement: 'above',
+  searchMode: 'ai',
   ballPages: { include: [], exclude: [] },
   toolbarPages: { include: [], exclude: [] },
 };
@@ -538,6 +540,7 @@ export function resolvePageInteractionSettings(
     showSelectionToolbar: merged.showSelectionToolbar,
     // 备份恢复原样写回存储值，可能带进非法值；不认识的一律回退默认。
     toolbarPlacement: merged.toolbarPlacement === 'below' ? 'below' : 'above',
+    searchMode: merged.searchMode === 'engine' ? 'engine' : 'ai',
     ...(merged.toolbarModel ? { toolbarModel: merged.toolbarModel } : {}),
     ballPages: scopeOf('ballPages', legacy?.ballHiddenPages),
     toolbarPages: scopeOf('toolbarPages', legacy?.toolbarHiddenPages),

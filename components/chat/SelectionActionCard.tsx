@@ -11,7 +11,6 @@ import { runPageAction, continueInSidePanel, quotePageSelection } from '@/lib/pa
 import { SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS, type PageActionId, type PageSearchSource } from '@/lib/page-actions/types';
 import { oneLine, truncate } from '@/lib/utils';
 import { t } from '@/lib/i18n';
-import { copyText } from './clipboard';
 
 const GAP = 8;
 const CARD_WIDTH = 360;
@@ -119,6 +118,8 @@ export interface SelectionLines {
 }
 
 interface ResultCardProps {
+  copyText: (text: string) => Promise<boolean>;
+  inSidebar?: boolean;
   actionId: PageActionId;
   quoteRequestId?: string;
   /** 卡片标题：发起方已解析好的动作显示名（内置跟随界面语言，自定义为用户起的名）。 */
@@ -137,7 +138,7 @@ interface ResultCardProps {
  * 页内渲染 markdown；富文本交给「在侧边栏继续」）。「短暂调用」：动作本身不落库、
  * 历史查不到；只有点「在侧边栏继续」才把本次交互固化成会话。
  */
-export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines, onClose }: ResultCardProps) {
+export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines, onClose, copyText, inSidebar }: ResultCardProps) {
   const [content, setContent] = useState('');
   // 后处理脚本的产物：非 null 即替换展示与复制内容（原始输出仍用于「在侧边栏继续」，
   // 那是模型真正说过的话，固化成历史才不会错位）。
@@ -250,6 +251,14 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
 
   // 展示与复制都用后处理后的文本（没配脚本或脚本失败时就是原始输出）。
   const shown = transformed ?? content;
+  const shownWithCitations = actionId === 'search' ? shown.split(/(\[\d+\])/).map((part, index) => {
+    const number = /^\[(\d+)\]$/.exec(part);
+    const source = number && sources[Number(number[1]) - 1];
+    return source
+      ? <a key={index} href={source.url} title={source.title} target="_blank" rel="noopener noreferrer"
+          style={{ color: '#2657bd', textDecoration: 'underline' }}>{part}</a>
+      : part;
+  }) : shown;
   // 「有没有可见内容」要单独判断：后处理脚本合法地返回空串时，状态已是 done，
   // 若沿用 truthy 判断正文会一直显示「思考中」、页脚也不出现。
   const hasContent = shown.trim().length > 0;
@@ -362,7 +371,7 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
             key={transformed !== null ? 'transformed' : 'raw'}
             style={transformed !== null ? fadeInStyle : undefined}
           >
-            {shown}
+            {shownWithCitations}
           </span>
         ) : status === 'streaming' ? (
           <span style={{ color: '#8a8d9b' }}>{t('pageActions.result.loading')}</span>
@@ -377,9 +386,15 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
         {status !== 'error' && sources.length > 0 && (
           <div style={transformErrorStyle}>
             <strong>{t('pageActions.result.sources')}</strong>
-            <ol style={{ paddingLeft: 20 }}>
+            <ol role="list" style={{ listStyle: 'none', paddingLeft: 0 }}>
               {sources.map(({ title, url }, index) => (
-                <li key={url + index}><a href={url} target="_blank" rel="noopener noreferrer">{title || url}</a></li>
+                <li key={url + index}>
+                  <a href={url} target="_blank" rel="noopener noreferrer"
+                    style={{ display: 'flex', gap: 6, color: '#2657bd', textDecoration: 'underline' }}>
+                    <span style={{ flexShrink: 0 }}>[{index + 1}]</span>{' '}
+                    <span>{title || url}</span>
+                  </a>
+                </li>
               ))}
             </ol>
           </div>
@@ -392,7 +407,7 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
             {copied ? <Check size={14} /> : <Copy size={14} />}
             {copied ? t('common.copied') : t('common.copy')}
           </button>
-          <button
+          {!inSidebar && <button
             type="button"
             style={iconBtnStyle}
             onClick={() => {
@@ -402,7 +417,7 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
           >
             <PanelRight size={14} />
             {t('pageActions.result.continue')}
-          </button>
+          </button>}
         </div>
       )}
     </div>

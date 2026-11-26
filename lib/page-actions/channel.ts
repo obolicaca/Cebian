@@ -25,6 +25,17 @@ export function toggleSidePanel(): void {
   post({ kind: PAGE_ACTION_KIND, type: 'toggle_sidepanel' });
 }
 
+export async function openSearchEngine(text: string): Promise<'opened' | 'disabled' | 'failed'> {
+  try {
+    const result: unknown = await browser.runtime.sendMessage({
+      kind: PAGE_ACTION_KIND, type: 'open_search_engine', text: text.slice(0, 20_000),
+    });
+    return result === 'opened' || result === 'disabled' ? result : 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
 export async function quotePageSelection(text: string, requestId: string): Promise<boolean> {
   return browser.runtime.sendMessage({ kind: PAGE_ACTION_KIND, type: 'quote_selection', text: text.slice(0, 20_000), requestId })
     .then((result) => result === true, () => false);

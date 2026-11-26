@@ -137,6 +137,10 @@ describe('resolvePageInteractionSettings — 页面生效范围', () => {
 });
 
 describe('resolvePageInteractionSettings — 工具条位置', () => {
+  it('defaults selection search to AI and preserves the direct engine option', () => {
+    expect(resolvePageInteractionSettings(undefined).searchMode).toBe('ai');
+    expect(resolvePageInteractionSettings({ searchMode: 'engine' }).searchMode).toBe('engine');
+  });
   it('旧装机缺字段时回退选区上方', () => {
     expect(resolvePageInteractionSettings(undefined).toolbarPlacement).toBe('above');
     expect(resolvePageInteractionSettings({ showSelectionToolbar: true }).toolbarPlacement).toBe('above');
