@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   getLastSelectedModel: vi.fn(),
   getPageActionsConfig: vi.fn(),
   getPageInteractionSettings: vi.fn(),
+  search: vi.fn(),
 }));
 
 vi.mock('@earendil-works/pi-ai/compat', () => ({ stream: mocks.stream }));
@@ -38,6 +39,8 @@ vi.mock('../chat/session-store', () => ({
 }));
 
 vi.mock('./transform', () => ({ runTransform: vi.fn() }));
+vi.mock('@/lib/tools/web-search', () => ({ createWebSearchTool: () => ({ execute: mocks.search }) }));
+vi.mock('@/lib/search/engines', () => ({ enabledSearchEngines: () => [{}] }));
 
 vi.mock('@/lib/persistence/storage', () => ({
   providerCredentials: { getValue: mocks.getProviderCredentials },
@@ -48,6 +51,8 @@ vi.mock('@/lib/persistence/storage', () => ({
   pendingSidePanelHandoff: { setValue: mocks.setPendingHandoff },
   resolvePageActionsConfig: (value: unknown) => value,
   resolvePageInteractionSettings: (value: unknown) => value,
+  searchEnginesConfig: { getValue: async () => ({}) },
+  resolveSearchEnginesConfig: (value: unknown) => value,
 }));
 
 const IDENTITY = { provider: 'demo', modelId: 'demo-model' };
@@ -109,6 +114,34 @@ describe('page-action runner prompt contract', () => {
       expect.objectContaining({ apiKey: 'api-key' }),
     );
     expect(onDelta).toHaveBeenCalledWith('answer');
+  });
+
+  it('search uses the selected text and supplies the model with numbered evidence', async () => {
+    const source = { title: 'Source', url: 'https://example.test/result', snippet: 'Relevant evidence' };
+    mocks.search.mockResolvedValue({ details: { results: [source] } });
+    mocks.stream.mockImplementation(async function* () {
+      yield { type: 'text_delta', delta: 'Verified answer [1]' };
+    });
+    const onSources = vi.fn();
+    const onDelta = vi.fn();
+    const signal = new AbortController().signal;
+
+    await runPageActionStream({ actionId: 'search', text: 'query text', params: {} }, { signal, onSources, onDelta });
+
+    expect(mocks.search).toHaveBeenCalledWith(expect.any(String), { query: 'query text', maxResults: 6 }, signal);
+    expect(mocks.stream).toHaveBeenCalledWith(MODEL, expect.objectContaining({
+      systemPrompt: expect.stringContaining(source.snippet),
+    }), expect.any(Object));
+    expect(onSources).toHaveBeenCalledWith([{ title: source.title, url: source.url }]);
+    expect(onDelta).toHaveBeenCalledWith('Verified answer [1]');
+  });
+
+  it('does not generate a search answer without usable evidence', async () => {
+    mocks.search.mockResolvedValue({ details: {} });
+    await expect(runPageActionStream({ actionId: 'search', text: 'query text', params: {} }, {
+      signal: new AbortController().signal, onDelta: vi.fn(),
+    })).rejects.toThrow('page-search-no-results');
+    expect(mocks.stream).not.toHaveBeenCalled();
   });
 
   it('在侧边栏继续时固化的 user 消息保持选中文本原文', async () => {

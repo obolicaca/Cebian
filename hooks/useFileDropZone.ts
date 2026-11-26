@@ -1,13 +1,25 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { readDroppedImages } from '@/lib/browser/dropped-images';
 
 /** 一次放下的内容：文件，以及被排除掉的文件夹名（不递归上传）。 */
 interface FileDrop {
   files: File[];
   folders: string[];
+  imageUrls: string[];
+  unreadableImage: boolean;
 }
 
 /** 本页发起的拖动打上的标记类型（见 useFileDropGuard 里的 dragstart 监听）。 */
 const INTERNAL_DRAG_TYPE = 'application/x-cebian-internal-drag';
+
+function isWebDrag(dt: DataTransfer): boolean {
+  return !dt.types.includes(INTERNAL_DRAG_TYPE)
+    && (dt.types.includes('text/html') || dt.types.includes('text/uri-list'));
+}
+
+function isComposerDropTarget(target: EventTarget): boolean {
+  return target instanceof Element && !!target.closest('footer');
+}
 
 /**
  * 只认从外部拖进来的文件；拖文本 / 链接不拦，让 textarea 等保留原生拖放行为。本页发起的
@@ -23,7 +35,7 @@ function isExternalFileDrag(dt: DataTransfer | null): boolean {
  * 一个 File（size 0、type 空），靠 `webkitGetAsEntry()` 才分得出来（Chrome / Firefox 都支持）。
  */
 function readDrop(dt: DataTransfer): FileDrop {
-  const drop: FileDrop = { files: [], folders: [] };
+  const drop: FileDrop = { files: [], folders: [], imageUrls: [], unreadableImage: false };
   const items = Array.from(dt.items ?? []).filter((item) => item.kind === 'file');
   if (items.length === 0) {
     drop.files = Array.from(dt.files);
@@ -99,7 +111,17 @@ function useFileDropZone({ enabled, onDrop }: { enabled: boolean; onDrop: (drop:
   }, [markHovered]);
 
   const onDragOver = useCallback((e: DragEvent) => {
-    if (!isExternalFileDrag(e.dataTransfer)) return;
+    if (!isExternalFileDrag(e.dataTransfer)) {
+      // The browser protects HTML/URI data until drop. Allow a web drop
+      // in the composer without changing the cursor or showing a file overlay.
+      if (isWebDrag(e.dataTransfer) && isComposerDropTarget(e.target)) {
+        e.preventDefault();
+        if (!e.dataTransfer.dropEffect || e.dataTransfer.dropEffect === 'none') {
+          e.dataTransfer.dropEffect = e.dataTransfer.effectAllowed === 'link' ? 'link' : 'copy';
+        }
+      }
+      return;
+    }
     // 不 preventDefault 就不允许放下，浏览器会走默认行为（打开文件）
     e.preventDefault();
     e.dataTransfer.dropEffect = enabled ? 'copy' : 'none';
@@ -115,15 +137,25 @@ function useFileDropZone({ enabled, onDrop }: { enabled: boolean; onDrop: (drop:
   }, [reset]);
 
   const handleDrop = useCallback((e: DragEvent) => {
-    if (!isExternalFileDrag(e.dataTransfer)) return;
-    e.preventDefault();
+    const hasFiles = isExternalFileDrag(e.dataTransfer);
+    if (!hasFiles && (!isWebDrag(e.dataTransfer) || !isComposerDropTarget(e.target))) return;
     reset();
-    if (enabled) onDrop(readDrop(e.dataTransfer));
+    const drop = readDrop(e.dataTransfer);
+    // Chrome can supply the same image twice, as a File and as HTML/URI metadata.
+    if (!drop.files.some((file) => file.type.startsWith('image/'))) {
+      const { urls, unreadable } = readDroppedImages(e.dataTransfer);
+      drop.imageUrls = urls;
+      drop.unreadableImage = unreadable;
+    }
+    if (!hasFiles && !drop.imageUrls.length && !drop.unreadableImage) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (enabled) onDrop(drop);
   }, [enabled, onDrop, reset]);
 
   return {
     isOver: isOver && enabled,
-    zoneProps: { onDragEnter, onDragOver, onDragLeave, onDrop: handleDrop },
+    zoneProps: { onDragEnter, onDragOver, onDragLeave, onDropCapture: handleDrop },
   };
 }
 

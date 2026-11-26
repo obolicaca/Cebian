@@ -15,10 +15,12 @@ import {
   isPageActionRequest,
   CLOSE_SIDEPANEL_KIND,
   PAGE_ACTION_PORT,
+  PAGE_QUOTE_KEY_PREFIX,
   type PageActionId,
   type PageActionRequest,
   type PageActionStreamMessage,
   type PageActionOutcome,
+  type PageSearchSource,
 } from './types';
 
 /**
@@ -27,7 +29,7 @@ import {
  */
 export type PageActionStreamRunner = (
   request: PageActionRequest,
-  handlers: { onDelta: (delta: string) => void; signal: AbortSignal },
+  handlers: { onDelta: (delta: string) => void; onSources: (sources: PageSearchSource[]) => void; signal: AbortSignal },
 ) => Promise<PageActionOutcome>;
 
 /** setupPageActions 需要的 background 侧回调（均由 background 注入）。 */
@@ -44,6 +46,7 @@ export interface PageActionHandlers {
 
 /** 当前侧边栏处于打开状态的窗口 id 集合（同步维护，供 toggle 即时决策）。 */
 const openPanelWindows = new Set<number>();
+const deliveredQuotes = new Set<string>();
 
 /** 用 getContexts 重建开启态集合。best-effort：失败仅告警不抛。 */
 async function refreshOpenPanels(): Promise<void> {
@@ -107,6 +110,7 @@ function handlePageActionPort(
     runStream(msg, {
       signal: controller.signal,
       onDelta: (delta) => post({ type: 'chunk', delta }),
+      onSources: (sources) => post({ type: 'sources', sources }),
     })
       .then((outcome) => {
         // 显式分支而不是展开 outcome：done 的三种结局是互斥联合，展开会丢掉这个约束。
@@ -148,6 +152,21 @@ export function setupPageActions(handlers: PageActionHandlers): void {
   browser.runtime.onMessage.addListener((msg, sender) => {
     if (!isPageActionMessage(msg)) return;
     switch (msg.type) {
+      case 'quote_selection': {
+        const windowId = sender.tab?.windowId;
+        if (windowId === undefined || windowId < 0 || !chrome.sidePanel?.open) return Promise.resolve(false);
+        const requestKey = windowId + '.' + msg.requestId;
+        if (deliveredQuotes.has(requestKey)) return Promise.resolve(true);
+        // Open synchronously while the content-script click still has user activation.
+        return chrome.sidePanel.open({ windowId }).then(async () => {
+          if (deliveredQuotes.has(requestKey)) return true;
+          const key = PAGE_QUOTE_KEY_PREFIX + windowId + '.' + Date.now() + '.' + msg.requestId;
+          await chrome.storage.session.set({ [key]: msg.text });
+          deliveredQuotes.add(requestKey);
+          setTimeout(() => deliveredQuotes.delete(requestKey), 60_000);
+          return true;
+        }).catch(() => false);
+      }
       case 'toggle_sidepanel': {
         const windowId = sender.tab?.windowId;
         if (typeof windowId === 'number' && windowId >= 0) toggleSidePanel(windowId);

@@ -17,8 +17,22 @@ const reply = 'Composer smoke test reply';
 const fixture = 'Composer smoke test page';
 const referencedText = 'Read the referenced fixture';
 const testDisconnect = 'smoke_test_disconnect';
+const heldPrompt = 'Hold this task for keyboard checks';
+const rawDictation = '今天嗯天气不错';
+const polishedDictation = '今天天气不错。';
+const imageReply = 'Three images received';
 
 function serveFixture(request, response) {
+  if (request.url?.startsWith('/toolbar-search?')) {
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end('<a id="result" href="/fixture">Toolbar source</a>');
+    return;
+  }
+  if (request.url?.startsWith('/drag-image-')) {
+    response.writeHead(200, { 'content-type': 'image/png' });
+    response.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoUBAAAAHUALHaPvjCAAAAAElFTkSuQmCC', 'base64'));
+    return;
+  }
   if (request.url === '/fixture') {
     response.writeHead(200, { 'content-type': 'text/html' });
     response.end(`<title>${fixture}</title><main><p>Local browser test content.</p></main>`);
@@ -28,10 +42,23 @@ function serveFixture(request, response) {
     response.writeHead(404).end();
     return;
   }
-  request.resume();
+  let body = '';
+  request.setEncoding('utf8');
+  request.on('data', (chunk) => { body += chunk; });
   request.once('end', () => {
     response.writeHead(200, { 'content-type': 'text/event-stream' });
-    for (const [delta, finish_reason] of [[{ role: 'assistant', content: reply }, null], [{}, 'stop']]) {
+    if (body.includes(heldPrompt)) {
+      response.flushHeaders();
+      return;
+    }
+    const request = JSON.parse(body);
+    const isDictation = request.messages.some((message) =>
+      message.role === 'system' && JSON.stringify(message.content).includes('You are a dictation editor'));
+    const userContent = request.messages.find((message) => message.role === 'user')?.content;
+    const userText = typeof userContent === 'string' ? userContent : userContent?.map((part) => part.text).join('');
+    const imageCount = Array.isArray(userContent) ? userContent.filter((part) => part.type === 'image_url').length : 0;
+    const answer = isDictation && userText === rawDictation ? polishedDictation : imageCount === 3 ? imageReply : reply;
+    for (const [delta, finish_reason] of [[{ role: 'assistant', content: answer }, null], [{}, 'stop']]) {
       response.write(`data: ${JSON.stringify({
         id: 'smoke', object: 'chat.completion.chunk', created: 1, model: 'smoke-model',
         choices: [{ index: 0, delta, finish_reason }],
@@ -51,9 +78,10 @@ async function configureWorker(worker, origin) {
       if (message.type === testDisconnect) composerPort?.disconnect();
     });
     await chrome.storage.local.set({
+      language: 'en',
       customProviders: [{
         id: 'smoke', name: 'Smoke test', baseUrl: origin + '/v1',
-        models: [{ modelId: 'smoke-model', name: 'Smoke model', reasoning: false, image: false, toolCalling: false }],
+        models: [{ modelId: 'smoke-model', name: 'Smoke model', reasoning: false, image: true, toolCalling: false }],
       }],
       activeModel: { provider: 'custom:smoke', modelId: 'smoke-model' },
       providerCredentials: { 'custom:smoke': { authType: 'apiKey', apiKey: 'local-test-key' } },
@@ -124,11 +152,17 @@ async function verifyComposer(context, origin, hasExistingTurn, theme) {
   const page = await context.newPage();
   await page.addInitScript(() => {
     if (!chrome.runtime?.connect) return;
+    window.composerSmokeMessages = [];
     const connect = chrome.runtime.connect.bind(chrome.runtime);
     let dropped = false;
     chrome.runtime.connect = (...args) => {
       const port = connect(...args);
       if (port.name === 'cebian-client') {
+        const postMessage = port.postMessage.bind(port);
+        port.postMessage = (message) => {
+          window.composerSmokeMessages.push(message);
+          return postMessage(message);
+        };
         const addListener = port.onMessage.addListener.bind(port.onMessage);
         port.onMessage.addListener = (listener) => addListener((message, ...rest) => {
           if (!dropped && message.type === 'prompt_ack') {
@@ -189,6 +223,291 @@ async function verifyComposer(context, origin, hasExistingTurn, theme) {
   assert.deepEqual(await composer.locator('.cm-line').allTextContents(), ['Send again after reconnect', 'Second line']);
   await page.keyboard.press('Enter');
   await checkReply(interruptedReply + 1);
+
+  const fileInput = page.locator('footer input[type="file"]');
+  await fileInput.evaluate((input) => {
+    input.addEventListener('click', (event) => {
+      input.dataset.trustedUploadClick = String(event.isTrusted);
+    });
+  });
+  const uploadIcon = await page.locator('footer svg.lucide-upload').boundingBox();
+  assert.ok(uploadIcon, 'The upload icon should be visible');
+  const [picker] = await Promise.all([
+    page.waitForEvent('filechooser', { timeout: 5_000 }),
+    page.mouse.click(uploadIcon.x + uploadIcon.width / 2, uploadIcon.y + uploadIcon.height / 2),
+  ]);
+  assert.equal(await fileInput.getAttribute('data-trusted-upload-click'), 'true');
+  assert.ok(picker.isMultiple(), 'The picker should support multiple attachments');
+  await picker.setFiles([
+    { name: 'mac-upload.txt', mimeType: 'text/plain', buffer: Buffer.from('First attachment') },
+    { name: 'mac-upload.md', mimeType: 'text/markdown', buffer: Buffer.from('Second attachment') },
+  ]);
+  await composer.getByText('mac-upload.txt', { exact: true }).waitFor();
+  await composer.getByText('mac-upload.md', { exact: true }).waitFor();
+
+  await focusComposer();
+  await page.keyboard.insertText(heldPrompt);
+  await page.keyboard.press('Enter');
+  await stop.waitFor();
+  await focusComposer();
+  await page.keyboard.insertText('First follow-up line');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.insertText('Second follow-up line');
+  assert.deepEqual(await composer.locator('.cm-line').allTextContents(), ['First follow-up line', 'Second follow-up line']);
+  await composer.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true });
+  assert.equal(await composer.getAttribute('contenteditable'), 'true', 'Confirming IME input must not start a send');
+  assert.deepEqual(await composer.locator('.cm-line').allTextContents(), ['First follow-up line', 'Second follow-up line']);
+  assert.equal(await page.evaluate(() => window.composerSmokeMessages.filter((message) => message.delivery).length), 0);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.composerSmokeMessages.some((message) => message.delivery === 'queue'));
+  await page.waitForFunction(() => document.querySelector('footer .cm-content')?.isContentEditable);
+  await focusComposer();
+  await page.keyboard.insertText('Steer this task');
+  await page.keyboard.press('ControlOrMeta+Shift+Enter');
+  const expectDelivery = (text, delivery) => page.waitForFunction(
+    ([text, delivery]) => window.composerSmokeMessages.some((message) =>
+      message.text === text && message.delivery === delivery),
+    [text, delivery],
+  );
+  await expectDelivery('Steer this task', 'steer');
+  await page.waitForFunction(() => document.querySelector('footer .cm-content')?.isContentEditable);
+  if (process.platform === 'darwin') {
+    await worker.evaluate(() => chrome.storage.local.set({ followUpDelivery: 'steer' }));
+    await focusComposer();
+    await page.keyboard.insertText('Enter uses the configured delivery');
+    await page.getByText(/Enter or ⌘\+Shift\+Enter to steer/).waitFor();
+    await page.keyboard.press('Enter');
+    await expectDelivery('Enter uses the configured delivery', 'steer');
+    await page.waitForFunction(() => document.querySelector('footer .cm-content')?.isContentEditable);
+    await focusComposer();
+    await page.keyboard.insertText('Mac shortcut always steers');
+    await page.keyboard.press('Meta+Shift+Enter');
+    await expectDelivery('Mac shortcut always steers', 'steer');
+    await page.waitForFunction(() => document.querySelector('footer .cm-content')?.isContentEditable);
+  }
+  await focusComposer();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.composerSmokeMessages.some((message) => message.type === 'cancel'));
+  await stop.waitFor({ state: 'hidden' });
+
+  await focusComposer();
+  await page.keyboard.insertText('/');
+  const slashSearch = page.locator('footer input[type="search"]');
+  await slashSearch.focus();
+  for (const key of ['Enter', 'Escape']) {
+    const result = await slashSearch.evaluate((input, key) => ({
+      defaultAllowed: input.dispatchEvent(new KeyboardEvent('keydown', {
+        key, keyCode: 229, bubbles: true, cancelable: true,
+      })),
+      focused: input === document.activeElement,
+    }), key);
+    assert.deepEqual(result, { defaultAllowed: true, focused: true });
+  }
+}
+
+async function verifyPageToolbar(context, origin) {
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  const extensionPage = context.pages().find((candidate) => candidate.url().endsWith('/sidepanel.html'));
+  await worker.evaluate(async (origin) => {
+    globalThis.toolbarQuoteSeen = false;
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'session' && Object.keys(changes).some(key =>
+        key.startsWith('cebian.pageQuote.') && changes[key].newValue === 'Local browser test content.')) {
+        globalThis.toolbarQuoteSeen = true;
+      }
+    });
+    await chrome.storage.local.set({
+      searchEnginesConfig: {
+        builtin: Object.fromEntries(['bing', 'brave', 'google', 'duckduckgo', 'baidu']
+          .map(id => [id, { enabled: false }])),
+        custom: [{
+          id: 'custom-toolbarfixture', name: 'Local search',
+          urlTemplate: origin + '/toolbar-search?q={query}',
+          extract: 'function extract({document}) { const a = document.querySelector("#result"); return { status: "ok", results: [{title: a.textContent, url: a.href}] }; }',
+        }],
+      },
+    });
+  }, origin);
+  const source = await context.newPage();
+  await source.goto(origin + '/fixture');
+  await source.locator('cebian-page-actions').waitFor({ state: 'attached' });
+  const select = () => source.locator('main p').evaluate((element) => {
+    const selection = document.getSelection();
+    selection.removeAllRanges();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    selection.addRange(range);
+    element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await select();
+  const searchButton = source.getByRole('button', { name: 'Search', exact: true });
+  await searchButton.evaluate((button) => button.click());
+  assert.ok(await searchButton.isVisible(), 'Page scripts must not trigger AI search');
+  await searchButton.click();
+  await source.getByText(reply, { exact: true }).waitFor({ timeout: 15000 });
+  assert.equal(await source.getByRole('link', { name: 'Toolbar source' }).getAttribute('href'), origin + '/fixture');
+  await source.getByRole('button', { name: 'Close', exact: true }).click();
+  await select();
+  await source.getByRole('button', { name: 'Quote', exact: true }).click();
+  await expectWorkerQuote(worker);
+
+  // Exercise the panel's attachment consumer in an instrumentable extension view.
+  const panel = await context.newPage();
+  await panel.addInitScript(() => { chrome.tabs.getCurrent = async () => undefined; });
+  await panel.goto(extensionPage.url());
+  const composer = panel.locator('footer .cm-content');
+  await composer.click();
+  await panel.keyboard.insertText('Existing draft');
+  await worker.evaluate(async () => {
+    const { id } = await chrome.windows.getCurrent();
+    await chrome.storage.session.set({ ['cebian.pageQuote.' + id + '.test']: 'Second selected quotation' });
+  });
+  await composer.locator('[data-quote-pill]').getByText('Second selected quotation', { exact: true }).waitFor({ timeout: 8000 });
+  assert.match(await composer.innerText(), /Existing draft/);
+  await worker.evaluate(() => chrome.storage.local.set({
+    pageActionsConfig: { builtin: { quote: { enabled: false } }, custom: [] },
+  }));
+  await select();
+  await searchButton.waitFor({ timeout: 5000 });
+  await source.getByRole('button', { name: 'Quote', exact: true }).waitFor({ state: 'hidden', timeout: 5000 });
+  console.log('PASS: in-page search shows a source link and quote delivery preserves the existing sidebar draft');
+  await panel.close();
+  await source.close();
+}
+
+async function expectWorkerQuote(worker) {
+  await worker.evaluate(() => new Promise((resolve, reject) => {
+    const deadline = Date.now() + 5000;
+    const timer = setInterval(() => {
+      if (!globalThis.toolbarQuoteSeen && Date.now() < deadline) return;
+      clearInterval(timer);
+      if (globalThis.toolbarQuoteSeen) resolve();
+      else reject(new Error('The toolbar quote did not reach the side panel queue'));
+    }, 50);
+  }));
+}
+
+async function verifyWebImageDrop(context, origin) {
+  const extensionPage = context.pages().find((candidate) => candidate.url().endsWith('/sidepanel.html'));
+  const page = await context.newPage();
+  await page.goto(extensionPage.url());
+  const composer = page.locator('footer .cm-content');
+  await composer.evaluate((target, origin) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData('text/html', `<a href="${origin}/video"><img src="${origin}/drag-image-one.png"></a><img src="${origin}/drag-image-two.png">`);
+    dataTransfer.setData('text/uri-list', `${origin}/video`);
+    for (const type of ['dragenter', 'dragover', 'drop']) {
+      target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    }
+  }, origin);
+  const pills = composer.locator('[data-attachment-pill="image"]');
+  await pills.nth(1).waitFor({ timeout: 8000 });
+  assert.deepEqual(await pills.locator('button').filter({ hasText: /drag-image/ }).allTextContents(),
+    ['drag-image-one.png', 'drag-image-two.png']);
+  await pills.first().getByRole('button', { name: 'drag-image-one.png', exact: true }).click();
+  const preview = page.locator('[role="dialog"] img[alt="drag-image-one.png"]');
+  await preview.waitFor({ timeout: 5000 });
+  assert.equal(await preview.evaluate((image) => image.decode().then(() => image.naturalWidth)), 1);
+  await page.keyboard.press('Escape');
+  await preview.waitFor({ state: 'hidden' });
+  const to = await composer.boundingBox();
+  const cdp = await context.newCDPSession(page);
+  for (const type of ['dragEnter', 'dragOver', 'drop']) {
+    await cdp.send('Input.dispatchDragEvent', {
+      type, x: to.x + to.width / 2, y: to.y + to.height / 2,
+      data: { dragOperationsMask: 1, items: [{ mimeType: 'text/uri-list', data: `${origin}/drag-image-three.png` }] },
+    });
+  }
+  await cdp.detach();
+  await pills.nth(2).waitFor({ timeout: 8000 });
+  await composer.click();
+  await page.keyboard.insertText('Describe these images');
+  await page.keyboard.press('Enter');
+  await page.locator('[data-quote-source]').getByText(imageReply, { exact: true }).waitFor({ timeout: 10000 });
+  console.log('PASS: linked and sequential web drops render individual previews and send all three images');
+  await page.close();
+}
+
+async function verifyDictation(context) {
+  const page = await context.newPage();
+  const extensionPage = context.pages().find((candidate) => candidate.url().endsWith('/sidepanel.html'));
+  await page.addInitScript((raw) => {
+    const connect = chrome.runtime.connect.bind(chrome.runtime);
+    chrome.runtime.connect = (...args) => {
+      const port = connect(...args);
+      if (port.name === 'cebian-client') {
+        const postMessage = port.postMessage.bind(port);
+        port.postMessage = (message) => {
+          if (message.type === 'prompt') window.sentDictation = message.text;
+          return postMessage(message);
+        };
+      }
+      return port;
+    };
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = (descriptor) => descriptor.name === 'microphone'
+      ? Promise.resolve({ state: 'granted' })
+      : query(descriptor);
+    window.SpeechRecognition = class extends EventTarget {
+      static available = async () => 'downloading';
+      static install = () => new Promise(() => {});
+
+      start() {
+        window.dictationStarted = { local: this.processLocally, continuous: this.continuous };
+        window.dictationStarts = (window.dictationStarts ?? 0) + 1;
+        window.endDictationSegment = (text) => {
+          if (text) {
+            const result = Object.assign([{ transcript: text }], { isFinal: false });
+            this.onresult?.({ resultIndex: 0, results: [result] });
+          } else {
+            this.onerror?.({ error: 'no-speech' });
+          }
+          this.onend?.();
+        };
+        setTimeout(() => this.onstart?.(), 0);
+      }
+
+      stop() {
+        setTimeout(() => {
+          const result = Object.assign([{ transcript: window.dictationRemainder ?? raw }], { isFinal: true });
+          this.onresult?.({ resultIndex: 0, results: [result] });
+          this.onend?.();
+        }, 0);
+      }
+
+      abort() {}
+    };
+  }, rawDictation);
+  await page.goto(extensionPage.url());
+  const composer = page.locator('footer .cm-content');
+  await composer.click();
+  await page.keyboard.insertText('草稿：');
+  const mic = page.locator('footer button:has(svg.lucide-mic)');
+  await mic.click();
+  await page.waitForFunction(() => document.querySelector('footer button:has(svg.lucide-mic)')?.getAttribute('aria-pressed') === 'true');
+  assert.deepEqual(await page.evaluate(() => window.dictationStarted), { local: false, continuous: true });
+  await page.evaluate(() => window.endDictationSegment('今天嗯'));
+  await page.waitForFunction(() => window.dictationStarts === 2);
+  await page.evaluate(() => window.endDictationSegment(''));
+  await page.waitForFunction(() => window.dictationStarts === 3);
+  await composer.getByText('草稿：今天嗯', { exact: true }).waitFor({ timeout: 5000 });
+  await page.evaluate(() => { window.dictationRemainder = '天气不错'; });
+  await mic.click();
+  await composer.getByText('草稿：' + polishedDictation, { exact: true }).waitFor({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'Restore original' }).click();
+  await composer.getByText('草稿：' + rawDictation, { exact: true }).waitFor({ timeout: 5_000 });
+  await composer.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('发送：');
+  await page.evaluate(() => { delete window.dictationRemainder; });
+  await mic.click();
+  await page.waitForFunction(() => document.querySelector('footer button:has(svg.lucide-mic)')?.getAttribute('aria-pressed') === 'true');
+  await composer.click();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => typeof window.sentDictation === 'string', null, { timeout: 10_000 });
+  assert.equal(await page.evaluate(() => window.sentDictation), '发送：' + rawDictation);
+  console.log('PASS: dictation survives recognizer pauses, flushes on stop, and polishes only the transcript');
+  await page.close();
 }
 
 async function main() {
@@ -212,7 +531,12 @@ async function main() {
       });
       try {
         await verifyComposer(context, origin, hasExistingTurn, theme);
-        console.log(`PASS (${process.platform}): ${hasExistingTurn ? 'existing' : 'new'} chat recovers after a disconnected send`);
+        console.log(`PASS (${process.platform}): ${hasExistingTurn ? 'existing' : 'new'} chat verifies reconnect, upload, and shortcuts`);
+        if (!hasExistingTurn) {
+          await verifyWebImageDrop(context, origin);
+          await verifyDictation(context);
+          await verifyPageToolbar(context, origin);
+        }
       } finally {
         await context.close();
       }

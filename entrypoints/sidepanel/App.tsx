@@ -221,6 +221,8 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
         <div className={inSettings ? 'hidden' : 'contents'} inert={inSettings}>
           <Routes location={chatLocation}>
             <Route path="/chat/:sessionId" element={<ChatPage
+              receivePageQuotes={!standaloneTab}
+              onPageQuote={inSettings ? handleExitSettings : undefined}
               onOpenSettings={(section) => navigate(section ? `/settings/${section}` : '/settings')}
               onNavigateChat={handleChatNavigation}
               onTitleChange={setChatTitle}

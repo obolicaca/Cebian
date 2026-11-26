@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  MAX_ATTACHMENT_COUNT,
+  MAX_ATTACHMENT_COUNT, MAX_IMAGE_SIZE,
   planFileIntake,
   type Attachment, type FileIntakeKind, type ImageAttachment,
 } from '@/lib/agent/attachments';
@@ -9,6 +9,7 @@ import { recordingToAttachment } from '@/lib/recorder/to-attachment';
 import { recorderChannel } from '@/lib/recorder/sidepanel-channel';
 import { formatBytes } from '@/lib/utils';
 import { t } from '@/lib/i18n';
+import { DroppedImageTooLarge, droppedImageName, fetchDroppedImage, validateDroppedImage } from '@/lib/browser/dropped-images';
 
 /** 文件附件的来源；拖放与点击上传同属「上传」（`ImageAttachment.source` 是持久化字段，不为拖放扩值）。 */
 type FileIntakeSource = Exclude<ImageAttachment['source'], 'screenshot'>;
@@ -173,7 +174,64 @@ function useComposerAttachments({ supportsImage, isLocked }: { supportsImage: bo
     intakeQueueRef.current = task.catch((err) => console.error('[Attachments] intake failed:', err));
   }, [freeSlots, updateAttachments]);
 
-  return { attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, waitForIntake };
+  const ingestWebImages = useCallback((urls: readonly string[], draftSignal: AbortSignal) => {
+    if (isLockedRef.current() || draftSignal.aborted || !urls.length) return;
+    if (!supportsImageRef.current) {
+      toast.warning(t('chat.composer.modelNoImage'));
+      return;
+    }
+    const reserved = Math.min(urls.length, Math.max(0, freeSlots()));
+    if (!reserved) {
+      toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
+      return;
+    }
+
+    reservedSlotsRef.current += reserved;
+    const reads = (async () => {
+      const additions: Attachment[] = [];
+      const deadline = AbortSignal.timeout(15_000);
+      const signal = AbortSignal.any([deadline, draftSignal]);
+      let processed = 0;
+      for (const url of urls) {
+        if (signal.aborted || additions.length === reserved) break;
+        processed++;
+        const name = droppedImageName(url);
+        try {
+          const file = await fetchDroppedImage(url, signal);
+          const plan = planFileIntake([file], { remaining: 1, supportsImage: true });
+          if (plan.accepted[0]?.kind !== 'image') {
+            if (!draftSignal.aborted) toast.error(t('chat.composer.unsupportedFileType', [name]));
+            continue;
+          }
+          await validateDroppedImage(file, signal);
+          if (!signal.aborted) additions.push(await readFileAttachment(file, 'image', 'upload'));
+        } catch (err) {
+          if (draftSignal.aborted) break;
+          if (err instanceof DroppedImageTooLarge) toast.error(t('chat.composer.fileTooLarge', [name, formatBytes(MAX_IMAGE_SIZE)]));
+          else toast.error(t('chat.composer.webImageFailed', [name]));
+        }
+      }
+      if (!draftSignal.aborted && additions.length === reserved && processed < urls.length) {
+        toast.warning(t('chat.composer.skippedAtLimit', urls.length - processed));
+      }
+      return additions;
+    })();
+    const release = () => { reservedSlotsRef.current -= reserved; };
+    draftSignal.addEventListener('abort', release, { once: true });
+    const task = intakeQueueRef.current.then(async () => {
+      const additions = await reads;
+      if (draftSignal.aborted || !supportsImageRef.current) return;
+      const remaining = Math.max(0, MAX_ATTACHMENT_COUNT - getAttachments().length);
+      if (additions.length > remaining) toast.warning(t('chat.composer.skippedAtLimit', additions.length - remaining));
+      if (remaining && additions.length) updateAttachments((prev) => [...prev, ...additions.slice(0, remaining)]);
+    }).finally(() => {
+      draftSignal.removeEventListener('abort', release);
+      if (!draftSignal.aborted) release();
+    });
+    intakeQueueRef.current = task.catch((err) => console.error('[Attachments] intake failed:', err));
+  }, [freeSlots, getAttachments, updateAttachments]);
+
+  return { attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, waitForIntake };
 }
 
 export { useComposerAttachments };

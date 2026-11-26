@@ -1,4 +1,5 @@
 import { setupOAuthRefresh } from './providers/oauth-refresh';
+import { setupSpeechCorrection } from './agent/speech-correction';
 import { sessionManager } from './chat/session-manager';
 import { setupChatClientHandlers } from './chat/client-handlers';
 import { recoverOrganizeOnStartup, setupOrganizeSchedule } from './memory/organize-manager';
@@ -36,6 +37,7 @@ export default defineBackground(() => {
     .catch((error) => console.error(error));
 
   setupOAuthRefresh();
+  setupSpeechCorrection();
 
   // 扩展升级后记下新版本号，供侧边栏下次打开时弹出更新日志。
   setupUpdateNotice();

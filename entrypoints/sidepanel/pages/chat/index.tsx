@@ -41,6 +41,7 @@ import { isPermissionRequest } from '@/lib/agent/tool-permissions';
 import { useBackgroundAgent } from '@/hooks/useBackgroundAgent';
 import { useStickToBottom } from '@/hooks/useStickToBottom';
 import { useFileDropZone, type FileDrop } from '@/hooks/useFileDropZone';
+import { PAGE_QUOTE_KEY_PREFIX } from '@/lib/page-actions/types';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { lastSelectedModel, lastSelectedThinkingLevel as thinkingLevelStorage, providerCredentials, customProviders, type FollowUpDelivery, type ModelIdentity, type ThinkingLevel } from '@/lib/persistence/storage';
 import { hasUsableModel } from '@/lib/providers/usable-models';
@@ -61,10 +62,12 @@ function isCancelledToolResult(tr: ToolResultMessage): boolean {
 
 // ─── ChatPage ───
 
-export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange }: {
+export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, receivePageQuotes, onPageQuote }: {
   onOpenSettings?: (section?: string) => void;
   onNavigateChat: (path: string, replace?: boolean) => void;
   onTitleChange?: (title: string) => void;
+  receivePageQuotes?: boolean;
+  onPageQuote?: () => void;
 }) {
   const { sessionId: routeSessionId } = useParams<{ sessionId?: string }>();
   const isNewChat = !routeSessionId || routeSessionId === 'new';
@@ -123,8 +126,60 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange }: {
 
   // 整个聊天页（消息区 + 输入框）都是文件拖放区。发送进行中不接收：那一刻的附件马上要被清空。
   const [composerDispatching, setComposerDispatching] = useState(false);
-  const handleFileDrop = useCallback(({ files, folders }: FileDrop) => {
+  const handledPageQuotes = useRef(new Set<string>());
+  useEffect(() => {
+    if (!receivePageQuotes || composerDispatching) return;
+    let cancelled = false;
+    let prefix: string | undefined;
+    let draining = false;
+    let pending = false;
+    const consume = async () => {
+      if (cancelled || !prefix) return;
+      if (draining) { pending = true; return; }
+      draining = true;
+      try {
+        const stored = await chrome.storage.session.get(null);
+        if (cancelled) return;
+        const keys = Object.keys(stored).filter((key) => key.startsWith(prefix!)).sort();
+        let inserted = false;
+        for (const key of keys) {
+          const text = stored[key];
+          if (typeof text !== 'string') continue;
+          if (!handledPageQuotes.current.has(key)) {
+            if (!inputRef.current?.insertQuote(text)) break;
+            handledPageQuotes.current.add(key);
+            inserted = true;
+          }
+        }
+        if (inserted) onPageQuote?.();
+        const acknowledged = keys.filter((key) => handledPageQuotes.current.has(key));
+        if (acknowledged.length) {
+          await chrome.storage.session.remove(acknowledged);
+          for (const key of acknowledged) handledPageQuotes.current.delete(key);
+        }
+      } finally {
+        draining = false;
+        if (pending) { pending = false; run(); }
+      }
+    };
+    const run = () => { void consume().catch((err) => console.warn('[page-quotes] delivery failed:', err)); };
+    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'session' && prefix && Object.keys(changes).some((key) => key.startsWith(prefix!))) run();
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    void chrome.windows.getCurrent().then(({ id }) => {
+      if (cancelled || id === undefined) return;
+      prefix = PAGE_QUOTE_KEY_PREFIX + id + '.';
+      run();
+    }).catch((err) => console.warn('[page-quotes] window lookup failed:', err));
+    return () => {
+      cancelled = true;
+      chrome.storage.onChanged.removeListener(onChanged);
+    };
+  }, [composerDispatching, onPageQuote, receivePageQuotes, routeSessionId]);
+  const handleFileDrop = useCallback(({ files, folders, imageUrls, unreadableImage }: FileDrop) => {
     inputRef.current?.addFiles(files, folders);
+    inputRef.current?.addWebImages(imageUrls, unreadableImage);
   }, []);
   const fileDrop = useFileDropZone({ enabled: !composerDispatching, onDrop: handleFileDrop });
 

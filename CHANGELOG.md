@@ -18,6 +18,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### 新增 / Added
+
+- 划词工具条新增「引用」和「搜索」。可将选中文字加入侧栏草稿，或在网页浮层查看带来源的联网回答
+- 支持把网页图片拖入对话，作为可点击预览的图片附件
+
+- The selection toolbar can quote selected text in the sidebar draft or show a web search answer with sources in the page
+- Drag web images into chat as image attachments with click-to-open previews
+
+### 修复 / Fixed
+
+- 语音输入支持连续听写。中途停顿后可以继续说，约 20 秒没有语音时自动结束
+- 点击麦克风时不再一直等待本地语言包。浏览器完成转写后，使用当前模型润色听写片段并保留草稿供编辑
+- 对话输入框用 Shift+Enter 换行，并避免把输入法确认键当成发送。Mac 上的 ⌘+Shift+Enter 在任务运行时始终插话
+- 上传按钮直接交给浏览器的原生文件控件处理，支持一次选择多个附件
+
+- Dictation continues across pauses and ends automatically after about 20 seconds of silence
+- Dictation no longer gets stuck waiting for an on-device language pack. After transcription, the selected model polishes the dictated text in the editable draft
+- Shift+Enter inserts a line break in the chat composer, and confirming IME input no longer triggers send. On Mac, ⌘+Shift+Enter always steers a running task
+- The upload button directly activates the browser's native file input and supports selecting multiple attachments
+
 ## 1.8.6 - 2026-11-25
 
 ### 新增 / Added
