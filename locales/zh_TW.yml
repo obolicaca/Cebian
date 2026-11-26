@@ -118,6 +118,10 @@ common:
 
 # ─── 頁面注入 UI（懸浮球、劃詞工具列） ───
 pageActions:
+  searchMode:
+    label: "劃詞搜尋方式"
+    ai: "AI 搜尋"
+    engine: "直接開啟搜尋引擎"
   ball:
     tooltip: "開啟或關閉 Cebian 側邊欄"
   toolbar:

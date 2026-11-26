@@ -20,19 +20,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 网页和侧栏划词支持切换 AI 搜索与直接打开搜索引擎。AI 搜索默认开启，优化中文检索，支持点击正文的来源编号
 - 划词工具条新增「引用」和「搜索」。可将选中文字加入侧栏草稿，或在网页浮层查看带来源的联网回答
 - 支持把网页图片拖入对话，作为可点击预览的图片附件
 
+- Page and sidebar selection search now switch between default AI search and opening a search engine, with improved Chinese retrieval and clickable inline sources
 - The selection toolbar can quote selected text in the sidebar draft or show a web search answer with sources in the page
 - Drag web images into chat as image attachments with click-to-open previews
 
 ### 修复 / Fixed
 
+- 网页和侧栏的 AI 搜索卡始终显示来源编号，并与正文引用对应
+- 分屏里的网页划词引用可直接送到旁边的 Cebian 草稿。原生侧栏打不开时，改用聊天标签页接收引用
 - 语音输入支持连续听写。中途停顿后可以继续说，约 20 秒没有语音时自动结束
 - 点击麦克风时不再一直等待本地语言包。浏览器完成转写后，使用当前模型润色听写片段并保留草稿供编辑
 - 对话输入框用 Shift+Enter 换行，并避免把输入法确认键当成发送。Mac 上的 ⌘+Shift+Enter 在任务运行时始终插话
 - 上传按钮直接交给浏览器的原生文件控件处理，支持一次选择多个附件
 
+- AI search cards in the page and sidebar always display source numbers that match inline citations
+- Selection quotes reach the Cebian draft in Split View and fall back to a chat tab if the native side panel cannot open
 - Dictation continues across pauses and ends automatically after about 20 seconds of silence
 - Dictation no longer gets stuck waiting for an on-device language pack. After transcription, the selected model polishes the dictated text in the editable draft
 - Shift+Enter inserts a line break in the chat composer, and confirming IME input no longer triggers send. On Mac, ⌘+Shift+Enter always steers a running task

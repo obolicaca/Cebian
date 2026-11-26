@@ -10,6 +10,8 @@
 //     的面板重新观测成「开着」而回填；关闭的最终纠正交给侧边栏关闭前上报的 sidepanel_gone）
 
 import { browser, type Browser } from 'wxt/browser';
+import { resolveSearchEnginesConfig, searchEnginesConfig } from '@/lib/persistence/storage';
+import { buildSearchUrl, enabledSearchEngines } from '@/lib/search/engines';
 import {
   isPageActionMessage,
   isPageActionRequest,
@@ -47,6 +49,45 @@ export interface PageActionHandlers {
 /** 当前侧边栏处于打开状态的窗口 id 集合（同步维护，供 toggle 即时决策）。 */
 const openPanelWindows = new Set<number>();
 const deliveredQuotes = new Set<string>();
+const pendingQuotes = new Map<string, Promise<boolean>>();
+
+async function quoteChatTab(windowId: number, sourceTabId?: number, splitViewId?: number): Promise<number | undefined> {
+  const chatUrl = browser.runtime.getURL('/sidepanel.html');
+  const tabs = await browser.tabs.query({ windowId });
+  const chats = tabs.filter((tab) => tab.id !== undefined &&
+    (tab.pendingUrl ?? tab.url)?.split(/[?#]/, 1)[0] === chatUrl &&
+    (splitViewId === undefined || tab.splitViewId === splitViewId));
+  return (chats.find((tab) => sourceTabId !== undefined && tab.openerTabId === sourceTabId) ?? chats[0])?.id;
+}
+
+async function resolveQuoteDestination(tab: Browser.tabs.Tab): Promise<string> {
+  const { windowId, splitViewId } = tab;
+  // Split View already has a chat tab next to the selected text.
+  if (typeof splitViewId === 'number' && splitViewId >= 0) {
+    const chatId = await quoteChatTab(windowId, tab.id, splitViewId);
+    if (chatId !== undefined) return 'tab.' + chatId;
+  }
+
+  try {
+    // In an ordinary tab this runs before the first await, preserving user activation.
+    await chrome.sidePanel.open({ windowId });
+    return String(windowId);
+  } catch {
+    const panels = await (chrome.runtime.getContexts?.({
+      contextTypes: ['SIDE_PANEL' as chrome.runtime.ContextType],
+    }).catch(() => []) ?? []);
+    if (panels.some((panel) => panel.windowId === windowId)) return String(windowId);
+  }
+
+  const chatId = await quoteChatTab(windowId, tab.id);
+  if (chatId !== undefined) {
+    await browser.tabs.update(chatId, { active: true });
+    return 'tab.' + chatId;
+  }
+  const chat = await browser.tabs.create({ windowId, url: browser.runtime.getURL('/sidepanel.html') });
+  if (chat.id === undefined) throw new Error('No chat tab available for the quotation');
+  return 'tab.' + chat.id;
+}
 
 /** 用 getContexts 重建开启态集合。best-effort：失败仅告警不抛。 */
 async function refreshOpenPanels(): Promise<void> {
@@ -152,20 +193,33 @@ export function setupPageActions(handlers: PageActionHandlers): void {
   browser.runtime.onMessage.addListener((msg, sender) => {
     if (!isPageActionMessage(msg)) return;
     switch (msg.type) {
+      case 'open_search_engine':
+        return searchEnginesConfig.getValue().then(async (config) => {
+          const [engine] = enabledSearchEngines(resolveSearchEnginesConfig(config));
+          if (!engine) return 'disabled';
+          const url = buildSearchUrl(engine.urlTemplate, msg.text.trim());
+          const windowId = sender.tab?.windowId;
+          await browser.tabs.create({ url, ...(typeof windowId === 'number' && windowId >= 0 ? { windowId } : {}) });
+          return 'opened';
+        }).catch(() => 'failed');
       case 'quote_selection': {
-        const windowId = sender.tab?.windowId;
-        if (windowId === undefined || windowId < 0 || !chrome.sidePanel?.open) return Promise.resolve(false);
-        const requestKey = windowId + '.' + msg.requestId;
+        if (!sender.tab || sender.tab.windowId < 0) return Promise.resolve(false);
+        const requestKey = sender.tab.windowId + '.' + msg.requestId;
         if (deliveredQuotes.has(requestKey)) return Promise.resolve(true);
-        // Open synchronously while the content-script click still has user activation.
-        return chrome.sidePanel.open({ windowId }).then(async () => {
-          if (deliveredQuotes.has(requestKey)) return true;
-          const key = PAGE_QUOTE_KEY_PREFIX + windowId + '.' + Date.now() + '.' + msg.requestId;
+        const pending = pendingQuotes.get(requestKey);
+        if (pending) return pending;
+        const delivery = resolveQuoteDestination(sender.tab).then(async (destination) => {
+          const key = PAGE_QUOTE_KEY_PREFIX + destination + '.' + Date.now() + '.' + msg.requestId;
           await chrome.storage.session.set({ [key]: msg.text });
           deliveredQuotes.add(requestKey);
           setTimeout(() => deliveredQuotes.delete(requestKey), 60_000);
           return true;
-        }).catch(() => false);
+        }).catch((err) => {
+          console.warn('[page-quotes] could not deliver selection:', err);
+          return false;
+        }).finally(() => pendingQuotes.delete(requestKey));
+        pendingQuotes.set(requestKey, delivery);
+        return delivery;
       }
       case 'toggle_sidepanel': {
         const windowId = sender.tab?.windowId;

@@ -291,10 +291,11 @@ async function searchWithEngine(
   query: string,
   maxResults: number,
   toolDeadline: number,
+  engineBudget: number,
   signal: AbortSignal | undefined,
 ): Promise<EngineOutcome> {
   const started = Date.now();
-  const engineDeadline = Math.min(started + ENGINE_BUDGET_MS, toolDeadline);
+  const engineDeadline = Math.min(started + engineBudget, toolDeadline);
   const attempt = (status: AttemptStatus, reason?: string): EngineAttempt => ({
     id: engine.id,
     name: engine.name,
@@ -454,7 +455,7 @@ function describeTool(engines: ResolvedSearchEngine[]): string {
  * session-manager 重建（与 MCP 工具同一条刷新路径）。零引擎时仍注册——系统提示词可以
  * 静态引用 `web_search`，调用时抛出可操作的错误。
  */
-function createWebSearchTool(engines: ResolvedSearchEngine[]): AgentTool<typeof WebSearchParameters, WebSearchDetails> {
+function createWebSearchTool(engines: ResolvedSearchEngine[], engineBudget = ENGINE_BUDGET_MS): AgentTool<typeof WebSearchParameters, WebSearchDetails> {
   return {
     name: TOOL_WEB_SEARCH,
     label: 'Web Search',
@@ -477,7 +478,7 @@ function createWebSearchTool(engines: ResolvedSearchEngine[]): AgentTool<typeof 
             attempts.push({ id: engine.id, name: engine.name, status: 'skipped', reason: 'search time budget exhausted before this engine could be tried', ms: 0 });
             continue;
           }
-          const outcome = await searchWithEngine(engine, engines, query, maxResults, toolDeadline, signal);
+          const outcome = await searchWithEngine(engine, engines, query, maxResults, toolDeadline, engineBudget, signal);
           attempts.push(outcome.attempt);
           if (outcome.result) {
             return {

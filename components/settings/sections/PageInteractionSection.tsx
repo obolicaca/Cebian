@@ -67,6 +67,7 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
   const [storedActions, setStoredActions] = useStorageItem(pageActionsConfig, undefined);
   const placementLabelId = useId();
   const placementHintId = useId();
+  const searchModeLabelId = useId();
 
   const settings = resolvePageInteractionSettings(stored);
   const patch = (next: Partial<PageInteractionSettings>) =>
@@ -169,6 +170,19 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
             }}
           />
         </div>
+      </div>
+
+      <div className="space-y-2">
+        <Label id={searchModeLabelId} className="text-sm">{t('pageActions.searchMode.label')}</Label>
+        <InlineRadioGroup
+          value={settings.searchMode}
+          options={[
+            { value: 'ai', getLabel: () => t('pageActions.searchMode.ai') },
+            { value: 'engine', getLabel: () => t('pageActions.searchMode.engine') },
+          ]}
+          onChange={(searchMode) => void patch({ searchMode }).catch(() => toast.error(t('errors.pageActionSaveFailed')))}
+          labelId={searchModeLabelId}
+        />
       </div>
 
       <div className="space-y-2">
