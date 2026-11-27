@@ -773,7 +773,7 @@ chat:
     voiceDenied: "Microphone access is blocked. Allow it for Cebian in Chrome settings, then try again."
     voiceLanguageUnavailable: "Speech recognition isn't available for the current language."
     voiceNoSpeech: "No speech detected. Try again."
-    voiceAudioCapture: "No microphone was found, or it couldn't be accessed."
+    voiceAudioCapture: "Microphone audio could not be captured. Check your system sound input and microphone permissions, then try again."
     voiceNetworkFailed: "The browser's speech service didn't respond. Check your connection and try again."
     voiceFailed: "Voice input failed. Please try again."
     voicePolished: "Dictation polished"

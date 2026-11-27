@@ -768,7 +768,7 @@ chat:
     voiceDenied: "麥克風權限被拒絕。請在 Chrome 設定裡允許 Cebian 使用麥克風，然後重試。"
     voiceLanguageUnavailable: "當前語言暫不支援語音辨識。"
     voiceNoSpeech: "沒有聽到語音，請重試。"
-    voiceAudioCapture: "找不到麥克風，或無法存取。"
+    voiceAudioCapture: "無法擷取麥克風聲音。請檢查系統聲音輸入和麥克風權限後再試一次。"
     voiceNetworkFailed: "瀏覽器的語音辨識服務沒有回應。請檢查網路後重試。"
     voiceFailed: "語音輸入失敗，請重試。"
     voicePolished: "已潤飾聽寫文字"
