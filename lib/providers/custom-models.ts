@@ -1,6 +1,7 @@
 import type { Api, Model } from '@earendil-works/pi-ai';
 import type { CustomProviderConfig, CustomModelDef } from '@/lib/persistence/storage';
 import { t } from '@/lib/i18n';
+import { dashScopeThinkingProfile, GLM_53_LEVELS } from './dashscope-models';
 
 /** Prefix used to distinguish custom providers from built-in ones */
 export const CUSTOM_PREFIX = 'custom:';
@@ -25,17 +26,18 @@ export const DEFAULT_MAX_TOKENS = 0;
 
 /** Convert a CustomProviderConfig + CustomModelDef into a pi-ai Model object */
 export function toModel(config: CustomProviderConfig, model: CustomModelDef): Model<Api> {
+  const thinking = dashScopeThinkingProfile(config.baseUrl, model.modelId);
   const base: Model<Api> = {
     id: model.modelId,
     name: model.name,
     api: 'openai-completions' as Api,
     provider: customProviderKey(config.id),
     baseUrl: config.baseUrl,
-    reasoning: model.reasoning,
+    reasoning: Boolean(thinking) || model.reasoning,
     input: (model.image ? ['text', 'image'] : ['text']) as ('text' | 'image')[],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: model.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-    maxTokens: model.maxTokens ?? DEFAULT_MAX_TOKENS,
+    maxTokens: (model.maxTokens || thinking?.defaultMaxTokens) ?? DEFAULT_MAX_TOKENS,
     // 自定义端点面向第三方 OpenAI 兼容 API，pi-ai 对未知 host 的默认值按 OpenAI 本家倾斜，
     // 这里逐项纠偏；getCompat 按字段覆盖，未列出的项不影响自动探测：
     // - supportsDeveloperRole: developer 角色只有 OpenAI 及其严格镜像认识（OpenAI 收到
@@ -46,18 +48,13 @@ export function toModel(config: CustomProviderConfig, model: CustomModelDef): Mo
     //   静默忽略，导致「最大输出」设置不生效、被服务端默认上限截断 (#54)
     compat: { supportsDeveloperRole: false, maxTokensField: 'max_tokens' },
   };
-  // GLM-5.3 Prime only accepts low, high and max on compatible endpoints.
-  // The same map drives the picker, clamping of saved levels and the wire value.
-  if (model.reasoning && /^(?:z-ai\/)?glm-5\.3-prime$/i.test(model.modelId)) {
-    base.thinkingLevelMap = {
-      off: null,
-      minimal: null,
-      low: 'low',
-      medium: null,
-      high: 'high',
-      xhigh: null,
-      max: 'max',
-    };
+  if (thinking) {
+    base.thinkingLevelMap = thinking.levels;
+    base.compat = { ...base.compat, ...thinking.compat };
+    if (thinking.samplingParams) base.samplingParams = thinking.samplingParams;
+    if (thinking.samplingParamsByThinkingLevel) base.samplingParamsByThinkingLevel = thinking.samplingParamsByThinkingLevel;
+  } else if (model.reasoning && /^(?:z-ai\/)?glm-5\.3-prime$/i.test(model.modelId)) {
+    base.thinkingLevelMap = GLM_53_LEVELS;
   }
   // 用户自定义请求头并进 model.headers（pi-ai 会合并进请求头）；仅非空时附加
   if (config.headers && Object.keys(config.headers).length > 0) {

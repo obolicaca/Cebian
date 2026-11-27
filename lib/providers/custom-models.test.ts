@@ -56,6 +56,16 @@ describe('toModel', () => {
   const cfg: CustomProviderConfig = { id: 'p', name: 'P', baseUrl: 'https://x/v1', models: [] };
   const m: CustomModelDef = { modelId: 'm', name: 'm', reasoning: false };
 
+  it.each([
+    'https://dashscope.aliyuncs.com/api/v1',
+    'https://dashscope.aliyuncs.com/apps/anthropic',
+    'https://dashscope.aliyuncs.com.example.net/compatible-mode/v1',
+  ])('does not manage GLM thinking for %s', (baseUrl) => {
+    const glm = toModel({ ...cfg, baseUrl }, { modelId: 'glm-5.3', name: 'GLM', reasoning: false });
+    expect(glm.reasoning).toBe(false);
+    expect(glm.thinkingLevelMap).toBeUndefined();
+  });
+
   it('默认禁用 developer 角色并用 max_tokens 字段，避免第三方端点不兼容 (#46 #57 #54)', () => {
     const expected = { supportsDeveloperRole: false, maxTokensField: 'max_tokens' };
     expect(toModel(cfg, m).compat).toEqual(expected);

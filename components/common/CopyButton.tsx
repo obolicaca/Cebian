@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Copy, Check } from 'lucide-react';
+import { Copy, Check, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { copyText, type CopiedChatReferences } from '@/lib/ui/clipboard';
@@ -10,7 +10,9 @@ import { t } from '@/lib/i18n';
  * Uses `copyText({ silent: true })` because the icon swap *is* the feedback —
  * a toast on top would be noisy for an inline action.
  */
-export function CopyButton({ text, references }: { text: string; references?: CopiedChatReferences }) {
+export function CopyButton({ text, references, label, icon: Icon = Copy }: {
+  text: string | (() => string); references?: CopiedChatReferences; label?: string; icon?: LucideIcon;
+}) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -20,7 +22,7 @@ export function CopyButton({ text, references }: { text: string; references?: Co
   }, []);
 
   async function onClick() {
-    const ok = await copyText(text, { silent: true, references });
+    const ok = await copyText(typeof text === 'function' ? text() : text, { silent: true, references });
     if (!ok) return;
     if (timerRef.current) clearTimeout(timerRef.current);
     setCopied(true);
@@ -30,7 +32,7 @@ export function CopyButton({ text, references }: { text: string; references?: Co
     }, 1500);
   }
 
-  const label = copied ? t('common.copied') : t('common.copy');
+  const displayLabel = copied ? t('common.copied') : label ?? t('common.copy');
 
   return (
     <Tooltip>
@@ -40,12 +42,12 @@ export function CopyButton({ text, references }: { text: string; references?: Co
           size="icon"
           className="size-7 text-muted-foreground hover:text-foreground"
           onClick={onClick}
-          aria-label={label}
+          aria-label={displayLabel}
         >
-          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+          {copied ? <Check className="size-3.5" /> : <Icon className="size-3.5" />}
         </Button>
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent>{displayLabel}</TooltipContent>
     </Tooltip>
   );
 }

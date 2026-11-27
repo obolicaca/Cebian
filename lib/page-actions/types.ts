@@ -105,7 +105,7 @@ export function isSuppressMessage(m: unknown): m is SuppressMessage {
  * 内置动作的缺省提示词定义在 i18n 文案里（见 lib/page-actions/actions.ts），用户可通过
  * overlay 覆盖；未覆盖时随界面语言使用本地化默认值。
  */
-export const BUILTIN_PAGE_ACTION_IDS = ['explain', 'translate', 'summarize', 'quote', 'search'] as const;
+export const BUILTIN_PAGE_ACTION_IDS = ['explain', 'translate', 'summarize', 'quote', 'search', 'chat'] as const;
 
 export type BuiltinPageActionId = (typeof BUILTIN_PAGE_ACTION_IDS)[number];
 

@@ -1,9 +1,12 @@
 import { attachmentToken, describeAttachmentTokens, findAttachmentTokens, type InlineAttachment } from '@/lib/agent/attachment-tokens';
+import { RECORDING_MIME, type Attachment } from '@/lib/agent/attachments';
+import { downloadFile } from '@/lib/utils';
+import { recordingMetaText, recordingTitle } from './recording-meta';
 import { ATTACHMENT_LABEL_CLASS, attachmentName, attachmentPillClass, attachAttachmentPreview, imageAttachmentSrc, previewImageAttachment } from './attachment-pill';
 import { compactTabText, describeTabReferences, findTabReferences, tabLink, tabReferenceToken, type TabReference } from '@/lib/agent/tab-references';
 import { displayQuotedText, findQuoteTokens } from '@/lib/agent/quote-tokens';
 import { readCopiedChatReferences } from '@/lib/ui/clipboard';
-import { attachPillPreview, attachTabPreview, handleTabLinkClick, QUOTE_PILL_STYLE, TAB_PILL_LAYOUT, TAB_TITLE_LINK_CLASS } from './tab-preview';
+import { attachHistoryPreview, attachPillPreview, attachTabPreview, handleTabLinkClick, QUOTE_PILL_STYLE, TAB_PILL_LAYOUT, TAB_TITLE_LINK_CLASS } from './tab-preview';
 
 /**
  * ComposerEditor — the chat composer's rich-text input (CodeMirror 6).
@@ -109,20 +112,22 @@ class PromptPillWidget extends WidgetType {
 
 class AttachmentPillWidget extends WidgetType {
   private detach?: () => void;
-  constructor(readonly id: string, readonly attachment?: InlineAttachment) { super(); }
+  constructor(readonly id: string, readonly attachment?: Attachment) { super(); }
   override eq(other: AttachmentPillWidget) { return other.id === this.id && other.attachment === this.attachment; }
   override toDOM(view: EditorView) {
     const pill = document.createElement('span');
     const att = this.attachment;
     if (!att) return pill;
     pill.dataset.attachmentPill = att.type;
-    const name = attachmentName(att);
-    pill.className = attachmentPillClass(att.type);
+    const name = att.type === 'element' ? att.selector : att.type === 'recording' ? att.name : attachmentName(att);
+    pill.className = att.type === 'element' ? 'chat-inline-pill bg-info/10 text-info'
+      : att.type === 'recording' ? 'chat-inline-pill bg-amber-500/10 text-amber-600 dark:text-amber-400'
+      : attachmentPillClass(att.type);
     const icon = document.createElement('span');
     icon.className = 'group relative size-3.5 shrink-0';
     const visual = document.createElement('span');
     visual.className = 'absolute inset-0 group-hover:invisible group-focus-within:invisible';
-    const label = document.createElement(att.type === 'image' ? 'button' : 'span');
+    const label = document.createElement(att.type === 'image' || att.type === 'recording' ? 'button' : 'span');
     label.className = ATTACHMENT_LABEL_CLASS;
     label.textContent = name;
     if (att.type === 'image') {
@@ -136,6 +141,11 @@ class AttachmentPillWidget extends WidgetType {
         if (!icon.contains(event.target as Node)) previewImageAttachment(att);
       });
       (label as HTMLButtonElement).type = 'button';
+    } else if (att.type === 'element' || att.type === 'recording') {
+      const shape = att.type === 'element'
+        ? '<circle cx="12" cy="12" r="8"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>'
+        : '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>';
+      visual.innerHTML = `<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${shape}</svg>`;
     } else {
       visual.innerHTML = PROMPT_PILL_ICON_SVG;
     }
@@ -145,7 +155,35 @@ class AttachmentPillWidget extends WidgetType {
       if (view.state.sliceDoc(from, from + token.length) === token) removePillRange(view, from, from + token.length);
     }));
     pill.append(icon, label);
-    this.detach = attachAttachmentPreview(pill, name, att.type === 'file' ? att.content : undefined);
+    if (att.type === 'element') {
+      this.detach = attachPillPreview(pill, [att.selector, att.textContent].filter(Boolean).join('\n'), att.tabUrl, undefined, 'full');
+    } else if (att.type === 'recording') {
+      const button = label as HTMLButtonElement;
+      button.type = 'button';
+      button.className = 'flex min-w-0 cursor-pointer items-center gap-1';
+      button.setAttribute('aria-label', t('chat.attachments.recordingDownload'));
+      button.addEventListener('click', () => downloadFile(name, att.json, RECORDING_MIME));
+      const filename = document.createElement('span');
+      filename.className = ATTACHMENT_LABEL_CLASS;
+      filename.textContent = name;
+      const meta = document.createElement('span');
+      meta.className = 'truncate';
+      meta.textContent = '· ' + recordingMetaText(att);
+      button.replaceChildren(filename, meta);
+      const har = att.har;
+      if (har) {
+        const download = document.createElement('button');
+        download.type = 'button';
+        download.className = 'shrink-0 cursor-pointer underline';
+        download.textContent = 'HAR';
+        download.setAttribute('aria-label', t('chat.attachments.recordingHarDownload'));
+        download.addEventListener('click', () => downloadFile(har.name, har.json, 'application/json'));
+        pill.append(download);
+      }
+      this.detach = attachPillPreview(pill, [name, recordingTitle(att)].join('\n'), undefined, undefined, 'full');
+    } else {
+      this.detach = attachAttachmentPreview(pill, name, att.type === 'file' ? att.content : undefined);
+    }
     return pill;
   }
   override destroy() { this.detach?.(); }
@@ -165,7 +203,8 @@ class QuotePillWidget extends WidgetType {
     icon.className = 'relative size-3.5 shrink-0';
     const glyph = document.createElement('span');
     glyph.className = 'absolute inset-0 grid place-items-center group-hover:invisible group-focus-within:invisible';
-    glyph.textContent = this.title === undefined ? '❝' : '◷';
+    if (this.title === undefined) glyph.textContent = '❝';
+    else glyph.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" class="block size-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>';
     icon.append(glyph, pillRemoveButton(t('chat.removeQuote'), () => {
       const from = view.posAtDOM(pill);
       const token = findQuoteTokens(view.state.doc.toString()).find((item) => item.from === from);
@@ -175,7 +214,9 @@ class QuotePillWidget extends WidgetType {
     label.className = 'min-w-0 truncate';
     label.textContent = compactTabText(this.title ?? this.quote, 28);
     pill.append(icon, label);
-    this.detach = attachPillPreview(pill, this.quote, undefined, undefined, 'full');
+    this.detach = this.title === undefined
+      ? attachPillPreview(pill, this.quote, undefined, undefined, 'full')
+      : attachHistoryPreview(pill, this.title, this.quote);
     return pill;
   }
   override destroy() { this.detach?.(); }
@@ -239,7 +280,7 @@ class TabPillWidget extends WidgetType {
 type ComposerSkill = SkillNameRef & { description?: string };
 
 interface PillConfig {
-  inlineAttachments: ReadonlyMap<string, InlineAttachment>;
+  inlineAttachments: ReadonlyMap<string, Attachment>;
   tabFailures?: Readonly<Record<string, string>>;
   skills: readonly ComposerSkill[];
   promptNames: readonly string[];
@@ -307,7 +348,7 @@ export interface ComposerEditorHandle {
 }
 
 interface ComposerEditorProps {
-  inlineAttachments: ReadonlyMap<string, InlineAttachment>;
+  inlineAttachments: ReadonlyMap<string, Attachment>;
   tabFailures?: Readonly<Record<string, string>>;
   value: string;
   /** doc / caret updates; `userTyped` false for programmatic whole-doc writes. */

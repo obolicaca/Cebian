@@ -8,7 +8,7 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { Copy, Check, Sparkles, Languages, ScrollText, Wand2, GripVertical, Quote, Search } from 'lucide-react';
+import { Copy, Check, Sparkles, Languages, ScrollText, Wand2, GripVertical, Quote, Search, MessageSquare } from 'lucide-react';
 import { openSearchEngine, quotePageSelection } from '@/lib/page-actions/channel';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import {
@@ -23,7 +23,7 @@ import { matchesPageScope } from '@/lib/page-actions/match';
 import { t } from '@/lib/i18n';
 import { copyText } from './clipboard';
 import { gatherPageVars } from './context';
-import { ResultCard, type SelectionLines } from '@/components/chat/SelectionActionCard';
+import { ResultCard, SelectionChatCard, type SelectionLines } from '@/components/chat/SelectionActionCard';
 import { useCurrentUrl } from './useCurrentUrl';
 
 /** 选区锚点：选中的文本 + 其首末行在视口中的矩形。 */
@@ -217,6 +217,8 @@ const barStyle: CSSProperties = {
   zIndex: 2147483647,
   pointerEvents: 'auto',
   display: 'flex',
+  flexWrap: 'wrap',
+  maxWidth: 'calc(100vw - 16px)',
   alignItems: 'stretch',
   gap: 2,
   padding: 3,
@@ -294,6 +296,7 @@ const BUILTIN_ICONS: Record<string, typeof Sparkles> = {
   summarize: ScrollText,
   quote: Quote,
   search: Search,
+  chat: MessageSquare,
 };
 
 function actionIcon(id: string, size: number) {
@@ -477,6 +480,8 @@ export function SelectionToolbar() {
 
   // 结果卡打开时只展示卡片（隐藏工具条）；关闭后若选区仍在则工具条重现。
   if (action) {
+    if (action.id === 'chat') return <SelectionChatCard text={action.text} lines={action.lines}
+      copyText={copyText} onClose={() => setAction(null)} />;
     return (
       <ResultCard
         copyText={copyText}

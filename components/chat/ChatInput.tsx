@@ -1,13 +1,11 @@
 import { ComposerUploadButton } from './ComposerUploadButton';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useImperativeHandle, forwardRef, type KeyboardEvent } from 'react';
-import { AtSign, Box, Check, Globe, History, Send, Square, MousePointer2, Camera, Paperclip, Smartphone, Crosshair, FileText, X, Film, Network, ListPlus, CornerDownRight } from 'lucide-react';
+import { AtSign, Box, Check, Globe, History, Send, Settings, Square, MousePointer2, Camera, Paperclip, Smartphone, FileText, ListPlus, CornerDownRight } from 'lucide-react';
 import { attachmentName } from './attachment-pill';
 import { attachmentToken, describeAttachmentTokens, findAttachmentTokens, stripAttachmentTokens, validateCopiedAttachment, type InlineAttachment } from '@/lib/agent/attachment-tokens';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
 import { ComposerToolTooltip } from './ComposerToolTooltip';
 import { ModelSelector } from '@/components/chat/ModelSelector';
 import { ThinkingLevelSelector } from '@/components/chat/ThinkingLevelSelector';
@@ -35,7 +33,7 @@ import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import { vfs } from '@/lib/persistence/vfs';
 import { parseFrontmatter } from '@/lib/content/frontmatter';
 import { CEBIAN_PROMPTS_DIR } from '@/lib/persistence/vfs-paths';
-import { MAX_ATTACHMENT_COUNT, RECORDING_MIME, type Attachment } from '@/lib/agent/attachments';
+import { MAX_ATTACHMENT_COUNT, type Attachment } from '@/lib/agent/attachments';
 import { useRecorder } from '@/hooks/useRecorder';
 import { useComposerAttachments } from '@/hooks/useComposerAttachments';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
@@ -43,8 +41,7 @@ import { appendTranscript, cleanTranscript } from '@/lib/speech/transcript';
 import { correctTranscript } from '@/lib/speech/correction-channel';
 import { openPermissionPage, openPermissionSettings, queryPermission } from '@/lib/ui/user-permission';
 import { useMobileEmulation } from '@/hooks/useMobileEmulation';
-import { downloadFile, formatCompactCount, isApplePlatform } from '@/lib/utils';
-import { recordingMetaText, recordingTitle } from '@/components/chat/recording-meta';
+import { formatCompactCount, isApplePlatform } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { findTabReferences, isReferenceableTab, splitTabReferenceContext, tabLink, tabReferenceToken } from '@/lib/agent/tab-references';
 import type { PromptDispatchResult, QueueTakeResult } from '@/hooks/useBackgroundAgent';
@@ -323,11 +320,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, waitForIntake,
   } = useComposerAttachments({ supportsImage, isLocked: isComposerLocked });
 
-  const attachmentIds = useRef(new WeakMap<InlineAttachment, string>());
+  const attachmentIds = useRef(new WeakMap<Attachment, string>());
   const inlineAttachments = useMemo(() => {
-    const inline = new Map<string, InlineAttachment>();
+    const inline = new Map<string, Attachment>();
     for (const att of attachments) {
-      if (att.type !== 'file' && att.type !== 'image') continue;
       const id = attachmentIds.current.get(att) ?? crypto.randomUUID();
       attachmentIds.current.set(att, id);
       inline.set(id, att);
@@ -604,7 +600,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       micRequestRef.current++;
       awaitingMicPermission.current?.();
     }
-    let outgoingText = valueRef.current;
+    const outgoingText = valueRef.current;
 
     // Snapshot the text before dispatch preparation can race with draft edits.
     // 内联 Skill pill 与手敲的完整命令走同一条结构化路径：pill 从正文剥掉，
@@ -661,11 +657,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       const outgoing = getAttachments();
       const positioned = new Set(findAttachmentTokens(outgoingText).map(({ id }) => id));
       const missingTokens: string[] = [];
-      const displayAttachments = outgoing.flatMap((att) => {
-        if (att.type !== 'file' && att.type !== 'image') return [];
+      const displayAttachments = outgoing.map((att) => {
         const id = attachmentIds.current.get(att) ?? crypto.randomUUID();
         if (!positioned.has(id)) missingTokens.push(attachmentToken(id));
-        return [{ id, name: attachmentName(att), type: att.type }];
+        return { id, name: att.type === 'element' ? att.selector : att.type === 'recording' ? att.name : attachmentName(att), type: att.type };
       });
       const displayText = [outgoingText, ...missingTokens].filter(Boolean).join(missingTokens.length ? ' ' : '');
       const composerDisplay = references.length || displayAttachments.length || findQuoteTokens(displayText).some(({ title }) => title !== undefined)
@@ -906,9 +901,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       ? taken.attachments
       : taken.attachments.filter((att) => att.type !== 'image');
     const remapped = new Map<string, string>();
-    const queuedInline = taken.attachments.filter((att) => att.type === 'file' || att.type === 'image');
-    taken.composerDisplay?.attachments?.forEach(({ id, type }, index) => {
-      const att = queuedInline[index];
+    const queuedByType = Map.groupBy(taken.attachments, ({ type }) => type);
+    taken.composerDisplay?.attachments?.forEach(({ id, type }) => {
+      const att = queuedByType.get(type)?.shift();
       if (att?.type !== type || !restored.includes(att)) return;
       const newId = crypto.randomUUID();
       attachmentIds.current.set(att, newId);
@@ -959,7 +954,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     previousAttachmentTokens.current = activeIds;
     if (removed.length) {
       const removedAttachments = new Set(removed.map((id) => inlineAttachments.get(id)));
-      updateAttachments((prev) => prev.filter((att) => att.type !== 'file' && att.type !== 'image' || !removedAttachments.has(att)));
+      updateAttachments((prev) => prev.filter((att) => !removedAttachments.has(att)));
     }
     if (userTyped) {
       const mention = /(?:^|[^a-zA-Z0-9_@])@([^@\s⟦⟧]*)$/u.exec(text.slice(0, caret));
@@ -1278,11 +1273,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     ingestFiles(imageFiles, 'paste', hasPlainText ? 'quiet' : 'notify');
   };
 
-  const removeAttachment = (index: number) => {
-    if (isDispatchingRef.current) return;
-    updateAttachments((prev) => prev.filter((_, i) => i !== index));
-  };
-
   const addDroppedFiles = (files: readonly File[], folders: readonly string[]) => {
     if (isDispatchingRef.current) return;
     for (const name of folders) toast.error(t('errors.folderUnsupported', [name]));
@@ -1383,7 +1373,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               </div>
             )}
           </div>
-          <div className="p-1.5">
+          <div className="flex items-center gap-1.5 p-1.5">
             <input
               ref={slashSearchRef}
               type="search"
@@ -1405,6 +1395,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 if (event.key === 'Escape') editorRef.current?.focus();
               }}
             />
+            {onOpenSettings && <ComposerToolTooltip label={t('chat.composer.goToSettings')}>
+              <Button type="button" variant="ghost" size="icon-xs" className="size-7 shrink-0"
+                aria-label={t('chat.composer.goToSettings')} onClick={() => onOpenSettings('skills')}>
+                <Settings className="size-3.5" />
+              </Button>
+            </ComposerToolTooltip>}
           </div>
         </div>
       )}
@@ -1562,71 +1558,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             </ComposerToolTooltip>
           )}
 
-          {attachments.some((att) => att.type === 'recording' || att.type === 'element') && (
-            <>
-              <Separator orientation="vertical" className="h-4! mx-1 bg-border" />
-
-              {/* Attachment chips */}
-              <div className="flex gap-1.5 flex-1 min-w-0 overflow-x-auto scrollbar-none items-center">
-                {attachments.map((att, i) => (
-                  att.type === 'file' || att.type === 'image' ? null : att.type === 'recording' ? (
-                    // Recording attachment: amber chip mirroring Message.tsx;
-                    // chip body downloads the JSON, X removes from the list.
-                    // 录了网络时多一个按钮下载 HAR（完整网络记录）。
-                    <Badge
-                      key={i}
-                      variant="outline"
-                      className="shrink-0 text-[0.65rem] font-mono gap-1 h-5 rounded pl-1 pr-0.5 text-amber-400 border-amber-400/20 bg-amber-400/5 hover:bg-amber-400/10"
-                      title={recordingTitle(att)}
-                    >
-                      <button
-                        className="flex items-center gap-1 cursor-pointer"
-                        onClick={() => downloadFile(att.name, att.json, RECORDING_MIME)}
-                      >
-                        <Film className="size-2.5 shrink-0" />
-                        <span className="truncate max-w-24">{att.name}</span>
-                        <span className="shrink-0">· {recordingMetaText(att)}</span>
-                      </button>
-                      {att.har && (
-                        <button
-                          className="opacity-60 hover:opacity-100 p-0.5 rounded-sm hover:bg-foreground/10 cursor-pointer"
-                          title={t('chat.attachments.recordingHarDownload')}
-                          aria-label={t('chat.attachments.recordingHarDownload')}
-                          onClick={() => downloadFile(att.har!.name, att.har!.json, 'application/json')}
-                        >
-                          <Network className="size-2.5" />
-                        </button>
-                      )}
-                      <button
-                        className="opacity-60 hover:opacity-100 p-0.5 rounded-sm hover:bg-foreground/10 cursor-pointer"
-                        disabled={isDispatching}
-                        onClick={() => removeAttachment(i)}
-                      >
-                        <X className="size-2.5" />
-                      </button>
-                    </Badge>
-                  ) : (
-                    <Badge
-                      key={i}
-                      variant="outline"
-                      className="shrink-0 text-[0.65rem] font-mono gap-1 h-5 rounded pl-1 pr-0.5 text-info border-info/20 bg-info/5"
-                    >
-                      <Crosshair className="size-2.5 shrink-0" />
-                      <span className="truncate max-w-24">{att.selector}</span>
-
-                      <button
-                        className="opacity-60 hover:opacity-100 p-0.5 rounded-sm hover:bg-foreground/10 cursor-pointer"
-                        disabled={isDispatching}
-                        onClick={() => removeAttachment(i)}
-                      >
-                        <X className="size-2.5" />
-                      </button>
-                    </Badge>
-                  )
-                ))}
-              </div>
-            </>
-          )}
         </div>
 
         {/* Rich-text composer: inline Skill pills + position-0 prompt mark, scrolling with content. */}

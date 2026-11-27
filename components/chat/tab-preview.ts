@@ -3,6 +3,10 @@ import { compactTabText, isReferenceableTab, tabLink, type TabReference } from '
 import { t } from '@/lib/i18n';
 import { copyText } from '@/lib/ui/clipboard';
 import { toast } from 'sonner';
+import { createElement } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
+import { HistoryReferencePreview } from './HistoryReferencePreview';
 
 export const QUOTE_PILL_STYLE = 'bg-info/10 text-info';
 
@@ -61,8 +65,12 @@ export function attachTabPreview(anchor: HTMLElement, reference: TabReference) {
     reference.summary ? undefined : () => readDescription(reference), 'compact', reference);
 }
 
+export function attachHistoryPreview(anchor: HTMLElement, title: string, transcript: string) {
+  return attachPillPreview(anchor, transcript, undefined, undefined, 'full', undefined, title);
+}
+
 export function attachPillPreview(anchor: HTMLElement, summary: string, detail?: string, loadDescription?: () => Promise<string>,
-  textMode: 'compact' | 'full' | 'copyable' = 'compact', reference?: TabReference) {
+  textMode: 'compact' | 'full' | 'copyable' = 'compact', reference?: TabReference, historyTitle?: string) {
   const fullText = textMode !== 'compact';
   const copyable = textMode === 'copyable';
   const href = reference && tabLink(reference.url);
@@ -70,10 +78,14 @@ export function attachPillPreview(anchor: HTMLElement, summary: string, detail?:
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   let preview: HTMLDivElement | undefined;
+  let historyRoot: Root | undefined;
 
   const hide = () => {
     clearTimeout(timer);
     clearTimeout(closeTimer);
+    const root = historyRoot;
+    historyRoot = undefined;
+    if (root) queueMicrotask(() => root.unmount());
     preview?.remove();
     preview = undefined;
   };
@@ -95,7 +107,7 @@ export function attachPillPreview(anchor: HTMLElement, summary: string, detail?:
       const panel = document.createElement('div');
       preview = panel;
       panel.role = interactive ? 'group' : 'tooltip';
-      const label = reference?.title || (copyable && anchor.getAttribute('aria-label'));
+      const label = historyTitle ?? (reference?.title || (copyable && anchor.getAttribute('aria-label')));
       if (label) panel.setAttribute('aria-label', label);
       panel.className = 'fixed z-50 w-60 max-w-[calc(100vw-16px)] rounded-md border bg-popover p-2 text-xs leading-snug text-popover-foreground shadow-md ' +
         (interactive ? 'flex flex-col overflow-hidden' : 'pointer-events-none overflow-hidden');
@@ -109,6 +121,18 @@ export function attachPillPreview(anchor: HTMLElement, summary: string, detail?:
       if (href) description.className = 'line-clamp-2 break-words px-1.5';
       description.textContent = fullText ? summary : compactTabText(summary, PREVIEW_DESCRIPTION_LIMIT);
       if (summary || loadDescription) panel.append(description);
+      if (historyTitle !== undefined) {
+        panel.className = 'fixed z-50 flex w-96 max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-xl border bg-popover text-xs text-popover-foreground shadow-lg';
+        const heading = document.createElement('div');
+        heading.className = 'shrink-0 truncate border-b px-3.5 py-2.5 text-sm font-semibold';
+        heading.textContent = historyTitle;
+        panel.prepend(heading);
+        description.className = 'min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin]';
+        description.replaceChildren();
+        const root = createRoot(description);
+        historyRoot = root;
+        flushSync(() => root.render(createElement(HistoryReferencePreview, { transcript: summary })));
+      }
       if (href || copyable) {
         const row = document.createElement('div');
         row.className = 'mt-1.5 flex shrink-0 items-center justify-end gap-1' + (href ? ' rounded-sm bg-muted pl-1.5' : '');

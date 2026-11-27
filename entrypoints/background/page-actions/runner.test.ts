@@ -5,10 +5,13 @@ import { materializeHandoff, runPageActionStream } from './runner';
 
 const mocks = vi.hoisted(() => ({
   stream: vi.fn(),
+  streamSimple: vi.fn(),
   complete: vi.fn(),
   resolveModel: vi.fn(),
   resolveProviderApiKey: vi.fn(),
   createWithMessages: vi.fn(),
+  loadSession: vi.fn(),
+  appendMessage: vi.fn(),
   setPendingHandoff: vi.fn(),
   getProviderCredentials: vi.fn(),
   getCustomProviders: vi.fn(),
@@ -18,7 +21,9 @@ const mocks = vi.hoisted(() => ({
   search: vi.fn(),
 }));
 
-vi.mock('@earendil-works/pi-ai/compat', () => ({ stream: mocks.stream, complete: mocks.complete }));
+vi.mock('@earendil-works/pi-ai/compat', () => ({
+  stream: mocks.stream, streamSimple: mocks.streamSimple, complete: mocks.complete,
+}));
 
 vi.mock('@/lib/i18n', () => ({
   t: (key: string, substitutions?: string[]) =>
@@ -36,7 +41,9 @@ vi.mock('../providers/credentials', () => ({
 }));
 
 vi.mock('../chat/session-store', () => ({
-  sessionStore: { createWithMessages: mocks.createWithMessages },
+  sessionStore: {
+    createWithMessages: mocks.createWithMessages, load: mocks.loadSession, appendMessage: mocks.appendMessage,
+  },
 }));
 
 vi.mock('./transform', () => ({ runTransform: vi.fn() }));
@@ -115,6 +122,36 @@ describe('page-action runner prompt contract', () => {
       expect.objectContaining({ apiKey: 'api-key' }),
     );
     expect(onDelta).toHaveBeenCalledWith('answer');
+  });
+
+  it('persists selection chat turns in one history and sends that history with follow-ups', async () => {
+    const answer = { role: 'assistant', content: [{ type: 'text', text: 'First answer' }], stopReason: 'stop' };
+    mocks.streamSimple.mockImplementation(() => ({
+      async *[Symbol.asyncIterator]() { yield { type: 'text_delta', delta: 'First answer' }; },
+      result: async () => answer,
+    }));
+    const sessionId = '12345678-1234-1234-1234-123456789012';
+    const onDelta = vi.fn();
+    const handlers = { signal: new AbortController().signal, onDelta };
+    mocks.loadSession.mockResolvedValueOnce(undefined);
+    await runPageActionStream({ actionId: 'chat', text: 'Source passage',
+      params: { sessionId, instruction: 'Summarize it' } }, handlers);
+    const [first] = mocks.createWithMessages.mock.calls[0][1];
+    expect(first.content).toContain('Source passage');
+    expect(mocks.createWithMessages).toHaveBeenCalledWith(
+      expect.objectContaining({ id: sessionId, title: 'Summarize it' }), [first]);
+    expect(mocks.appendMessage).toHaveBeenCalledWith(sessionId, answer);
+    expect(onDelta).toHaveBeenCalledWith('First answer');
+
+    mocks.loadSession.mockResolvedValueOnce({ messages: [first, answer] });
+    await runPageActionStream({ actionId: 'chat', text: 'Source passage',
+      params: { sessionId, instruction: 'Why?' } }, handlers);
+    const followUp = expect.objectContaining({ role: 'user', content: 'Why?' });
+    expect(mocks.streamSimple).toHaveBeenLastCalledWith(MODEL,
+      expect.objectContaining({ messages: [first, answer, followUp] }), expect.any(Object));
+    expect(mocks.createWithMessages).toHaveBeenCalledTimes(1);
+    expect(mocks.appendMessage).toHaveBeenNthCalledWith(2, sessionId, followUp);
+    expect(mocks.appendMessage).toHaveBeenNthCalledWith(3, sessionId, answer);
   });
 
   it('search uses the selected text and supplies the model with numbered evidence', async () => {

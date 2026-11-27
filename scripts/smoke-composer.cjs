@@ -60,8 +60,11 @@ function serveFixture(request, response) {
     const imageCount = Array.isArray(userContent) ? userContent.filter((part) => part.type === 'image_url').length : 0;
     const isToolbarSearch = request.messages.some((message) =>
       message.role === 'system' && JSON.stringify(message.content).includes('following search results as evidence'));
+    const isSelectionChat = request.messages.some((message) =>
+      message.role === 'system' && JSON.stringify(message.content).includes('Answer the user\'s instructions about the selected passage'));
     const answer = isToolbarSearch ? searchReply
-      : isDictation && userText === rawDictation ? polishedDictation : imageCount === 3 ? imageReply : reply;
+      : isDictation && userText === rawDictation ? polishedDictation : imageCount === 3 ? imageReply
+        : isSelectionChat ? `## ${reply}\n\n- **Formatted item**` : reply;
     for (const [delta, finish_reason] of [[{ role: 'assistant', content: answer }, null], [{}, 'stop']]) {
       response.write(`data: ${JSON.stringify({
         id: 'smoke', object: 'chat.completion.chunk', created: 1, model: 'smoke-model',
@@ -309,6 +312,64 @@ async function verifyComposer(context, origin, hasExistingTurn, theme) {
   }
 }
 
+async function verifyDashScopeThinkingPicker(context) {
+  const existing = context.pages().find(page => page.url().endsWith('/sidepanel.html'));
+  const page = await context.newPage();
+  const standard = ['Off', 'Minimal', 'Low', 'Medium', 'High', 'Extra High'];
+  const variants = [
+    ['glm-5.3', ['Low', 'High', 'Max']],
+    ['glm-5.3-prime', ['Low', 'High', 'Max']],
+    ['glm-5.2', [...standard, 'Max']],
+    ['glm-5.2-fast-preview', [...standard, 'Max']],
+    ['glm-5.1', standard],
+    ['glm-5', standard],
+  ];
+  await page.goto(existing.url());
+  await page.evaluate(async (ids) => {
+    await chrome.storage.local.set({
+      customProviders: [{
+        id: 'dashscope-ui', name: 'DashScope UI fixture', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        models: ids.map(modelId => ({ modelId, name: modelId, reasoning: false })),
+      }],
+      providerCredentials: { 'custom:dashscope-ui': { authType: 'apiKey', apiKey: 'test-only-placeholder' } },
+    });
+  }, variants.map(([id]) => id));
+  for (const [modelId, expected] of variants) {
+    await page.evaluate(async (modelId) => {
+      await chrome.storage.local.set({ activeModel: { provider: 'custom:dashscope-ui', modelId } });
+    }, modelId);
+    await page.reload();
+    await page.getByText(modelId, { exact: true }).first().waitFor({ timeout: 8000 });
+    const picker = page.getByRole('button', { name: /^Thinking:/ });
+    await picker.click();
+    const options = page.getByRole('dialog').getByRole('button');
+    assert.deepEqual(await options.allTextContents(), expected);
+    await options.last().click();
+    assert.equal(await picker.innerText(), 'Thinking: ' + expected.at(-1));
+  }
+  console.log('PASS: Chrome shows and selects the measured DashScope GLM thinking levels for all six models');
+  await page.close();
+}
+
+function mockSelectionSpeech(raw) {
+  const query = navigator.permissions.query.bind(navigator.permissions);
+  navigator.permissions.query = (descriptor) => descriptor.name === 'microphone'
+    ? Promise.resolve({ state: 'granted' }) : query(descriptor);
+  window.SpeechRecognition = class extends EventTarget {
+    start() { queueMicrotask(() => this.onstart?.()); }
+    stop() {
+      const result = Object.assign([{ transcript: raw }], { isFinal: true });
+      this.onresult?.({ resultIndex: 0, results: [result] });
+      this.onend?.();
+    }
+    abort() {}
+  };
+}
+
+function captureClipboard() {
+  navigator.clipboard.writeText = async (text) => { globalThis.selectionClipboard = text; };
+}
+
 async function verifyPageToolbar(context, origin) {
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
   const extensionPage = context.pages().find((candidate) => candidate.url().endsWith('/sidepanel.html'));
@@ -335,6 +396,28 @@ async function verifyPageToolbar(context, origin) {
   const source = await context.newPage();
   await source.goto(origin + '/fixture');
   await source.locator('cebian-page-actions').waitFor({ state: 'attached' });
+  const devtools = await context.newCDPSession(source);
+  const isolatedWorlds = [];
+  devtools.on('Runtime.executionContextCreated', ({ context: execution }) => {
+    if (execution.auxData?.type === 'isolated') isolatedWorlds.push(execution.id);
+  });
+  await devtools.send('Runtime.enable');
+  let extensionWorld;
+  for (const contextId of isolatedWorlds) {
+    const { result } = await devtools.send('Runtime.evaluate', {
+      contextId, expression: 'globalThis.chrome?.runtime?.id',
+    });
+    if (result.value !== new URL(worker.url()).hostname) continue;
+    await devtools.send('Runtime.evaluate', {
+      contextId, expression: `(${mockSelectionSpeech})(${JSON.stringify(rawDictation)}); (${captureClipboard})()`,
+    });
+    extensionWorld = contextId;
+    break;
+  }
+  assert.ok(extensionWorld, 'Speech and clipboard fixtures installed in the extension content-script world');
+  const readWebClipboard = async () => (await devtools.send('Runtime.evaluate', {
+    contextId: extensionWorld, expression: 'globalThis.selectionClipboard',
+  })).result.value;
   const select = () => source.locator('main p').evaluate((element) => {
     const selection = document.getSelection();
     selection.removeAllRanges();
@@ -358,6 +441,10 @@ async function verifyPageToolbar(context, origin) {
   await sourceTab.waitForURL(origin + '/fixture');
   assert.ok(await source.getByText(searchReply, { exact: true }).isVisible());
   await sourceTab.close();
+  await source.bringToFront();
+  await source.getByRole('button', { name: 'Copy', exact: true }).click();
+  await source.getByRole('button', { name: 'Copied', exact: true }).waitFor();
+  assert.match(await readWebClipboard(), /Sources\s+\[1\] Toolbar source\s+http:\/\/[^\s]+\/fixture/);
   await source.getByRole('button', { name: 'Close', exact: true }).click();
   await select();
   await source.getByRole('button', { name: 'Quote', exact: true }).click();
@@ -386,6 +473,8 @@ async function verifyPageToolbar(context, origin) {
   // Exercise the panel's attachment consumer in an instrumentable extension view.
   const panel = await context.newPage();
   await panel.addInitScript(() => { chrome.tabs.getCurrent = async () => undefined; });
+  await panel.addInitScript(mockSelectionSpeech, rawDictation);
+  await panel.addInitScript(captureClipboard);
   await panel.goto(extensionPage.url());
   const composer = panel.locator('footer .cm-content');
   await composer.click();
@@ -422,6 +511,68 @@ async function verifyPageToolbar(context, origin) {
   assert.equal(await panel.getByRole('link', { name: '[1] Toolbar source', exact: true }).getAttribute('href', { timeout: 5000 }), origin + '/fixture');
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
 
+  const sendSelectionChat = async (view, instruction) => {
+    const dialog = view.getByRole('dialog', { name: 'Chat', exact: true });
+    const grip = dialog.locator('header');
+    const initial = await dialog.boundingBox();
+    const handle = await grip.boundingBox();
+    assert.equal(await grip.evaluate((element) => getComputedStyle(element).cursor), 'move');
+    await view.mouse.move(handle.x + 70, handle.y + 12);
+    await view.mouse.down();
+    await view.mouse.move(handle.x + 70, handle.y - 36, { steps: 4 });
+    await view.mouse.up();
+    assert.ok((await dialog.boundingBox()).y < initial.y, 'The selection dialog follows the drag');
+    await dialog.getByRole('button', { name: 'Voice input', exact: true }).click();
+    await dialog.locator('button[aria-pressed="true"]:has(svg.lucide-mic)').click();
+    const editor = dialog.getByRole('textbox');
+    await editor.evaluate((field, expected) => new Promise((resolve, reject) => {
+      const started = Date.now();
+      const timer = setInterval(() => {
+        if (field.value === expected) { clearInterval(timer); resolve(); }
+        else if (Date.now() - started > 8000) { clearInterval(timer); reject(new Error('Dictation was not polished')); }
+      }, 30);
+    }), polishedDictation);
+    await dialog.getByRole('textbox').fill(instruction);
+    await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+    await dialog.getByRole('heading', { name: reply }).waitFor();
+    await dialog.locator('li strong').getByText('Formatted item').waitFor();
+    await dialog.getByRole('button', { name: 'Voice input', exact: true }).waitFor();
+    for (const name of ['Copy plain text', 'Copy Markdown']) {
+      const button = dialog.getByRole('button', { name, exact: true });
+      await button.hover();
+      assert.equal(await button.evaluate((element) => getComputedStyle(element, '::before').content), JSON.stringify(name));
+      await button.click();
+      await button.locator('svg.lucide-check').waitFor();
+      const copied = view === source ? await readWebClipboard() : await view.evaluate(() => globalThis.selectionClipboard);
+      if (name === 'Copy Markdown') assert.equal(copied, `## ${reply}\n\n- **Formatted item**`);
+      else {
+        assert.match(copied, /Formatted item/);
+        assert.doesNotMatch(copied, /##|\*\*/);
+      }
+    }
+    await dialog.getByRole('textbox').fill('Follow up on that answer');
+    await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Copy Markdown', exact: true }).nth(1).waitFor();
+    await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Copy Markdown', exact: true }).nth(1).waitFor();
+    assert.equal(await dialog.getByText('Follow up on that answer', { exact: true }).count(), 1);
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  };
+  await source.bringToFront();
+  await select();
+  await source.getByRole('button', { name: 'Chat', exact: true }).click();
+  await sendSelectionChat(source, 'Discuss the webpage passage');
+  await panel.bringToFront();
+  await panel.emulateMedia({ colorScheme: 'dark' });
+  await panel.locator('html[data-theme="dark"]').waitFor({ state: 'attached' });
+  await selectReply();
+  await panel.getByRole('button', { name: 'Chat', exact: true }).click();
+  const quote = panel.getByRole('dialog', { name: 'Chat', exact: true }).locator('blockquote');
+  assert.equal(await quote.innerText(), reply);
+  assert.equal(await quote.evaluate((element) => getComputedStyle(element).backgroundColor), 'rgb(16, 18, 24)');
+  await sendSelectionChat(panel, 'Discuss the assistant reply');
+  console.log('PASS: web and sidebar selection chat render Markdown, copy answers, and polish dictation drafts');
+
   await worker.evaluate(() => chrome.storage.local.set({ pageInteractionSettings: { searchMode: 'engine' } }));
   await selectReply();
   const [engineTab] = await Promise.all([context.waitForEvent('page'), sidebarSearch.click()]);
@@ -432,6 +583,102 @@ async function verifyPageToolbar(context, origin) {
   await webEngineTab.waitForURL(url => url.pathname === '/toolbar-search' && url.searchParams.get('q') === 'Local browser test content.');
   await webEngineTab.close();
   console.log('PASS: web and sidebar support both selection search modes, with inline citations and draft-preserving quotes');
+  await worker.evaluate(() => chrome.storage.local.set({
+    pageActionsConfig: { builtin: { chat: { enabled: false } }, custom: [] },
+  }));
+  await select();
+  await searchButton.waitFor();
+  await source.getByRole('button', { name: 'Chat', exact: true }).waitFor({ state: 'hidden' });
+  await selectReply();
+  await sidebarSearch.waitFor();
+  await panel.getByRole('button', { name: 'Chat', exact: true }).waitFor({ state: 'hidden' });
+  const history = panel.locator('header button').filter({ has: panel.locator('svg.lucide-history') });
+  await history.click();
+  await panel.getByText('Discuss the assistant reply', { exact: true }).waitFor();
+  await panel.getByText('Discuss the webpage passage', { exact: true }).click();
+  await panel.getByText('Follow up on that answer', { exact: true }).waitFor();
+  assert.equal(await panel.getByText('Follow up on that answer', { exact: true }).count(), 1);
+  for (const [name, pattern] of [['Copy plain text', /^Composer smoke test reply\s+Formatted item$/],
+    ['Copy Markdown', /^## Composer smoke test reply\n\n- \*\*Formatted item\*\*$/]]) {
+    const copy = panel.getByRole('button', { name, exact: true }).first();
+    await copy.click();
+    await panel.getByRole('button', { name: 'Copied', exact: true }).waitFor();
+    assert.match(await panel.evaluate(() => globalThis.selectionClipboard), pattern);
+    await panel.getByRole('button', { name: 'Copied', exact: true }).waitFor({ state: 'hidden' });
+  }
+  await panel.locator('[data-quote-source] strong').getByText('Formatted item', { exact: true }).first().evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const selection = document.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    element.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+  });
+  await panel.getByRole('button', { name: 'Quote', exact: true }).click();
+  await composer.locator('[data-quote-pill]').hover();
+  await panel.getByRole('group').getByText(/\*\*Formatted item\*\*/).waitFor();
+  await composer.click();
+  await panel.keyboard.insertText('Continue from saved history');
+  await panel.keyboard.press('Enter');
+  await panel.locator('[data-quote-source]').getByText(reply, { exact: true }).nth(2).waitFor();
+  console.log('PASS: one switch controls both toolbars and selection chat can continue from history');
+  await worker.evaluate(() => chrome.storage.local.set({ pageInteractionSettings: { searchMode: 'ai' } }));
+  await source.bringToFront();
+  await select();
+  await searchButton.click();
+  await source.getByRole('button', { name: 'Continue in sidebar', exact: true }).click();
+  await panel.bringToFront();
+  const savedSearch = panel.locator('[data-quote-source]').filter({ hasText: 'Grounded search response' });
+  assert.equal(await savedSearch.getByRole('link', { name: '[1]', exact: true }).getAttribute('href'), origin + '/fixture');
+  assert.equal(await savedSearch.getByRole('link', { name: 'Toolbar source', exact: true }).getAttribute('href'), origin + '/fixture');
+  console.log('PASS: search clipboard and sidebar handoff both preserve source URLs');
+  await source.bringToFront();
+  const sourceTabInfo = await worker.evaluate(async () =>
+    (await chrome.tabs.query({ active: true, currentWindow: true }))[0]);
+  await panel.evaluate((sourceTab) => {
+    const query = chrome.tabs.query.bind(chrome.tabs);
+    chrome.tabs.query = (info) => info.active && info.currentWindow ? Promise.resolve([sourceTab]) : query(info);
+  }, sourceTabInfo);
+  await panel.getByRole('button', { name: 'Pick element', exact: true }).click();
+  await source.locator('#cebian-picker-host').waitFor({ state: 'attached' });
+  await source.bringToFront();
+  const target = await source.locator('main p').boundingBox();
+  await source.mouse.move(target.x + 45, target.y + target.height / 2);
+  await source.mouse.click(target.x + 45, target.y + target.height / 2);
+  const elementPill = composer.locator('[data-attachment-pill="element"]');
+  await elementPill.hover();
+  await panel.getByRole('group').getByText('Local browser test content.', { exact: false }).waitFor();
+  await source.bringToFront();
+  await panel.getByRole('button', { name: 'Start recording', exact: true }).evaluate((button) => button.click());
+  const stopRecording = panel.getByRole('button', { name: /^Stop recording/ });
+  await stopRecording.waitFor();
+  await source.locator('main p').click();
+  await stopRecording.evaluate((button) => button.click());
+  const recordingPill = composer.locator('[data-attachment-pill="recording"]');
+  await recordingPill.hover();
+  await panel.getByRole('group').getByText(/Download recording JSON/).waitFor();
+  const [download] = await Promise.all([
+    panel.waitForEvent('download'),
+    recordingPill.getByRole('button', { name: 'Download recording JSON' }).click(),
+  ]);
+  assert.match(download.suggestedFilename(), /^recording-.*\.json$/);
+  await composer.click();
+  await panel.keyboard.press('End');
+  await panel.keyboard.insertText('Review the attached element and recording');
+  await panel.keyboard.press('Enter');
+  const sent = panel.getByText('Review the attached element and recording', { exact: false })
+    .filter({ has: panel.locator('[data-attachment-pill="recording"]') }).first();
+  await sent.locator('[data-attachment-pill="element"]').waitFor();
+  await sent.locator('[data-attachment-pill="recording"]').waitFor();
+  assert.deepEqual(await sent.locator('[data-attachment-pill]').evaluateAll((pills) => pills.map((pill) => pill.dataset.attachmentPill)),
+    ['element', 'recording']);
+  console.log('PASS: element and recording pills remain inline after sending');
+  await composer.click();
+  await panel.keyboard.insertText('/');
+  await panel.getByRole('searchbox', { name: 'Search Prompts and Skills' }).waitFor();
+  await panel.getByRole('button', { name: 'Go to settings', exact: true }).click();
+  await panel.getByRole('heading', { name: 'Skills', exact: true }).waitFor();
+  await devtools.detach();
   await panel.close();
   await source.close();
 }
@@ -597,6 +844,7 @@ async function main() {
           await verifyWebImageDrop(context, origin);
           await verifyDictation(context);
           await verifyPageToolbar(context, origin);
+          await verifyDashScopeThinkingPicker(context);
         }
       } finally {
         await context.close();
