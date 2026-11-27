@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { mobileEmulatedTabs } from '@/lib/persistence/storage';
+import { mobileEmulatedTabs } from '@/lib/persistence/session-storage';
 
 type DetachListener = (source: { tabId?: number }, reason: string) => void;
 

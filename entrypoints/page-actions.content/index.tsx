@@ -12,6 +12,7 @@ export default defineContentScript({
     // 先装好界面语言字典再挂载（永不 reject，失败时按浏览器语言照常挂载）。语言在加载时固定，
     // 别处切换后本页刷新才生效——不在宿主页里 remount 悬浮球 / 结果卡。
     await initI18n();
+    if (ctx.isInvalid) return;
     const ui = await createShadowRootUi(ctx, {
       name: 'cebian-page-actions',
       position: 'inline',
@@ -29,6 +30,19 @@ export default defineContentScript({
         root?.unmount();
       },
     });
+    if (ctx.isInvalid) return;
+    // WXT 在读取 isInvalid 时检测重载，并触发 Shadow DOM 和 React 的清理。
+    // 定时检查让旧控件自行消失，事件捕获覆盖两次检查之间的点击。
+    const checkContext = () => ctx.isInvalid;
+    const timer = window.setInterval(checkContext, 1000);
+    ctx.onInvalidated(() => window.clearInterval(timer));
+    for (const event of ['pointerdown', 'click', 'keydown'] as const) {
+      ctx.addEventListener(ui.shadowHost, event, (event) => {
+        if (!checkContext()) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, { capture: true });
+    }
     ui.mount();
   },
 });

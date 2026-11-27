@@ -11,7 +11,7 @@ import {
   type MobileEmulationToggleResponse,
 } from '@/lib/browser/mobile-emulation';
 import { isExtensionPageSender } from '@/lib/ipc/sender';
-import { mobileEmulatedTabs } from '@/lib/persistence/storage';
+import { mobileEmulatedTabs } from '@/lib/persistence/session-storage';
 
 // iPhone 14 Pro
 const DEVICE = {

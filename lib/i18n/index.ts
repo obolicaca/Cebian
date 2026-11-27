@@ -203,7 +203,13 @@ const t = ((key: string, ...args: TranslateArg[]): string => {
     const message = formatMessage(overrideMessages, key, args);
     if (message !== null) return message;
   }
-  return (i18n.t as (key: string, ...args: TranslateArg[]) => string)(key, ...args);
+  try {
+    return (i18n.t as (key: string, ...args: TranslateArg[]) => string)(key, ...args);
+  } catch (error) {
+    // 旧内容脚本可能在清理前还有一次 React 渲染，此时原生 i18n 已不可用。
+    if (!browser.runtime?.id) return '';
+    throw error;
+  }
 }) as typeof i18n.t;
 
 export {

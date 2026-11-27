@@ -15,14 +15,16 @@ import {
   type PageSearchSource,
 } from './types';
 
-function post(msg: PageActionMessage): void {
-  // 一次性 fire-and-forget；background 可能未就绪 / 无接收者时静默忽略。
-  void browser.runtime.sendMessage(msg).catch(() => {});
+async function post(msg: PageActionMessage): Promise<void> {
+  // 重载时 sendMessage 可能同步抛错，也可能在后台没有接收者时拒绝。
+  try {
+    await browser.runtime.sendMessage(msg);
+  } catch {}
 }
 
 /** 内容脚本：点击悬浮球，请求 toggle 当前窗口的侧边栏。 */
 export function toggleSidePanel(): void {
-  post({ kind: PAGE_ACTION_KIND, type: 'toggle_sidepanel' });
+  void post({ kind: PAGE_ACTION_KIND, type: 'toggle_sidepanel' });
 }
 
 export async function openSearchEngine(text: string): Promise<'opened' | 'disabled' | 'failed'> {
@@ -37,18 +39,23 @@ export async function openSearchEngine(text: string): Promise<'opened' | 'disabl
 }
 
 export async function quotePageSelection(text: string, requestId: string): Promise<boolean> {
-  return browser.runtime.sendMessage({ kind: PAGE_ACTION_KIND, type: 'quote_selection', text: text.slice(0, 20_000), requestId })
-    .then((result) => result === true, () => false);
+  try {
+    return (await browser.runtime.sendMessage({
+      kind: PAGE_ACTION_KIND, type: 'quote_selection', text: text.slice(0, 20_000), requestId,
+    })) === true;
+  } catch {
+    return false;
+  }
 }
 
 /** 侧边栏：上报「本窗口侧边栏已打开」。 */
 export function reportSidePanelPresent(windowId: number): void {
-  post({ kind: PAGE_ACTION_KIND, type: 'sidepanel_present', windowId });
+  void post({ kind: PAGE_ACTION_KIND, type: 'sidepanel_present', windowId });
 }
 
 /** 侧边栏：上报「本窗口侧边栏即将关闭」。 */
 export function reportSidePanelGone(windowId: number): void {
-  post({ kind: PAGE_ACTION_KIND, type: 'sidepanel_gone', windowId });
+  void post({ kind: PAGE_ACTION_KIND, type: 'sidepanel_gone', windowId });
 }
 
 /** 侧边栏：订阅 background 的「自关」指令（仅命中自身 windowId 时回调）。返回退订函数。 */
@@ -67,7 +74,7 @@ export function continueInSidePanel(
   text: string,
   result: string,
 ): void {
-  post({ kind: PAGE_ACTION_KIND, type: 'continue_in_sidepanel', actionId, text, result });
+  void post({ kind: PAGE_ACTION_KIND, type: 'continue_in_sidepanel', actionId, text, result });
 }
 
 /** 内容脚本：订阅 background 的「抑制 UI」开关（录制进行中）。返回退订函数。 */
@@ -75,14 +82,16 @@ export function subscribeSuppress(cb: (on: boolean) => void): () => void {
   const listener = (m: unknown): void => {
     if (isSuppressMessage(m)) cb(m.on);
   };
-  browser.runtime.onMessage.addListener(listener);
-  return () => browser.runtime.onMessage.removeListener(listener);
+  if (browser.runtime?.id) browser.runtime.onMessage.addListener(listener);
+  return () => {
+    if (browser.runtime?.id) browser.runtime.onMessage.removeListener(listener);
+  };
 }
 
 /** 内容脚本：挂载时回报存在，让 background 把当前抑制态推回（应对录制中途导航 /
  *  晚挂载错过 on 广播）。 */
 export function announcePresent(): void {
-  post({ kind: PAGE_ACTION_KIND, type: 'present' });
+  void post({ kind: PAGE_ACTION_KIND, type: 'present' });
 }
 
 /** {@link runPageAction} 的流式回调。 */
