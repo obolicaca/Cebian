@@ -702,8 +702,22 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
 
   const cancel = useCallback(() => {
     const sessionId = sessionIdRef.current;
-    if (sessionId) postMessage({ type: 'cancel', sessionId });
-  }, [postMessage]);
+    if (!sessionId) return;
+    void (async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (!await waitForConnected(3000)) break;
+        try {
+          const port = portRef.current;
+          if (!port) continue;
+          port.postMessage({ type: 'cancel', sessionId });
+          return;
+        } catch {
+          // The port can disconnect between connection and post.
+        }
+      }
+      if (sessionId === sessionIdRef.current) setState((prev) => ({ ...prev, lastError: t('chat.session.notConnected') }));
+    })();
+  }, [waitForConnected]);
 
   // ─── 排队消息（issue #96）：都以后台广播的 queue_updated 收敛，不做乐观更新 ───
 

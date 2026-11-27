@@ -160,6 +160,7 @@ pageActions:
     searchNotConfigured: "Enable a search engine in Settings → Chat → Web search."
     searchBlocked: "A search engine blocked the request. Check the search tab for a verification prompt, then retry."
     searchFailed: "The search engines did not respond successfully. Try again."
+    openSearchEngine: "Open search results in a tab"
 
 # ─── Settings hub ───
 settings:
@@ -394,6 +395,7 @@ settings:
           when: "Chinese queries"
   prompts:
     import: "Import…"
+    importFolder: "Import folder…"
     export: "Export"
     exportAll: "Export all"
     deleteAll: "Delete all"
@@ -749,6 +751,7 @@ chat:
       # Shortcut hint, keyed by which action Enter does (the setting).
       # $1 = shortcut for that action ("Enter"), $2 = shortcut for the other one (e.g. "Shift+Ctrl+Enter")
       shortcutHint:
+        browserPanel: "Enter inserts a new line · Use the send button · Esc stops"
         queue: "$1 to queue · $2 to steer · Esc to stop"
         steer: "$1 to steer · $2 to queue · Esc to stop"
         steerMac: "$1 or $2 to steer · Esc to stop"

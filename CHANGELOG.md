@@ -53,6 +53,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 对话的网页引用胶囊支持点击标题或预览网址打开网页，也可以在预览中复制完整链接
 - 引用和历史对话的长文本可在预览中滚动。三种引用浮层统一样式，网页简介在上，网址和复制图标在底部
 - 输入框中的历史对话胶囊居中显示与技能图标同尺寸的时钟图标。悬停预览按用户和助手分段，支持 Markdown 排版
+- 在 macOS 上从 Vivaldi 网页面板点击上传按钮，可直接打开系统文件选择器
+- 提示词和技能可从系统选择器导入文件或文件夹。复制已发送的消息再粘贴到输入框时，会恢复录制和选中元素的胶囊
+- 输入框支持 Shift+Enter 和 macOS 上的 Command+Enter 换行。运行中仍可停止任务，取消时无需等待在途浏览器脚本返回
+- Vivaldi 网页面板中的 Enter 键用于换行，点击发送按钮提交草稿，避免组合键被识别成普通 Enter 时误发
+- 划词搜索失败时可在标签页中打开搜索结果。浏览器语音服务失败时，可尝试已安装完成的本地语言包
+- Vivaldi 网页面板首次听写时，等待可用的本地语言包下载完成后再开始识别
+- 已发送的指令在上下文开始压缩时即从输入框清空
 - 技能说明、提示词正文和 Markdown 附件可在浮层中滚动。提示词支持一键复制全文
 
 - Open page references from the chip title or the preview URL, or copy the full link from the preview

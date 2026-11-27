@@ -204,6 +204,20 @@ export async function exportSkillPackage(skillAbsDir: string): Promise<Blob> {
   return new Blob([zipSync(zipMap) as BlobPart], { type: 'application/zip' });
 }
 
+export async function packSkillFolder(files: { path: string; file: File }[]): Promise<Blob> {
+  const entries = files.filter(({ path }) => !isJunkPath(path));
+  if (entries.length > MAX_FILES) throw new SkillPackageError('tooManyFiles');
+  let total = 0;
+  const zipMap: Record<string, Uint8Array> = Object.create(null);
+  for (const { path, file } of entries) {
+    assertSafeRelPath(path);
+    total += file.size;
+    if (file.size > MAX_FILE_BYTES || total > MAX_TOTAL_BYTES) throw new SkillPackageError('tooLarge');
+    zipMap[path] = new Uint8Array(await file.arrayBuffer());
+  }
+  return new Blob([zipSync(zipMap) as BlobPart], { type: 'application/zip' });
+}
+
 /**
  * Export every Skill currently present under `~/.cebian/skills/` into a
  * single backup zip. Each skill becomes a top-level subdirectory inside

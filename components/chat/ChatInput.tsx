@@ -3,7 +3,7 @@ import type { ComposerDisplay } from '@/lib/agent/composer-display';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useImperativeHandle, forwardRef, type KeyboardEvent } from 'react';
 import { AtSign, Box, Check, Globe, History, Send, Settings, Square, MousePointer2, Camera, Paperclip, Smartphone, FileText, ListPlus, CornerDownRight } from 'lucide-react';
 import { attachmentName } from './attachment-pill';
-import { attachmentToken, describeAttachmentTokens, findAttachmentTokens, stripAttachmentTokens, validateCopiedAttachment, type InlineAttachment } from '@/lib/agent/attachment-tokens';
+import { attachmentToken, copiedAttachmentLabel, describeAttachmentTokens, findAttachmentTokens, stripAttachmentTokens, validateCopiedAttachment, type CopyableAttachment } from '@/lib/agent/attachment-tokens';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ComposerToolTooltip } from './ComposerToolTooltip';
@@ -14,6 +14,7 @@ import { MicButton } from '@/components/chat/MicButton';
 import { ContextUsageIndicator } from '@/components/chat/ContextUsageIndicator';
 import { QueuedMessages } from '@/components/chat/QueuedMessages';
 import { useSessionList } from '@/hooks/useSessionList';
+import { useEmbeddedBrowserPanel } from '@/hooks/useEmbeddedBrowserPanel';
 import { loadHistoryReference } from '@/lib/agent/history-reference';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { providerCredentials, customProviders as customProvidersStorage, followUpDelivery, type FollowUpDelivery, type ThinkingLevel, type ModelIdentity } from '@/lib/persistence/storage';
@@ -106,6 +107,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   ref,
 ) {
   const [value, setValue] = useState('');
+  const embeddedBrowserPanel = useEmbeddedBrowserPanel();
   const [tabMenu, setTabMenu] = useState<{ from: number; to: number; query: string } | null>(null);
   const [browserTabs, setBrowserTabs] = useState<chrome.tabs.Tab[]>([]);
   const [tabFailures, setTabFailures] = useState<Record<string, string>>({});
@@ -488,8 +490,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     lastSpeechValueRef.current = valueRef.current;
     interimSuffixRef.current = '';
     dictationRef.current = { base: valueRef.current, model: modelUsable ? currentModel ?? null : null, edited: false };
-    void speech.start();
-  }, [speech.start, currentModel, modelUsable]);
+    void speech.start({ preferLocalDownload: embeddedBrowserPanel });
+  }, [speech.start, currentModel, modelUsable, embeddedBrowserPanel]);
 
   const handleMicClick = useCallback(async () => {
     if (speechActive) {
@@ -561,10 +563,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
   // 只挂了提示词、一个字没打也算可发——提示词本身就是这一轮的请求。
   const canSend = stripAttachmentTokens(value).trim().length > 0 || slashPrompts.length > 0 || attachments.length > 0;
-  // 发送 / 停止共用一个按钮位（与 Claude / Codex 一致）：运行中输入框空着是停止键，打了字
-  // 就变成按设置排队 / 插话的发送键，这时停止走 Esc。
+  // Keep Stop available while the user drafts a follow-up.
   const canStop = isAgentRunning || agentBusy;
-  const showStop = canStop && (!canSend || !isAgentRunning);
+  const showStop = canStop;
 
   // Recorder integration. The captured session lands in attachments via
   // the channel subscription in useComposerAttachments — NOT via
@@ -1224,15 +1225,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (files) ingestFiles(Array.from(files), 'upload');
-    // Reset input so the same file can be selected again
-    e.target.value = '';
-  };
-
-  const restorePastedAttachments = (text: string, copied: Record<string, InlineAttachment>) => {
-    const restored = new Map<string, InlineAttachment>();
+  const restorePastedAttachments = (text: string, copied: Record<string, CopyableAttachment>) => {
+    const restored = new Map<string, CopyableAttachment>();
     const tokens = findAttachmentTokens(text);
     let remaining = Math.max(0, freeSlots());
     for (const { id } of tokens) {
@@ -1246,7 +1240,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     if (restored.size) updateAttachments((prev) => [...prev, ...restored.values()]);
     return tokens.reverse().reduce((result, { id, from, to }) => {
       const att = restored.get(id);
-      const replacement = att ? attachmentToken(attachmentIds.current.get(att)!) : copied[id]?.name ?? '';
+      const replacement = att ? attachmentToken(attachmentIds.current.get(att)!) : copiedAttachmentLabel(copied[id]);
       return result.slice(0, from) + replacement + result.slice(to);
     }, text);
   };
@@ -1415,7 +1409,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       />
       {isAgentRunning && canSend && (
         <p className="mb-1.5 px-1 text-[0.85em] text-muted-foreground">
-          {defaultDelivery === 'queue'
+          {embeddedBrowserPanel ? t('chat.composer.followUp.shortcutHint.browserPanel') : defaultDelivery === 'queue'
             ? t('chat.composer.followUp.shortcutHint.queue', ['Enter', otherShortcut])
             : t(applePlatform ? 'chat.composer.followUp.shortcutHint.steerMac' : 'chat.composer.followUp.shortcutHint.steer', ['Enter', otherShortcut])}
         </p>
@@ -1491,7 +1485,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           <ComposerUploadButton
             accept={`${supportsImage ? 'image/*,' : ''}.txt,.md,.csv,.tsv,.log,.js,.ts,.jsx,.tsx,.mjs,.cjs,.py,.java,.c,.cpp,.h,.hpp,.go,.rs,.rb,.php,.sh,.bash,.sql,.yaml,.yml,.toml,.ini,.cfg,.json,.xml,.html,.htm,.css,.scss,.less,.env,.gitignore,.editorconfig`}
             disabled={isDispatching}
-            onChange={handleFileUpload}
+            onFiles={(files) => addDroppedFiles(files, [])}
           />
           <ComposerToolTooltip label={t('chat.composer.selectReferences')}>
             <Button ref={tabTriggerRef} type="button" variant="ghost" size="icon-xs" className="size-7"
@@ -1572,6 +1566,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           slashPrompts={slashPrompts}
           placeholder={t('chat.composer.placeholder')}
           disabled={isDispatching}
+          enterInsertsNewline={embeddedBrowserPanel}
           onKeyDown={handleKeyDown}
           onPasteImages={handlePasteImages}
           onPasteAttachments={restorePastedAttachments}

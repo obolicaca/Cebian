@@ -155,6 +155,7 @@ pageActions:
     searchNotConfigured: "請先在「設定 → 對話 → 網路搜尋」中啟用一個搜尋引擎。"
     searchBlocked: "搜尋引擎攔截了請求。請查看搜尋分頁是否需要驗證，然後重試。"
     searchFailed: "搜尋引擎未能完成請求，請重試。"
+    openSearchEngine: "在分頁中開啟搜尋結果"
 
 # ─── 設定 ───
 settings:
@@ -389,6 +390,7 @@ settings:
           when: "中文查詢"
   prompts:
     import: "匯入…"
+    importFolder: "匯入資料夾…"
     export: "匯出"
     exportAll: "匯出全部"
     deleteAll: "刪除全部"
@@ -744,6 +746,7 @@ chat:
       # 快捷鍵提示，依 Enter 執行的動作（設定項）區分。
       # $1 = 該動作的快捷鍵（"Enter"），$2 = 另一種動作的快捷鍵（如 "Shift+Ctrl+Enter"）
       shortcutHint:
+        browserPanel: "Enter 換行 · 點擊按鈕傳送 · Esc 停止"
         queue: "$1 排隊 · $2 插話 · Esc 停止"
         steer: "$1 插話 · $2 排隊 · Esc 停止"
         steerMac: "$1 或 $2 插話 · Esc 停止"

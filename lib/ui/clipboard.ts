@@ -13,24 +13,27 @@
  * API keys.
  */
 
-import type { InlineAttachment } from '@/lib/agent/attachment-tokens';
+import type { CopyableAttachment } from '@/lib/agent/attachment-tokens';
 import { toast } from 'sonner';
 import { t } from '@/lib/i18n';
 
 const CHAT_REFERENCES_FORMAT = 'web application/x-cebian-chat-references';
+const normalize = (text: string) => text.replace(/\r\n/g, '\n');
+let lastCopy: { text: string; references: CopiedChatReferences } | undefined;
 
 export interface CopiedChatReferences {
   promptNames?: readonly string[];
   quotedText?: string;
-  attachments?: Record<string, InlineAttachment>;
+  attachments?: Record<string, CopyableAttachment>;
 }
 
 export async function readCopiedChatReferences(text: string): Promise<CopiedChatReferences> {
+  const fallback = () => lastCopy?.text === normalize(text) ? lastCopy.references : {};
   try {
     const items = await navigator.clipboard.read();
     const item = items.find(({ types }) => types.includes(CHAT_REFERENCES_FORMAT) && types.includes('text/plain'));
-    const normalize = (value: string) => value.replace(/\r\n/g, '\n');
-    if (!item || normalize(await (await item.getType('text/plain')).text()) !== normalize(text)) return {};
+    if (!item) return fallback();
+    if (normalize(await (await item.getType('text/plain')).text()) !== normalize(text)) return {};
     const data = JSON.parse(await (await item.getType(CHAT_REFERENCES_FORMAT)).text());
     return {
       promptNames: Array.isArray(data?.promptNames)
@@ -39,7 +42,7 @@ export async function readCopiedChatReferences(text: string): Promise<CopiedChat
       quotedText: typeof data?.quotedText === 'string' ? normalize(data.quotedText) : undefined,
     };
   } catch {
-    return {};
+    return fallback();
   }
 }
 
@@ -51,6 +54,7 @@ interface CopyOptions {
 
 export async function copyText(text: string, opts: CopyOptions = {}): Promise<boolean> {
   const ok = await tryCopy(text, opts.references);
+  if (ok) lastCopy = opts.references ? { text: normalize(text), references: opts.references } : undefined;
   if (!opts.silent) {
     if (ok) toast.success(t('common.copied'));
     else toast.error(t('common.copyFailed'));

@@ -13,7 +13,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
 import { useSelectionDictation } from '@/hooks/useSelectionDictation';
-import { runPageAction, continueInSidePanel, quotePageSelection } from '@/lib/page-actions/channel';
+import { runPageAction, continueInSidePanel, openSearchEngine, quotePageSelection } from '@/lib/page-actions/channel';
 import { SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS, type PageActionId, type PageSearchSource } from '@/lib/page-actions/types';
 import { oneLine, truncate } from '@/lib/utils';
 import { t } from '@/lib/i18n';
@@ -330,7 +330,12 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
           placeholder={t('pageActions.chatInstruction')} aria-label={t('pageActions.chatInstruction')}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.metaKey && !event.ctrlKey && !event.altKey) {
+              event.preventDefault();
+              event.currentTarget.setRangeText('\n', event.currentTarget.selectionStart, event.currentTarget.selectionEnd, 'end');
+              setDraft(event.currentTarget.value);
+            } else if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
               event.preventDefault();
               event.stopPropagation();
               if (event.nativeEvent.isTrusted) send();
@@ -602,6 +607,13 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
             <button type="button" style={iconBtnStyle} onClick={(event) => {
               if (event.nativeEvent.isTrusted) retry();
             }}>{t('pageActions.result.retry')}</button>
+            {actionId === 'search' && <button type="button" style={iconBtnStyle} onClick={(event) => {
+              if (!event.nativeEvent.isTrusted) return;
+              void openSearchEngine(text).then((result) => {
+                if (result === 'opened') onClose();
+                else setError(result === 'disabled' ? SEARCH_NOT_CONFIGURED : SEARCH_FAILED);
+              });
+            }}>{t('pageActions.result.openSearchEngine')}</button>}
           </div>
         ) : hasContent ? (
           <span

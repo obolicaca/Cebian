@@ -14,10 +14,12 @@ import {
   exportSkillPackage,
   exportAllSkillsPackage,
   inspectSkillPackage,
+  packSkillFolder,
   SkillPackageError,
   type SkillImportResult,
 } from '@/lib/ai-config/skill-transfer';
 import { showConfirm, showDialog } from '@/lib/ui/dialog';
+import { filePicker, pickFiles, pickFolderFiles, pickerCancelled } from '@/lib/browser/file-picker';
 import { vfs, normalizePath } from '@/lib/persistence/vfs';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu';
@@ -223,7 +225,7 @@ export function SkillsSection() {
     }
   }, []);
 
-  const handleImportFile = useCallback(async (file: File) => {
+  const handleImportFile = useCallback(async (file: Blob) => {
     try {
       const preview = await inspectSkillPackage(file);
       showDialog('skill-import-preview', {
@@ -237,13 +239,30 @@ export function SkillsSection() {
     }
   }, [formatError, handleImported]);
 
-  const handleImportClick = useCallback(() => {
+  const handleImportClick = useCallback(async () => {
+    if (filePicker.showOpenFilePicker) {
+      try {
+        const [file] = await pickFiles('.zip', false);
+        if (file) await handleImportFile(file);
+      } catch (error) {
+        if (!pickerCancelled(error)) toast.error(formatError(error));
+      }
+      return;
+    }
     // Reset the input so re-picking the same file still fires onChange.
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
       fileInputRef.current.click();
     }
-  }, []);
+  }, [formatError, handleImportFile]);
+
+  const handleImportFolder = useCallback(async () => {
+    try {
+      await handleImportFile(await packSkillFolder(await pickFolderFiles()));
+    } catch (error) {
+      if (!pickerCancelled(error)) toast.error(formatError(error));
+    }
+  }, [formatError, handleImportFile]);
 
   const handleFileInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -264,6 +283,9 @@ export function SkillsSection() {
       label: t('settings.skills.import'),
       onSelect: handleImportClick,
     },
+    ...(filePicker.showDirectoryPicker ? [{
+      id: 'import-skill-folder', icon: FolderPlus, label: t('settings.prompts.importFolder'), onSelect: handleImportFolder,
+    }] : []),
     {
       id: 'export-current-skill',
       icon: Download,
@@ -292,7 +314,7 @@ export function SkillsSection() {
       destructive: true,
       onSelect: deleteAllSkills,
     },
-  ], [handleCreateSkill, handleImportClick, exportSkills, selectedSkillNames, canExportSelection, checkedFolders, deletePaths, deleteAllSkills]);
+  ], [handleCreateSkill, handleImportClick, handleImportFolder, exportSkills, selectedSkillNames, canExportSelection, checkedFolders, deletePaths, deleteAllSkills]);
 
   return (
     <div className="flex flex-col flex-1 min-h-0">

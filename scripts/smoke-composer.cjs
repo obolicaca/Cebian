@@ -260,10 +260,18 @@ async function verifyComposer(context, origin, hasExistingTurn, theme) {
   await page.keyboard.insertText('First follow-up line');
   await page.keyboard.press('Shift+Enter');
   await page.keyboard.insertText('Second follow-up line');
+  await stop.waitFor();
   assert.deepEqual(await composer.locator('.cm-line').allTextContents(), ['First follow-up line', 'Second follow-up line']);
   await composer.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true });
   assert.equal(await composer.getAttribute('contenteditable'), 'true', 'Confirming IME input must not start a send');
   assert.deepEqual(await composer.locator('.cm-line').allTextContents(), ['First follow-up line', 'Second follow-up line']);
+  if (process.platform === 'darwin') {
+    await page.keyboard.press('Meta+Enter');
+    await page.keyboard.insertText('Third follow-up line');
+    assert.deepEqual(await composer.locator('.cm-line').allTextContents(), [
+      'First follow-up line', 'Second follow-up line', 'Third follow-up line',
+    ]);
+  }
   assert.equal(await page.evaluate(() => window.composerSmokeMessages.filter((message) => message.delivery).length), 0);
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => window.composerSmokeMessages.some((message) => message.delivery === 'queue'));
@@ -292,8 +300,7 @@ async function verifyComposer(context, origin, hasExistingTurn, theme) {
     await expectDelivery('Mac shortcut always steers', 'steer');
     await page.waitForFunction(() => document.querySelector('footer .cm-content')?.isContentEditable);
   }
-  await focusComposer();
-  await page.keyboard.press('Escape');
+  await stop.click();
   await page.waitForFunction(() => window.composerSmokeMessages.some((message) => message.type === 'cancel'));
   await stop.waitFor({ state: 'hidden' });
 
@@ -540,7 +547,7 @@ async function verifyPageToolbar(context, origin) {
     for (const name of ['Copy plain text', 'Copy Markdown']) {
       const button = dialog.getByRole('button', { name, exact: true });
       await button.hover();
-      assert.equal(await button.evaluate((element) => getComputedStyle(element, '::before').content), JSON.stringify(name));
+      await dialog.locator('.selection-chat-tooltip').getByText(name, { exact: true }).first().waitFor();
       await button.click();
       await button.locator('svg.lucide-check').waitFor();
       const copied = view === source ? await readWebClipboard() : await view.evaluate(() => globalThis.selectionClipboard);
@@ -673,6 +680,27 @@ async function verifyPageToolbar(context, origin) {
   assert.deepEqual(await sent.locator('[data-attachment-pill]').evaluateAll((pills) => pills.map((pill) => pill.dataset.attachmentPill)),
     ['element', 'recording']);
   console.log('PASS: element and recording pills remain inline after sending');
+  await panel.evaluate(() => {
+    navigator.clipboard.write = async () => { throw new Error('Custom format unavailable'); };
+    navigator.clipboard.read = async () => { throw new Error('Custom format unavailable'); };
+  });
+  await sent.hover();
+  await panel.getByRole('button', { name: 'Copy', exact: true }).last().click();
+  await panel.waitForFunction(() => globalThis.selectionClipboard?.includes('Review the attached element and recording'));
+  await composer.evaluate((editor) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', globalThis.selectionClipboard);
+    editor.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  });
+  await composer.locator('[data-attachment-pill="recording"]').waitFor();
+  const pastedElement = composer.locator('[data-attachment-pill="element"]');
+  await pastedElement.waitFor({ timeout: 2500 });
+  await pastedElement.hover();
+  await panel.getByRole('group').getByText('Local browser test content.', { exact: false }).waitFor();
+  console.log('PASS: pasting a copied sent message restores element and recording pills without custom clipboard formats');
+  await composer.click();
+  await panel.keyboard.press('ControlOrMeta+a');
+  await panel.keyboard.press('Backspace');
   await composer.click();
   await panel.keyboard.insertText('/');
   await panel.getByRole('searchbox', { name: 'Search Prompts and Skills' }).waitFor();
@@ -815,6 +843,23 @@ async function verifyDictation(context) {
   await page.waitForFunction(() => typeof window.sentDictation === 'string', null, { timeout: 10_000 });
   assert.equal(await page.evaluate(() => window.sentDictation), '发送：' + rawDictation);
   console.log('PASS: dictation survives recognizer pauses, flushes on stop, and polishes only the transcript');
+  await page.addInitScript(() => {
+    chrome.tabs.getCurrent = async () => ({ id: -2 });
+  });
+  await page.reload();
+  await composer.waitFor();
+  await page.evaluate(() => {
+    SpeechRecognition.available = async () => 'downloadable';
+    SpeechRecognition.install = () => new Promise((resolve) => { window.finishLanguageInstall = resolve; });
+  });
+  await mic.click();
+  await page.waitForFunction(() => typeof window.finishLanguageInstall === 'function');
+  assert.equal(await page.evaluate(() => window.dictationStarts), undefined);
+  await page.evaluate(() => window.finishLanguageInstall(true));
+  await page.waitForFunction(() => window.dictationStarted?.local === true);
+  await page.evaluate(() => window.endDictationSegment('Local speech text'));
+  await composer.getByText('Local speech text', { exact: true }).waitFor();
+  console.log('PASS: embedded panel waits for the local language pack and inserts its transcript');
   await page.close();
 }
 

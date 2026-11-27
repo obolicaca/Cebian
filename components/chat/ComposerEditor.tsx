@@ -1,4 +1,4 @@
-import { attachmentToken, describeAttachmentTokens, findAttachmentTokens, type InlineAttachment } from '@/lib/agent/attachment-tokens';
+import { attachmentToken, copiedAttachmentLabel, describeAttachmentTokens, findAttachmentTokens, type CopyableAttachment } from '@/lib/agent/attachment-tokens';
 import { RECORDING_MIME, type Attachment } from '@/lib/agent/attachments';
 import { downloadFile } from '@/lib/utils';
 import { recordingMetaText, recordingTitle } from './recording-meta';
@@ -358,9 +358,10 @@ interface ComposerEditorProps {
   slashPrompts: readonly SlashPrompt[];
   placeholder: string;
   disabled?: boolean;
+  enterInsertsNewline?: boolean;
   /** Return true when the key was consumed (send / menu nav / history…). */
   onKeyDown: (e: KeyboardEvent) => boolean;
-  onPasteAttachments?: (text: string, attachments: Record<string, InlineAttachment>) => string;
+  onPasteAttachments?: (text: string, attachments: Record<string, CopyableAttachment>) => string;
   onPasteText?: (text: string, promptNames: readonly string[]) => void;
   onPasteImages?: (e: ClipboardEvent) => void;
   onDropFiles?: (files: File[]) => void;
@@ -368,13 +369,13 @@ interface ComposerEditorProps {
 }
 
 export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorProps>(function ComposerEditor(
-  { value, onUpdate, inlineAttachments, skills, promptNames, slashPrompts, placeholder, disabled, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, className, tabFailures },
+  { value, onUpdate, inlineAttachments, skills, promptNames, slashPrompts, placeholder, disabled, enterInsertsNewline, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, className, tabFailures },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const propsRef = useRef({ onUpdate, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles });
-  propsRef.current = { onUpdate, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles };
+  const propsRef = useRef({ onUpdate, enterInsertsNewline, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles });
+  propsRef.current = { onUpdate, enterInsertsNewline, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles };
   const cfgRef = useRef<PillConfig>({ inlineAttachments, skills, promptNames, slashPrompts, tabFailures, version: 0 });
   const editableComp = useRef(new Compartment()).current;
 
@@ -386,7 +387,6 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
     const extensions: Extension[] = [
       history(),
       keymap.of([
-        { key: 'Mod-Enter', run: () => true },
         ...defaultKeymap.filter(({ key }) => key !== 'Enter'),
         ...historyKeymap,
       ]),
@@ -416,7 +416,8 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
         keydown: (e, view) => {
           // An IME confirmation can report key code 229 after isComposing has cleared.
           if (e.isComposing || e.keyCode === 229 || view.composing) return false;
-          if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          if (e.key === 'Enter' && (propsRef.current.enterInsertsNewline ||
+            (!e.ctrlKey && !e.altKey && e.shiftKey !== e.metaKey))) {
             return insertNewline(view);
           }
           return propsRef.current.onKeyDown(e);
@@ -434,7 +435,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
               void readCopiedChatReferences(plain).then(({ promptNames, quotedText, attachments }) => {
                 if (viewRef.current !== view || view.state.doc !== pastedDoc || view.state.readOnly) return;
                 const described = quotedText && describeAttachmentTokens(quotedText, new Map(
-                  Object.entries(attachments ?? {}).map(([id, att]) => [id, att?.name ?? '']),
+                  Object.entries(attachments ?? {}).map(([id, att]) => [id, copiedAttachmentLabel(att)]),
                 ));
                 const restored = quotedText && described && displayQuotedText(describeTabReferences(described)) === plain
                   ? (attachments ? propsRef.current.onPasteAttachments?.(quotedText, attachments) ?? plain : quotedText)

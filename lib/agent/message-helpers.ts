@@ -14,12 +14,13 @@ import { SELECTED_SKILLS_ONLY_REQUEST } from '@/lib/ai-config/selected-skills';
 import { readComposerDisplay, stripComposerDisplay } from '@/lib/agent/composer-display';
 import { USER_REQUEST_CLOSE, USER_REQUEST_OPEN, wrapUserRequest } from '@/lib/agent/prompt-envelope';
 import type { NetworkCaptureState } from '@/lib/recorder/network-types';
+import type { ElementAttachment } from './attachments';
 
 // ─── Parsed attachment metadata for UI display ───
 
 export interface ParsedUserAttachments {
   images: { data: string; mimeType: string }[];
-  elements: { selector: string }[];
+  elements: ElementAttachment[];
   files: { name: string; type: string; content?: string }[];
   recordings: ParsedRecording[];
 }
@@ -178,6 +179,7 @@ export function extractSlashPrompts(msg: Message): { name: string; body: string 
 }
 
 const ELEMENT_RE = /<selected-element\s+selector="([^"]*)"[^>]*>/g;
+const ELEMENT_BODY_RE = /^\n  path: ([^\n]*)\n  tag: ([^\n]*)\n  attributes: ([^\n]*)(?:\n  text: ([\s\S]*?))?(?:\n  rect: [^\n]*)?\n<\/selected-element>/;
 const FILE_RE = /<attached-file\s+name="([^"]*)"\s+type="([^"]*)"(?: content-length="(\d+)")?>/g;
 // Body is XML-escaped JSON. Recorded `<`/`>`/`&` chars are encoded as
 // entities so they can't fake a `</recording>` or `</attachments>` close
@@ -216,7 +218,11 @@ export function extractUserAttachments(msg: Message): ParsedUserAttachments {
   const attachBlock = raw.match(ATTACHMENTS_BLOCK_RE)?.[1] ?? '';
 
   for (const m of attachBlock.matchAll(ELEMENT_RE)) {
-    result.elements.push({ selector: unescapeXml(m[1]) });
+    const body = attachBlock.slice(m.index + m[0].length).match(ELEMENT_BODY_RE);
+    const attributes = Object.fromEntries(Array.from((body?.[3] ?? '').matchAll(ATTRIBUTE_RE),
+      ([, key, value]) => [key, unescapeXml(value)]));
+    result.elements.push({ type: 'element', selector: unescapeXml(m[1]),
+      path: body?.[1] ?? '', tagName: body?.[2] ?? '', attributes, textContent: body?.[4] });
   }
   // Read length-tagged bodies by position so literal closing tags in a file
   // retain their original meaning when the attachment is copied back.
