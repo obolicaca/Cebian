@@ -7,6 +7,18 @@ import { vfs } from '@/lib/persistence/vfs';
 /** Sentinel value returned by the injected func when CSP blocks new Function(). */
 const CSP_BLOCKED = '__cebian_csp_blocked__';
 
+// Chromium may keep running an injected script after the agent is cancelled.
+// Stop waiting for its result so it cannot hold the chat or trigger an output write.
+function waitForScript<T>(result: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return result;
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+    void result.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
 const ExecuteJsParameters = Type.Object({
   code: Type.String({
     description:
@@ -64,7 +76,7 @@ export const executeJsTool: AgentTool<typeof ExecuteJsParameters> = {
     // Try executing via chrome.scripting.executeScript (MAIN world).
     // If the page has a strict CSP that blocks eval/new Function, the injected
     // func catches the error and returns a sentinel so we can fall back to CDP.
-    const results = await chrome.scripting.executeScript({
+    const results = await waitForScript(chrome.scripting.executeScript({
       target,
       func: async (code: string, cspSentinel: string) => {
         try {
@@ -78,7 +90,7 @@ export const executeJsTool: AgentTool<typeof ExecuteJsParameters> = {
       },
       args: [params.code, CSP_BLOCKED],
       ...({ world: 'MAIN' } as any),
-    });
+    }), signal);
 
     const result = results?.[0];
 
@@ -100,7 +112,7 @@ export const executeJsTool: AgentTool<typeof ExecuteJsParameters> = {
       if (!isDebuggerAvailable()) {
         throw new Error('The page\'s Content Security Policy blocks in-page script execution, and this browser has no debugger fallback.');
       }
-      text = await executeViaDebugger(tabId, params.code);
+      text = await waitForScript(executeViaDebugger(tabId, params.code), signal);
       // CDP 走的 fallback 返回的是字符串（包含 sentinel）：
       //   "(no return value)" → 没有返回值
       //   "Error: <msg>"      → 页面里抛了异常
@@ -134,6 +146,7 @@ export const executeJsTool: AgentTool<typeof ExecuteJsParameters> = {
 
     // ── outputPath branch ──
     // Bytes land directly in VFS; the agent only sees path + size + preview.
+    signal?.throwIfAborted();
     if (params.outputPath) {
       if (!canWrite) {
         throw new Error(`Nothing written to ${params.outputPath} — script produced no usable return value: ${text}. Use 'return <value>' with a serializable, non-empty payload.`);

@@ -1,0 +1,39 @@
+type PickerWindow = Window & {
+  showOpenFilePicker?: (options: {
+    multiple: boolean;
+    types: { accept: Record<string, string[]> }[];
+  }) => Promise<FileSystemFileHandle[]>;
+  showDirectoryPicker?: () => Promise<DirectoryHandle>;
+};
+
+interface DirectoryHandle extends FileSystemDirectoryHandle {
+  values(): AsyncIterable<FileSystemFileHandle | DirectoryHandle>;
+}
+
+export const filePicker = window as PickerWindow;
+
+export function pickerCancelled(error: unknown) {
+  return error instanceof DOMException && error.name === 'AbortError';
+}
+
+export async function pickFiles(accept: string, multiple: boolean) {
+  const extensions = accept.split(',').filter((type) => type.startsWith('.'));
+  const types: Record<string, string[]> = { 'application/octet-stream': extensions };
+  if (accept.includes('image/*')) types['image/*'] = [];
+  const handles = await filePicker.showOpenFilePicker!({ multiple, types: [{ accept: types }] });
+  return Promise.all(handles.map((handle) => handle.getFile()));
+}
+
+export async function pickFolderFiles() {
+  const folder = await filePicker.showDirectoryPicker!();
+  const files: { path: string; file: File }[] = [];
+  async function walk(directory: DirectoryHandle, prefix: string) {
+    for await (const entry of directory.values()) {
+      const path = prefix + entry.name;
+      if (entry.kind === 'directory') await walk(entry as DirectoryHandle, path + '/');
+      else files.push({ path, file: await (entry as FileSystemFileHandle).getFile() });
+    }
+  }
+  await walk(folder, '');
+  return files;
+}

@@ -1,4 +1,4 @@
-import { attachmentToken, describeAttachmentTokens, findAttachmentTokens, type InlineAttachment } from '@/lib/agent/attachment-tokens';
+import { attachmentToken, copiedAttachmentLabel, describeAttachmentTokens, findAttachmentTokens, type CopyableAttachment, type InlineAttachment } from '@/lib/agent/attachment-tokens';
 import { ATTACHMENT_LABEL_CLASS, attachmentName, attachmentPillClass, attachAttachmentPreview, imageAttachmentSrc, previewImageAttachment } from './attachment-pill';
 import { Bot, Globe, ChevronLeft, ChevronRight, Lightbulb, CheckCircle, Crosshair, FileText, Film, FoldVertical, Network, Pencil, Scissors, ShieldAlert } from 'lucide-react';
 import { memo, useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
@@ -11,7 +11,7 @@ import { extractUserText, extractUserAttachments, extractSlashPrompts, extractSe
 import { compactTabText, describeTabReferences, findTabReferences, tabLink, type TabReference } from '@/lib/agent/tab-references';
 import { attachPillPreview, attachTabPreview, handleTabLinkClick, QUOTE_PILL_STYLE, TAB_PILL_LAYOUT, TAB_TITLE_LINK_CLASS } from './tab-preview';
 import { displayQuotedText, findQuoteTokens } from '@/lib/agent/quote-tokens';
-import { RECORDING_MIME } from '@/lib/agent/attachments';
+import { RECORDING_MIME, type ElementAttachment } from '@/lib/agent/attachments';
 import { t } from '@/lib/i18n';
 import { describePermission } from '@/lib/agent/tool-permissions';
 import { downloadFile } from '@/lib/utils';
@@ -262,7 +262,7 @@ export function UserMessageBubble({
   const elements = attachments?.elements ?? [];
   const recordings = attachments?.recordings ?? [];
   const displayAttachments = new Map<string, InlineAttachment>();
-  const captures = new Map<string, { selector: string } | ParsedRecording>();
+  const captures = new Map<string, ElementAttachment | ParsedRecording>();
   let imageIndex = 0;
   let fileIndex = 0;
   let elementIndex = 0;
@@ -331,13 +331,19 @@ export function UserMessageBubble({
     ...selectedSkillNames.map((name) => ({ kind: 'skill', name })),
     ...slashPrompts.map(({ name }) => ({ kind: 'prompt', name })),
   ];
-  const clipboardText = findAttachmentTokens(bubbleText).reverse().reduce((result, { id, from, to }) => {
-    const capture = captures.get(id);
-    return capture ? result.slice(0, from) + ('selector' in capture ? capture.selector : capture.name) + result.slice(to) : result;
-  }, bubbleText);
-  const copySource = [...legacyNames.map(({ name }) => `/${name}`), clipboardText].filter(Boolean).join(' ');
+  const copiedAttachments = new Map<string, CopyableAttachment>(displayAttachments);
+  for (const [id, capture] of captures) {
+    if ('selector' in capture) {
+      copiedAttachments.set(id, capture);
+      continue;
+    }
+    copiedAttachments.set(id, { type: 'recording', name: capture.name, json: capture.json,
+      sizeBytes: new Blob([capture.json]).size, eventCount: capture.eventCount, durationMs: capture.durationMs,
+      truncatedAttachment: capture.truncated });
+  }
+  const copySource = [...legacyNames.map(({ name }) => `/${name}`), bubbleText].filter(Boolean).join(' ');
   const copyText = displayQuotedText(describeAttachmentTokens(describeTabReferences(copySource), new Map(
-    [...displayAttachments].map(([id, att]) => [id, attachmentName(att)]),
+    [...copiedAttachments].map(([id, att]) => [id, att.type === 'image' || att.type === 'file' ? attachmentName(att) : copiedAttachmentLabel(att)]),
   )));
   const hasBubble = bubbleText.length > 0 || legacyNames.length > 0 || children != null;
 
@@ -366,7 +372,7 @@ export function UserMessageBubble({
             {hasBubble && <CopyButton text={copyText} references={{
               promptNames: slashPrompts.map(({ name }) => name),
               quotedText: copyText !== copySource ? copySource : undefined,
-              attachments: displayAttachments.size ? Object.fromEntries(displayAttachments) : undefined,
+              attachments: copiedAttachments.size ? Object.fromEntries(copiedAttachments) : undefined,
             }} />}
             {onEdit && (
               <Tooltip>

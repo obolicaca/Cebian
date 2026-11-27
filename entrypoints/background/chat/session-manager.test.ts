@@ -55,6 +55,10 @@ function fakeSession(phase: 'idle' | 'running' | 'preparing', isStreaming = fals
 const internals = sessionManager as unknown as {
   sessions: Map<string, FakeSession>;
   getOrCreateAgent: () => Promise<FakeSession>;
+  currentCompactionDecision: () => { kind: 'compact'; plan: { messages: [] } };
+  summarizeForPlan: () => Promise<null>;
+  annotate: (_session: FakeSession, messages: unknown[]) => unknown[];
+  updateKeepAlive: () => void;
 };
 
 function install(session: FakeSession): void {
@@ -74,6 +78,28 @@ afterEach(() => {
 });
 
 describe('prompt() 与录制 HAR', () => {
+  it('acknowledges a submitted prompt while pre-turn compaction is still pending', async () => {
+    const session = fakeSession('idle');
+    install(session);
+    vi.spyOn(internals, 'currentCompactionDecision').mockReturnValue({ kind: 'compact', plan: { messages: [] } });
+    vi.spyOn(internals, 'annotate').mockImplementation((_, messages) => messages);
+    vi.spyOn(internals, 'updateKeepAlive').mockImplementation(() => {});
+    const summary = Promise.withResolvers<null>();
+    const summarize = vi.spyOn(internals, 'summarizeForPlan').mockReturnValue(summary.promise);
+    const accepted = vi.fn();
+    const run = sessionManager.prompt(SID, 'draft that should clear', [], undefined, undefined, undefined, undefined, accepted);
+    try {
+      await vi.waitFor(() => expect(summarize).toHaveBeenCalledOnce());
+      expect(accepted).toHaveBeenCalledOnce();
+      expect(session.agent.prompt).not.toHaveBeenCalled();
+    } finally {
+      summary.resolve(null);
+      await run;
+    }
+    expect(accepted).toHaveBeenCalledOnce();
+    expect(session.agent.prompt).toHaveBeenCalledOnce();
+  });
+
   it('正常发出：HAR 写进工作目录，消息里带相对路径', async () => {
     const session = fakeSession('idle');
     install(session);

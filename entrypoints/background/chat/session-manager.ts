@@ -1220,6 +1220,12 @@ class SessionManager {
     // 这一轮的用户消息是否已经交出去（交给 agent 或已提交进转录）。没交出去就删掉上面写下的
     // HAR，不留没有消息指向的文件；抛错的出口同样适用
     let handedOff = false;
+    let acceptPending = onAccepted;
+    const acknowledge = () => {
+      const accept = acceptPending;
+      acceptPending = undefined;
+      accept?.();
+    };
     try {
       // 本轮记忆开关的单一快照：同时喂给 user 消息注入与 system prompt 刷新，
       // 保证一轮内两处读同一个值（原子门控，避免读到两个快照而前后不一致）。
@@ -1259,7 +1265,7 @@ class SessionManager {
         // Enqueue BEFORE cancelling so getSteeringMessages() sees it when the loop drains.
         handedOff = true;
         agentSession.agent.steer(userMessage);
-        onAccepted?.();
+        acknowledge();
         agentSession.toolCtx.cancelAll();
         agentSession.permissionBridge.cancel();
       } else {
@@ -1290,12 +1296,12 @@ class SessionManager {
         // start-of-turn step. 返回 true = 放弃本轮（压缩中被取消，或上下文已满且压不动，
         // 后者已把用户消息连同说明提交进转录），此时不再派发给模型。
         if (agentSession.phase === 'idle') {
-          const cancelled = await this.maybeCompact(agentSession, pendingUserMessage, compaction);
+          const cancelled = await this.maybeCompact(agentSession, pendingUserMessage, compaction, acknowledge);
           // 放弃本轮时用户消息通常已连同说明提交进转录（HAR 有消息指向，保留）；会话已被
           // 销毁时则没有提交，以消息是否真的在转录里为准
           if (cancelled) {
             handedOff = agentSession.agent.state.messages.includes(pendingUserMessage);
-            if (handedOff) onAccepted?.();
+            if (handedOff) acknowledge();
             return handedOff;
           }
         }
@@ -1303,7 +1309,7 @@ class SessionManager {
         // 调用之间不能有 await，否则那一轮可能恰好结束，这条消息就带着已删掉的 HAR 发出去
         handedOff = !agentSession.agent.state.isStreaming;
         const run = agentSession.agent.prompt(enriched, images.length > 0 ? images : undefined);
-        onAccepted?.();
+        acknowledge();
         await run;
       }
     } finally {
@@ -1600,6 +1606,7 @@ class SessionManager {
     agentSession: AgentSession,
     pendingUserMessage: AgentMessage,
     settings: CompactionSettings,
+    acknowledge: () => void,
   ): Promise<boolean> {
     const { sessionId } = agentSession;
     const decision = this.currentCompactionDecision(agentSession, settings);
@@ -1633,6 +1640,7 @@ class SessionManager {
       isCompacting: true,
       pendingTools: [],
     });
+    acknowledge();
 
     try {
       const marker = await this.summarizeForPlan(agentSession, plan, signal);

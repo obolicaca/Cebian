@@ -155,6 +155,7 @@ pageActions:
     searchNotConfigured: "请先在「设置 → 对话 → 联网搜索」中启用一个搜索引擎。"
     searchBlocked: "搜索引擎拦截了请求。请查看搜索标签页是否需要验证，然后重试。"
     searchFailed: "搜索引擎未能完成请求，请重试。"
+    openSearchEngine: "在标签页中打开搜索结果"
 
 # ─── 设置 ───
 settings:
@@ -389,6 +390,7 @@ settings:
           when: "中文查询"
   prompts:
     import: "导入…"
+    importFolder: "导入文件夹…"
     export: "导出"
     exportAll: "导出全部"
     deleteAll: "删除全部"
@@ -744,6 +746,7 @@ chat:
       # 快捷键提示，按 Enter 执行的动作（设置项）区分。
       # $1 = 该动作的快捷键（"Enter"），$2 = 另一种动作的快捷键（如 "Shift+Ctrl+Enter"）
       shortcutHint:
+        browserPanel: "Enter 换行 · 点击按钮发送 · Esc 停止"
         queue: "$1 排队 · $2 插话 · Esc 停止"
         steer: "$1 插话 · $2 排队 · Esc 停止"
         steerMac: "$1 或 $2 插话 · Esc 停止"

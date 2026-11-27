@@ -27,6 +27,7 @@ interface Dictation {
 
 const START_TIMEOUT = 8000;
 const LOCAL_STATUS_TIMEOUT = 1000;
+const LOCAL_INSTALL_TIMEOUT = 60_000;
 const STOP_TIMEOUT = 2500;
 const SILENCE_TIMEOUT = 20_000;
 const RESTART_DELAY = 200;
@@ -81,7 +82,7 @@ export function useSpeechRecognition(callbacks: SpeechCallbacks) {
     return stopped.promise;
   }, [finish]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async ({ preferLocalDownload = false } = {}) => {
     if (active.current) return;
     const session: Dictation = {};
     active.current = session;
@@ -98,6 +99,8 @@ export function useSpeechRecognition(callbacks: SpeechCallbacks) {
       }, SILENCE_TIMEOUT);
     };
 
+    let localInstall: Promise<boolean> | undefined;
+    let triedLocalRecovery = false;
     const begin = (mode: 'on-device' | 'cloud') => {
       if (active.current !== session) return;
       let error: SpeechErrorKind | undefined;
@@ -111,7 +114,7 @@ export function useSpeechRecognition(callbacks: SpeechCallbacks) {
         onSpeechStart: () => {
           if (active.current !== session || session.stopping) return;
           session.speaking = true;
-          clearTimeout(session.silenceTimer);
+          waitForSpeech();
         },
         onSpeechEnd: () => {
           if (active.current !== session || session.stopping) return;
@@ -141,6 +144,17 @@ export function useSpeechRecognition(callbacks: SpeechCallbacks) {
           if (active.current !== session) return;
           clearTimeout(session.timer);
           session.handle = undefined;
+          if (mode === 'cloud' && !session.receivedText && !session.stopping && !triedLocalRecovery && localInstall &&
+            (error === 'network' || error === 'service-unavailable' || error === 'language-unavailable')) {
+            triedLocalRecovery = true;
+            setState('preparing');
+            void localInstall.then((installed) => {
+              if (active.current !== session) return;
+              if (installed) begin('on-device');
+              else finish(session, error);
+            });
+            return;
+          }
           if (mode === 'on-device' && error === 'language-unavailable' && !session.receivedText && !session.stopping) {
             setState('preparing');
             begin('cloud');
@@ -170,8 +184,23 @@ export function useSpeechRecognition(callbacks: SpeechCallbacks) {
     }
     if (active.current !== session) return;
     if (status === 'downloadable' || status === 'downloading') {
-      // Warm the local model for the next dictation without blocking this click.
-      void installLanguage(lang);
+      localInstall = installLanguage(lang);
+      if (preferLocalDownload) {
+        // A Vivaldi web panel can expose the online recognizer without
+        // producing results. Keep the microphone in preparing until the
+        // local engine is ready, and let Stop cancel the pending dictation.
+        let installTimer: ReturnType<typeof setTimeout> | undefined;
+        const installed = await Promise.race([
+          localInstall,
+          new Promise<false>((resolve) => {
+            installTimer = setTimeout(() => resolve(false), LOCAL_INSTALL_TIMEOUT);
+          }),
+        ]);
+        clearTimeout(installTimer);
+        if (active.current !== session) return;
+        if (installed) status = 'available';
+        else triedLocalRecovery = true;
+      }
     }
     waitForSpeech();
     begin(status === 'available' ? 'on-device' : 'cloud');

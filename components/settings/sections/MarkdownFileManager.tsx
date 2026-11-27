@@ -17,6 +17,7 @@ import { encodeRelPath, normalizePath, vfs } from '@/lib/persistence/vfs';
 import { settingsFilePanelWidth } from '@/lib/persistence/storage';
 import type { SettingsOutletContext } from '@/components/settings/SettingsLayout';
 import { t } from '@/lib/i18n';
+import { filePicker, pickFiles, pickFolderFiles, pickerCancelled } from '@/lib/browser/file-picker';
 
 type SavePickerWindow = Window & {
   showSaveFilePicker?: (options: {
@@ -163,7 +164,26 @@ export function MarkdownFileManager({ section, directory, newFileTemplate, works
   };
 
   const toolbarActions: FileWorkspaceAction[] = [
-    { id: 'import-files', icon: Upload, label: t('settings.prompts.import'), disabled: importing, onSelect: () => fileInput.current?.click() },
+    { id: 'import-files', icon: Upload, label: t('settings.prompts.import'), disabled: importing, onSelect: async () => {
+      if (!filePicker.showOpenFilePicker) return fileInput.current?.click();
+      try {
+        const files = await pickFiles('.md,.zip', true);
+        if (files.length) await prepareImport(files);
+      } catch (error) {
+        if (!pickerCancelled(error)) toast.error(t(`settings.${section}.importFailed`));
+      }
+    } },
+    ...(filePicker.showDirectoryPicker ? [{
+      id: 'import-folder', icon: Upload, label: t('settings.prompts.importFolder'), disabled: importing, onSelect: async () => {
+        try {
+          const files = (await pickFolderFiles()).map(({ file }) => file).filter(({ name }) => isMarkdownFilename(name));
+          if (files.length) await prepareImport(files);
+          else toast.error(t(`settings.${section}.importFailed`));
+        } catch (error) {
+          if (!pickerCancelled(error)) toast.error(t(`settings.${section}.importFailed`));
+        }
+      },
+    }] : []),
     { id: 'export-files', icon: Download, label: t('settings.prompts.export'), disabled: !checked.length, onSelect: () => exportFiles(checked) },
     { id: 'export-all-files', icon: FolderDown, label: t('settings.prompts.exportAll'), onSelect: () => exportFiles() },
     { id: 'delete-files', icon: Trash2, label: t('common.delete'), disabled: !checked.length, destructive: true, onSelect: () => deleteFiles(checked) },
