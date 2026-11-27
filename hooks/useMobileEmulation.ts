@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { t } from '@/lib/i18n';
 import { getActiveTabId } from '@/lib/browser/tab-actions';
 import { isMobileEmulationSupported, toggleMobileEmulation } from '@/lib/browser/mobile-emulation';
-import { mobileEmulatedTabs } from '@/lib/persistence/storage';
+import { mobileEmulatedTabs } from '@/lib/persistence/session-storage';
 import { useStorageItem } from '@/hooks/useStorageItem';
 
 /**

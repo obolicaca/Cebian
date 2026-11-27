@@ -407,9 +407,13 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
   useEffect(() => {
     if (actionId === 'quote') { setStatus('error'); return; }
     let acc = '';
-    const cancel = runPageAction(
-      { actionId, text, params: vars },
-      {
+    const fail = (message?: string) => {
+      setError(message);
+      setStatus((s) => (s === 'streaming' ? 'error' : s));
+    };
+    let cancel: (() => void) | undefined;
+    try {
+      cancel = runPageAction({ actionId, text, params: vars }, {
         onDelta: (delta) => {
           acc += delta;
           setContent(acc);
@@ -420,14 +424,13 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
           if (failure !== undefined) setTransformError(failure);
           setStatus('done');
         },
-        onError: (message) => {
-          setError(message);
-          setStatus((s) => (s === 'streaming' ? 'error' : s));
-        },
-      },
-    );
+        onError: fail,
+      });
+    } catch (error) {
+      fail(error instanceof Error ? error.message : undefined);
+    }
     return () => {
-      cancel();
+      cancel?.();
       if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
     };
   }, [actionId, text, vars, attempt]);

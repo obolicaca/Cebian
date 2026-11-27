@@ -9,6 +9,7 @@ import type { WxtStorageItem } from 'wxt/utils/storage';
 import type { RestoreStrategy } from './types';
 import type { PageActionsConfig } from '@/lib/page-actions/types';
 import type { SearchEnginesConfig } from '@/lib/search/types';
+import { mobileEmulatedTabs } from '@/lib/persistence/session-storage';
 import {
   lastSelectedModel,
   compactionModel,
@@ -34,7 +35,6 @@ import {
   pageActionsConfig,
   searchEnginesConfig,
   floatingBallPosition,
-  mobileEmulatedTabs,
   recorderOptions,
   pendingSidePanelHandoff,
   type MCPServerConfig,

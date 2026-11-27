@@ -110,7 +110,9 @@ function BallButton() {
       const centerY = ev.clientY - offsetY + BALL / 2;
       const side = centerX < vw / 2 ? 'left' : 'right';
       const topRatio = Math.min(0.96, Math.max(0.02, centerY / vh));
-      void setPos({ side, topRatio });
+      void setPos({ side, topRatio }).catch((error: unknown) => {
+        if (browser.runtime?.id) console.error('Failed to save floating ball position', error);
+      });
     };
     const onCancel = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;

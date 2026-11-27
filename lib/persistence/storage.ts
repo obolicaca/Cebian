@@ -624,15 +624,6 @@ export const floatingBallPosition = storage.defineItem<FloatingBallPosition>(
 );
 
 /**
- * 开着手机模拟的标签页 id。后台持有调试连接并负责写，侧边栏只读来点亮按钮。
- * 会话级存储与调试连接同寿命：浏览器重启 / 扩展重载后两者一起清空。
- */
-export const mobileEmulatedTabs = storage.defineItem<number[]>(
-  'session:mobileEmulatedTabs',
-  { fallback: [] },
-);
-
-/**
  * 「在侧边栏继续」的交接标记：内容脚本点「继续」后，background 固化一条会话并把
  * sessionId + 目标 windowId 写在此处；对应窗口的侧边栏（可能刚被打开）监听到且
  * windowId 匹配时才跳转并清空——避免多窗口时其它面板误跳。派生一次性信号，
