@@ -3,14 +3,21 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentPropsWithoutRef,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { Copy, Check, Loader2, X, PanelRight } from 'lucide-react';
+import { Copy, Check, Files, Loader2, Mic, RotateCcw, Send, X, PanelRight, Quote } from 'lucide-react';
+import { Tooltip as TooltipPrimitive } from 'radix-ui';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
+import { useSelectionDictation } from '@/hooks/useSelectionDictation';
 import { runPageAction, continueInSidePanel, quotePageSelection } from '@/lib/page-actions/channel';
 import { SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS, type PageActionId, type PageSearchSource } from '@/lib/page-actions/types';
 import { oneLine, truncate } from '@/lib/utils';
 import { t } from '@/lib/i18n';
+import type { ModelIdentity } from '@/lib/persistence/storage';
 
 const GAP = 8;
 const CARD_WIDTH = 360;
@@ -115,6 +122,233 @@ function HeaderIcon({ status }: { status: Status }) {
 export interface SelectionLines {
   first: DOMRect;
   last: DOMRect;
+}
+
+const CHAT_WIDTH = 480;
+const selectionChatCss = `
+  .cebian-selection-chat { --surface: #fff; --ink: #202127; --line: #e4e5ea; --subtle: #f5f5f7;
+    --chat-muted: #626571; --accent: #ae491c; color-scheme: light; }
+  .cebian-selection-chat.sidebar { --surface: var(--popover); --ink: var(--popover-foreground);
+    --line: var(--border); --subtle: var(--muted); --chat-muted: var(--muted-foreground); --accent: var(--primary); color-scheme: inherit; }
+  .cebian-selection-chat :is(button,a) { cursor: pointer; }
+  .cebian-selection-chat :is(blockquote,[data-selection-chat-reply],textarea) { cursor: text; }
+  .cebian-selection-chat .selection-chat-icon { position: relative; display: inline-grid; place-items: center;
+    width: 30px; height: 30px; border: 0; border-radius: 8px; padding: 0; background: transparent;
+    color: var(--chat-muted); cursor: pointer; }
+  .cebian-selection-chat .selection-chat-icon:hover { background: var(--subtle); color: var(--ink); }
+  .cebian-selection-chat .selection-chat-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .cebian-selection-chat .selection-chat-send { background: var(--ink); color: var(--surface); }
+  .cebian-selection-chat .selection-chat-send:not(:disabled):hover { background: var(--accent); color: var(--surface); }
+  .cebian-selection-chat .selection-chat-icon:disabled { opacity: .35; cursor: default; }
+  .cebian-selection-chat .selection-chat-tooltip { padding: 5px 9px; border-radius: 6px; white-space: nowrap;
+    pointer-events: none; background: var(--ink); color: var(--surface); font: 12px/1.4 system-ui, sans-serif; }
+  .cebian-selection-chat .selection-chat-tooltip svg { fill: var(--ink); }
+  .cebian-selection-chat .selection-chat-icon[aria-pressed="true"] { color: var(--accent); background: var(--subtle); }
+  .cebian-selection-chat .selection-chat-icon[aria-pressed="true"] svg { animation: selection-chat-pulse 1.5s ease-in-out infinite; }
+  @keyframes selection-chat-pulse { 50% { opacity: .55; } }
+  .cebian-selection-chat .selection-chat-composer:focus-within { border-color: var(--accent) !important; }
+  .cebian-selection-chat .selection-chat-markdown { overflow-wrap: anywhere; white-space: normal; }
+  .cebian-selection-chat .selection-chat-markdown :is(p,ul,ol,pre,table,blockquote) { margin: 0 0 .75em; }
+  .cebian-selection-chat .selection-chat-markdown :is(h1,h2,h3,h4,h5,h6) { font-weight: 650; margin: .8em 0 .35em; line-height: 1.3; }
+  .cebian-selection-chat .selection-chat-markdown h1 { font-size: 1.35em; }
+  .cebian-selection-chat .selection-chat-markdown h2 { font-size: 1.2em; }
+  .cebian-selection-chat .selection-chat-markdown :is(ul,ol) { padding-inline-start: 1.6em; }
+  .cebian-selection-chat .selection-chat-markdown ul { list-style: disc; }
+  .cebian-selection-chat .selection-chat-markdown ol { list-style: decimal; }
+  .cebian-selection-chat .selection-chat-markdown a { color: var(--accent); text-decoration: underline; }
+  .cebian-selection-chat .selection-chat-markdown pre { overflow: auto; border-radius: 8px; padding: 10px; background: var(--subtle); }
+  .cebian-selection-chat .selection-chat-markdown :not(pre) > code { background: var(--subtle); border-radius: 4px; padding: 1px 4px; }
+  .cebian-selection-chat .selection-chat-markdown :is(td,th) { border: 1px solid var(--line); padding: 4px 8px; }
+  .cebian-selection-chat .selection-chat-markdown th { background: var(--subtle); }
+`;
+const selectionMarkdownComponents: React.ComponentProps<typeof Markdown>['components'] = {
+  a: ({ href, children }) => /^https?:\/\//i.test(href ?? '')
+    ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>,
+  img: ({ alt }) => <span>{alt}</span>,
+  table: ({ children }) => <div style={{ overflowX: 'auto' }}><table>{children}</table></div>,
+};
+
+function SelectionChatIcon({ tooltip, container, ...button }: ComponentPropsWithoutRef<'button'> & {
+  tooltip: string;
+  container: HTMLDivElement | null;
+}) {
+  return (
+    <TooltipPrimitive.Root>
+      <TooltipPrimitive.Trigger asChild><button className="selection-chat-icon" {...button} /></TooltipPrimitive.Trigger>
+      {container && !button.disabled && <TooltipPrimitive.Portal container={container}>
+        <TooltipPrimitive.Content className="selection-chat-tooltip" side="top" align="center" sideOffset={3}
+          collisionPadding={4} hideWhenDetached>
+          {tooltip}
+          <TooltipPrimitive.Arrow width={10} height={5} />
+        </TooltipPrimitive.Content>
+      </TooltipPrimitive.Portal>}
+    </TooltipPrimitive.Root>
+  );
+}
+
+export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, model }: Pick<
+  ResultCardProps, 'text' | 'lines' | 'onClose' | 'copyText' | 'inSidebar'
+> & { model?: ModelIdentity | null }) {
+  const [sessionId] = useState(() => Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + byte.toString(16).padStart(2, '0')).join(''));
+  const [draft, setDraft] = useState('');
+  const [turns, setTurns] = useState<{ instruction: string; answer: string; failed?: boolean }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState<string>();
+  const [tooltipContainer, setTooltipContainer] = useState<HTMLDivElement | null>(null);
+  const dictation = useSelectionDictation(draft, setDraft, model, Boolean(inSidebar));
+  const cancel = useRef<(() => void) | null>(null);
+  const transcript = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [dragPosition, setDragPosition] = useState<Position>();
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  useEffect(() => {
+    input.current?.focus();
+    return () => { cancel.current?.(); };
+  }, []);
+  useLayoutEffect(() => {
+    const element = transcript.current;
+    if (element && busy) element.scrollTop = element.scrollHeight;
+  }, [turns, busy]);
+  const send = (retry = false) => {
+    const previousTurn = retry ? turns.at(-1) : undefined;
+    const instruction = retry ? previousTurn?.instruction : draft.trim();
+    if (!instruction || cancel.current || dictation.active) return;
+    if (!retry) {
+      dictation.discardPolish();
+      setDraft('');
+    }
+    setCopied(undefined);
+    setBusy(true);
+    setTurns((previous) => [...(retry ? previous.slice(0, -1) : previous), { instruction, answer: '' }]);
+    const updateTurn = (update: (turn: typeof turns[number]) => typeof turns[number]) =>
+      setTurns((previous) => [...previous.slice(0, -1), update(previous[previous.length - 1])]);
+    const finish = () => {
+      cancel.current = null;
+      setBusy(false);
+    };
+    const fail = () => {
+      updateTurn((turn) => ({ ...turn, answer: previousTurn?.answer || turn.answer, failed: true }));
+      finish();
+    };
+    try {
+      cancel.current = runPageAction({ actionId: 'chat', text: text.slice(0, 20_000), params: { sessionId, instruction, retry, ...model } }, {
+        onDelta: (delta) => updateTurn((turn) => ({ ...turn, answer: turn.answer + delta })),
+        onSources: () => {},
+        onDone: finish,
+        onError: fail,
+      });
+    } catch {
+      fail();
+    }
+  };
+  const title = t('pageActions.toolbar.chat');
+  const left = dragPosition?.left ?? Math.max(GAP, Math.min(lines.last.left, window.innerWidth - CHAT_WIDTH - GAP));
+  const top = dragPosition?.top ?? Math.max(GAP, Math.min(lines.last.bottom + GAP, window.innerHeight - 440));
+  const micLabel = t(dictation.active ? 'chat.composer.voiceStop' : 'chat.composer.voiceStart');
+  const copyReply = (value: string, key: string) => {
+    void copyText(value).then((ok) => { if (ok) setCopied(key); });
+  };
+  return (
+    <TooltipPrimitive.Provider delayDuration={0} disableHoverableContent>
+    <section role="dialog" aria-label={title}
+      className={`cebian-selection-chat${inSidebar ? ' sidebar' : ''}`}
+      style={{ ...cardStyle, width: CHAT_WIDTH, left, top, maxHeight: `min(660px, calc(100dvh - ${top + GAP}px))`,
+        background: 'var(--surface)', color: 'var(--ink)', borderColor: 'var(--line)', borderRadius: 16, cursor: 'move',
+        overflow: 'visible' }}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || !(event.target instanceof Element) ||
+            event.target.closest('button, a, textarea, blockquote, [data-selection-chat-reply]')) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        drag.current = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      }}
+      onPointerMove={(event) => {
+        const active = drag.current;
+        if (active?.id !== event.pointerId) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        setDragPosition({
+          left: Math.max(GAP, Math.min(event.clientX - active.x, window.innerWidth - rect.width - GAP)),
+          top: Math.max(GAP, Math.min(event.clientY - active.y, window.innerHeight - rect.height - GAP)),
+        });
+      }}
+      onLostPointerCapture={() => { drag.current = null; }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+          event.stopPropagation();
+          onClose();
+        }
+      }}>
+      <style>{selectionChatCss}</style>
+      <div ref={setTooltipContainer} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }} />
+      <header style={{ ...headerStyle, padding: '8px 12px 8px 16px', borderColor: 'var(--line)',
+        color: 'inherit', justifyContent: 'space-between', fontSize: 14 }}>
+        <span>{title}</span>
+        <button type="button" className="selection-chat-icon" aria-label={t('pageActions.result.close')} onClick={onClose}><X size={16} /></button>
+      </header>
+      <div ref={transcript} style={{ ...bodyStyle, padding: '14px 16px', minHeight: 48 }} aria-busy={busy}>
+        <blockquote title={text} style={{ display: 'flex', gap: 8, margin: '0 0 14px', borderRadius: 8,
+          background: 'var(--subtle)', color: 'var(--ink)', padding: '8px 10px' }}>
+          <Quote size={14} style={{ flexShrink: 0, marginTop: 3 }} /><span>{truncate(text, 240)}</span>
+        </blockquote>
+        {turns.map(({ instruction, answer, failed }, index) => (
+          <div key={index} data-selection-chat-reply style={{ marginBottom: 14 }}>
+            <p style={{ width: 'fit-content', maxWidth: '88%', margin: '0 0 12px auto', borderRadius: 12,
+              background: 'var(--subtle)', padding: '7px 11px' }}>{instruction}</p>
+            {answer && <div className="selection-chat-markdown">
+              <Markdown skipHtml remarkPlugins={[remarkGfm, remarkCjkFriendly]} components={selectionMarkdownComponents}>{answer}</Markdown>
+            </div>}
+            {(!busy || index < turns.length - 1) && (answer || failed) && <div style={{ display: 'flex', gap: 2 }}>
+              {answer && <><SelectionChatIcon type="button" container={tooltipContainer} aria-label={t('chat.copyPlainText')}
+                tooltip={copied === `plain-${index}` ? t('common.copied') : t('chat.copyPlainText')}
+                onClick={(event) => {
+                  if (!event.nativeEvent.isTrusted) return;
+                  const body = event.currentTarget.closest('[data-selection-chat-reply]')?.querySelector('.selection-chat-markdown');
+                  if (body instanceof HTMLElement) copyReply(body.innerText.trim(), `plain-${index}`);
+                }}>{copied === `plain-${index}` ? <Check size={15} /> : <Copy size={15} />}</SelectionChatIcon>
+              <SelectionChatIcon type="button" container={tooltipContainer} aria-label={t('chat.copySelectionMarkdown')}
+                tooltip={copied === `markdown-${index}` ? t('common.copied') : t('chat.copySelectionMarkdown')}
+                onClick={(event) => { if (event.nativeEvent.isTrusted) copyReply(answer, `markdown-${index}`); }}>
+                {copied === `markdown-${index}` ? <Check size={15} /> : <Files size={15} />}
+              </SelectionChatIcon></>}
+              {index === turns.length - 1 && <SelectionChatIcon type="button" container={tooltipContainer}
+                aria-label={t('pageActions.result.retry')} tooltip={t('pageActions.result.retry')}
+                disabled={dictation.active} onClick={(event) => { if (event.nativeEvent.isTrusted) send(true); }}>
+                <RotateCcw size={15} />
+              </SelectionChatIcon>}
+            </div>}
+            {failed && <p role="alert">{t('pageActions.result.error')}</p>}
+          </div>
+        ))}
+        {busy && <Loader2 size={14} aria-label={t('pageActions.toolbar.chat')} style={{ animation: 'cebian-spin 1s linear infinite' }} />}
+      </div>
+      <form className="selection-chat-composer" aria-busy={dictation.polishing} style={{ ...footerStyle, padding: '7px 8px', margin: '0 12px 12px',
+        display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 4, borderRadius: 12, border: '1px solid var(--line)' }}
+        onSubmit={(event) => { event.preventDefault(); if (event.nativeEvent.isTrusted) send(); }}>
+        <textarea ref={input} rows={2} maxLength={20_000} value={draft}
+          placeholder={t('pageActions.chatInstruction')} aria-label={t('pageActions.chatInstruction')}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.stopPropagation();
+              if (event.nativeEvent.isTrusted) send();
+            }
+          }}
+          style={{ gridColumn: '1 / -1', width: '100%', boxSizing: 'border-box', minWidth: 0, resize: 'none', font: 'inherit', background: 'transparent',
+            color: 'inherit', border: 0, outline: 0, padding: 4 }} />
+        <SelectionChatIcon type="button" container={tooltipContainer} style={{ gridColumn: 2 }} aria-label={micLabel} tooltip={micLabel}
+          aria-pressed={dictation.active} onClick={(event) => { if (event.nativeEvent.isTrusted) void dictation.toggle(); }}>
+          {dictation.state === 'preparing' ? <Loader2 size={16} /> : <Mic size={16} />}
+        </SelectionChatIcon>
+        <SelectionChatIcon type="submit" container={tooltipContainer} className="selection-chat-icon selection-chat-send" aria-label={t('common.send')}
+          tooltip={t('common.send')} disabled={busy || dictation.active || !draft.trim()}><Send size={16} /></SelectionChatIcon>
+      </form>
+      {dictation.notice && <div role="status" style={{ padding: '0 14px 10px', color: 'var(--chat-muted)' }}>{t(`chat.composer.${dictation.notice}`)}</div>}
+    </section>
+    </TooltipPrimitive.Provider>
+  );
 }
 
 interface ResultCardProps {
@@ -264,7 +498,11 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
   const hasContent = shown.trim().length > 0;
 
   const handleCopy = () => {
-    void copyText(shown).then((ok) => {
+    const copiedText = actionId === 'search' && sources.length
+      ? [shown, t('pageActions.result.sources'), sources.map(({ title, url }, index) =>
+        `[${index + 1}] ${title || url}\n${url}`).join('\n')].join('\n\n')
+      : shown;
+    void copyText(copiedText).then((ok) => {
       if (!ok) return;
       setCopied(true);
       if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
@@ -411,7 +649,8 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
             type="button"
             style={iconBtnStyle}
             onClick={() => {
-              continueInSidePanel(actionId, text, content);
+              const result = actionId === 'search' ? searchHandoffMarkdown(shown, sources) : content;
+              continueInSidePanel(actionId, text, result);
               onClose();
             }}
           >
@@ -422,4 +661,18 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
       )}
     </div>
   );
+}
+
+function searchHandoffMarkdown(answer: string, sources: PageSearchSource[]): string {
+  if (!sources.length) return answer;
+  const destination = (url: string) => `<${url.replace(/[<>\s]/g, encodeURIComponent)}>`;
+  const citedAnswer = answer.replace(/\[(\d+)\](?!\()/g, (citation, number: string) => {
+    const source = sources[Number(number) - 1];
+    return source ? `[&#91;${number}&#93;](${destination(source.url)})` : citation;
+  });
+  const links = sources.map(({ title, url }, index) => {
+    const label = oneLine(title || url).replace(/[\\[\]<>*`_]/g, '\\$&');
+    return `${index + 1}. [${label}](${destination(url)})`;
+  });
+  return `${citedAnswer}\n\n### ${t('pageActions.result.sources')}\n\n${links.join('\n')}`;
 }

@@ -136,6 +136,7 @@ export function runPageAction(
   port.postMessage(request);
 
   return () => {
+    settled = true;
     try {
       port.disconnect();
     } catch {

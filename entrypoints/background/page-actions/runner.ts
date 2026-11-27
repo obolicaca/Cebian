@@ -8,7 +8,8 @@
 //
 // 「短暂调用」：直接调 pi-ai 流式，不走 session-manager、不建 session、不落库。
 
-import { complete, stream } from '@earendil-works/pi-ai/compat';
+import { complete, stream, streamSimple } from '@earendil-works/pi-ai/compat';
+import { clampThinkingLevel } from '@earendil-works/pi-ai';
 import { getAssistantText } from '@/lib/agent/message-helpers';
 import type { Api, Model, UserMessage, AssistantMessage } from '@earendil-works/pi-ai';
 import { resolveModel } from '@/lib/providers/resolve-model';
@@ -27,6 +28,7 @@ import {
   resolveSearchEnginesConfig,
   searchEnginesConfig,
   type PageInteractionSettings,
+  type ModelIdentity,
 } from '@/lib/persistence/storage';
 import {
   findPageAction,
@@ -76,6 +78,7 @@ async function loadAction(actionId: PageActionId): Promise<ResolvedPageAction> {
  *  都不可用则 throw。 */
 async function resolveActionModel(
   settings: PageInteractionSettings,
+  preferredModel?: ModelIdentity,
 ): Promise<{ model: Model<Api>; apiKey: string | undefined }> {
   const [creds, customProvs, globalModel] = await Promise.all([
     providerCredentials.getValue(),
@@ -84,6 +87,7 @@ async function resolveActionModel(
   ]);
   const model =
     (settings.toolbarModel && resolveModel(settings.toolbarModel, creds, customProvs ?? [])) ||
+    (preferredModel && resolveModel(preferredModel, creds, customProvs ?? [])) ||
     (globalModel && resolveModel(globalModel, creds, customProvs ?? []));
   if (!model) {
     throw new Error('No usable model for page actions (configure a model in settings)');
@@ -116,6 +120,70 @@ async function selectionSearchQuery(
   return text.slice(0, 500);
 }
 
+const activeSelectionChats = new Set<string>();
+
+async function runSelectionChat(
+  request: PageActionRequest, systemPrompt: string, model: Model<Api>, apiKey: string | undefined,
+  { signal, onDelta }: { signal: AbortSignal; onDelta: (delta: string) => void },
+): Promise<PageActionOutcome> {
+  const { sessionId, instruction } = request.params;
+  if (typeof sessionId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(sessionId) ||
+      typeof instruction !== 'string' || !instruction.trim() || instruction.length > 20_000 ||
+      !request.text.trim() || request.text.length > 20_000) throw new Error('Invalid selection chat');
+  if (activeSelectionChats.has(sessionId)) throw new Error('Selection chat is already running');
+  activeSelectionChats.add(sessionId);
+  try {
+    const context = `Selected text:\n${JSON.stringify(request.text)}\n\nInstruction:\n`;
+    const retrySession = request.params.retry === true ? await sessionStore.open(sessionId) : undefined;
+    const existing = request.params.retry === true ? retrySession?.record : await sessionStore.load(sessionId);
+    const first = existing?.messages[0];
+    if (existing && (first?.role !== 'user' || typeof first.content !== 'string' ||
+        !first.content.startsWith(context))) throw new Error('Invalid selection chat session');
+    const user: UserMessage = { role: 'user', content: existing ? instruction : context + instruction, timestamp: Date.now() };
+    const level = clampThinkingLevel(model, 'off');
+    signal.throwIfAborted();
+    const messages = (existing?.messages ?? []).filter((message) => message.role === 'user' || message.role === 'assistant');
+    const replaceReply = Boolean(retrySession && messages.at(-1)?.role === 'assistant');
+    if (retrySession) {
+      if (replaceReply) messages.pop();
+      const previousUser = messages.at(-1);
+      const expected = messages.length === 1 ? context + instruction : instruction;
+      if (previousUser?.role !== 'user' || previousUser.content !== expected) throw new Error('Selection chat changed before retry');
+    } else if (existing) {
+      await sessionStore.appendMessage(sessionId, user);
+      messages.push(user);
+    } else {
+      await sessionStore.createWithMessages({
+      id: sessionId, title: defaultSessionTitle(instruction), model: model.id, provider: model.provider,
+      userInstructions: '', thinkingLevel: level,
+      }, [user]);
+      messages.push(user);
+    }
+    const events = streamSimple(model, { systemPrompt, messages },
+      { apiKey, signal, reasoning: level === 'off' ? undefined : level });
+    for await (const event of events) {
+      if (event.type === 'text_delta') onDelta(event.delta);
+    }
+    const answer = await events.result();
+    if (replaceReply && retrySession) {
+      if (answer.stopReason === 'error') throw new Error(answer.errorMessage || 'Stream error');
+      if (answer.stopReason === 'aborted') return {};
+      if (!getAssistantText(answer).trim()) throw new Error('Empty selection chat reply');
+      await sessionStore.regenerateSelectionReply(retrySession, answer);
+      return {};
+    }
+    if (getAssistantText(answer).trim()) {
+      await sessionStore.appendMessage(sessionId, answer.stopReason === 'aborted' || answer.stopReason === 'error'
+        ? { ...answer, stopReason: 'stop', errorMessage: undefined } : answer);
+    }
+    if (answer.stopReason === 'error') throw new Error(answer.errorMessage || 'Stream error');
+    if (answer.stopReason !== 'aborted' && !getAssistantText(answer).trim()) throw new Error('Empty selection chat reply');
+    return {};
+  } finally {
+    activeSelectionChats.delete(sessionId);
+  }
+}
+
 /**
  * 执行一次划词动作的流式调用，逐 delta 回调；成功 resolve 出收尾信息，失败 throw。
  *
@@ -135,8 +203,15 @@ export async function runPageActionStream(
   // 环境变量一次动作只取一份快照：提示词渲染与后处理脚本共用它，免得两处各算一次
   // （`date` 在跨午夜那一刻会不一致）。
   const vars = envVars(request);
-  const { model, apiKey } = await resolveActionModel(settings);
+  const { modelId, provider } = request.params;
+  const preferredModel = action.id === 'chat' && typeof modelId === 'string' && typeof provider === 'string'
+    ? { modelId, provider } as ModelIdentity : undefined;
+  const { model, apiKey } = await resolveActionModel(settings, preferredModel);
   let systemPrompt = action.renderSystemPrompt(vars);
+  if (action.id === 'chat') {
+    if (!action.enabled) throw new Error('Selection chat is disabled');
+    return runSelectionChat(request, systemPrompt, model, apiKey, handlers);
+  }
   if (action.id === 'search') {
     const configured = enabledSearchEngines(resolveSearchEnginesConfig(await searchEnginesConfig.getValue()));
     const engines = selectionSearchEngines(configured, request.text);

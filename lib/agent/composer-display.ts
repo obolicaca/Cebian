@@ -1,7 +1,7 @@
 // UI-only snapshot stored ahead of the prompt envelope and removed at the model boundary.
 export interface ComposerDisplay {
   text: string;
-  attachments?: { id: string; type: 'file' | 'image'; name: string }[];
+  attachments?: { id: string; type: 'file' | 'image' | 'element' | 'recording'; name: string }[];
   references: { kind: 'skill' | 'prompt'; name: string; from: number; to: number }[];
 }
 
@@ -20,7 +20,7 @@ export function readComposerDisplay(raw: string): ComposerDisplay | undefined {
     const display = JSON.parse(match[1]) as ComposerDisplay | null;
     if (typeof display?.text !== 'string' || !Array.isArray(display.references)) return;
     if (display.attachments !== undefined && (!Array.isArray(display.attachments)
-      || !display.attachments.every((att) => att && (att.type === 'file' || att.type === 'image')
+      || !display.attachments.every((att) => att && (att.type === 'file' || att.type === 'image' || att.type === 'element' || att.type === 'recording')
         && typeof att.id === 'string' && typeof att.name === 'string'))) return;
     const { text, references } = display;
     if (!references.every((ref) => ref && (ref.kind === 'skill' || ref.kind === 'prompt')

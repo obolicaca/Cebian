@@ -1,6 +1,6 @@
 import { complete } from '@earendil-works/pi-ai/compat';
 import { getAssistantText } from '@/lib/agent/message-helpers';
-import { customProviders, providerCredentials, type ModelIdentity } from '@/lib/persistence/storage';
+import { customProviders, lastSelectedModel, pageInteractionSettings, providerCredentials, resolvePageInteractionSettings, type ModelIdentity } from '@/lib/persistence/storage';
 import { isUsableModel } from '@/lib/providers/usable-models';
 import { resolveModel } from '@/lib/providers/resolve-model';
 import { MAX_SPEECH_CORRECTION_LENGTH, SPEECH_CORRECTION_TYPE } from '@/lib/speech/correction-channel';
@@ -33,12 +33,21 @@ export function setupSpeechCorrection(): void {
   const sidePanelUrl = chrome.runtime.getURL('/sidepanel.html');
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (message?.type !== SPEECH_CORRECTION_TYPE || sender.id !== chrome.runtime.id) return false;
-    if (sender.url?.split(/[?#]/, 1)[0] !== sidePanelUrl) return false;
+    const fromSidePanel = sender.url?.split(/[?#]/, 1)[0] === sidePanelUrl;
+    const fromWebSelection = message.selection === true && sender.tab?.id !== undefined &&
+      /^(?:https?|file):/i.test(sender.url ?? '');
+    if (!fromSidePanel && !fromWebSelection) return false;
     const { text, model } = message;
-    if (typeof text !== 'string' || !text.trim() || text.length > MAX_SPEECH_CORRECTION_LENGTH ||
-      typeof model?.provider !== 'string' || typeof model.modelId !== 'string') return false;
-    void polishTranscript(text, { provider: model.provider, modelId: model.modelId })
-      .then(respond, () => respond(null));
+    if (typeof text !== 'string' || !text.trim() || text.length > MAX_SPEECH_CORRECTION_LENGTH) return false;
+    const identity = fromSidePanel && typeof model?.provider === 'string' && typeof model.modelId === 'string'
+      ? { provider: model.provider, modelId: model.modelId } : undefined;
+    const run = async () => {
+      if (message.selection !== true) return identity ? polishTranscript(text, identity) : null;
+      const settings = resolvePageInteractionSettings(await pageInteractionSettings.getValue());
+      const selected = settings.toolbarModel ?? identity ?? await lastSelectedModel.getValue();
+      return selected ? polishTranscript(text, selected) : null;
+    };
+    void run().then(respond, () => respond(null));
     return true;
   });
 }

@@ -3,12 +3,11 @@ import { ATTACHMENT_LABEL_CLASS, attachmentName, attachmentPillClass, attachAtta
 import { Bot, Globe, ChevronLeft, ChevronRight, Lightbulb, CheckCircle, Crosshair, FileText, Film, FoldVertical, Network, Pencil, Scissors, ShieldAlert } from 'lucide-react';
 import { memo, useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CopyButton } from '@/components/common/CopyButton';
 import { MarkdownRenderer } from '@/components/common/MarkdownRenderer';
 import { MessageMetaRow, type MessageMetaProps } from '@/components/chat/MessageMetaRow';
-import { extractUserText, extractUserAttachments, extractSlashPrompts, extractSelectedSkillNames, extractComposerDisplay } from '@/lib/agent/message-helpers';
+import { extractUserText, extractUserAttachments, extractSlashPrompts, extractSelectedSkillNames, extractComposerDisplay, type ParsedRecording } from '@/lib/agent/message-helpers';
 import { compactTabText, describeTabReferences, findTabReferences, tabLink, type TabReference } from '@/lib/agent/tab-references';
 import { attachPillPreview, attachTabPreview, handleTabLinkClick, QUOTE_PILL_STYLE, TAB_PILL_LAYOUT, TAB_TITLE_LINK_CLASS } from './tab-preview';
 import { displayQuotedText, findQuoteTokens } from '@/lib/agent/quote-tokens';
@@ -23,6 +22,37 @@ import { RECORDING_HAR_DIR } from '@/lib/recorder/constants';
 import { browser } from 'wxt/browser';
 import type { Message } from '@earendil-works/pi-ai';
 
+
+function HistoryCapturePill({ selector, recording, sessionId }: { selector?: string; recording?: ParsedRecording; sessionId?: string | null }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!ref.current) return;
+    const preview = recording ? [recording.name, recordingTitle(recording)].join('\n') : selector;
+    if (preview) return attachPillPreview(ref.current, preview, undefined, undefined, 'full');
+  }, [selector, recording]);
+  if (!recording) return (
+    <span ref={ref} data-attachment-pill="element" className="chat-inline-pill bg-info/10 text-info">
+      <Crosshair className="size-3.5 shrink-0" />
+      <span className={ATTACHMENT_LABEL_CLASS}>{selector}</span>
+    </span>
+  );
+  const harUrl = sessionId && recording.harPath ? harFileUrl(sessionId, recording.harPath) : null;
+  return (
+    <span ref={ref} data-attachment-pill="recording" className="chat-inline-pill bg-amber-500/10 text-amber-600 dark:text-amber-400">
+      <button type="button" className="flex min-w-0 items-center gap-1"
+        aria-label={t('chat.attachments.recordingDownload')}
+        onClick={() => downloadFile(recording.name, recording.json, RECORDING_MIME)}>
+        <Film className="size-3.5 shrink-0" />
+        <span className={ATTACHMENT_LABEL_CLASS}>{recording.name}</span>
+        <span className="truncate">· {recordingMetaText(recording)}{recording.truncated ? ` · ${t('chat.attachments.recordingTruncated')}` : ''}</span>
+      </button>
+      {harUrl && <a href={harUrl} target="_blank" rel="noopener noreferrer" className="shrink-0"
+        title={t('chat.attachments.recordingHarOpen')} aria-label={t('chat.attachments.recordingHarOpen')}>
+        <Network className="size-3.5" />
+      </a>}
+    </span>
+  );
+}
 
 function HistoryAttachmentPill({ attachment }: { attachment: InlineAttachment }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -166,7 +196,6 @@ export function UserMessageBubble({
   const selectedSkillNames = useMemo(() => msg ? extractSelectedSkillNames(msg) : [], [msg]);
   const composerDisplay = useMemo(() => msg ? extractComposerDisplay(msg) : undefined, [msg]);
   const attachments = useMemo(() => msg ? extractUserAttachments(msg) : null, [msg]);
-  const hasAttachments = attachments && (attachments.elements.length > 0 || attachments.recordings.length > 0);
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -230,9 +259,14 @@ export function UserMessageBubble({
 
   const images = attachments?.images ?? [];
   const files = attachments?.files ?? [];
+  const elements = attachments?.elements ?? [];
+  const recordings = attachments?.recordings ?? [];
   const displayAttachments = new Map<string, InlineAttachment>();
+  const captures = new Map<string, { selector: string } | ParsedRecording>();
   let imageIndex = 0;
   let fileIndex = 0;
+  let elementIndex = 0;
+  let recordingIndex = 0;
   for (const ref of composerDisplay?.attachments ?? []) {
     if (ref.type === 'image') {
       const image = images[imageIndex++];
@@ -240,6 +274,9 @@ export function UserMessageBubble({
     } else if (ref.type === 'file') {
       const file = files[fileIndex++];
       if (file) displayAttachments.set(ref.id, { type: 'file', name: file.name, mimeType: file.type, content: file.content ?? '', size: 0 });
+    } else {
+      const capture = ref.type === 'element' ? elements[elementIndex++] : recordings[recordingIndex++];
+      if (capture) captures.set(ref.id, capture);
     }
   }
   // Older messages have attachment data without inline positions.
@@ -255,12 +292,20 @@ export function UserMessageBubble({
     displayAttachments.set(id, attachment);
     trailingTokens.push(attachmentToken(id));
   });
+  [...elements.slice(elementIndex), ...recordings.slice(recordingIndex)].forEach((capture, index) => {
+    const id = `00000000-0000-0001-0000-${index.toString(16).padStart(12, '0')}`;
+    captures.set(id, capture);
+    trailingTokens.push(attachmentToken(id));
+  });
   const bubbleText = [composerDisplay?.text ?? text ?? '', ...trailingTokens].filter(Boolean).join(' ');
   const sentTabs = new Map(findTabReferences(text ?? '').map(({ ref }) => [ref.id, ref]));
   const inlineParts = [
     ...findAttachmentTokens(bubbleText).map(({ id, from, to }) => {
       const attachment = displayAttachments.get(id);
-      return { from, to, node: attachment ? <HistoryAttachmentPill key={from} attachment={attachment} /> : null };
+      const capture = captures.get(id);
+      return { from, to, node: attachment ? <HistoryAttachmentPill key={from} attachment={attachment} />
+        : capture && ('selector' in capture ? <HistoryCapturePill key={from} selector={capture.selector} />
+          : <HistoryCapturePill key={from} recording={capture} sessionId={sessionId} />) };
     }),
     ...findQuoteTokens(bubbleText).map(({ quote, title, from, to }) => ({
       from, to, node: <HistoryQuotePill key={from} quote={quote} title={title} />,
@@ -286,8 +331,12 @@ export function UserMessageBubble({
     ...selectedSkillNames.map((name) => ({ kind: 'skill', name })),
     ...slashPrompts.map(({ name }) => ({ kind: 'prompt', name })),
   ];
-  const clipboardText = [...legacyNames.map(({ name }) => `/${name}`), bubbleText].filter(Boolean).join(' ');
-  const copyText = displayQuotedText(describeAttachmentTokens(describeTabReferences(clipboardText), new Map(
+  const clipboardText = findAttachmentTokens(bubbleText).reverse().reduce((result, { id, from, to }) => {
+    const capture = captures.get(id);
+    return capture ? result.slice(0, from) + ('selector' in capture ? capture.selector : capture.name) + result.slice(to) : result;
+  }, bubbleText);
+  const copySource = [...legacyNames.map(({ name }) => `/${name}`), clipboardText].filter(Boolean).join(' ');
+  const copyText = displayQuotedText(describeAttachmentTokens(describeTabReferences(copySource), new Map(
     [...displayAttachments].map(([id, att]) => [id, attachmentName(att)]),
   )));
   const hasBubble = bubbleText.length > 0 || legacyNames.length > 0 || children != null;
@@ -305,55 +354,6 @@ export function UserMessageBubble({
         </div>
       )}
 
-      {hasAttachments && (
-        <div className="flex gap-1.5 flex-wrap items-center justify-end mt-1.5 px-1">
-          {attachments.elements.map((el, i) => (
-            <Badge
-              key={`el-${i}`}
-              variant="outline"
-              className="shrink-0 text-[0.65rem] font-mono gap-1 h-5 rounded pl-1 pr-1 text-info border-info/20 bg-info/5"
-            >
-              <Crosshair className="size-2.5 shrink-0" />
-              <span className="truncate max-w-24">{el.selector}</span>
-            </Badge>
-          ))}
-          {attachments.recordings.map((r, i) => {
-            const harUrl = sessionId && r.harPath ? harFileUrl(sessionId, r.harPath) : null;
-            return (
-              <Badge
-                key={`rec-${i}`}
-                variant="outline"
-                className="shrink-0 text-[0.65rem] font-mono gap-1 h-5 rounded pl-1 pr-1 text-amber-400 border-amber-400/20 bg-amber-400/5 hover:bg-amber-400/10"
-                title={recordingTitle(r)}
-              >
-                <button
-                  className="flex items-center gap-1 cursor-pointer"
-                  onClick={() => downloadFile(r.name, r.json, RECORDING_MIME)}
-                >
-                  <Film className="size-2.5 shrink-0" />
-                  <span className="truncate max-w-24">{r.name}</span>
-                  <span className="shrink-0">
-                    · {recordingMetaText(r)}
-                    {r.truncated ? ` · ${t('chat.attachments.recordingTruncated')}` : ''}
-                  </span>
-                </button>
-                {harUrl && (
-                  <a
-                    href={harUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="opacity-60 hover:opacity-100 p-0.5 rounded-sm hover:bg-foreground/10"
-                    title={t('chat.attachments.recordingHarOpen')}
-                    aria-label={t('chat.attachments.recordingHarOpen')}
-                  >
-                    <Network className="size-2.5" />
-                  </a>
-                )}
-              </Badge>
-            );
-          })}
-        </div>
-      )}
 
       {text != null && (
         <div className="flex h-8 items-center justify-end gap-1.5 px-1">
@@ -365,7 +365,7 @@ export function UserMessageBubble({
               */}
             {hasBubble && <CopyButton text={copyText} references={{
               promptNames: slashPrompts.map(({ name }) => name),
-              quotedText: copyText !== clipboardText ? clipboardText : undefined,
+              quotedText: copyText !== copySource ? copySource : undefined,
               attachments: displayAttachments.size ? Object.fromEntries(displayAttachments) : undefined,
             }} />}
             {onEdit && (
@@ -479,20 +479,21 @@ function extractSpeakText(el: HTMLElement | null): string {
   return (target.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
-function extractReplyQuote(el: HTMLElement | null): string {
-  const source = el?.querySelector('[data-quote-source]');
-  if (!source) return '';
-  const clone = source.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('button, [data-copy-ignore], [aria-hidden="true"]').forEach((node) => node.remove());
-  const read = (node: Node): string => {
-    if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
-    if (!(node instanceof Element)) return '';
-    if (node.tagName === 'BR') return '\n';
-    if (node.tagName === 'PRE') return '\n' + node.textContent + '\n';
-    const text = Array.from(node.childNodes, read).join('');
-    return /^(H[1-6]|P|LI|BLOCKQUOTE|TR)$/.test(node.tagName) ? text + '\n' : text;
-  };
-  return read(clone).trim();
+function extractPlainReply(el: HTMLElement | null): string {
+  const sources = el?.querySelectorAll('[data-quote-source]');
+  return Array.from(sources ?? [], (source) => {
+    const clone = source.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('button, [data-copy-ignore], [aria-hidden="true"]').forEach((node) => node.remove());
+    const read = (node: Node): string => {
+      if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
+      if (!(node instanceof Element)) return '';
+      if (node.tagName === 'BR') return '\n';
+      if (node.tagName === 'PRE') return '\n' + node.textContent + '\n';
+      const text = Array.from(node.childNodes, read).join('');
+      return /^(H[1-6]|P|LI|BLOCKQUOTE|TR)$/.test(node.tagName) ? text + '\n' : text;
+    };
+    return read(clone).trim();
+  }).join('\n\n');
 }
 
 export function AgentMessage({
@@ -511,7 +512,7 @@ export function AgentMessage({
   showHeader?: boolean;
   /** Meta is rendered as soon as `!isStreaming`; the copy button inside the
    * row is gated on `copyText` (skipped for pure tool-call turns). */
-  meta?: Omit<MessageMetaProps, 'text' | 'onRetry' | 'onQuote' | 'onFork' | 'branchSwitcher'>;
+  meta?: Omit<MessageMetaProps, 'text' | 'getPlainText' | 'onRetry' | 'onQuote' | 'onFork' | 'branchSwitcher'>;
   copyText?: string;
   /** When provided, a retry button is shown in the meta row. Caller decides
    *  eligibility (last turn-closing assistant, agent idle). */
@@ -545,12 +546,10 @@ export function AgentMessage({
         <MessageMetaRow
           {...(meta ?? {})}
           text={copyText}
+          getPlainText={() => extractPlainReply(contentRef.current)}
           getSpeakText={() => extractSpeakText(contentRef.current)}
           onRetry={onRetry}
-          onQuote={onQuote ? () => {
-            const quote = extractReplyQuote(contentRef.current);
-            if (quote) onQuote(quote);
-          } : undefined}
+          onQuote={onQuote && copyText ? () => onQuote(copyText) : undefined}
           onFork={onFork}
           branchSwitcher={branch ? <BranchSwitcher {...branch} /> : undefined}
         />

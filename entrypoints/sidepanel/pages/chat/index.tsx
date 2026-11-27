@@ -759,7 +759,8 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
         onTakeQueued={takeQueued}
         onSendQueuedNow={sendQueuedNow}
       />
-      <ReplySelectionToolbar key={routeSessionId} root={selectionRoot} onQuote={(text) => inputRef.current?.insertQuote(text) ?? false} />
+      <ReplySelectionToolbar key={routeSessionId} root={selectionRoot} model={turnModel}
+        onQuote={(text) => inputRef.current?.insertQuote(text) ?? false} />
 
       {fileDrop.isOver && (
         // 纯视觉提示：pointer-events-none 让拖放事件照常落到下面的区域上

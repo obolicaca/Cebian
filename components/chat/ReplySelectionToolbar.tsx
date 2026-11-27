@@ -1,13 +1,15 @@
 import { useEffect, useState, type RefObject } from 'react';
-import { Clipboard, FileCode, Quote, Search } from 'lucide-react';
+import { Copy, Files, MessageSquare, Quote, Search } from 'lucide-react';
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
 import { toast } from 'sonner';
 import { t } from '@/lib/i18n';
-import { pageInteractionSettings, resolvePageInteractionSettings } from '@/lib/persistence/storage';
+import { pageActionsConfig, pageInteractionSettings, resolvePageActionsConfig, resolvePageInteractionSettings, type ModelIdentity } from '@/lib/persistence/storage';
+import { findPageAction } from '@/lib/page-actions/actions';
+import { useStorageItem } from '@/hooks/useStorageItem';
 import { openSearchEngine } from '@/lib/page-actions/channel';
 import { copyText } from '@/lib/ui/clipboard';
-import { ResultCard, type SelectionLines } from './SelectionActionCard';
+import { ResultCard, SelectionChatCard, type SelectionLines } from './SelectionActionCard';
 
 const SEARCH_VARS = {};
 
@@ -40,12 +42,17 @@ function selectionToMarkdown({ range, block }: SelectedReply): string {
   return converter.turndown(container);
 }
 
-export function ReplySelectionToolbar({ root, onQuote }: {
+export function ReplySelectionToolbar({ root, onQuote, model }: {
   root: RefObject<HTMLDivElement | null>;
   onQuote: (text: string) => boolean;
+  model: ModelIdentity | null;
 }) {
   const [selected, setSelected] = useState<SelectedReply | null>(null);
   const [search, setSearch] = useState<{ text: string; lines: SelectionLines } | null>(null);
+  const [chat, setChat] = useState<{ text: string; lines: SelectionLines } | null>(null);
+  const [storedActions] = useStorageItem(pageActionsConfig, undefined);
+  const chatEnabled = findPageAction(resolvePageActionsConfig(storedActions), 'chat')?.enabled;
+  useEffect(() => { if (!chatEnabled) setChat(null); }, [chatEnabled]);
 
   useEffect(() => {
     const update = () => {
@@ -67,7 +74,7 @@ export function ReplySelectionToolbar({ root, onQuote }: {
       setSelected({ text, block, range: range.cloneRange(), center: (rect.left + rect.right) / 2, top: above ? rect.top - 6 : rect.bottom + 6, above });
     };
     const dismiss = () => setSelected(null);
-    const dismissOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') { dismiss(); setSearch(null); } };
+    const dismissOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') { dismiss(); setSearch(null); setChat(null); } };
     document.addEventListener('pointerup', update);
     const dismissCollapsed = () => { if (window.getSelection()?.isCollapsed) dismiss(); };
     document.addEventListener('selectionchange', dismissCollapsed);
@@ -83,6 +90,7 @@ export function ReplySelectionToolbar({ root, onQuote }: {
     };
   }, [root]);
 
+  if (chat && chatEnabled) return <SelectionChatCard {...chat} model={model} onClose={() => setChat(null)} copyText={copyText} inSidebar />;
   if (search) return <ResultCard actionId="search" title={t('pageActions.toolbar.search')} text={search.text}
     vars={SEARCH_VARS} lines={search.lines} onClose={() => setSearch(null)} copyText={(value) => copyText(value)} inSidebar />;
   if (!selected) return null;
@@ -104,7 +112,7 @@ export function ReplySelectionToolbar({ root, onQuote }: {
       <button type="button" className={classes} onClick={() => {
         dismiss();
         void copyText(text);
-      }}><Clipboard className="size-3.5" />{t('chat.copyPlainText')}</button>
+      }}><Copy className="size-3.5" />{t('chat.copyPlainText')}</button>
       <button type="button" className={classes} onClick={() => {
         try {
           const markdown = selectionToMarkdown(selected);
@@ -113,9 +121,9 @@ export function ReplySelectionToolbar({ root, onQuote }: {
         } catch {
           toast.error(t('common.copyFailed'));
         }
-      }}><FileCode className="size-3.5" />{t('chat.copySelectionMarkdown')}</button>
+      }}><Files className="size-3.5" />{t('chat.copySelectionMarkdown')}</button>
       <button type="button" className={classes} onClick={() => {
-        if (onQuote(text)) setSelected(null);
+        if (onQuote(selectionToMarkdown(selected) || text)) dismiss();
       }}><Quote className="size-3.5" />{t('chat.quoteSelection')}</button>
       <button type="button" className={classes} onClick={async (event) => {
         if (!event.nativeEvent.isTrusted) return;
@@ -135,6 +143,12 @@ export function ReplySelectionToolbar({ root, onQuote }: {
           toast.error(t('errors.openTabFailed'));
         }
       }}><Search className="size-3.5" />{t('common.search')}</button>
+      {chatEnabled && <button type="button" className={classes} onClick={(event) => {
+        if (!event.nativeEvent.isTrusted) return;
+        const rect = selected.range.getBoundingClientRect();
+        setChat({ text, lines: { first: rect, last: rect } });
+        dismiss();
+      }}><MessageSquare className="size-3.5" />{t('pageActions.toolbar.chat')}</button>}
     </div>
   );
 }

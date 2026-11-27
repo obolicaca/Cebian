@@ -25,9 +25,9 @@ function custom(over: Partial<CustomPageAction> = {}): CustomPageAction {
 }
 
 describe('visibleToolbarActions — 缺省配置', () => {
-  it('五个内置动作默认显示', () => {
+  it('六个内置动作默认显示', () => {
     const ids = visibleToolbarActions(config(), PAGE).map((a) => a.id);
-    expect(ids).toEqual(['explain', 'translate', 'summarize', 'quote', 'search']);
+    expect(ids).toEqual(['explain', 'translate', 'summarize', 'quote', 'search', 'chat']);
   });
 
   it('内置动作 label 回落到界面文案，kind 标为 builtin', () => {
@@ -43,7 +43,7 @@ describe('visibleToolbarActions — 内置 overlay', () => {
       config({ builtin: { translate: { enabled: false } } }),
       PAGE,
     ).map((a) => a.id);
-    expect(ids).toEqual(['explain', 'summarize', 'quote', 'search']);
+    expect(ids).toEqual(['explain', 'summarize', 'quote', 'search', 'chat']);
   });
 
   it('旧配置中的 label 不覆盖内置名称', () => {
@@ -58,7 +58,7 @@ describe('visibleToolbarActions — 内置 overlay', () => {
     const c = config({
       builtin: { translate: { pages: { include: ['https://other.com/*'], exclude: [] } } },
     });
-    expect(visibleToolbarActions(c, PAGE).map((a) => a.id)).toEqual(['explain', 'summarize', 'quote', 'search']);
+    expect(visibleToolbarActions(c, PAGE).map((a) => a.id)).toEqual(['explain', 'summarize', 'quote', 'search', 'chat']);
     expect(visibleToolbarActions(c, 'https://other.com/x').map((a) => a.id)).toContain('translate');
   });
 
@@ -87,19 +87,20 @@ describe('visibleToolbarActions — 自定义动作', () => {
       'summarize',
       'quote',
       'search',
+      'chat',
       'custom-abcdef123456',
     ]);
     expect(actions.at(-1)).toMatchObject({ kind: 'custom', label: 'Extract' });
   });
 
   it('enabled=false 不显示；pages 不命中不显示', () => {
-    expect(visibleToolbarActions(config({ custom: [custom({ enabled: false })] }), PAGE)).toHaveLength(5);
+    expect(visibleToolbarActions(config({ custom: [custom({ enabled: false })] }), PAGE)).toHaveLength(6);
     expect(
       visibleToolbarActions(
         config({ custom: [custom({ pages: { include: ['https://nope.com/*'], exclude: [] } })] }),
         PAGE,
       ),
-    ).toHaveLength(5);
+    ).toHaveLength(6);
   });
 
   it('system 提示词由模板渲染', () => {
@@ -124,7 +125,7 @@ describe('visibleToolbarActions — 页面范围的两个方向', () => {
     const c = config({
       builtin: { explain: { pages: { include: [], exclude: ['https://example.com/*'] } } },
     });
-    expect(visibleToolbarActions(c, PAGE).map((a) => a.id)).toEqual(['translate', 'summarize', 'quote', 'search']);
+    expect(visibleToolbarActions(c, PAGE).map((a) => a.id)).toEqual(['translate', 'summarize', 'quote', 'search', 'chat']);
     expect(visibleToolbarActions(c, 'https://other.com/').map((a) => a.id)).toContain('explain');
   });
 
@@ -157,6 +158,7 @@ describe('visibleToolbarActions — 排序', () => {
       'translate',
       'quote',
       'search',
+      'chat',
     ]);
   });
 
@@ -168,6 +170,7 @@ describe('visibleToolbarActions — 排序', () => {
       'summarize',
       'quote',
       'search',
+      'chat',
     ]);
   });
 
@@ -179,6 +182,7 @@ describe('visibleToolbarActions — 排序', () => {
       'summarize',
       'quote',
       'search',
+      'chat',
     ]);
   });
 });
@@ -199,13 +203,14 @@ describe('visibleToolbarActions — 脏配置', () => {
       'summarize',
       'quote',
       'search',
+      'chat',
     ]);
   });
 
   it('自定义 id 与内置重名 → 丢弃（避免「这个 id 是哪个动作」有歧义）', () => {
     const c = config({ custom: [custom({ id: 'explain', label: 'Hijack' })] });
     const actions = visibleToolbarActions(c, PAGE);
-    expect(actions).toHaveLength(5);
+    expect(actions).toHaveLength(6);
     expect(actions.find((a) => a.id === 'explain')?.label).not.toBe('Hijack');
   });
 
@@ -213,7 +218,7 @@ describe('visibleToolbarActions — 脏配置', () => {
     const c = config({
       builtin: { nonsense: { label: 'X' } } as unknown as PageActionsConfig['builtin'],
     });
-    expect(visibleToolbarActions(c, PAGE)).toHaveLength(5);
+    expect(visibleToolbarActions(c, PAGE)).toHaveLength(6);
   });
 });
 

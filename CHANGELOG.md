@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 修复 / Fixed
 
+- 百炼端点的已知千问、DeepSeek、Kimi、GLM、MiniMax 和 Macaron 模型自动显示各自支持的思考档位，并转换旧会话的档位
 - 网页和侧栏的 AI 搜索卡始终显示来源编号，并与正文引用对应
 - 分屏里的网页划词引用可直接送到旁边的 Cebian 草稿。原生侧栏打不开时，改用聊天标签页接收引用
 - 语音输入支持连续听写。中途停顿后可以继续说，约 20 秒没有语音时自动结束
@@ -37,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 对话输入框用 Shift+Enter 换行，并避免把输入法确认键当成发送。Mac 上的 ⌘+Shift+Enter 在任务运行时始终插话
 - 上传按钮直接交给浏览器的原生文件控件处理，支持一次选择多个附件
 
+- Known Qwen, DeepSeek, Kimi, GLM, MiniMax, and Macaron models on DashScope offer their supported thinking levels and adjust previously saved levels
 - AI search cards in the page and sidebar always display source numbers that match inline citations
 - Selection quotes reach the Cebian draft in Split View and fall back to a chat tab if the native side panel cannot open
 - Dictation continues across pauses and ends automatically after about 20 seconds of silence
@@ -50,6 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - 对话的网页引用胶囊支持点击标题或预览网址打开网页，也可以在预览中复制完整链接
 - 引用和历史对话的长文本可在预览中滚动。三种引用浮层统一样式，网页简介在上，网址和复制图标在底部
+- 输入框中的历史对话胶囊居中显示与技能图标同尺寸的时钟图标。悬停预览按用户和助手分段，支持 Markdown 排版
 - 技能说明、提示词正文和 Markdown 附件可在浮层中滚动。提示词支持一键复制全文
 
 - Open page references from the chip title or the preview URL, or copy the full link from the preview

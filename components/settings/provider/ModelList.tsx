@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { ModelListItem, type ModelFieldPatch } from '@/components/settings/provider/ModelListItem';
+import { dashScopeThinkingProfile } from '@/lib/providers/dashscope-models';
 import { RemoteModelPickerDialog } from '@/components/settings/provider/RemoteModelPickerDialog';
 import type { CustomModelDef } from '@/lib/persistence/storage';
 import { t } from '@/lib/i18n';
@@ -85,6 +86,7 @@ function ManualAddModel({
 // ─── Model list section ───
 
 interface ModelListProps {
+  baseUrl: string;
   models: CustomModelDef[];
   /** 端点地址已填，「自动获取」才可用。 */
   canFetch: boolean;
@@ -113,6 +115,7 @@ interface ModelListProps {
  * 删除只改表单草稿（「保存」才落库、「取消」即恢复），所以不再二次确认。
  */
 function ModelList({
+  baseUrl,
   models,
   canFetch,
   fetching,
@@ -271,6 +274,7 @@ function ModelList({
             <ModelListItem
               key={m.modelId}
               model={m}
+              reasoningManaged={Boolean(dashScopeThinkingProfile(baseUrl, m.modelId))}
               onToggleReasoning={onToggleReasoning}
               onToggleImage={onToggleImage}
               onRemove={modelId => onRemoveModels([modelId])}

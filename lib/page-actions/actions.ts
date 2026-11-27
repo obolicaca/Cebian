@@ -56,6 +56,8 @@ const REGISTRY = {
   quote: { id: 'quote', getLabel: () => t('pageActions.toolbar.quote'), getSystemPrompt: () => '' },
   search: { id: 'search', getLabel: () => t('pageActions.toolbar.search'),
     getSystemPrompt: () => t('pageActions.prompts.search', ['{{ui_language}}']) },
+  chat: { id: 'chat', getLabel: () => t('pageActions.toolbar.chat'),
+    getSystemPrompt: () => t('pageActions.prompts.chat') },
 } satisfies Record<BuiltinPageActionId, PageActionDef>;
 
 /** 按 id 取内置动作定义；未知 id 返回 undefined（由调用方诚实报错）。

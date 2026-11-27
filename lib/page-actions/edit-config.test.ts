@@ -325,18 +325,18 @@ describe('deleteCustomAction', () => {
 describe('moveAction', () => {
   it('上移一格，落库的是完整顺序', () => {
     const next = moveAction(config(), 'translate', -1);
-    expect(next.order).toEqual(['translate', 'explain', 'summarize', 'quote', 'search']);
+    expect(next.order).toEqual(['translate', 'explain', 'summarize', 'quote', 'search', 'chat']);
   });
 
   it('下移一格', () => {
     const next = moveAction(config(), 'explain', 1);
-    expect(next.order).toEqual(['translate', 'explain', 'summarize', 'quote', 'search']);
+    expect(next.order).toEqual(['translate', 'explain', 'summarize', 'quote', 'search', 'chat']);
   });
 
   it('已在两端 → 原样返回（不写库）', () => {
     const before = config();
     expect(moveAction(before, 'explain', -1)).toBe(before);
-    expect(moveAction(before, 'search', 1)).toBe(before);
+    expect(moveAction(before, 'chat', 1)).toBe(before);
   });
 
   it('未知 id → 原样返回', () => {
@@ -352,8 +352,9 @@ describe('moveAction', () => {
       'translate',
       'summarize',
       'quote',
-      'custom-aaaaaaaaaaaa',
       'search',
+      'custom-aaaaaaaaaaaa',
+      'chat',
     ]);
   });
 });

@@ -138,6 +138,70 @@ describe('createCebianAgent · GLM-5.3 Prime', () => {
   });
 });
 
+describe('createCebianAgent · DashScope GLM thinking', () => {
+  const dashscope = { id: 'dashscope', name: 'DashScope', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: [] };
+  const standard = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
+  it.each([
+    ['glm-5.3', ['low', 'high', 'max']],
+    ['glm-5.3-prime', ['low', 'high', 'max']],
+    ['ZHIPU/GLM-5.3', ['low', 'high', 'max']],
+    ['glm-5.2', [...standard, 'max']],
+    ['glm-5.2-fast-preview', [...standard, 'max']],
+    ['glm-5.1', standard],
+    ['glm-5', standard],
+  ] as const)('sends only supported settings for %s, including previously imported models', async (id, levels) => {
+    const glm = toModel(dashscope, { modelId: id, name: id, reasoning: false, image: false });
+    expect(getSupportedThinkingLevels(glm)).toEqual(levels);
+    for (const savedLevel of [...standard, 'max'] as const) {
+      const thinkingLevel = clampThinkingLevel(glm, savedLevel);
+      const expectedLevel = levels.length === 3
+        ? ({ off: 'low', minimal: 'low', low: 'low', medium: 'high', high: 'high', xhigh: 'max', max: 'max' } as const)[savedLevel]
+        : savedLevel === 'max' && levels.length === 6 ? 'xhigh' : savedLevel;
+      expect(thinkingLevel).toBe(expectedLevel);
+      const agent = createCebianAgent({
+        model: glm,
+        preamble: { systemPrompt: 'You are Cebian.', tools: [] },
+        thinkingLevel,
+      });
+      const { payload } = await captureRequest(agent, 'hello');
+      expect(payload).toMatchObject({ model: id, enable_thinking: expectedLevel !== 'off' });
+      if (expectedLevel === 'off') expect(payload).not.toHaveProperty('reasoning_effort');
+      else expect(payload).toHaveProperty('reasoning_effort', expectedLevel);
+    }
+  });
+});
+
+describe('createCebianAgent · DashScope model families', () => {
+  it.each([
+    ['deepseek-v4.1-flash', 'off', { enable_thinking: false }],
+    ['deepseek-v4.1-flash', 'max', { enable_thinking: true, reasoning_effort: 'max' }],
+    ['kimi-k3.1-pro', 'medium', { enable_thinking: true, reasoning_effort: 'medium' }],
+    ['MiniMax-M2.5', 'minimal', { enable_thinking: true, reasoning_effort: 'minimum' }],
+    ['minimax/minimax-m3', 'off', { thinking: { type: 'disabled' }, reasoning_split: true }],
+    ['minimax/minimax-m3.1-flash', 'max', { thinking: { type: 'adaptive' }, reasoning_split: true, reasoning_effort: 'max' }],
+    ['mindlab/macaron-v1.1-venti', 'xhigh', { enable_thinking: true, reasoning_effort: 'xhigh' }],
+    ['qwen4-max', 'xhigh', { enable_thinking: true, reasoning_effort: 'xhigh' }],
+    ['qwen3.8-max', 'medium', { enable_thinking: true, reasoning_effort: 'medium' }],
+    ['qwen-plus', 'high', { enable_thinking: true, thinking_budget: expect.any(Number) }],
+    ['qwen3-coder-flash', 'off', {}],
+  ] as const)('serializes %s at %s', async (id, level, fields) => {
+    const model = toModel({
+      id: 'dashscope', name: 'DashScope', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: [],
+    }, { modelId: id, name: id, reasoning: false, image: false });
+    expect(getSupportedThinkingLevels(model)).toContain(level);
+    const agent = createCebianAgent({
+      model,
+      preamble: { systemPrompt: 'You are Cebian.', tools: [] },
+      thinkingLevel: level,
+    });
+    const { payload } = await captureRequest(agent, 'hello');
+    expect(payload).toMatchObject({ model: id, ...fields });
+    for (const field of ['thinking', 'enable_thinking', 'thinking_budget', 'reasoning_effort', 'reasoning_split']) {
+      if (!(field in fields)) expect(payload).not.toHaveProperty(field);
+    }
+  });
+});
+
 describe('createCebianAgent · system 头', () => {
   beforeEach(() => {
     fakeBrowser.reset();

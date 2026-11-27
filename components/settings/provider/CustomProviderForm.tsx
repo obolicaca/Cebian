@@ -102,6 +102,7 @@ function ProviderFormBody({
       <Separator />
 
       <ModelList
+        baseUrl={fields.baseUrl}
         models={fields.models}
         canFetch={fields.baseUrl.trim() !== ''}
         fetching={fields.fetching}

@@ -24,6 +24,7 @@ type ModelFieldPatch = Partial<Pick<CustomModelDef, 'contextWindow' | 'maxTokens
 
 interface ModelListItemProps {
   model: CustomModelDef;
+  reasoningManaged: boolean;
   onToggleReasoning: (modelId: string) => void;
   onToggleImage: (modelId: string) => void;
   onRemove: (modelId: string) => void;
@@ -37,7 +38,7 @@ interface ModelListItemProps {
  * 自定义 provider 里的单个模型行：摘要行（modelId + 非默认 chip + 推理/多模态开关 +
  * 删除 + 展开箭头）+ 展开后的 context/maxTokens 与工具调用配置。父级用 <Accordion> 包裹一组
  */
-export function ModelListItem({ model, onToggleReasoning, onToggleImage, onRemove, onFieldChange }: ModelListItemProps) {
+export function ModelListItem({ model, reasoningManaged, onToggleReasoning, onToggleImage, onRemove, onFieldChange }: ModelListItemProps) {
   const reasoningId = useId();
   const imageId = useId();
   const ctxId = useId();
@@ -61,11 +62,12 @@ export function ModelListItem({ model, onToggleReasoning, onToggleImage, onRemov
             {[ctxChip, maxChip, toolsChip].filter(Boolean).join(' · ')}
           </span>
         )}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1 shrink-0" title={reasoningManaged ? t('provider.form.managedReasoning') : undefined}>
           <Label htmlFor={reasoningId} className="text-[0.6rem] text-muted-foreground">{t('provider.form.reasoning')}</Label>
           <Switch
             id={reasoningId}
-            checked={model.reasoning}
+            checked={reasoningManaged || model.reasoning}
+            disabled={reasoningManaged}
             onCheckedChange={() => onToggleReasoning(model.modelId)}
             className="scale-75"
           />

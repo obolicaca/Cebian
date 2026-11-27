@@ -1,4 +1,4 @@
-import { GitFork, Quote, RotateCcw, type LucideIcon } from 'lucide-react';
+import { Files, GitFork, Quote, RotateCcw, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -18,6 +18,7 @@ export interface MessageMetaProps {
   /** When provided, a copy button is rendered on the left of the row,
    *  before any retry button. */
   text?: string;
+  getPlainText?: () => string;
   /** When provided (alongside `text`), a read-aloud button is rendered after
    *  the retry / fork buttons. Lazily yields the message's plain text. */
   getSpeakText?: () => string;
@@ -65,7 +66,7 @@ function formatTokens(n: number): string {
  * entirely when no cache activity occurred.
  */
 export function MessageMetaRow({
-  modelLabel, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, text, getSpeakText, onRetry,
+  modelLabel, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, text, getPlainText, getSpeakText, onRetry,
   onQuote, onFork, branchSwitcher,
 }: MessageMetaProps) {
   const parts: string[] = [];
@@ -105,7 +106,8 @@ export function MessageMetaRow({
   return (
     <div className="mt-2 flex items-center gap-1 text-[0.7rem] text-muted-foreground/70">
       {branchSwitcher}
-      {text && <CopyButton text={text} />}
+      {text && <CopyButton text={getPlainText ?? text} label={t('chat.copyPlainText')} />}
+      {text && <CopyButton text={text} label={t('chat.copySelectionMarkdown')} icon={Files} />}
       {onRetry && <MetaActionButton icon={RotateCcw} label={t('chat.message.retry')} onClick={onRetry} />}
       {onQuote && <MetaActionButton icon={Quote} label={t('chat.quoteReply')} onClick={onQuote} />}
       {onFork && <MetaActionButton icon={GitFork} label={t('chat.message.fork')} onClick={onFork} />}
