@@ -47,13 +47,15 @@ export type SpeechErrorKind =
 /** 一次识别会话的回调集合。 */
 export interface SpeechSessionCallbacks {
   onStart: () => void;
+  onAudioStart: () => void;
+  onAudioEnd: () => void;
   onSpeechStart: () => void;
   onSpeechEnd: () => void;
   /** 实时中间结果（临时、会被后续覆盖）。 */
   onInterim: (text: string) => void;
   /** 一段最终结果（原始文本，未清洗）。 */
   onFinal: (text: string) => void;
-  /** 归一化后的错误。`aborted` 不会经此上报（视为正常停止）。 */
+  /** 归一化后的错误。`aborted` 供上层安静结束会话。 */
   onError: (kind: SpeechErrorKind) => void;
   /** 会话结束（无论正常停止、abort 还是出错后）。 */
   onEnd: () => void;
@@ -198,14 +200,12 @@ export function startSpeechSession(
     if (interim) cb.onInterim(interim);
   };
 
-  rec.onerror = (ev: SpeechRecognitionErrorEvent) => {
-    const kind = normalizeSpeechError(ev.error);
-    // abort 是主动停止，不当作错误上报（onend 仍会触发做清理）。
-    if (kind !== 'aborted') cb.onError(kind);
-  };
+  rec.onerror = (ev: SpeechRecognitionErrorEvent) => cb.onError(normalizeSpeechError(ev.error));
 
   rec.onend = () => cb.onEnd();
   rec.onstart = () => cb.onStart();
+  rec.onaudiostart = () => cb.onAudioStart();
+  rec.onaudioend = () => cb.onAudioEnd();
   rec.onspeechstart = () => cb.onSpeechStart();
   rec.onspeechend = () => cb.onSpeechEnd();
 

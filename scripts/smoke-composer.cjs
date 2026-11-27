@@ -363,7 +363,12 @@ function mockSelectionSpeech(raw) {
   navigator.permissions.query = (descriptor) => descriptor.name === 'microphone'
     ? Promise.resolve({ state: 'granted' }) : query(descriptor);
   window.SpeechRecognition = class extends EventTarget {
-    start() { queueMicrotask(() => this.onstart?.()); }
+    start() {
+      queueMicrotask(() => {
+        this.onstart?.();
+        this.onaudiostart?.();
+      });
+    }
     stop() {
       const result = Object.assign([{ transcript: raw }], { isFinal: true });
       this.onresult?.({ resultIndex: 0, results: [result] });
@@ -791,16 +796,21 @@ async function verifyDictation(context) {
       start() {
         window.dictationStarted = { local: this.processLocally, continuous: this.continuous };
         window.dictationStarts = (window.dictationStarts ?? 0) + 1;
-        window.endDictationSegment = (text) => {
+        window.endDictationAudio = () => this.onaudioend?.();
+        window.endDictationSegment = (text, isFinal = false) => {
           if (text) {
-            const result = Object.assign([{ transcript: text }], { isFinal: false });
+            const result = Object.assign([{ transcript: text }], { isFinal });
             this.onresult?.({ resultIndex: 0, results: [result] });
           } else {
             this.onerror?.({ error: 'no-speech' });
           }
           this.onend?.();
         };
-        setTimeout(() => this.onstart?.(), 0);
+        setTimeout(() => {
+          this.onstart?.();
+          window.dictationServiceStarted = true;
+          if (!window.dictationAudioUnavailable) this.onaudiostart?.();
+        }, 0);
       }
 
       stop() {
@@ -811,7 +821,9 @@ async function verifyDictation(context) {
         }, 0);
       }
 
-      abort() {}
+      abort() {
+        window.dictationAborted = true;
+      }
     };
   }, rawDictation);
   await page.goto(extensionPage.url());
@@ -860,6 +872,52 @@ async function verifyDictation(context) {
   await page.evaluate(() => window.endDictationSegment('Local speech text'));
   await composer.getByText('Local speech text', { exact: true }).waitFor();
   console.log('PASS: embedded panel waits for the local language pack and inserts its transcript');
+
+  await page.reload();
+  await composer.click();
+  await page.keyboard.insertText('Draft before dictation');
+  await page.clock.install();
+  await page.evaluate(() => {
+    SpeechRecognition.available = async () => 'available';
+    window.dictationAudioUnavailable = true;
+  });
+  await mic.click();
+  await page.waitForFunction(() => window.dictationServiceStarted);
+  assert.equal(await page.evaluate(() => window.dictationStarted.local), true);
+  const preparing = page.getByRole('button', { name: 'Stop voice input', pressed: true }).getByRole('status');
+  await preparing.waitFor({ timeout: 1000 });
+  await page.clock.fastForward(8100);
+  await page.getByText(/Check your system sound input and microphone permissions/).waitFor({ timeout: 10_000 });
+  assert.equal(await page.evaluate(() => window.dictationAborted), true);
+  assert.equal(await mic.getAttribute('aria-pressed'), 'false');
+  await composer.getByText('Draft before dictation', { exact: true }).waitFor();
+  console.log('PASS: recognizer startup without microphone capture times out and preserves the draft');
+
+  await page.evaluate(() => { window.dictationAudioUnavailable = false; });
+  await mic.click();
+  await page.waitForFunction(() => document.querySelector('footer button[aria-pressed="true"] svg.lucide-mic'));
+  await page.clock.fastForward(19_000);
+  await page.evaluate(() => {
+    window.dictationAudioUnavailable = true;
+    window.endDictationSegment();
+  });
+  await page.waitForFunction(() => window.dictationStarts === 3);
+  await page.clock.fastForward(2000);
+  await preparing.waitFor({ timeout: 1000 });
+  await page.clock.fastForward(6200);
+  await page.getByText(/Check your system sound input and microphone permissions/).waitFor();
+  assert.equal(await mic.getAttribute('aria-pressed'), 'false');
+  console.log('PASS: after a recognizer restart the capture timeout takes precedence over silence');
+
+  await page.evaluate(() => { window.dictationAudioUnavailable = false; });
+  await mic.click();
+  await page.waitForFunction(() => document.querySelector('footer button[aria-pressed="true"] svg.lucide-mic'));
+  await page.clock.fastForward(19_800);
+  await page.evaluate(() => window.endDictationAudio());
+  await page.clock.fastForward(400);
+  await page.evaluate(() => window.endDictationSegment('final speech after audio ends', true));
+  await composer.getByText('Draft before dictation final speech after audio ends', { exact: true }).waitFor();
+  console.log('PASS: audio ending near the silence deadline still flushes the final transcript');
   await page.close();
 }
 

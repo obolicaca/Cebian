@@ -26,6 +26,7 @@ interface Dictation {
 }
 
 const START_TIMEOUT = 8000;
+const CAPTURE_TIMEOUT = 8000;
 const LOCAL_STATUS_TIMEOUT = 1000;
 const LOCAL_INSTALL_TIMEOUT = 60_000;
 const STOP_TIMEOUT = 2500;
@@ -89,14 +90,29 @@ export function useSpeechRecognition(callbacks: SpeechCallbacks) {
     setState('preparing');
     const lang = resolveRecognitionLang();
 
-    const waitForSpeech = () => {
+    let silenceRemaining = SILENCE_TIMEOUT;
+    let silenceStartedAt = 0;
+    const pauseSilence = () => {
+      if (session.silenceTimer === undefined) return;
       clearTimeout(session.silenceTimer);
+      session.silenceTimer = undefined;
+      silenceRemaining = Math.max(0, silenceRemaining - (Date.now() - silenceStartedAt));
+    };
+
+    const resumeSilence = () => {
       if (session.stopping) return;
+      silenceStartedAt = Date.now();
       session.silenceTimer = setTimeout(() => {
         if (active.current !== session) return;
         if (session.receivedText) void stop();
         else finish(session, 'no-speech');
-      }, SILENCE_TIMEOUT);
+      }, silenceRemaining);
+    };
+
+    const waitForSpeech = () => {
+      pauseSilence();
+      silenceRemaining = SILENCE_TIMEOUT;
+      resumeSilence();
     };
 
     let localInstall: Promise<boolean> | undefined;
@@ -104,47 +120,80 @@ export function useSpeechRecognition(callbacks: SpeechCallbacks) {
     const begin = (mode: 'on-device' | 'cloud') => {
       if (active.current !== session) return;
       let error: SpeechErrorKind | undefined;
+      let recognizerStarted = false;
+      let audioStarted = false;
+      let audioEnded = false;
+      let ended = false;
+      const isCurrent = () => active.current === session && !ended;
+      const markAudioStarted = () => {
+        if (!isCurrent() || session.stopping || error || audioStarted) return;
+        audioStarted = true;
+        clearTimeout(session.timer);
+        setState('listening');
+        resumeSilence();
+      };
+
       session.timer = setTimeout(() => finish(session, 'startup-timeout'), START_TIMEOUT);
       session.handle = startSpeechSession(lang, {
         onStart: () => {
-          if (active.current !== session || session.stopping) return;
+          if (!isCurrent() || session.stopping || error || recognizerStarted) return;
+          recognizerStarted = true;
+          if (audioStarted) return;
+          // 识别服务启动后，单独等待麦克风开始送入音频。
           clearTimeout(session.timer);
-          setState('listening');
+          session.timer = setTimeout(() => finish(session, 'audio-capture'), CAPTURE_TIMEOUT);
+        },
+        onAudioStart: markAudioStarted,
+        onAudioEnd: () => {
+          if (!isCurrent() || !audioStarted || audioEnded) return;
+          audioEnded = true;
+          pauseSilence();
+          if (session.stopping || error) return;
+          // 音轨关闭后，浏览器仍可能送出最后一段文字。
+          session.timer = setTimeout(() => finish(session), STOP_TIMEOUT);
         },
         onSpeechStart: () => {
-          if (active.current !== session || session.stopping) return;
+          if (!isCurrent() || session.stopping || error || audioEnded) return;
+          markAudioStarted();
           session.speaking = true;
           waitForSpeech();
         },
         onSpeechEnd: () => {
-          if (active.current !== session || session.stopping) return;
+          if (!isCurrent() || session.stopping || error || !audioStarted || audioEnded) return;
           session.speaking = false;
           waitForSpeech();
         },
         onInterim: (text) => {
-          if (active.current !== session || !text.trim()) return;
+          if (!isCurrent() || !text.trim()) return;
+          markAudioStarted();
           session.receivedText = true;
-          if (!session.speaking) waitForSpeech();
+          if (!session.speaking && !error && !audioEnded) waitForSpeech();
           latest.current.onInterim(text);
         },
         onFinal: (raw) => {
+          if (!isCurrent()) return;
           const text = cleanTranscript(raw);
-          if (active.current !== session || !text) return;
+          if (!text) return;
+          markAudioStarted();
           session.receivedText = true;
-          if (!session.speaking) waitForSpeech();
+          if (!session.speaking && !error && !audioEnded) waitForSpeech();
           latest.current.onFinal(text);
         },
         onError: (kind) => {
+          if (!isCurrent() || session.stopping) return;
           error = kind;
-          if (active.current !== session) return;
+          pauseSilence();
           clearTimeout(session.timer);
-          session.timer = setTimeout(() => finish(session, session.stopping ? undefined : kind), STOP_TIMEOUT);
+          session.timer = setTimeout(() => finish(session, kind === 'aborted' ? undefined : kind), STOP_TIMEOUT);
         },
         onEnd: () => {
-          if (active.current !== session) return;
+          if (!isCurrent()) return;
+          ended = true;
+          pauseSilence();
           clearTimeout(session.timer);
           session.handle = undefined;
-          if (mode === 'cloud' && !session.receivedText && !session.stopping && !triedLocalRecovery && localInstall &&
+          if (session.stopping || error === 'aborted') return finish(session);
+          if (mode === 'cloud' && !session.receivedText && !triedLocalRecovery && localInstall &&
             (error === 'network' || error === 'service-unavailable' || error === 'language-unavailable')) {
             triedLocalRecovery = true;
             setState('preparing');
@@ -155,18 +204,19 @@ export function useSpeechRecognition(callbacks: SpeechCallbacks) {
             });
             return;
           }
-          if (mode === 'on-device' && error === 'language-unavailable' && !session.receivedText && !session.stopping) {
+          if (mode === 'on-device' && error === 'language-unavailable' && !session.receivedText) {
             setState('preparing');
             begin('cloud');
             return;
           }
-          if (session.stopping) return finish(session);
           if (error && error !== 'no-speech') return finish(session, error);
+          if (!audioStarted) return finish(session, error ?? (recognizerStarted ? 'audio-capture' : 'startup-timeout'));
           if (session.speaking) {
             session.speaking = false;
-            waitForSpeech();
+            silenceRemaining = SILENCE_TIMEOUT;
           }
           latest.current.onSegmentEnd();
+          setState('preparing');
           session.timer = setTimeout(() => begin(mode), RESTART_DELAY);
         },
       }, mode) ?? undefined;
@@ -202,7 +252,6 @@ export function useSpeechRecognition(callbacks: SpeechCallbacks) {
         else triedLocalRecovery = true;
       }
     }
-    waitForSpeech();
     begin(status === 'available' ? 'on-device' : 'cloud');
   }, [finish, stop]);
 

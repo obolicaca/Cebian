@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 点击麦克风时不再一直等待本地语言包。浏览器完成转写后，使用当前模型润色听写片段并保留草稿供编辑
 - 对话输入框用 Shift+Enter 换行，并避免把输入法确认键当成发送。Mac 上的 ⌘+Shift+Enter 在任务运行时始终插话
 - 上传按钮直接交给浏览器的原生文件控件处理，支持一次选择多个附件
+- 麦克风开始采集后才显示正在听写。采集超时会恢复语音按钮并提示检查系统声音输入，保留草稿
 
 - Known Qwen, DeepSeek, Kimi, GLM, MiniMax, and Macaron models on DashScope offer their supported thinking levels and adjust previously saved levels
 - AI search cards in the page and sidebar always display source numbers that match inline citations
@@ -45,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Dictation no longer gets stuck waiting for an on-device language pack. After transcription, the selected model polishes the dictated text in the editable draft
 - Shift+Enter inserts a line break in the chat composer, and confirming IME input no longer triggers send. On Mac, ⌘+Shift+Enter always steers a running task
 - The upload button directly activates the browser's native file input and supports selecting multiple attachments
+- Dictation shows a listening state once microphone capture starts. A capture timeout resets the microphone button, keeps the draft, and prompts users to check system sound input
 
 ## 1.8.6 - 2026-11-25
 
