@@ -108,7 +108,12 @@ const NAVIGATE_LOADING_GRACE_MS = 2_000;
  * 本次 `loading`（或 url 变化）才接受 `complete`；万一浏览器把事件合并了，宽限期后退回
  * 接受下一个 `complete`（或此刻已是 complete）。tab 被关掉 / 超时都 reject。
  */
-export function navigateAndWait(tabId: number, url: string, timeout: number): Promise<void> {
+export function navigateAndWait(
+  tabId: number,
+  url: string,
+  timeout: number,
+  acceptsTab: (tab: chrome.tabs.Tab) => boolean = () => true,
+): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     let settled = false;
     let sawLoading = false;
@@ -130,14 +135,14 @@ export function navigateAndWait(tabId: number, url: string, timeout: number): Pr
       if (sawLoading) return;
       sawLoading = true;
       chrome.tabs.get(tabId).then(
-        (tab) => { if (tab.status === 'complete') settle(resolve, undefined); },
+        (tab) => { if (tab.status === 'complete' && acceptsTab(tab)) settle(resolve, undefined); },
         (e) => settle(reject, e),
       );
     }, NAVIGATE_LOADING_GRACE_MS);
-    const onUpdated = (updatedTabId: number, info: chrome.tabs.OnUpdatedInfo) => {
+    const onUpdated = (updatedTabId: number, info: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) => {
       if (updatedTabId !== tabId) return;
       if (info.status === 'loading' || info.url !== undefined) sawLoading = true;
-      if (info.status === 'complete' && sawLoading) settle(resolve, undefined);
+      if ((info.status ?? tab.status) === 'complete' && sawLoading && acceptsTab(tab)) settle(resolve, undefined);
     };
     const onRemoved = (removedTabId: number) => {
       if (removedTabId === tabId) settle(reject, new Error('Tab was closed during navigation'));

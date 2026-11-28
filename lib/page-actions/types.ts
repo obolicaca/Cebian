@@ -41,6 +41,13 @@ export type PageActionMessage =
 /** background → 侧边栏的「自关」指令。Chrome 无 sidePanel.close API，只能让目标窗口的
  *  侧边栏自己 `window.close()`；windowId 用于多窗口时精确命中。 */
 export const CLOSE_SIDEPANEL_KIND = 'cebian_close_sidepanel';
+export const CHECK_SIDEPANEL_KIND = 'cebian_check_sidepanel';
+
+export function isCheckSidePanelMessage(m: unknown): m is { kind: typeof CHECK_SIDEPANEL_KIND; windowId: number } {
+  return typeof m === 'object' && m !== null &&
+    (m as { kind?: unknown }).kind === CHECK_SIDEPANEL_KIND &&
+    typeof (m as { windowId?: unknown }).windowId === 'number';
+}
 
 export interface CloseSidePanelMessage {
   kind: typeof CLOSE_SIDEPANEL_KIND;

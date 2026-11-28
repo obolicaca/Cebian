@@ -20,35 +20,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
-- 网页和侧栏划词支持切换 AI 搜索与直接打开搜索引擎。AI 搜索默认开启，优化中文检索，支持点击正文的来源编号
-- 划词工具条新增「引用」和「搜索」。可将选中文字加入侧栏草稿，或在网页浮层查看带来源的联网回答
+- 网页和侧栏划词支持切换 AI 搜索与直接打开搜索引擎。两种模式均支持 Vivaldi 和 Chrome。AI 搜索默认开启，优化中文检索，支持点击正文中的来源编号
+- 划词工具条的「引用」可把选中文字添加到原生侧栏或分屏聊天的草稿。侧栏未能打开时，引用会送到聊天标签页
 - 支持把网页图片拖入对话，作为可点击预览的图片附件
 
-- Page and sidebar selection search now switch between default AI search and opening a search engine, with improved Chinese retrieval and clickable inline sources
-- The selection toolbar can quote selected text in the sidebar draft or show a web search answer with sources in the page
+- Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
+- The selection toolbar can quote selected text in a native side panel or Split View chat draft. If the panel cannot open, a chat tab receives the quote
 - Drag web images into chat as image attachments with click-to-open previews
 
 ### 修复 / Fixed
 
 - 百炼端点的已知千问、DeepSeek、Kimi、GLM、MiniMax 和 Macaron 模型自动显示各自支持的思考档位，并转换旧会话的档位
 - 网页和侧栏的 AI 搜索卡始终显示来源编号，并与正文引用对应
-- 分屏里的网页划词引用可直接送到旁边的 Cebian 草稿。原生侧栏打不开时，改用聊天标签页接收引用
 - 语音输入支持连续听写。中途停顿后可以继续说，约 20 秒没有语音时自动结束
 - 点击麦克风时不再一直等待本地语言包。浏览器完成转写后，使用当前模型润色听写片段并保留草稿供编辑
 - 对话输入框用 Shift+Enter 换行，并避免把输入法确认键当成发送。Mac 上的 ⌘+Shift+Enter 在任务运行时始终插话
 - 上传按钮直接交给浏览器的原生文件控件处理，支持一次选择多个附件
 - 麦克风开始采集后才显示正在听写。采集超时会恢复语音按钮并提示检查系统声音输入，保留草稿
 - 修复 Vivaldi 网页加载时的存储报错，扩展重载后自动清理旧标签页的悬浮球和划词工具条
+- 修复 Vivaldi 联网搜索偶尔无法打开后台结果页的问题
 
 - Known Qwen, DeepSeek, Kimi, GLM, MiniMax, and Macaron models on DashScope offer their supported thinking levels and adjust previously saved levels
 - AI search cards in the page and sidebar always display source numbers that match inline citations
-- Selection quotes reach the Cebian draft in Split View and fall back to a chat tab if the native side panel cannot open
 - Dictation continues across pauses and ends automatically after about 20 seconds of silence
 - Dictation no longer gets stuck waiting for an on-device language pack. After transcription, the selected model polishes the dictated text in the editable draft
 - Shift+Enter inserts a line break in the chat composer, and confirming IME input no longer triggers send. On Mac, ⌘+Shift+Enter always steers a running task
 - The upload button directly activates the browser's native file input and supports selecting multiple attachments
 - Dictation shows a listening state once microphone capture starts. A capture timeout resets the microphone button, keeps the draft, and prompts users to check system sound input
 - Fixed storage errors on page load in Vivaldi and removed stale floating buttons and selection toolbars after extension reloads
+- Fixed web search sometimes failing to open its background results tab in Vivaldi
 
 ## 1.8.6 - 2026-11-25
 

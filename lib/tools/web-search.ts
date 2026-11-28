@@ -12,7 +12,7 @@ import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_WEB_SEARCH } from '@/lib/tools/names';
 import { executeViaDebugger, isDebuggerAvailable } from '@/lib/browser/debugger-session';
-import { isInjectablePage, navigateAndWait, waitForNavigation } from '@/lib/browser/tab-actions';
+import { isInjectablePage, navigateAndWait } from '@/lib/browser/tab-actions';
 import {
   buildSearchUrl,
   isSearchEngineHost,
@@ -215,11 +215,11 @@ async function acquireSearchTab(url: string, engines: ResolvedSearchEngine[], in
   if (inner.aborted) throw inner.reason;
   let tab: chrome.tabs.Tab;
   try {
-    tab = await chrome.tabs.create({ url, active: false, ...(windowId !== undefined ? { windowId } : {}) });
+    tab = await chrome.tabs.create({ url: 'about:blank', active: false, ...(windowId !== undefined ? { windowId } : {}) });
   } catch (e) {
     // 目标窗口刚关掉 / 是隐身窗口等情况：退回让浏览器自己挑窗口。
     if (windowId === undefined) throw e;
-    tab = await chrome.tabs.create({ url, active: false });
+    tab = await chrome.tabs.create({ url: 'about:blank', active: false });
   }
   if (tab.id === undefined) throw new Error('Browser did not return an id for the new search tab.');
   if (inner.aborted) {
@@ -227,7 +227,9 @@ async function acquireSearchTab(url: string, engines: ResolvedSearchEngine[], in
     throw inner.reason;
   }
   searchTabId = tab.id;
-  await waitForNavigation(tab.id, NAVIGATION_TIMEOUT_MS);
+  // Vivaldi 的 tabs.create 可能只创建标签页而不打开传入的网址，创建和导航分开执行。
+  await navigateAndWait(tab.id, url, NAVIGATION_TIMEOUT_MS, ({ url, pendingUrl }) =>
+    Boolean(url && url !== 'about:blank' && !pendingUrl));
   if (inner.aborted) throw inner.reason;
   return tab.id;
 }

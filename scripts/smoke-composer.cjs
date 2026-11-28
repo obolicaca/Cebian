@@ -468,23 +468,31 @@ async function verifyPageToolbar(context, origin) {
   await extensionPage.keyboard.insertText('Keep my standalone draft');
   await worker.evaluate(() => {
     globalThis.restoreQuoteOpen = chrome.sidePanel.open;
-    globalThis.restoreQuoteContexts = chrome.runtime.getContexts;
-    chrome.sidePanel.open = async () => { throw new Error('Simulated Chrome side panel open failure'); };
-    chrome.runtime.getContexts = async () => [];
+    globalThis.restoreQuoteSendMessage = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.sidePanel.open = async () => {};
+    chrome.runtime.sendMessage = (message, ...args) => message?.kind === 'cebian_check_sidepanel'
+      ? Promise.resolve(undefined)
+      : globalThis.restoreQuoteSendMessage(message, ...args);
   });
   await source.bringToFront();
   await select();
   await source.getByRole('button', { name: 'Quote', exact: true }).click();
-  await standaloneComposer.locator('[data-quote-pill]').waitFor({ timeout: 5000 });
+  await standaloneComposer.locator('[data-quote-pill]').waitFor({ timeout: 8000 });
   assert.match(await standaloneComposer.innerText(), /Keep my standalone draft/);
   await worker.evaluate(() => {
     chrome.sidePanel.open = globalThis.restoreQuoteOpen;
-    chrome.runtime.getContexts = globalThis.restoreQuoteContexts;
+    chrome.runtime.sendMessage = globalThis.restoreQuoteSendMessage;
   });
 
-  // Exercise the panel's attachment consumer in an instrumentable extension view.
+  // Vivaldi exposes its native panel as a current tab that is absent from the tab strip.
   const panel = await context.newPage();
-  await panel.addInitScript(() => { chrome.tabs.getCurrent = async () => undefined; });
+  await panel.addInitScript(() => {
+    const getCurrent = chrome.tabs.getCurrent.bind(chrome.tabs);
+    chrome.tabs.getCurrent = async () => {
+      const tab = await getCurrent();
+      return tab && { ...tab, id: Number.MAX_SAFE_INTEGER };
+    };
+  });
   await panel.addInitScript(mockSelectionSpeech, rawDictation);
   await panel.addInitScript(captureClipboard);
   await panel.goto(extensionPage.url());
@@ -503,8 +511,7 @@ async function verifyPageToolbar(context, origin) {
   await select();
   await searchButton.waitFor({ timeout: 5000 });
   await source.getByRole('button', { name: 'Quote', exact: true }).waitFor({ state: 'hidden', timeout: 5000 });
-  await composer.click();
-  await panel.keyboard.press('Enter');
+  await panel.getByRole('button', { name: 'Send', exact: true }).click();
   const replyText = panel.locator('[data-quote-source]').getByText(reply, { exact: true });
   await replyText.waitFor({ timeout: 10000 });
   const selectReply = () => replyText.evaluate((element) => {
@@ -631,7 +638,7 @@ async function verifyPageToolbar(context, origin) {
   await panel.getByRole('group').getByText(/\*\*Formatted item\*\*/).waitFor();
   await composer.click();
   await panel.keyboard.insertText('Continue from saved history');
-  await panel.keyboard.press('Enter');
+  await panel.getByRole('button', { name: 'Send', exact: true }).click();
   await panel.locator('[data-quote-source]').getByText(reply, { exact: true }).nth(2).waitFor();
   console.log('PASS: one switch controls both toolbars and selection chat can continue from history');
   await worker.evaluate(() => chrome.storage.local.set({ pageInteractionSettings: { searchMode: 'ai' } }));
@@ -677,7 +684,7 @@ async function verifyPageToolbar(context, origin) {
   await composer.click();
   await panel.keyboard.press('End');
   await panel.keyboard.insertText('Review the attached element and recording');
-  await panel.keyboard.press('Enter');
+  await panel.getByRole('button', { name: 'Send', exact: true }).click();
   const sent = panel.getByText('Review the attached element and recording', { exact: false })
     .filter({ has: panel.locator('[data-attachment-pill="recording"]') }).first();
   await sent.locator('[data-attachment-pill="element"]').waitFor();
