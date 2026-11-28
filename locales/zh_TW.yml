@@ -966,7 +966,10 @@ provider:
       openaiCodex: "使用 ChatGPT Plus/Pro 訂閱"
   apiKey:
     placeholder: "輸入 API Key"
+    saveAndConnect: "儲存並連線"
     disconnect: "中斷連線"
+    disconnectTitle: "確認中斷連線？"
+    disconnectDescription: "將移除 $1 已儲存的 API Key。重新連線時需要再次輸入金鑰。"
     noModels: "無可用模型"
     savedUnverified: "已儲存，但連線測試未通過"
   summary:

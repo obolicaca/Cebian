@@ -16,8 +16,11 @@ import {
 } from '@/lib/persistence/storage';
 import { OAUTH_PROVIDERS, APIKEY_PROVIDERS } from '@/lib/providers/registry';
 import { customProviderKey } from '@/lib/providers/custom-models';
+import { BAILIAN_ID, BAILIAN_PROVIDER, fetchBailianModels } from '@/lib/providers/bailian';
 import { loginGitHubCopilot, loginOpenAICodex } from '@/lib/providers/oauth';
 import { t } from '@/lib/i18n';
+
+let credentialWrites = Promise.resolve();
 
 /**
  * ProvidersSection — Settings hub section for managing AI providers.
@@ -59,14 +62,25 @@ export function ProvidersSection() {
     }
   };
 
-  const handleCredentialSave = (provider: string, credential: ApiKeyCredential | OAuthCredential) => {
-    setProviders({ ...providers, [provider]: credential });
+  const updateCredentials = (update: (latest: ProviderCredentials) => ProviderCredentials) => {
+    const write = credentialWrites.then(async () => {
+      await setProviders(update(await providerCredentials.getValue()));
+    });
+    credentialWrites = write.catch((error: unknown) => {
+      console.error('Failed to save provider credentials', error);
+    });
+    return write;
   };
 
+  const handleCredentialSave = (provider: string, credential: ApiKeyCredential | OAuthCredential) =>
+    updateCredentials((latest) => ({ ...latest, [provider]: credential }));
+
   const handleApiKeyRemove = (provider: string) => {
-    const next: ProviderCredentials = { ...providers };
-    delete next[provider];
-    setProviders(next);
+    void updateCredentials((latest) => {
+      const next = { ...latest };
+      delete next[provider];
+      return next;
+    });
     clearActiveModelIfNeeded(provider);
   };
 
@@ -97,7 +111,7 @@ export function ProvidersSection() {
           return;
       }
 
-      handleCredentialSave(provider, {
+      await handleCredentialSave(provider, {
         authType: 'oauth',
         accessToken: result.accessToken,
         refreshToken: result.refreshToken,
@@ -125,10 +139,7 @@ export function ProvidersSection() {
   };
 
   const handleOAuthLogout = (provider: string) => {
-    const next: ProviderCredentials = { ...providers };
-    delete next[provider];
-    setProviders(next);
-    clearActiveModelIfNeeded(provider);
+    handleApiKeyRemove(provider);
     setOAuthState(provider, { phase: 'idle' });
   };
 
@@ -155,10 +166,12 @@ export function ProvidersSection() {
   const handleRemoveCustomProvider = (id: string) => {
     setCustoms(customs.filter((c) => c.id !== id));
     const key = customProviderKey(id);
-    const next: ProviderCredentials = { ...providers };
-    delete next[key];
-    setProviders(next);
-    clearActiveModelIfNeeded(key);
+    handleApiKeyRemove(key);
+  };
+
+  const saveBailianKey = async (apiKey: string) => {
+    const discoveredModels = await fetchBailianModels(apiKey);
+    await handleCredentialSave(BAILIAN_PROVIDER, { authType: 'apiKey', apiKey, verified: true, discoveredModels });
   };
 
   return (
@@ -196,6 +209,7 @@ export function ProvidersSection() {
               provider={p.provider}
               label={p.label}
               credential={providers[p.provider] as ApiKeyCredential | undefined}
+              saveKey={p.provider === BAILIAN_PROVIDER ? saveBailianKey : undefined}
               onSave={(cred) => handleCredentialSave(p.provider, cred)}
               onRemove={() => handleApiKeyRemove(p.provider)}
             />
@@ -238,7 +252,7 @@ export function ProvidersSection() {
       <div className="space-y-4">
         <h3 className="text-xs text-muted-foreground font-medium tracking-wide uppercase">OpenAI Compatible</h3>
 
-        {customs.map((c) => {
+        {customs.filter((config) => config.id !== BAILIAN_ID).map((c) => {
           const key = customProviderKey(c.id);
           const cred = providers[key] as ApiKeyCredential | undefined;
           return (

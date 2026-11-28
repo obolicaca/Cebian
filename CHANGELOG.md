@@ -23,10 +23,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 网页和侧栏划词支持切换 AI 搜索与直接打开搜索引擎。两种模式均支持 Vivaldi 和 Chrome。AI 搜索默认开启，优化中文检索，支持点击正文中的来源编号
 - 划词工具条的「引用」可把选中文字添加到原生侧栏或分屏聊天的草稿。侧栏未能打开时，引用会送到聊天标签页
 - 支持把网页图片拖入对话，作为可点击预览的图片附件
+- 内置阿里云百炼供应商，保存 API Key 后自动发现可选的对话、推理和视觉模型
 
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
 - The selection toolbar can quote selected text in a native side panel or Split View chat draft. If the panel cannot open, a chat tab receives the quote
 - Drag web images into chat as image attachments with click-to-open previews
+- Alibaba Cloud Bailian is built in and discovers available chat, reasoning, and vision models when you save an API key
 
 ### 修复 / Fixed
 

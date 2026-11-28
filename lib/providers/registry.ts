@@ -1,6 +1,7 @@
 // ─── Provider registry ───
 
 import { t } from '@/lib/i18n';
+import { BAILIAN_PROVIDER, BAILIAN_LABEL } from './bailian';
 
 export const OAUTH_PROVIDERS = [
   { provider: 'github-copilot', label: 'GitHub Copilot', getDescription: () => t('provider.oauth.descriptions.githubCopilot'), flow: 'device-code' as const },
@@ -15,6 +16,7 @@ export const OAUTH_PROVIDERS = [
 export const APIKEY_PROVIDERS = [
   { provider: 'ant-ling', label: 'Ant Ling' },
   { provider: 'anthropic', label: 'Anthropic', pinned: true },
+  { provider: BAILIAN_PROVIDER, label: BAILIAN_LABEL, pinned: true },
   { provider: 'cerebras', label: 'Cerebras' },
   { provider: 'deepseek', label: 'DeepSeek', pinned: true },
   { provider: 'fireworks', label: 'Fireworks' },

@@ -53,6 +53,9 @@ export function ModelSelector({
   // ——失效时也要让用户看清「坏掉的是哪一个」，而不是显示成未选择。
   const activeModelName = useMemo(() => {
     if (!activeModel) return null;
+    const current = providerModels.find((group) => group.provider === activeModel.provider)
+      ?.models.find((model) => model.id === activeModel.modelId);
+    if (current) return current.name;
 
     // Try custom providers first
     if (isCustomProvider(activeModel.provider)) {
@@ -68,7 +71,7 @@ export function ModelSelector({
     } catch {
       return activeModel.modelId;
     }
-  }, [activeModel, customProviders]);
+  }, [activeModel, customProviders, providerModels]);
 
   // 选中的模型已不在可选列表里（被下架 / 自定义模型被删 / provider 凭据被移除）。判据与
   // 下拉列表同源，所以「列表里选不到」与「标为不可用」永远一致（issue #62）。

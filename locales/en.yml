@@ -981,7 +981,10 @@ provider:
       openaiCodex: "Use your ChatGPT Plus/Pro subscription"
   apiKey:
     placeholder: "Enter API Key"
+    saveAndConnect: "Save and connect"
     disconnect: "Disconnect"
+    disconnectTitle: "Disconnect provider?"
+    disconnectDescription: "The saved API key for $1 will be removed. Enter the key again to reconnect."
     noModels: "No available models"
     savedUnverified: "Saved, but the connectivity test didn't pass"
   summary:
