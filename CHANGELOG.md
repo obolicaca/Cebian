@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 网页截图可以直接在选区下方编辑。草稿图片支持再次编辑、裁剪、标注、马赛克和橡皮擦，并可复制或下载合成 PNG。
 - 网页和侧栏划词支持切换 AI 搜索与直接打开搜索引擎。两种模式均支持 Vivaldi 和 Chrome。AI 搜索默认开启，优化中文检索，支持点击正文中的来源编号
 - 划词工具条的「引用」可把选中文字添加到原生侧栏或分屏聊天的草稿。侧栏未能打开时，引用会送到聊天标签页
 - 支持把网页图片拖入对话，作为可点击预览的图片附件
@@ -27,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 网页划词对话可从最新一条已完成的回复继续到侧栏，保留原始选区和多轮记录，侧栏不可用时会打开聊天标签页
 - 网页和侧栏的划词搜索边生成边渲染 Markdown，复制时保留正文引用链接和来源列表
 
+- Edit a webpage screenshot directly below the selection. Reopen any draft image to crop it, annotate it, apply mosaic or erase marks, and copy or download the flattened PNG.
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
 - The selection toolbar can quote selected text in a native side panel or Split View chat draft. If the panel cannot open, a chat tab receives the quote
 - Drag web images into chat as image attachments with click-to-open previews

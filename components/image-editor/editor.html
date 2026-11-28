@@ -1,0 +1,84 @@
+<div class="frame">
+  <div class="sample-stage" id="sampleStage" hidden>
+    <canvas id="sample"></canvas><canvas id="selection" data-label="selectionArea"></canvas
+    ><span id="captureSize" class="capture-size" hidden></span>
+    <div id="captureTools" class="capture-tools" hidden></div>
+    <div id="selectionActions" class="capture-prompt">
+      <span data-message="dragSelection"></span
+      ><button id="cancelSelection" type="button" data-message="common.cancel"></button>
+    </div>
+  </div>
+  <dialog id="editor">
+    <div class="window">
+      <div class="panel-head">
+        <strong id="editorTitle" data-message="editorTitle"></strong
+        ><button id="closeEditor" data-label="cancelEdit">✕</button>
+      </div>
+      <div class="row tools" id="tools" data-label="tools"></div>
+      <div class="tool-variants" id="toolVariants" hidden></div>
+      <div class="row settings" id="settings">
+        <div class="row" id="textControls" hidden>
+          <button
+            class="text-style"
+            id="bold"
+            data-label="bold"
+            aria-pressed="false"
+            data-tooltip="bold"
+          >
+            B</button
+          ><button
+            class="text-style italic"
+            id="italic"
+            data-label="italic"
+            aria-pressed="false"
+            data-tooltip="italic"
+          >
+            I</button
+          ><select id="font" data-label="font" data-tooltip="font">
+            <option value="system-ui" data-message="systemFont"></option>
+            <option value="serif" data-message="serif"></option>
+            <option value="monospace" data-message="monospace"></option>
+          </select>
+        </div>
+        <div class="row" id="sizeControl" data-tooltip="sizeHint">
+          <label class="sr-only" id="sizeLabel" for="width" data-message="strokeWidth"></label
+          ><input id="sizeSlider" data-label="strokeSlider" type="range" /><input
+            id="width"
+            data-label="strokeWidth"
+            type="number"
+          />
+        </div>
+        <div class="palette" id="palette">
+          <input
+            id="color"
+            data-label="customColor"
+            data-tooltip="customColor"
+            type="color"
+            value="#bd3929"
+          />
+          <div class="swatches" id="swatches"></div>
+        </div>
+        <label id="zoomControl"
+          ><span data-message="zoom"></span
+          ><select id="zoom" data-label="zoom">
+            <option value="fit" data-message="fit"></option>
+            <option value="1">100%</option>
+            <option value="1.5">150%</option>
+            <option value="2">200%</option>
+          </select></label
+        ><span class="muted" id="editorHint"></span>
+      </div>
+      <p class="static-output muted" data-message="staticOutput"></p>
+      <div class="board" id="board">
+        <canvas id="editCanvas" data-label="editingImage"></canvas>
+      </div>
+      <div class="row dialog-foot" id="editorFoot">
+        <span class="muted" id="editorStatus" role="status"></span>
+        <div class="tool-actions" id="toolActions">
+          <button id="cancelEditor"></button><button id="download"></button
+          ><button id="copy"></button><button class="primary" id="apply"></button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+</div>

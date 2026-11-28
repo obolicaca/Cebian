@@ -19,8 +19,8 @@ export function imageAttachmentSrc(att: Extract<InlineAttachment, { type: 'image
   return `data:${att.mimeType};base64,${att.data}`;
 }
 
-export function previewImageAttachment(att: Extract<InlineAttachment, { type: 'image' }>) {
-  showDialog('image-preview', { src: imageAttachmentSrc(att), alt: attachmentName(att) });
+export function previewImageAttachment(att: Extract<InlineAttachment, { type: 'image' }>, onEdit?: () => void) {
+  showDialog('image-preview', { src: imageAttachmentSrc(att), alt: attachmentName(att), onEdit });
 }
 
 export function attachAttachmentPreview(anchor: HTMLElement, name: string, content = '') {

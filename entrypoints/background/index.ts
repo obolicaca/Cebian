@@ -1,3 +1,4 @@
+import { setupScreenshotCapture } from './screenshot';
 import { setupOAuthRefresh } from './providers/oauth-refresh';
 import { setupSpeechCorrection } from './agent/speech-correction';
 import { sessionManager } from './chat/session-manager';
@@ -36,6 +37,7 @@ export default defineBackground(() => {
     .setPanelBehavior({ openPanelOnActionClick: true })
     .catch((error) => console.error(error));
 
+  setupScreenshotCapture();
   setupOAuthRefresh();
   setupSpeechCorrection();
 

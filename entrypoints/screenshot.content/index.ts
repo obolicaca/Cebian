@@ -1,0 +1,72 @@
+import { initI18n, t } from '@/lib/i18n';
+import { EDIT_CAPTURE } from '@/lib/image-editor/protocol';
+import { editImage } from '@/components/image-editor/session';
+import type { EditorResult } from '@/lib/image-editor/model';
+
+const scopeKey = '__cebianCloseScreenshotListener';
+const target = globalThis as typeof globalThis & { [scopeKey]?: () => void };
+
+export default defineContentScript({
+  matches: [],
+  registration: 'runtime',
+  main(ctx) {
+    target[scopeKey]?.();
+    const scope = new AbortController();
+    const languageReady = initI18n();
+    ctx.onInvalidated(() => scope.abort());
+    const connect = (port: chrome.runtime.Port) => {
+      if (port.name !== EDIT_CAPTURE) return;
+      const controller = new AbortController();
+      const signal = AbortSignal.any([scope.signal, controller.signal]);
+      let reply: ((error?: string) => void) | undefined;
+      let started = false;
+      let downloadReply: { resolve: () => void; reject: (reason: Error) => void } | undefined;
+      port.onDisconnect.addListener(() => {
+        controller.abort();
+        reply?.();
+        downloadReply?.reject(new Error('Screenshot editor closed'));
+      });
+      port.onMessage.addListener((message) => {
+        if (message.kind === 'applied') {
+          reply?.(message.error);
+          reply = undefined;
+        }
+        if (message.kind === 'downloaded') {
+          if (message.ok) downloadReply?.resolve();
+          else downloadReply?.reject(new Error('Could not download the PNG'));
+          downloadReply = undefined;
+        }
+        if (started || message.kind !== 'start' || typeof message.source !== 'string') return;
+        started = true;
+        if (message.url !== location.href) {
+          port.postMessage({ kind: 'error' });
+          return;
+        }
+        void languageReady.then(() => editImage({ source: message.source }, {
+          capture: true,
+          name: t('chat.attachments.screenshot'),
+          signal,
+          download: (png, filename) => new Promise((resolve, reject) => {
+            downloadReply = { resolve, reject };
+            port.postMessage({ kind: 'download', png, filename });
+          }),
+          onApply: (result: EditorResult) => new Promise((resolve) => {
+            reply = resolve;
+            port.postMessage({ kind: 'apply', result });
+          }),
+        })).then(() => {
+          if (!signal.aborted) port.postMessage({ kind: 'closed' });
+        }).catch(() => {
+          if (!signal.aborted) port.postMessage({ kind: 'error' });
+        });
+      });
+    };
+    chrome.runtime.onConnect.addListener(connect);
+    const stop = () => {
+      chrome.runtime.onConnect.removeListener(connect);
+      if (target[scopeKey] === stop) delete target[scopeKey];
+    };
+    target[scopeKey] = stop;
+    ctx.onInvalidated(stop);
+  },
+});

@@ -128,3 +128,7 @@ async function tryCopy(text: string, references?: CopiedChatReferences): Promise
     return false;
   }
 }
+
+export function copyPng(png: Promise<Blob>): Promise<void> {
+  return navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+}
