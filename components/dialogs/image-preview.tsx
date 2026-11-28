@@ -1,17 +1,20 @@
 import { useEffect } from 'react';
 import { DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { closeDialog } from '@/lib/ui/dialog';
 import { t } from '@/lib/i18n';
 
 interface IImagePreviewDialogOptions {
   src: string;
   alt?: string;
+  onEdit?: () => void;
   /** 标记 `src` 是 dialog 自己应当负责清理的 blob URL（典型来自 VFS 内联图片
    *  点击预览路径）。dialog 卸载或 src 变化时自动 `URL.revokeObjectURL`，避免
    *  长会话里反复点开预览造成的累积内存占用。 */
   revokeSrcOnUnmount?: boolean;
 }
 
-export function ImagePreviewDialog({ src, alt, revokeSrcOnUnmount }: IImagePreviewDialogOptions) {
+export function ImagePreviewDialog({ src, alt, onEdit, revokeSrcOnUnmount }: IImagePreviewDialogOptions) {
   useEffect(() => {
     if (!revokeSrcOnUnmount) return;
     return () => {
@@ -35,6 +38,11 @@ export function ImagePreviewDialog({ src, alt, revokeSrcOnUnmount }: IImagePrevi
           className="max-w-full max-h-[85vh] object-contain mx-auto rounded"
         />
       </div>
+      {onEdit && (
+        <div className="flex justify-end px-4 pb-4">
+          <Button onClick={() => { closeDialog(); onEdit(); }}>{t('dialogs.imagePreview.edit')}</Button>
+        </div>
+      )}
     </>
   );
 }

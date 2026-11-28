@@ -1,5 +1,5 @@
 import { attachmentToken, copiedAttachmentLabel, describeAttachmentTokens, findAttachmentTokens, type CopyableAttachment } from '@/lib/agent/attachment-tokens';
-import { RECORDING_MIME, type Attachment } from '@/lib/agent/attachments';
+import { RECORDING_MIME, type Attachment, type ImageAttachment } from '@/lib/agent/attachments';
 import { downloadFile } from '@/lib/utils';
 import { recordingMetaText, recordingTitle } from './recording-meta';
 import { ATTACHMENT_LABEL_CLASS, attachmentName, attachmentPillClass, attachAttachmentPreview, imageAttachmentSrc, previewImageAttachment } from './attachment-pill';
@@ -20,7 +20,7 @@ import { attachHistoryPreview, attachPillPreview, attachTabPreview, handleTabLin
  * CodeMirror owns caret / IME / undo; ChatInput keeps owning the string state
  * and all send / menu / history logic through the imperative handle below.
  */
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 import { Annotation, Compartment, EditorState, Prec, RangeSet, Transaction, type Extension } from '@codemirror/state';
 import { Decoration, drawSelection, EditorView, keymap, placeholder as cmPlaceholder, type DecorationSet, type PluginValue, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, insertNewline } from '@codemirror/commands';
@@ -112,8 +112,10 @@ class PromptPillWidget extends WidgetType {
 
 class AttachmentPillWidget extends WidgetType {
   private detach?: () => void;
-  constructor(readonly id: string, readonly attachment?: Attachment) { super(); }
-  override eq(other: AttachmentPillWidget) { return other.id === this.id && other.attachment === this.attachment; }
+  constructor(readonly id: string, readonly attachment: Attachment | undefined, readonly onEditImage: PillConfig['onEditImage']) { super(); }
+  override eq(other: AttachmentPillWidget) {
+    return other.id === this.id && other.attachment === this.attachment && other.onEditImage === this.onEditImage;
+  }
   override toDOM(view: EditorView) {
     const pill = document.createElement('span');
     const att = this.attachment;
@@ -138,7 +140,7 @@ class AttachmentPillWidget extends WidgetType {
       visual.append(img);
       pill.addEventListener('mousedown', (event) => event.preventDefault());
       pill.addEventListener('click', (event) => {
-        if (!icon.contains(event.target as Node)) previewImageAttachment(att);
+        if (!icon.contains(event.target as Node)) previewImageAttachment(att, this.onEditImage && (() => this.onEditImage?.(att)));
       });
       (label as HTMLButtonElement).type = 'button';
     } else if (att.type === 'element' || att.type === 'recording') {
@@ -281,6 +283,7 @@ type ComposerSkill = SkillNameRef & { description?: string };
 
 interface PillConfig {
   inlineAttachments: ReadonlyMap<string, Attachment>;
+  onEditImage?: (attachment: ImageAttachment) => void;
   tabFailures?: Readonly<Record<string, string>>;
   skills: readonly ComposerSkill[];
   promptNames: readonly string[];
@@ -300,7 +303,7 @@ function buildDecorations(state: EditorState, cfg: PillConfig): { decorations: D
     pills.push(Decoration.replace({ widget: new TabPillWidget(token.ref, cfg.tabFailures?.[token.ref.id]) }).range(token.from, token.to));
   }
   for (const token of findAttachmentTokens(state.doc.toString())) {
-    const widget = new AttachmentPillWidget(token.id, cfg.inlineAttachments.get(token.id));
+    const widget = new AttachmentPillWidget(token.id, cfg.inlineAttachments.get(token.id), cfg.onEditImage);
     pills.push(Decoration.replace({ widget }).range(token.from, token.to));
   }
   for (const token of findQuoteTokens(state.doc.toString())) {
@@ -349,6 +352,7 @@ export interface ComposerEditorHandle {
 
 interface ComposerEditorProps {
   inlineAttachments: ReadonlyMap<string, Attachment>;
+  onEditImage?: (attachment: ImageAttachment) => void;
   tabFailures?: Readonly<Record<string, string>>;
   value: string;
   /** doc / caret updates; `userTyped` false for programmatic whole-doc writes. */
@@ -369,14 +373,16 @@ interface ComposerEditorProps {
 }
 
 export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorProps>(function ComposerEditor(
-  { value, onUpdate, inlineAttachments, skills, promptNames, slashPrompts, placeholder, disabled, enterInsertsNewline, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, className, tabFailures },
+  { value, onUpdate, inlineAttachments, onEditImage, skills, promptNames, slashPrompts, placeholder, disabled, enterInsertsNewline, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, className, tabFailures },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const propsRef = useRef({ onUpdate, enterInsertsNewline, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles });
-  propsRef.current = { onUpdate, enterInsertsNewline, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles };
-  const cfgRef = useRef<PillConfig>({ inlineAttachments, skills, promptNames, slashPrompts, tabFailures, version: 0 });
+  const propsRef = useRef({ onUpdate, enterInsertsNewline, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, onEditImage });
+  propsRef.current = { onUpdate, enterInsertsNewline, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, onEditImage };
+  const editImage = useCallback((attachment: ImageAttachment) => propsRef.current.onEditImage?.(attachment), []);
+  const previewEdit = onEditImage ? editImage : undefined;
+  const cfgRef = useRef<PillConfig>({ inlineAttachments, onEditImage: previewEdit, skills, promptNames, slashPrompts, tabFailures, version: 0 });
   const editableComp = useRef(new Compartment()).current;
 
   useEffect(() => {
@@ -501,9 +507,9 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
 
   // Pill config changes (installed index loaded, prompt picked, …).
   useEffect(() => {
-    cfgRef.current = { inlineAttachments, skills, promptNames, slashPrompts, tabFailures, version: cfgRef.current.version + 1 };
+    cfgRef.current = { inlineAttachments, onEditImage: previewEdit, skills, promptNames, slashPrompts, tabFailures, version: cfgRef.current.version + 1 };
     viewRef.current?.dispatch({});
-  }, [inlineAttachments, skills, promptNames, slashPrompts, tabFailures]);
+  }, [inlineAttachments, skills, promptNames, slashPrompts, tabFailures, previewEdit]);
 
   const placedAttachments = useRef(new Set<string>());
   useEffect(() => {

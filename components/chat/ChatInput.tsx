@@ -2,7 +2,11 @@ import { ComposerUploadButton } from './ComposerUploadButton';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useImperativeHandle, forwardRef, type KeyboardEvent } from 'react';
 import { AtSign, Box, Check, Globe, History, Send, Settings, Square, MousePointer2, Camera, Paperclip, Smartphone, FileText, ListPlus, CornerDownRight } from 'lucide-react';
-import { attachmentName } from './attachment-pill';
+import { attachmentName, imageAttachmentSrc } from './attachment-pill';
+import { capturePage } from '@/lib/image-editor/protocol';
+import { editedAttachment } from '@/lib/image-editor/attachment';
+import { editImage } from '@/components/image-editor/session';
+import type { EditableImage, EditorResult } from '@/lib/image-editor/model';
 import { attachmentToken, copiedAttachmentLabel, describeAttachmentTokens, findAttachmentTokens, stripAttachmentTokens, validateCopiedAttachment, type CopyableAttachment } from '@/lib/agent/attachment-tokens';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -34,7 +38,7 @@ import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import { vfs } from '@/lib/persistence/vfs';
 import { parseFrontmatter } from '@/lib/content/frontmatter';
 import { CEBIAN_PROMPTS_DIR } from '@/lib/persistence/vfs-paths';
-import { MAX_ATTACHMENT_COUNT, type Attachment } from '@/lib/agent/attachments';
+import { MAX_ATTACHMENT_COUNT, type Attachment, type ImageAttachment } from '@/lib/agent/attachments';
 import { useRecorder } from '@/hooks/useRecorder';
 import { useComposerAttachments } from '@/hooks/useComposerAttachments';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
@@ -322,6 +326,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, waitForIntake,
   } = useComposerAttachments({ supportsImage, isLocked: isComposerLocked });
 
+  const imageEdit = useRef<AbortController | null>(null);
+  const editableImages = useRef(new WeakMap<ImageAttachment, EditableImage>());
+  useLayoutEffect(() => () => imageEdit.current?.abort(), [sessionId]);
   const attachmentIds = useRef(new WeakMap<Attachment, string>());
   const inlineAttachments = useMemo(() => {
     const inline = new Map<string, Attachment>();
@@ -622,6 +629,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       ...promptTokens.map(({ name, from, to }) => ({ kind: 'prompt' as const, name, from, to })),
     ];
 
+    imageEdit.current?.abort();
     isDispatchingRef.current = true;
     setIsDispatching(true);
     setTabMenu(null);
@@ -1194,35 +1202,68 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }
   };
 
-  const handleScreenshot = async () => {
-    if (isDispatchingRef.current) return;
-    // 纯文本模型不支持截图（图片）输入，按钮也会被禁用，这里再兜底一次。
-    if (!supportsImage) {
-      toast.warning(t('chat.composer.modelNoImage'));
-      return;
+  const runImageEdit = async (run: (signal: AbortSignal) => Promise<void>) => {
+    if (isDispatchingRef.current || !supportsImageRef.current) return;
+    const session = sessionIdRef.current;
+    imageEdit.current?.abort();
+    const controller = new AbortController();
+    imageEdit.current = controller;
+    try {
+      await run(controller.signal);
+    } catch (error) {
+      if (!controller.signal.aborted && sessionIdRef.current === session) {
+        toast.error(t('chat.composer.screenshotFailed'));
+        console.error('[Image editor]', error);
+      }
+    } finally {
+      if (imageEdit.current === controller) imageEdit.current = null;
     }
+  };
+
+  const applyImageEdit = (
+    signal: AbortSignal,
+    source: string,
+    result: EditorResult,
+    original?: ImageAttachment,
+  ) => {
+    if (signal.aborted || isDispatchingRef.current || !supportsImageRef.current) {
+      return t('chat.composer.imageEditUnavailable');
+    }
+    if (original && !getAttachments().includes(original)) {
+      return t('chat.composer.imageEditUnavailable');
+    }
+    if (!original && freeSlots() <= 0) {
+      return t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]);
+    }
+    const edited = editedAttachment(result.png, original);
+    if (!edited) return t('chat.composer.imageEditTooLarge');
+    editableImages.current.set(edited, { source, state: result.state });
+    if (original) {
+      const id = attachmentIds.current.get(original);
+      if (id) attachmentIds.current.set(edited, id);
+      updateAttachments((prev) => prev.map((att) => att === original ? edited : att));
+    } else {
+      updateAttachments((prev) => [...prev, edited]);
+    }
+  };
+
+  const handleScreenshot = () => {
     if (freeSlots() <= 0) {
       toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
       return;
     }
-    try {
-      const dataUrl = await chrome.tabs.captureVisibleTab({ format: 'jpeg', quality: 85 });
-      if (isDispatchingRef.current) return;
-      if (!supportsImageRef.current) return;
-      // 截图 await 期间可能又进来了录制 / 文件，名额以此刻为准
-      if (freeSlots() <= 0) {
-        toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
-        return;
-      }
-      const base64 = dataUrl.split(',', 2)[1] ?? '';
-      updateAttachments((prev) => [
-        ...prev,
-        { type: 'image', source: 'screenshot', data: base64, mimeType: 'image/jpeg' },
-      ]);
-    } catch (err) {
-      toast.error(t('chat.composer.screenshotFailed'));
-      console.error('[Screenshot]', err);
-    }
+    if (imageEdit.current) return;
+    void runImageEdit((signal) => capturePage(signal, (source, result) => applyImageEdit(signal, source, result)));
+  };
+
+  const handleEditImage = (attachment: ImageAttachment) => {
+    if (!getAttachments().includes(attachment)) return;
+    const image = editableImages.current.get(attachment) ?? { source: imageAttachmentSrc(attachment) };
+    void runImageEdit((signal) => editImage(image, {
+      name: attachmentName(attachment),
+      signal,
+      onApply: (result) => applyImageEdit(signal, image.source, result, attachment),
+    }));
   };
 
   const restorePastedAttachments = (text: string, copied: Record<string, CopyableAttachment>) => {
@@ -1561,6 +1602,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           onUpdate={handleEditorUpdate}
           tabFailures={tabFailures}
           inlineAttachments={inlineAttachments}
+          onEditImage={handleEditImage}
           skills={skills}
           promptNames={promptNames}
           slashPrompts={slashPrompts}
