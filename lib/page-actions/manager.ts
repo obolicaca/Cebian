@@ -16,6 +16,7 @@ import {
   isPageActionMessage,
   isPageActionRequest,
   CLOSE_SIDEPANEL_KIND,
+  CHECK_SIDEPANEL_KIND,
   PAGE_ACTION_PORT,
   PAGE_QUOTE_KEY_PREFIX,
   type PageActionId,
@@ -51,6 +52,19 @@ const openPanelWindows = new Set<number>();
 const deliveredQuotes = new Set<string>();
 const pendingQuotes = new Map<string, Promise<boolean>>();
 
+async function openPageTab(url: string, windowId?: number): Promise<number> {
+  // Vivaldi 的 tabs.create 可能忽略网址，显式导航到目标页。
+  const tab = await browser.tabs.create({ url: 'about:blank', windowId });
+  if (tab.id === undefined) throw new Error('No tab available for the page action');
+  try {
+    await browser.tabs.update(tab.id, { url });
+    return tab.id;
+  } catch (error) {
+    void browser.tabs.remove(tab.id).catch(() => {});
+    throw error;
+  }
+}
+
 async function quoteChatTab(windowId: number, sourceTabId?: number, splitViewId?: number): Promise<number | undefined> {
   const chatUrl = browser.runtime.getURL('/sidepanel.html');
   const tabs = await browser.tabs.query({ windowId });
@@ -58,6 +72,17 @@ async function quoteChatTab(windowId: number, sourceTabId?: number, splitViewId?
     (tab.pendingUrl ?? tab.url)?.split(/[?#]/, 1)[0] === chatUrl &&
     (splitViewId === undefined || tab.splitViewId === splitViewId));
   return (chats.find((tab) => sourceTabId !== undefined && tab.openerTabId === sourceTabId) ?? chats[0])?.id;
+}
+
+async function sidePanelIsReady(windowId: number, waitForMount: boolean): Promise<boolean> {
+  const deadline = Date.now() + (waitForMount ? 2000 : 0);
+  do {
+    const ready = await browser.runtime.sendMessage({ kind: CHECK_SIDEPANEL_KIND, windowId }).catch(() => false);
+    if (ready === true) return true;
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 125));
+  } while (Date.now() < deadline);
+  return false;
 }
 
 async function resolveQuoteDestination(tab: Browser.tabs.Tab): Promise<string> {
@@ -68,25 +93,21 @@ async function resolveQuoteDestination(tab: Browser.tabs.Tab): Promise<string> {
     if (chatId !== undefined) return 'tab.' + chatId;
   }
 
+  let opened = false;
   try {
     // In an ordinary tab this runs before the first await, preserving user activation.
     await chrome.sidePanel.open({ windowId });
-    return String(windowId);
-  } catch {
-    const panels = await (chrome.runtime.getContexts?.({
-      contextTypes: ['SIDE_PANEL' as chrome.runtime.ContextType],
-    }).catch(() => []) ?? []);
-    if (panels.some((panel) => panel.windowId === windowId)) return String(windowId);
-  }
+    opened = true;
+  } catch {}
+  // Vivaldi 可能返回打开成功，但侧栏页面没有启动。等运行中的页面确认后再选择队列。
+  if (await sidePanelIsReady(windowId, opened)) return String(windowId);
 
   const chatId = await quoteChatTab(windowId, tab.id);
   if (chatId !== undefined) {
     await browser.tabs.update(chatId, { active: true });
     return 'tab.' + chatId;
   }
-  const chat = await browser.tabs.create({ windowId, url: browser.runtime.getURL('/sidepanel.html') });
-  if (chat.id === undefined) throw new Error('No chat tab available for the quotation');
-  return 'tab.' + chat.id;
+  return 'tab.' + await openPageTab(browser.runtime.getURL('/sidepanel.html'), windowId);
 }
 
 /** 用 getContexts 重建开启态集合。best-effort：失败仅告警不抛。 */
@@ -199,7 +220,7 @@ export function setupPageActions(handlers: PageActionHandlers): void {
           if (!engine) return 'disabled';
           const url = buildSearchUrl(engine.urlTemplate, msg.text.trim());
           const windowId = sender.tab?.windowId;
-          await browser.tabs.create({ url, ...(typeof windowId === 'number' && windowId >= 0 ? { windowId } : {}) });
+          await openPageTab(url, windowId !== undefined && windowId >= 0 ? windowId : undefined);
           return 'opened';
         }).catch(() => 'failed');
       case 'quote_selection': {

@@ -3,7 +3,7 @@ import { browser } from 'wxt/browser';
 import {
   reportSidePanelPresent,
   reportSidePanelGone,
-  subscribeCloseSidePanel,
+  subscribeSidePanelCommands,
 } from '@/lib/page-actions/channel';
 
 /**
@@ -26,7 +26,7 @@ export function useSidePanelToggle(enabled = true): void {
       const id = win.id;
       windowId = id;
       reportSidePanelPresent(id);
-      unsubscribe = subscribeCloseSidePanel(id, () => {
+      unsubscribe = subscribeSidePanelCommands(id, () => {
         // 关闭前先上报，确保 background 开启态被权威清除（不依赖 pagehide 是否触发）。
         reportSidePanelGone(id);
         window.close();

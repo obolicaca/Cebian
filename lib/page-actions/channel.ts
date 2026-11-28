@@ -5,6 +5,7 @@ import { browser } from 'wxt/browser';
 import {
   PAGE_ACTION_KIND,
   PAGE_ACTION_PORT,
+  isCheckSidePanelMessage,
   isCloseSidePanelMessage,
   isPageActionStreamMessage,
   isSuppressMessage,
@@ -59,8 +60,9 @@ export function reportSidePanelGone(windowId: number): void {
 }
 
 /** 侧边栏：订阅 background 的「自关」指令（仅命中自身 windowId 时回调）。返回退订函数。 */
-export function subscribeCloseSidePanel(selfWindowId: number, onClose: () => void): () => void {
-  const listener = (m: unknown): void => {
+export function subscribeSidePanelCommands(selfWindowId: number, onClose: () => void): () => void {
+  const listener: Parameters<typeof browser.runtime.onMessage.addListener>[0] = (m, _sender, respond) => {
+    if (isCheckSidePanelMessage(m) && m.windowId === selfWindowId) respond(true);
     if (isCloseSidePanelMessage(m) && m.windowId === selfWindowId) onClose();
   };
   browser.runtime.onMessage.addListener(listener);
