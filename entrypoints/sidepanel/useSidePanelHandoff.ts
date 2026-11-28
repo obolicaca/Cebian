@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { browser } from 'wxt/browser';
 import { pendingSidePanelHandoff } from '@/lib/persistence/storage';
+import { isOpenSidePanelSessionMessage } from '@/lib/page-actions/types';
 
 /**
  * 消费「在侧边栏继续」交接标记：background 固化会话后写入 `{ sessionId, windowId }`；
@@ -14,6 +15,14 @@ export function useSidePanelHandoff(onSession: (sessionId: string) => void, enab
     if (!enabled) return;
     let windowId: number | null = null;
     let cancelled = false;
+
+    const openSession: Parameters<typeof browser.runtime.onMessage.addListener>[0] = (message, _sender, respond) => {
+      if (isOpenSidePanelSessionMessage(message) && message.windowId === windowId) {
+        onSession(message.sessionId);
+        respond(true);
+      }
+    };
+    browser.runtime.onMessage.addListener(openSession);
 
     const consume = async () => {
       if (windowId == null) return;
@@ -37,6 +46,7 @@ export function useSidePanelHandoff(onSession: (sessionId: string) => void, enab
 
     return () => {
       cancelled = true;
+      browser.runtime.onMessage.removeListener(openSession);
       unwatch();
     };
   }, [onSession, enabled]);

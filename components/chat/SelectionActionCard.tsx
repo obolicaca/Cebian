@@ -10,10 +10,13 @@ import {
 import { Copy, Check, Files, Loader2, Mic, RotateCcw, Send, X, PanelRight, Quote } from 'lucide-react';
 import { Tooltip as TooltipPrimitive } from 'radix-ui';
 import Markdown from 'react-markdown';
+import type { Root, PhrasingContent } from 'mdast';
+import { visit, SKIP } from 'unist-util-visit';
 import remarkGfm from 'remark-gfm';
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
 import { useSelectionDictation } from '@/hooks/useSelectionDictation';
-import { runPageAction, continueInSidePanel, openSearchEngine, quotePageSelection } from '@/lib/page-actions/channel';
+import { runPageAction, continueSelectionChat, continueInSidePanel, openSearchEngine, quotePageSelection } from '@/lib/page-actions/channel';
+import { searchResultMarkdown } from '@/lib/page-actions/search-markdown';
 import { SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS, type PageActionId, type PageSearchSource } from '@/lib/page-actions/types';
 import { oneLine, truncate } from '@/lib/utils';
 import { t } from '@/lib/i18n';
@@ -141,8 +144,8 @@ const selectionChatCss = `
   .cebian-selection-chat .selection-chat-send:not(:disabled):hover { background: var(--accent); color: var(--surface); }
   .cebian-selection-chat .selection-chat-icon:disabled { opacity: .35; cursor: default; }
   .cebian-selection-chat .selection-chat-tooltip { padding: 5px 9px; border-radius: 6px; white-space: nowrap;
-    pointer-events: none; background: var(--ink); color: var(--surface); font: 12px/1.4 system-ui, sans-serif; }
-  .cebian-selection-chat .selection-chat-tooltip svg { fill: var(--ink); }
+    pointer-events: none; background: #1c1c1c; color: #fff; font: 12px/1.4 system-ui, sans-serif; }
+  .cebian-selection-chat .selection-chat-tooltip svg { fill: #1c1c1c; }
   .cebian-selection-chat .selection-chat-icon[aria-pressed="true"] { color: var(--accent); background: var(--subtle); }
   .cebian-selection-chat .selection-chat-icon[aria-pressed="true"] svg { animation: selection-chat-pulse 1.5s ease-in-out infinite; }
   @keyframes selection-chat-pulse { 50% { opacity: .55; } }
@@ -168,7 +171,25 @@ const selectionMarkdownComponents: React.ComponentProps<typeof Markdown>['compon
   table: ({ children }) => <div style={{ overflowX: 'auto' }}><table>{children}</table></div>,
 };
 
-function SelectionChatIcon({ tooltip, container, ...button }: ComponentPropsWithoutRef<'button'> & {
+function remarkSearchCitations(sources: PageSearchSource[]) {
+  return (tree: Root) => {
+    visit(tree, (node, index, parent) => {
+      if (node.type === 'link' || node.type === 'linkReference') return SKIP;
+      if (node.type !== 'text' || !parent || index === undefined) return;
+      const parts = node.value.split(/(\[\d+\])/g);
+      if (parts.length === 1) return;
+      const children: PhrasingContent[] = parts.filter(Boolean).map((value) => {
+        const source = /^\[\d+\]$/.test(value) && sources[Number(value.slice(1, -1)) - 1];
+        const text = { type: 'text' as const, value };
+        return source ? { type: 'link', url: source.url, title: source.title, children: [text] } : text;
+      });
+      parent.children.splice(index, 1, ...children);
+      return index + children.length;
+    });
+  };
+}
+
+function SelectionActionIcon({ tooltip, container, ...button }: ComponentPropsWithoutRef<'button'> & {
   tooltip: string;
   container: HTMLDivElement | null;
 }) {
@@ -193,6 +214,7 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
     (byte, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + byte.toString(16).padStart(2, '0')).join(''));
   const [draft, setDraft] = useState('');
   const [turns, setTurns] = useState<{ instruction: string; answer: string; failed?: boolean }[]>([]);
+  const [handoff, setHandoff] = useState<'idle' | 'opening' | 'failed'>('idle');
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<string>();
   const [tooltipContainer, setTooltipContainer] = useState<HTMLDivElement | null>(null);
@@ -213,7 +235,8 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
   const send = (retry = false) => {
     const previousTurn = retry ? turns.at(-1) : undefined;
     const instruction = retry ? previousTurn?.instruction : draft.trim();
-    if (!instruction || cancel.current || dictation.active) return;
+    if (handoff === 'opening' || !instruction || cancel.current || dictation.active) return;
+    setHandoff('idle');
     if (!retry) {
       dictation.discardPolish();
       setDraft('');
@@ -300,25 +323,36 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
               <Markdown skipHtml remarkPlugins={[remarkGfm, remarkCjkFriendly]} components={selectionMarkdownComponents}>{answer}</Markdown>
             </div>}
             {(!busy || index < turns.length - 1) && (answer || failed) && <div style={{ display: 'flex', gap: 2 }}>
-              {answer && <><SelectionChatIcon type="button" container={tooltipContainer} aria-label={t('chat.copyPlainText')}
+              {answer && <><SelectionActionIcon type="button" container={tooltipContainer} aria-label={t('chat.copyPlainText')}
                 tooltip={copied === `plain-${index}` ? t('common.copied') : t('chat.copyPlainText')}
                 onClick={(event) => {
                   if (!event.nativeEvent.isTrusted) return;
                   const body = event.currentTarget.closest('[data-selection-chat-reply]')?.querySelector('.selection-chat-markdown');
                   if (body instanceof HTMLElement) copyReply(body.innerText.trim(), `plain-${index}`);
-                }}>{copied === `plain-${index}` ? <Check size={15} /> : <Copy size={15} />}</SelectionChatIcon>
-              <SelectionChatIcon type="button" container={tooltipContainer} aria-label={t('chat.copySelectionMarkdown')}
+                }}>{copied === `plain-${index}` ? <Check size={15} /> : <Copy size={15} />}</SelectionActionIcon>
+              <SelectionActionIcon type="button" container={tooltipContainer} aria-label={t('chat.copySelectionMarkdown')}
                 tooltip={copied === `markdown-${index}` ? t('common.copied') : t('chat.copySelectionMarkdown')}
                 onClick={(event) => { if (event.nativeEvent.isTrusted) copyReply(answer, `markdown-${index}`); }}>
                 {copied === `markdown-${index}` ? <Check size={15} /> : <Files size={15} />}
-              </SelectionChatIcon></>}
-              {index === turns.length - 1 && <SelectionChatIcon type="button" container={tooltipContainer}
+              </SelectionActionIcon></>}
+              {index === turns.length - 1 && <SelectionActionIcon type="button" container={tooltipContainer}
                 aria-label={t('pageActions.result.retry')} tooltip={t('pageActions.result.retry')}
-                disabled={dictation.active} onClick={(event) => { if (event.nativeEvent.isTrusted) send(true); }}>
+                disabled={dictation.active || handoff === 'opening'}
+                onClick={(event) => { if (event.nativeEvent.isTrusted) send(true); }}>
                 <RotateCcw size={15} />
-              </SelectionChatIcon>}
+              </SelectionActionIcon>}
+              {!inSidebar && index === turns.length - 1 && answer && !failed &&
+                <SelectionActionIcon type="button" container={tooltipContainer}
+                  aria-label={t('pageActions.result.continue')} tooltip={t('pageActions.result.continue')}
+                  disabled={handoff === 'opening'} onClick={async (event) => {
+                  if (!event.nativeEvent.isTrusted) return;
+                  setHandoff('opening');
+                  if (await continueSelectionChat(sessionId)) onClose();
+                  else setHandoff('failed');
+                }}><PanelRight size={15} /></SelectionActionIcon>}
             </div>}
             {failed && <p role="alert">{t('pageActions.result.error')}</p>}
+            {index === turns.length - 1 && handoff === 'failed' && <p role="alert">{t('errors.openTabFailed')}</p>}
           </div>
         ))}
         {busy && <Loader2 size={14} aria-label={t('pageActions.toolbar.chat')} style={{ animation: 'cebian-spin 1s linear infinite' }} />}
@@ -343,12 +377,12 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
           }}
           style={{ gridColumn: '1 / -1', width: '100%', boxSizing: 'border-box', minWidth: 0, resize: 'none', font: 'inherit', background: 'transparent',
             color: 'inherit', border: 0, outline: 0, padding: 4 }} />
-        <SelectionChatIcon type="button" container={tooltipContainer} style={{ gridColumn: 2 }} aria-label={micLabel} tooltip={micLabel}
+        <SelectionActionIcon type="button" container={tooltipContainer} style={{ gridColumn: 2 }} aria-label={micLabel} tooltip={micLabel}
           aria-pressed={dictation.active} onClick={(event) => { if (event.nativeEvent.isTrusted) void dictation.toggle(); }}>
           {dictation.state === 'preparing' ? <Loader2 size={16} /> : <Mic size={16} />}
-        </SelectionChatIcon>
-        <SelectionChatIcon type="submit" container={tooltipContainer} className="selection-chat-icon selection-chat-send" aria-label={t('common.send')}
-          tooltip={t('common.send')} disabled={busy || dictation.active || !draft.trim()}><Send size={16} /></SelectionChatIcon>
+        </SelectionActionIcon>
+        <SelectionActionIcon type="submit" container={tooltipContainer} className="selection-chat-icon selection-chat-send" aria-label={t('common.send')}
+          tooltip={t('common.send')} disabled={busy || handoff === 'opening' || dictation.active || !draft.trim()}><Send size={16} /></SelectionActionIcon>
       </form>
       {dictation.notice && <div role="status" style={{ padding: '0 14px 10px', color: 'var(--chat-muted)' }}>{t(`chat.composer.${dictation.notice}`)}</div>}
     </section>
@@ -392,6 +426,9 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
   const quoteRetrying = useRef(false);
   const [copied, setCopied] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
+  const [tooltipContainer, setTooltipContainer] = useState<HTMLDivElement | null>(null);
+  const [handoff, setHandoff] = useState<'idle' | 'opening' | 'failed'>('idle');
+  const handoffSession = useRef<string | null>(null);
   // placement：按选区算一次的锚定位（top=向下生长 / bottom=向上生长）；dragPos：拖拽后
   // 的手动固定位（覆盖 placement）。分开使得流式增高时卡片不跳、拖过之后不再被重定位。
   const [placement, setPlacement] = useState<
@@ -444,8 +481,13 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
       return;
     }
     setContent('');
+    setTransformed(null);
+    setTransformError(null);
     setSources([]);
     setError(undefined);
+    setHandoff('idle');
+    handoffSession.current = null;
+    setCopied(false);
     setStatus('streaming');
     setAttempt((value) => value + 1);
   };
@@ -493,23 +535,12 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
 
   // 展示与复制都用后处理后的文本（没配脚本或脚本失败时就是原始输出）。
   const shown = transformed ?? content;
-  const shownWithCitations = actionId === 'search' ? shown.split(/(\[\d+\])/).map((part, index) => {
-    const number = /^\[(\d+)\]$/.exec(part);
-    const source = number && sources[Number(number[1]) - 1];
-    return source
-      ? <a key={index} href={source.url} title={source.title} target="_blank" rel="noopener noreferrer"
-          style={{ color: '#2657bd', textDecoration: 'underline' }}>{part}</a>
-      : part;
-  }) : shown;
   // 「有没有可见内容」要单独判断：后处理脚本合法地返回空串时，状态已是 done，
   // 若沿用 truthy 判断正文会一直显示「思考中」、页脚也不出现。
   const hasContent = shown.trim().length > 0;
 
   const handleCopy = () => {
-    const copiedText = actionId === 'search' && sources.length
-      ? [shown, t('pageActions.result.sources'), sources.map(({ title, url }, index) =>
-        `[${index + 1}] ${title || url}\n${url}`).join('\n')].join('\n\n')
-      : shown;
+    const copiedText = actionId === 'search' ? searchResultMarkdown(shown, sources, t('pageActions.result.sources')) : shown;
     void copyText(copiedText).then((ok) => {
       if (!ok) return;
       setCopied(true);
@@ -585,7 +616,10 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
   };
 
   return (
-    <div ref={cardRef} style={style}>
+    <TooltipPrimitive.Provider delayDuration={0} disableHoverableContent>
+    <div ref={cardRef} style={style} className={`cebian-selection-chat${inSidebar ? ' sidebar' : ''}`}>
+      <style>{selectionChatCss}</style>
+      <div ref={setTooltipContainer} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }} />
       <div style={headerStyle} onPointerDown={startDrag}>
         <HeaderIcon status={status} />
         <span>{title}</span>
@@ -607,9 +641,9 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
             <p style={{ color: '#b4432f' }}>
               {errorLabel}
             </p>
-            <button type="button" style={iconBtnStyle} onClick={(event) => {
+            {actionId === 'quote' && <button type="button" style={iconBtnStyle} onClick={(event) => {
               if (event.nativeEvent.isTrusted) retry();
-            }}>{t('pageActions.result.retry')}</button>
+            }}>{t('pageActions.result.retry')}</button>}
             {actionId === 'search' && <button type="button" style={iconBtnStyle} onClick={(event) => {
               if (!event.nativeEvent.isTrusted) return;
               void openSearchEngine(text).then((result) => {
@@ -618,13 +652,17 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
               });
             }}>{t('pageActions.result.openSearchEngine')}</button>}
           </div>
+        ) : hasContent && actionId === 'search' ? (
+          <div className="selection-chat-markdown"><Markdown skipHtml
+            remarkPlugins={[remarkGfm, remarkCjkFriendly, [remarkSearchCitations, sources]]}
+            components={selectionMarkdownComponents}>{shown}</Markdown></div>
         ) : hasContent ? (
           <span
             // 后处理结果是在流式结束后整段换掉的，淡入一下让这次跳变不突兀。
             key={transformed !== null ? 'transformed' : 'raw'}
             style={transformed !== null ? fadeInStyle : undefined}
           >
-            {shownWithCitations}
+            {shown}
           </span>
         ) : status === 'streaming' ? (
           <span style={{ color: '#8a8d9b' }}>{t('pageActions.result.loading')}</span>
@@ -636,6 +674,7 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
             {t('pageActions.result.transformFailed', [truncate(oneLine(transformError), 200)])}
           </div>
         )}
+        {handoff === 'failed' && <p role="alert">{t('errors.openTabFailed')}</p>}
         {status !== 'error' && sources.length > 0 && (
           <div style={transformErrorStyle}>
             <strong>{t('pageActions.result.sources')}</strong>
@@ -654,40 +693,34 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
         )}
       </div>
 
-      {status === 'done' && hasContent && (
+      {actionId !== 'quote' && status !== 'streaming' && (
         <div style={footerStyle}>
-          <button type="button" style={iconBtnStyle} onClick={handleCopy}>
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            {copied ? t('common.copied') : t('common.copy')}
-          </button>
-          {!inSidebar && <button
-            type="button"
-            style={iconBtnStyle}
-            onClick={() => {
-              const result = actionId === 'search' ? searchHandoffMarkdown(shown, sources) : content;
-              continueInSidePanel(actionId, text, result);
-              onClose();
-            }}
-          >
-            <PanelRight size={14} />
-            {t('pageActions.result.continue')}
-          </button>}
+          {status === 'done' && hasContent && <SelectionActionIcon type="button" container={tooltipContainer}
+            aria-label={t('common.copy')} tooltip={t(copied ? 'common.copied' : 'common.copy')} onClick={handleCopy}>
+            {copied ? <Check size={15} /> : <Copy size={15} />}
+          </SelectionActionIcon>}
+          <SelectionActionIcon type="button" container={tooltipContainer} aria-label={t('pageActions.result.retry')}
+            tooltip={t('pageActions.result.retry')} disabled={handoff === 'opening'} onClick={(event) => {
+              if (event.nativeEvent.isTrusted) retry();
+            }}><RotateCcw size={15} /></SelectionActionIcon>
+          {!inSidebar && status === 'done' && hasContent && <SelectionActionIcon type="button" container={tooltipContainer}
+            aria-label={t('pageActions.result.continue')} tooltip={t('pageActions.result.continue')}
+            disabled={handoff === 'opening'} onClick={async (event) => {
+              if (!event.nativeEvent.isTrusted) return;
+              setHandoff('opening');
+              const result = actionId === 'search' ? searchResultMarkdown(shown, sources, t('pageActions.result.sources')) : content;
+              const opened = handoffSession.current
+                ? await continueSelectionChat(handoffSession.current)
+                : await continueInSidePanel(actionId, text, result);
+              if (opened === true) onClose();
+              else {
+                if (typeof opened === 'string') handoffSession.current = opened;
+                setHandoff('failed');
+              }
+            }}><PanelRight size={15} /></SelectionActionIcon>}
         </div>
       )}
     </div>
+    </TooltipPrimitive.Provider>
   );
-}
-
-function searchHandoffMarkdown(answer: string, sources: PageSearchSource[]): string {
-  if (!sources.length) return answer;
-  const destination = (url: string) => `<${url.replace(/[<>\s]/g, encodeURIComponent)}>`;
-  const citedAnswer = answer.replace(/\[(\d+)\](?!\()/g, (citation, number: string) => {
-    const source = sources[Number(number) - 1];
-    return source ? `[&#91;${number}&#93;](${destination(source.url)})` : citation;
-  });
-  const links = sources.map(({ title, url }, index) => {
-    const label = oneLine(title || url).replace(/[\\[\]<>*`_]/g, '\\$&');
-    return `${index + 1}. [${label}](${destination(url)})`;
-  });
-  return `${citedAnswer}\n\n### ${t('pageActions.result.sources')}\n\n${links.join('\n')}`;
 }

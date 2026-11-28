@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
   createWithMessages: vi.fn(),
   loadSession: vi.fn(),
   appendMessage: vi.fn(),
-  setPendingHandoff: vi.fn(),
   getProviderCredentials: vi.fn(),
   getCustomProviders: vi.fn(),
   getLastSelectedModel: vi.fn(),
@@ -56,7 +55,6 @@ vi.mock('@/lib/persistence/storage', () => ({
   lastSelectedModel: { getValue: mocks.getLastSelectedModel },
   pageActionsConfig: { getValue: mocks.getPageActionsConfig },
   pageInteractionSettings: { getValue: mocks.getPageInteractionSettings },
-  pendingSidePanelHandoff: { setValue: mocks.setPendingHandoff },
   resolvePageActionsConfig: (value: unknown) => value,
   resolvePageInteractionSettings: (value: unknown) => value,
   searchEnginesConfig: { getValue: async () => ({}) },
@@ -93,7 +91,6 @@ describe('page-action runner prompt contract', () => {
     mocks.resolveModel.mockReturnValue(MODEL);
     mocks.resolveProviderApiKey.mockResolvedValue('api-key');
     mocks.createWithMessages.mockResolvedValue(undefined);
-    mocks.setPendingHandoff.mockResolvedValue(undefined);
   });
 
   it('流式调用用环境变量渲染 system prompt，user turn 保持选中文本原文', async () => {
@@ -208,13 +205,12 @@ describe('page-action runner prompt contract', () => {
   });
 
   it('在侧边栏继续时固化的 user 消息保持选中文本原文', async () => {
-    await materializeHandoff(
+    const sessionId = await materializeHandoff(
       {
         actionId: 'explain',
         text: 'selected text',
         result: 'answer',
       },
-      7,
     );
 
     expect(mocks.createWithMessages).toHaveBeenCalledWith(
@@ -224,7 +220,6 @@ describe('page-action runner prompt contract', () => {
         expect.objectContaining({ role: 'assistant', content: [{ type: 'text', text: 'answer' }] }),
       ],
     );
-    const sessionId = mocks.createWithMessages.mock.calls[0][0].id;
-    expect(mocks.setPendingHandoff).toHaveBeenCalledWith({ sessionId, windowId: 7 });
+    expect(sessionId).toBe(mocks.createWithMessages.mock.calls[0][0].id);
   });
 });
