@@ -35,6 +35,14 @@ function markFont(mark) {
     (mark.font || 'system-ui')
   );
 }
+function arrowHead({ a, b, width }) {
+  const angle = Math.atan2(b.y - a.y, b.x - a.x);
+  const size = Math.max(14, width * 3);
+  return [-0.5, 0.5].map((offset) => ({
+    x: b.x - size * Math.cos(angle + offset),
+    y: b.y - size * Math.sin(angle + offset),
+  }));
+}
 function markBounds(mark, measurement) {
   if (mark.kind === 'text') {
     const ctx = measurement;
@@ -56,7 +64,9 @@ function markBounds(mark, measurement) {
       w: mark.width,
       h: mark.width,
     };
-  const bounds = (mark.points ?? [mark.b]).reduce(
+  const kind = dashedTools[mark.kind] ?? mark.kind;
+  const points = kind === 'arrow' ? [mark.b, ...arrowHead(mark)] : mark.points ?? [mark.b];
+  const bounds = points.reduce(
     (bounds, p) => ({
       left: Math.min(bounds.left, p.x),
       right: Math.max(bounds.right, p.x),
@@ -135,11 +145,9 @@ function drawMark(ctx, mark, pixels, mosaicSource = ctx.canvas) {
       ctx.stroke();
       ctx.beginPath();
       ctx.setLineDash([]);
-      const angle = Math.atan2(b.y - a.y, b.x - a.x),
-        size = Math.max(14, width * 3);
-      for (const offset of [-0.5, 0.5]) {
+      for (const tip of arrowHead(mark)) {
         ctx.moveTo(b.x, b.y);
-        ctx.lineTo(b.x - size * Math.cos(angle + offset), b.y - size * Math.sin(angle + offset));
+        ctx.lineTo(tip.x, tip.y);
       }
     }
     ctx.stroke();

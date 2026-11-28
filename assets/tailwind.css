@@ -2,6 +2,8 @@
 @import "tw-animate-css";
 @import "./code-highlight.css";
 @import "./math.css";
+@import "./ui-fonts.css";
+@import "./image-dialog.css";
 
 /* @tailwindcss/typography — the `prose` utility, used by VFS markdown
  *  preview for GitHub-style document rendering. */
@@ -16,8 +18,8 @@
 
 
 @theme inline {
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', ui-monospace, monospace;
+  --font-sans: var(--cebian-sans);
+  --font-mono: var(--cebian-mono);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -220,7 +222,7 @@
   font-size: calc(0.75rem * var(--chat-text-scale, 1));
 }
 @utility chat-font {
-  font-family: var(--chat-font-family, inherit);
+  font-family: var(--chat-font-family, var(--font-sans, inherit));
 }
 
 /* Scrollbar styling */

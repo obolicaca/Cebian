@@ -1,5 +1,5 @@
 import { initI18n, t } from '@/lib/i18n';
-import { EDIT_CAPTURE } from '@/lib/image-editor/protocol';
+import { EDIT_CAPTURE, type OpenCaptureEditor } from '@/lib/image-editor/protocol';
 import { editImage } from '@/components/image-editor/session';
 import type { EditorResult } from '@/lib/image-editor/model';
 
@@ -22,11 +22,12 @@ export default defineContentScript({
       let started = false;
       let downloadReply: { resolve: () => void; reject: (reason: Error) => void } | undefined;
       port.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError;
         controller.abort();
         reply?.();
         downloadReply?.reject(new Error('Screenshot editor closed'));
       });
-      port.onMessage.addListener((message) => {
+      port.onMessage.addListener((message: OpenCaptureEditor | { kind: 'applied'; error?: string } | { kind: 'downloaded'; ok: boolean }) => {
         if (message.kind === 'applied') {
           reply?.(message.error);
           reply = undefined;
@@ -43,7 +44,8 @@ export default defineContentScript({
           return;
         }
         void languageReady.then(() => editImage({ source: message.source }, {
-          capture: true,
+          capture: message.mode === 'region',
+          applyLabel: t('chat.imageEditor.applyToComposer'),
           name: t('chat.attachments.screenshot'),
           signal,
           download: (png, filename) => new Promise((resolve, reject) => {

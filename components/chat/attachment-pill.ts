@@ -2,6 +2,7 @@ import { t } from '@/lib/i18n';
 import type { InlineAttachment } from '@/lib/agent/attachment-tokens';
 import { compactTabText } from '@/lib/agent/tab-references';
 import { showDialog } from '@/lib/ui/dialog';
+import { extensionForMime } from '@/lib/content/mime';
 import { attachPillPreview } from './tab-preview';
 
 export const ATTACHMENT_LABEL_CLASS = 'min-w-0 max-w-[12ch] truncate';
@@ -19,8 +20,16 @@ export function imageAttachmentSrc(att: Extract<InlineAttachment, { type: 'image
   return `data:${att.mimeType};base64,${att.data}`;
 }
 
-export function previewImageAttachment(att: Extract<InlineAttachment, { type: 'image' }>, onEdit?: () => void) {
-  showDialog('image-preview', { src: imageAttachmentSrc(att), alt: attachmentName(att), onEdit });
+export function previewImageAttachment(
+  att: Extract<InlineAttachment, { type: 'image' }>,
+  { onEdit, allowDownload }: { onEdit?: () => void; allowDownload?: boolean } = {},
+) {
+  const alt = attachmentName(att);
+  const basename = alt.replace(/[\\/:*?"<>|]/g, '_').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 180) || 'image';
+  const downloadName = allowDownload
+    ? (/\.[a-z0-9]+$/i.test(basename) ? basename : basename + '.' + extensionForMime(att.mimeType))
+    : undefined;
+  showDialog('image-preview', { src: imageAttachmentSrc(att), alt, onEdit, downloadName });
 }
 
 export function attachAttachmentPreview(anchor: HTMLElement, name: string, content = '') {

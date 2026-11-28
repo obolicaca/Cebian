@@ -1,0 +1,5 @@
+:root,
+:host {
+  --cebian-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --cebian-mono: 'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', ui-monospace, monospace;
+}

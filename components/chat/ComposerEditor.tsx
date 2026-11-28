@@ -140,7 +140,10 @@ class AttachmentPillWidget extends WidgetType {
       visual.append(img);
       pill.addEventListener('mousedown', (event) => event.preventDefault());
       pill.addEventListener('click', (event) => {
-        if (!icon.contains(event.target as Node)) previewImageAttachment(att, this.onEditImage && (() => this.onEditImage?.(att)));
+        if (icon.contains(event.target as Node)) return;
+        const edit = this.onEditImage;
+        if ((att.source === 'screenshot' || att.source === 'paste') && edit) edit(att);
+        else previewImageAttachment(att, { onEdit: edit && (() => edit(att)) });
       });
       (label as HTMLButtonElement).type = 'button';
     } else if (att.type === 'element' || att.type === 'recording') {
@@ -189,7 +192,10 @@ class AttachmentPillWidget extends WidgetType {
     return pill;
   }
   override destroy() { this.detach?.(); }
-  override ignoreEvent(event: Event) { return event.type !== 'keydown'; }
+  override ignoreEvent(event: Event) {
+    return event.type !== 'keydown' || (this.attachment?.type === 'image' &&
+      event.target instanceof Element && !!event.target.closest('button'));
+  }
 }
 
 class QuotePillWidget extends WidgetType {

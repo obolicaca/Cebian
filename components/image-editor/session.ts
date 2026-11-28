@@ -1,3 +1,5 @@
+import { getDisplayLanguage } from '@/lib/i18n';
+import { chatAppearanceStyle, watchChatAppearance } from '@/lib/ui/chat-appearance';
 import { copyPng } from '@/lib/ui/clipboard';
 import { startEditor } from './editor.js';
 import type { EditableImage, EditorResult } from '@/lib/image-editor/model';
@@ -6,6 +8,7 @@ export async function editImage(
   image: EditableImage,
   options: {
     capture?: boolean;
+    applyLabel?: string;
     name: string;
     signal: AbortSignal;
     download?: (png: string, filename: string) => Promise<void>;
@@ -20,10 +23,14 @@ export async function editImage(
   const controller = new AbortController();
   const signal = AbortSignal.any([options.signal, controller.signal]);
   const host = document.createElement('div');
+  host.lang = getDisplayLanguage();
   const root = host.attachShadow({ mode: 'closed' });
   const previousFocus = document.activeElement;
   // Prevent canvas wheel gestures and browser touch overscroll from moving the page underneath.
   host.style.cssText = 'position:fixed!important;inset:0!important;z-index:2147483647!important;overscroll-behavior:contain!important;touch-action:none!important;';
+  // Resolve preset fallbacks on the same element that receives the appearance properties.
+  host.style.setProperty('--font-sans', 'var(--cebian-sans)');
+  host.style.setProperty('--font-mono', 'var(--cebian-mono)');
   // A modal surface also works when the webpage already has its own modal.
   const surface = options.capture ? document.createElement('dialog') : undefined;
   if (surface) {
@@ -46,9 +53,16 @@ export async function editImage(
     }
     signal.addEventListener('abort', close, { once: true });
     try {
+      const unwatch = watchChatAppearance((appearance) => {
+        for (const [name, value] of Object.entries(chatAppearanceStyle(appearance))) {
+          host.style.setProperty(name, String(value));
+        }
+      });
+      signal.addEventListener('abort', unwatch, { once: true });
       startEditor(root, {
         image: bitmap,
         capture: options.capture ?? false,
+        applyLabel: options.applyLabel,
         name: options.name,
         state: image.state,
         signal,

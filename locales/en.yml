@@ -294,7 +294,7 @@ settings:
       dark: "Dark"
     fontScale:
       label: "Chat font size"
-      hint: "Scales messages and the input box. Tool cards and the rest of the interface keep their size."
+      hint: "Scales text in chats, the input box, the page selection toolbar, and the screenshot editor."
       # $1 = scale percentage
       value: "$1%"
     font:
@@ -723,14 +723,14 @@ chat:
     hintCrop: "Drag to choose the new crop"
     hintDelete: "Click an annotation to remove it"
     hintErase: "Drag the brush over annotation pixels"
-    hintMosaic: "Drag an existing mosaic or draw a new area"
+    hintMosaic: "Draw a mosaic area and drag to position it before confirming"
     undo: "Undo"
     redo: "Redo"
     download: "Download PNG"
     copy: "Copy image"
     placeholder: "Type text"
     annotationText: "Text annotation"
-    dragText: "Drag text box"
+    dragText: "Drag the dashed edge to move the text box."
     apply: "Apply"
     applyError: "Could not apply the image. Try again."
     downloaded: "PNG downloaded"
@@ -739,8 +739,7 @@ chat:
     copyError: "Could not copy the image. You can download the PNG."
     selectionArea: "Screenshot selection"
     dragSelection: "Drag to select an area"
-    editorTitle: "Screenshot editor"
-    staticOutput: "Edits export as a still PNG."
+    editorTitle: "Preview and edit image"
     cancelEdit: "Cancel editing"
     tools: "Annotation tools"
     bold: "Bold"
@@ -761,8 +760,6 @@ chat:
     hintResizeTool: "Use the wheel to adjust $1"
     # $1 = number of annotations
     markCount: "Annotations: $1"
-    # $1 = file name
-    editTitle: "Edit $1"
     # $1 = measurement label
     sliderFor: "$1 slider"
     # $1 = tool group name
@@ -778,6 +775,9 @@ chat:
     pickElement: "Pick element"
     cancelPick: "Cancel pick"
     screenshot: "Screenshot"
+    screenshotRegion: "Region screenshot"
+    screenshotViewport: "Window screenshot"
+    screenshotFullPage: "Scrolling screenshot"
     historyReferenceUnavailable: "This chat has no available messages to reference."
     historyPreviewUser: "User"
     historyPreviewAssistant: "Assistant"
@@ -793,6 +793,8 @@ chat:
     elementPickNavigated: "Element picker cancelled — the page navigated"
     imageAlreadyAdded: "Image already added"
     screenshotFailed: "Screenshot failed"
+    screenshotInterrupted: "Screenshot interrupted. Click Screenshot to try again."
+    imageEditInProgress: "Finish or cancel the current screenshot or image edit first."
     imageEditUnavailable: "This draft image is no longer editable."
     imageEditTooLarge: "The edited PNG exceeds 5 MB. Crop the image and try again."
     # $1 = max attachment count
@@ -893,16 +895,19 @@ chat:
     recordingHarDownload: "Download HAR (full network log)"
     recordingHarOpen: "Open HAR (full network log)"
   recorder:
-    start: "Start recording"
-    stop: "Stop recording (will attach to next message)"
+    record: "Record"
+    stop: "Stop recording"
     startRejectedBusy: "Another sidepanel is already recording. Stop it first to start a new recording."
     autoStoppedEvents: "Recording auto-stopped: event limit reached"
     autoStoppedTime: "Recording auto-stopped: time limit reached"
     options: "Recording options"
     interactions: "Page actions"
     network: "Network requests"
-    noneSelected: "Select at least one option in Recording options first"
-    networkHint: "While recording, Chrome shows a debugging bar at the top of the browser window. It goes away when you stop, unless Mobile mode is still on. Clicking Cancel on the bar stops network recording and also turns off Mobile mode."
+    both: "Record both"
+    interactionsHint: "Records page actions such as clicks, typing, and scrolling."
+    networkScopeHint: "Records the page’s network requests, including their URLs, methods, and status."
+    bothHint: "Records both page actions and network requests."
+    networkHint: "While recording, the browser shows a debugging bar at the top of the browser window. It goes away when you stop, unless Mobile mode is still on. Clicking Cancel on the bar stops network recording and also turns off Mobile mode."
     networkHintFirefox: "In Firefox, request details are recorded but response contents are not."
     networkAborted: "Network recording stopped because the debugging bar was cancelled."
     networkAbortedFirefox: "Network recording stopped because the permission to observe requests was removed."
@@ -1220,6 +1225,7 @@ dialogs:
     edit: "Edit image"
     title: "Image preview"
     alt: "Preview"
+    close: "Close"
   updateNotice:
     title: "New version available"
     # $1 = latest version, $2 = current version
@@ -1356,8 +1362,7 @@ errors:
     toggleFailed: "Failed to toggle mobile mode"
   recorder:
     networkPermissionDenied: "Network requests won't be recorded: permission to observe requests wasn't granted."
-    networkPermissionDeniedNotStarted: "Recording didn't start: permission to observe requests wasn't granted, and page actions are turned off."
-    optionsChanged: "Recording didn't start: the recording options weren't saved or were just changed. Check them and start again."
+    networkPermissionDeniedNotStarted: "Recording did not start because network permission was denied."
     networkUnavailable: "Network requests can't be recorded on this page. Another debugger may be attached to it."
     networkUnavailableFirefox: "Network requests can't be recorded in this browser right now."
   skillPackage:

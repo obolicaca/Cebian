@@ -1,0 +1,98 @@
+@import './ui-fonts.css';
+
+.cebian-toolbar-type {
+  --font-sans: var(--cebian-sans);
+  --font-mono: var(--cebian-mono);
+  font-family: var(--chat-font-family, var(--font-sans));
+  font-size: calc(13.6px * var(--chat-text-scale, 1));
+  line-height: 1.3;
+}
+
+.cebian-toolbar-surface {
+  box-sizing: border-box;
+  color: #1c1d25;
+  background: #fff;
+  border: 1px solid #00000014;
+  border-radius: 10px;
+  box-shadow: 0 4px 16px #00000029;
+}
+
+.cebian-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  user-select: none;
+}
+
+.cebian-toolbar-row .cebian-toolbar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  min-block-size: max(26px, 1.85em);
+  box-sizing: border-box;
+  padding: 0 9px;
+  margin: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cebian-toolbar-row .cebian-toolbar-button:hover,
+.cebian-toolbar-row .cebian-toolbar-button[aria-pressed='true'],
+.cebian-toolbar-row .cebian-toolbar-button.group-active {
+  background: #0000000f;
+}
+.cebian-toolbar-row .cebian-toolbar-button:focus-visible {
+  outline: 2px solid #47686a;
+  outline-offset: -2px;
+}
+.cebian-toolbar-row .cebian-toolbar-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.cebian-toolbar-button svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.cebian-toolbar-separator {
+  border-inline-start: 1px solid #00000014;
+  align-self: stretch;
+  margin: 2px 1px;
+}
+
+.editor-tooltip {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 5;
+  max-width: calc(100vw - 12px);
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #1c1c1c;
+  color: #fff;
+  line-height: 1.4;
+  box-shadow: 0 2px 8px #0003;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.editor-tooltip::after {
+  position: absolute;
+  left: var(--tooltip-arrow-x);
+  bottom: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background: inherit;
+  content: '';
+  transform: translateX(-50%) rotate(45deg);
+}
+.editor-tooltip[data-side='bottom']::after {
+  top: -4px;
+  bottom: auto;
+}

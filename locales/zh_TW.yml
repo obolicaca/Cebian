@@ -289,7 +289,7 @@ settings:
       dark: "深色"
     fontScale:
       label: "對話字型大小"
-      hint: "縮放對話中的訊息與輸入框，工具卡片等其他介面維持原樣。"
+      hint: "調整對話訊息、輸入框、網頁選字工具列與截圖編輯器中的文字大小。"
       # $1 = 縮放百分比
       value: "$1%"
     font:
@@ -718,14 +718,14 @@ chat:
     hintCrop: "拖曳框選新範圍"
     hintDelete: "點選要移除的標註"
     hintErase: "拖曳筆刷擦除經過的標註"
-    hintMosaic: "拖曳現有馬賽克，或在空白處框選"
+    hintMosaic: "框選馬賽克範圍，確認前可拖曳"
     undo: "復原"
     redo: "重做"
     download: "下載 PNG"
     copy: "複製圖片"
     placeholder: "輸入文字"
     annotationText: "圖片上的標註文字"
-    dragText: "拖曳文字框"
+    dragText: "拖曳虛線邊緣可移動文字框。"
     apply: "套用"
     applyError: "無法套用圖片，請重試。"
     downloaded: "已下載 PNG"
@@ -734,8 +734,7 @@ chat:
     copyError: "無法寫入剪貼簿，可下載 PNG。"
     selectionArea: "截圖框選區域"
     dragSelection: "拖曳滑鼠框選"
-    editorTitle: "截圖編輯"
-    staticOutput: "編輯結果會輸出為靜態 PNG。"
+    editorTitle: "圖片預覽與編輯"
     cancelEdit: "取消編輯"
     tools: "標註工具"
     bold: "粗體"
@@ -756,8 +755,6 @@ chat:
     hintResizeTool: "滾輪可調整$1"
     # $1 = number of annotations
     markCount: "$1 則標註"
-    # $1 = file name
-    editTitle: "編輯 $1"
     # $1 = measurement label
     sliderFor: "$1滑桿"
     # $1 = tool group name
@@ -773,6 +770,9 @@ chat:
     pickElement: "選擇元素"
     cancelPick: "取消選擇"
     screenshot: "螢幕截圖"
+    screenshotRegion: "區域截圖"
+    screenshotViewport: "視窗截圖"
+    screenshotFullPage: "捲動長截圖"
     historyReferenceUnavailable: "這條歷史對話沒有可引用的訊息。"
     historyPreviewUser: "使用者"
     historyPreviewAssistant: "助理"
@@ -788,6 +788,8 @@ chat:
     elementPickNavigated: "頁面已跳轉，元素選取已取消"
     imageAlreadyAdded: "此圖片已新增"
     screenshotFailed: "螢幕截圖失敗"
+    screenshotInterrupted: "截圖已中斷，點選「截圖」即可重試。"
+    imageEditInProgress: "請先完成或取消目前的截圖或圖片編輯。"
     imageEditUnavailable: "目前的草稿圖片已無法編輯。"
     imageEditTooLarge: "編輯後的 PNG 超過 5 MB，請裁剪後重試。"
     # $1 = 附件上限個數
@@ -888,15 +890,18 @@ chat:
     recordingHarDownload: "下載 HAR（完整網路記錄）"
     recordingHarOpen: "開啟 HAR（完整網路記錄）"
   recorder:
-    start: "開始錄製"
-    stop: "停止錄製（會隨下一條訊息發送）"
+    record: "錄製"
+    stop: "停止錄製"
     startRejectedBusy: "另一個側邊欄正在錄製，請先停止後再開始新的錄製。"
     autoStoppedEvents: "錄製已自動停止：達到事件上限"
     autoStoppedTime: "錄製已自動停止：達到時長上限"
     options: "錄製選項"
     interactions: "頁面操作"
     network: "網路請求"
-    noneSelected: "請先在錄製選項裡至少勾選一項"
+    both: "兩者都錄"
+    interactionsHint: "記錄網頁上的點擊、輸入、捲動等操作。"
+    networkScopeHint: "記錄網頁送出的網路請求，包括請求網址、方法和狀態。"
+    bothHint: "同時記錄網頁操作與網路請求。"
     networkHint: "錄製期間瀏覽器視窗頂端會顯示偵錯提示列，停止錄製後消失（行動裝置模式仍開啟時會保留）。點提示列上的「取消」會停止網路錄製，行動裝置模式也會一併關閉。"
     networkHintFirefox: "Firefox 下只記錄請求資訊，不記錄回應內容。"
     networkAborted: "偵錯提示列已取消，網路錄製已停止。"
@@ -1205,6 +1210,7 @@ dialogs:
     edit: "編輯圖片"
     title: "圖片預覽"
     alt: "預覽"
+    close: "關閉"
   updateNotice:
     title: "發現新版本"
     # $1 = latest version, $2 = current version
@@ -1341,8 +1347,7 @@ errors:
     toggleFailed: "行動裝置模式切換失敗"
   recorder:
     networkPermissionDenied: "未授予檢視網路請求的權限，不會錄製網路請求。"
-    networkPermissionDeniedNotStarted: "未開始錄製：未授予檢視網路請求的權限，且未勾選頁面操作。"
-    optionsChanged: "未開始錄製：錄製選項沒有儲存成功或剛被修改，請確認後重新開始。"
+    networkPermissionDeniedNotStarted: "未開始錄製：未授予查看網路請求的權限。"
     networkUnavailable: "無法錄製此頁面的網路請求，可能已有其他偵錯工具連線到此頁面。"
     networkUnavailableFirefox: "目前無法在此瀏覽器中錄製網路請求。"
   skillPackage:
