@@ -27,6 +27,7 @@ export type PageActionMessage =
   | { kind: typeof PAGE_ACTION_KIND; type: 'toggle_sidepanel' }
   | { kind: typeof PAGE_ACTION_KIND; type: 'sidepanel_present'; windowId: number }
   | { kind: typeof PAGE_ACTION_KIND; type: 'sidepanel_gone'; windowId: number }
+  | { kind: typeof PAGE_ACTION_KIND; type: 'continue_selection_chat'; sessionId: string }
   | { kind: typeof PAGE_ACTION_KIND; type: 'present' }
   | { kind: typeof PAGE_ACTION_KIND; type: 'open_search_engine'; text: string }
   | { kind: typeof PAGE_ACTION_KIND; type: 'quote_selection'; text: string; requestId: string }
@@ -42,6 +43,16 @@ export type PageActionMessage =
  *  侧边栏自己 `window.close()`；windowId 用于多窗口时精确命中。 */
 export const CLOSE_SIDEPANEL_KIND = 'cebian_close_sidepanel';
 export const CHECK_SIDEPANEL_KIND = 'cebian_check_sidepanel';
+export const OPEN_SIDEPANEL_SESSION_KIND = 'cebian_open_sidepanel_session';
+
+export function isOpenSidePanelSessionMessage(m: unknown): m is {
+  kind: typeof OPEN_SIDEPANEL_SESSION_KIND; windowId: number; sessionId: string;
+} {
+  if (typeof m !== 'object' || m === null) return false;
+  const message = m as Record<string, unknown>;
+  return message.kind === OPEN_SIDEPANEL_SESSION_KIND &&
+    typeof message.windowId === 'number' && typeof message.sessionId === 'string';
+}
 
 export function isCheckSidePanelMessage(m: unknown): m is { kind: typeof CHECK_SIDEPANEL_KIND; windowId: number } {
   return typeof m === 'object' && m !== null &&
@@ -68,6 +79,7 @@ export function isPageActionMessage(m: unknown): m is PageActionMessage {
   const r = m as Record<string, unknown>;
   if (r.kind !== PAGE_ACTION_KIND) return false;
   if (r.type === 'toggle_sidepanel' || r.type === 'present') return true;
+  if (r.type === 'continue_selection_chat') return typeof r.sessionId === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(r.sessionId);
   if (r.type === 'open_search_engine') return typeof r.text === 'string' && !!r.text.trim() && r.text.length <= 20_000;
   if (r.type === 'quote_selection') return typeof r.text === 'string' && !!r.text.trim() && r.text.length <= 20_000
     && typeof r.requestId === 'string' && /^[0-9a-f-]{36}$/.test(r.requestId);

@@ -164,6 +164,9 @@ importers:
       unified:
         specifier: ^11.0.5
         version: 11.0.5
+      unist-util-visit:
+        specifier: ^5.1.0
+        version: 5.1.0
     devDependencies:
       '@tailwindcss/typography':
         specifier: ^0.5.20
@@ -174,6 +177,9 @@ importers:
       '@types/chrome':
         specifier: ^0.3.7
         version: 0.3.7
+      '@types/mdast':
+        specifier: 4.0.4
+        version: 4.0.4
       '@types/picomatch':
         specifier: ^4.0.3
         version: 4.0.3

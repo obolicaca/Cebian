@@ -17,6 +17,7 @@ import {
   isPageActionRequest,
   CLOSE_SIDEPANEL_KIND,
   CHECK_SIDEPANEL_KIND,
+  OPEN_SIDEPANEL_SESSION_KIND,
   PAGE_ACTION_PORT,
   PAGE_QUOTE_KEY_PREFIX,
   type PageActionId,
@@ -38,11 +39,10 @@ export type PageActionStreamRunner = (
 /** setupPageActions 需要的 background 侧回调（均由 background 注入）。 */
 export interface PageActionHandlers {
   runStream: PageActionStreamRunner;
-  /** 把一次划词交互固化成会话并写 pending 交接标记（做法2）；windowId 用于定向对应窗口。 */
+  /** 把一次划词交互固化成会话，返回会话 ID。 */
   materializeHandoff: (
     req: { actionId: PageActionId; text: string; result: string },
-    windowId: number,
-  ) => Promise<void>;
+  ) => Promise<string>;
   /** 内容脚本挂载时回报当前抑制态（应对录制中途导航 / 晚挂载错过 on 广播）。 */
   onContentPresent: (tabId: number) => void;
 }
@@ -93,14 +93,7 @@ async function resolveQuoteDestination(tab: Browser.tabs.Tab): Promise<string> {
     if (chatId !== undefined) return 'tab.' + chatId;
   }
 
-  let opened = false;
-  try {
-    // In an ordinary tab this runs before the first await, preserving user activation.
-    await chrome.sidePanel.open({ windowId });
-    opened = true;
-  } catch {}
-  // Vivaldi 可能返回打开成功，但侧栏页面没有启动。等运行中的页面确认后再选择队列。
-  if (await sidePanelIsReady(windowId, opened)) return String(windowId);
+  if (await openReadySidePanel(windowId)) return String(windowId);
 
   const chatId = await quoteChatTab(windowId, tab.id);
   if (chatId !== undefined) {
@@ -108,6 +101,37 @@ async function resolveQuoteDestination(tab: Browser.tabs.Tab): Promise<string> {
     return 'tab.' + chatId;
   }
   return 'tab.' + await openPageTab(browser.runtime.getURL('/sidepanel.html'), windowId);
+}
+
+async function openReadySidePanel(windowId: number): Promise<boolean> {
+  let opened = false;
+  try {
+    await chrome.sidePanel.open({ windowId });
+    opened = true;
+  } catch {}
+  return sidePanelIsReady(windowId, opened);
+}
+
+async function openHandoff(windowId: number, session: () => string | Promise<string>): Promise<true | string | false> {
+  let sessionId: string | undefined;
+  try {
+    const opening = openReadySidePanel(windowId);
+    sessionId = await session();
+    const ready = await opening;
+    if (ready) {
+      const delivered = await browser.runtime.sendMessage({
+        kind: OPEN_SIDEPANEL_SESSION_KIND, windowId, sessionId,
+      }).catch(() => false);
+      if (delivered === true) return true;
+    }
+    const url = new URL(browser.runtime.getURL('/sidepanel.html'));
+    url.searchParams.set('session', sessionId);
+    await openPageTab(url.href, windowId);
+    return true;
+  } catch (error) {
+    console.warn('[page-actions] continue in sidebar failed:', error);
+    return sessionId ?? false;
+  }
 }
 
 /** 用 getContexts 重建开启态集合。best-effort：失败仅告警不抛。 */
@@ -223,6 +247,12 @@ export function setupPageActions(handlers: PageActionHandlers): void {
           await openPageTab(url, windowId !== undefined && windowId >= 0 ? windowId : undefined);
           return 'opened';
         }).catch(() => 'failed');
+      case 'continue_selection_chat':
+      case 'continue_in_sidepanel': {
+        if (!sender.tab || sender.tab.windowId < 0) return Promise.resolve(false);
+        return openHandoff(sender.tab.windowId, () =>
+          msg.type === 'continue_selection_chat' ? msg.sessionId : handlers.materializeHandoff(msg));
+      }
       case 'quote_selection': {
         if (!sender.tab || sender.tab.windowId < 0) return Promise.resolve(false);
         const requestKey = sender.tab.windowId + '.' + msg.requestId;
@@ -253,24 +283,6 @@ export function setupPageActions(handlers: PageActionHandlers): void {
       case 'sidepanel_gone':
         openPanelWindows.delete(msg.windowId);
         break;
-      case 'continue_in_sidepanel': {
-        const windowId = sender.tab?.windowId;
-        if (typeof windowId === 'number' && windowId >= 0) {
-          // 同步开面板保住用户手势；随后异步固化会话 + 写 pending（侧边栏监听到即跳转）。
-          openPanelWindows.add(windowId);
-          chrome.sidePanel.open({ windowId }).catch((err) => {
-            openPanelWindows.delete(windowId);
-            console.warn('[page-actions] open for continue failed:', err);
-          });
-          void handlers
-            .materializeHandoff(
-              { actionId: msg.actionId, text: msg.text, result: msg.result },
-              windowId,
-            )
-            .catch((err) => console.warn('[page-actions] materialize handoff failed:', err));
-        }
-        break;
-      }
       case 'present': {
         const tabId = sender.tab?.id;
         if (typeof tabId === 'number') handlers.onContentPresent(tabId);

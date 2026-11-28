@@ -39,6 +39,16 @@ export async function openSearchEngine(text: string): Promise<'opened' | 'disabl
   }
 }
 
+export async function continueSelectionChat(sessionId: string): Promise<boolean> {
+  try {
+    return (await browser.runtime.sendMessage({
+      kind: PAGE_ACTION_KIND, type: 'continue_selection_chat', sessionId,
+    } satisfies PageActionMessage)) === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function quotePageSelection(text: string, requestId: string): Promise<boolean> {
   try {
     return (await browser.runtime.sendMessage({
@@ -71,12 +81,19 @@ export function subscribeSidePanelCommands(selfWindowId: number, onClose: () => 
 
 /** 内容脚本：点「在侧边栏继续」——把本次划词交互（原文 + 已生成结果）交给 background
  *  固化成会话并开侧边栏。 */
-export function continueInSidePanel(
+export async function continueInSidePanel(
   actionId: PageActionId,
   text: string,
   result: string,
-): void {
-  void post({ kind: PAGE_ACTION_KIND, type: 'continue_in_sidepanel', actionId, text, result });
+): Promise<true | string | false> {
+  try {
+    const response: unknown = await browser.runtime.sendMessage({
+      kind: PAGE_ACTION_KIND, type: 'continue_in_sidepanel', actionId, text, result,
+    } satisfies PageActionMessage);
+    return response === true || typeof response === 'string' ? response : false;
+  } catch {
+    return false;
+  }
 }
 
 /** 内容脚本：订阅 background 的「抑制 UI」开关（录制进行中）。返回退订函数。 */

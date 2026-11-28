@@ -22,7 +22,6 @@ import {
   lastSelectedModel,
   pageActionsConfig,
   pageInteractionSettings,
-  pendingSidePanelHandoff,
   resolvePageActionsConfig,
   resolvePageInteractionSettings,
   resolveSearchEnginesConfig,
@@ -42,6 +41,7 @@ import type {
   PageSearchSource,
 } from '@/lib/page-actions/types';
 import { SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS } from '@/lib/page-actions/types';
+import { quoteToken } from '@/lib/agent/quote-tokens';
 import { enabledSearchEngines } from '@/lib/search/engines';
 import { selectionSearchEngines } from '@/lib/search/selection-engines';
 import { createWebSearchTool } from '@/lib/tools/web-search';
@@ -133,10 +133,12 @@ async function runSelectionChat(
   if (activeSelectionChats.has(sessionId)) throw new Error('Selection chat is already running');
   activeSelectionChats.add(sessionId);
   try {
-    const context = `Selected text:\n${JSON.stringify(request.text)}\n\nInstruction:\n`;
+    const legacyContext = `Selected text:\n${JSON.stringify(request.text)}\n\nInstruction:\n`;
     const retrySession = request.params.retry === true ? await sessionStore.open(sessionId) : undefined;
     const existing = request.params.retry === true ? retrySession?.record : await sessionStore.load(sessionId);
     const first = existing?.messages[0];
+    const context = first?.role === 'user' && typeof first.content === 'string' && first.content.startsWith(legacyContext)
+      ? legacyContext : quoteToken(request.text) + '\n\n';
     if (existing && (first?.role !== 'user' || typeof first.content !== 'string' ||
         !first.content.startsWith(context))) throw new Error('Invalid selection chat session');
     const user: UserMessage = { role: 'user', content: existing ? instruction : context + instruction, timestamp: Date.now() };
@@ -283,8 +285,7 @@ const EMPTY_USAGE = {
 };
 
 /**
- * 「在侧边栏继续」（做法2）：把一次划词交互固化成一条真实会话（user 干净意图 +
- * assistant 已生成结果两条历史），写 pending 交接标记供侧边栏跳转。续聊用主模型
+ * 「在侧边栏继续」把一次划词交互固化成一条会话（选区和已生成结果两条消息）。续聊用主模型
  * （主模型不可用回退工具条模型）。background 是 Dexie 唯一写者，故在此 create。
  * 纯内联划词不落库；只有显式点「继续」才走这条固化路径。
  */
@@ -294,8 +295,7 @@ export async function materializeHandoff(
     text: string;
     result: string;
   },
-  windowId: number,
-): Promise<void> {
+): Promise<string> {
   // 同上：落库的会话标题 / 提示词要用用户所选语言
   await initI18n();
   await loadAction(req.actionId);
@@ -343,5 +343,5 @@ export async function materializeHandoff(
     },
     [userMsg, assistantMsg],
   );
-  await pendingSidePanelHandoff.setValue({ sessionId, windowId });
+  return sessionId;
 }

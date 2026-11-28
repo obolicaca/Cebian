@@ -24,11 +24,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 划词工具条的「引用」可把选中文字添加到原生侧栏或分屏聊天的草稿。侧栏未能打开时，引用会送到聊天标签页
 - 支持把网页图片拖入对话，作为可点击预览的图片附件
 - 内置阿里云百炼供应商，保存 API Key 后自动发现可选的对话、推理和视觉模型
+- 网页划词对话可从最新一条已完成的回复继续到侧栏，保留原始选区和多轮记录，侧栏不可用时会打开聊天标签页
+- 网页和侧栏的划词搜索边生成边渲染 Markdown，复制时保留正文引用链接和来源列表
 
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
 - The selection toolbar can quote selected text in a native side panel or Split View chat draft. If the panel cannot open, a chat tab receives the quote
 - Drag web images into chat as image attachments with click-to-open previews
 - Alibaba Cloud Bailian is built in and discovers available chat, reasoning, and vision models when you save an API key
+- Continue a page selection chat from the latest completed reply, keeping the original selection and all turns. If the sidebar is unavailable, the chat opens in a tab
+- Page and sidebar selection search render Markdown as it streams and preserve inline links and sources when copied
+
+### 变更 / Changed
+
+- 划词结果卡用带悬浮提示的图标呈现底部操作，并支持重新生成结果
+
+- Selection result cards use icon buttons with tooltips and let you retry a completed action
 
 ### 修复 / Fixed
 
