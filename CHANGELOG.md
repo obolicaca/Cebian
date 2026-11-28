@@ -62,7 +62,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 修复 / Fixed
 
-- 截图连接中断时自动退出编辑并允许重新截图，已添加到草稿的图片会保留。
+- 截图连接中断时自动退出编辑并允许重新截图，已添加到草稿的图片会保留。滚动长截图被扩展重载打断时，网页会恢复原来的滚动位置和样式。
 - 百炼端点的已知千问、DeepSeek、Kimi、GLM、MiniMax 和 Macaron 模型自动显示各自支持的思考档位，并转换旧会话的档位
 - 网页和侧栏的 AI 搜索卡始终显示来源编号，并与正文引用对应
 - 语音输入支持连续听写。中途停顿后可以继续说，约 20 秒没有语音时自动结束
@@ -70,10 +70,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 对话输入框用 Shift+Enter 换行，并避免把输入法确认键当成发送。Mac 上的 ⌘+Shift+Enter 在任务运行时始终插话
 - 上传按钮直接交给浏览器的原生文件控件处理，支持一次选择多个附件
 - 麦克风开始采集后才显示正在听写。采集超时会恢复语音按钮并提示检查系统声音输入，保留草稿
-- 修复 Vivaldi 网页加载时的存储报错，扩展重载后自动清理旧标签页的悬浮球和划词工具条
+- 修复 Vivaldi 网页加载时的存储报错。Chrome 和 Vivaldi 重载扩展后，会自动清理旧标签页的悬浮球和划词工具条。
 - 修复 Vivaldi 联网搜索偶尔无法打开后台结果页的问题
 
-- Interrupted screenshot sessions close cleanly and can be retried. Images already added to the draft are kept.
+- Interrupted screenshot sessions close cleanly and can be retried. Images already added to the draft are kept. If the extension reloads during a full-page capture, the webpage restores its original scroll position and styles.
 - Known Qwen, DeepSeek, Kimi, GLM, MiniMax, and Macaron models on DashScope offer their supported thinking levels and adjust previously saved levels
 - AI search cards in the page and sidebar always display source numbers that match inline citations
 - Dictation continues across pauses and ends automatically after about 20 seconds of silence
@@ -81,7 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Shift+Enter inserts a line break in the chat composer, and confirming IME input no longer triggers send. On Mac, ⌘+Shift+Enter always steers a running task
 - The upload button directly activates the browser's native file input and supports selecting multiple attachments
 - Dictation shows a listening state once microphone capture starts. A capture timeout resets the microphone button, keeps the draft, and prompts users to check system sound input
-- Fixed storage errors on page load in Vivaldi and removed stale floating buttons and selection toolbars after extension reloads
+- Fixed storage errors on page load in Vivaldi. Stale floating buttons and selection toolbars are removed after the extension reloads in Chrome or Vivaldi.
 - Fixed web search sometimes failing to open its background results tab in Vivaldi
 
 ## 1.8.6 - 2026-11-25

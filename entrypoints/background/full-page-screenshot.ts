@@ -3,28 +3,23 @@ const MAX_IMAGE_PIXELS = 16_000_000;
 const MAX_TILES = 80;
 const SCROLL_PRECISION = 0.5;
 
-type ScrollAction = { kind: 'begin' | 'measure' | 'restore' } | { kind: 'scroll'; top: number };
+type ScrollAction = { kind: 'begin' | 'measure' | 'keep-alive' | 'restore' } | { kind: 'scroll'; top: number };
 class PageHeightChangedError extends Error {}
 
 /** Runs in the extension's isolated world of the capture document. */
 async function scrollForScreenshot(action: ScrollAction, captureId: string) {
+  const restoreEvent = 'cebian:restore-screenshot-scroll';
+  const restoreAfterIdleMs = 5000;
   type StyleChange = { style: CSSStyleDeclaration; property: string; value: string; priority: string };
   const scope = globalThis as typeof globalThis & {
-    __cebianScreenshotScroll?: { id: string; x: number; y: number; changes: StyleChange[]; fixed: HTMLElement[] };
+    __cebianScreenshotScroll?: {
+      id: string;
+      changes: StyleChange[];
+      fixed: HTMLElement[];
+      restore: () => void;
+      restoreTimer?: number;
+    };
   };
-  function restore() {
-    const session = scope.__cebianScreenshotScroll;
-    if (!session) return;
-    try {
-      window.scrollTo({ left: session.x, top: session.y, behavior: 'instant' });
-    } finally {
-      for (const { style, property, value, priority } of session.changes.reverse()) {
-        if (value) style.setProperty(property, value, priority);
-        else style.removeProperty(property);
-      }
-      delete scope.__cebianScreenshotScroll;
-    }
-  }
   function setStyle(changes: StyleChange[], element: HTMLElement, property: string, value: string) {
     const style = element.style;
     changes.push({ style, property, value: style.getPropertyValue(property), priority: style.getPropertyPriority(property) });
@@ -38,10 +33,28 @@ async function scrollForScreenshot(action: ScrollAction, captureId: string) {
   }
 
   if (action.kind === 'begin') {
-    restore();
+    // An immediate retry after a reload can run in a different isolated world.
+    document.dispatchEvent(new Event(restoreEvent));
     const changes: StyleChange[] = [];
     const fixed: HTMLElement[] = [];
-    scope.__cebianScreenshotScroll = { id: captureId, x: window.scrollX, y: window.scrollY, changes, fixed };
+    const left = window.scrollX;
+    const top = window.scrollY;
+    const session: NonNullable<typeof scope.__cebianScreenshotScroll> = { id: captureId, changes, fixed, restore };
+    function restore() {
+      window.clearTimeout(session.restoreTimer);
+      document.removeEventListener(restoreEvent, restore);
+      try {
+        window.scrollTo({ left, top, behavior: 'instant' });
+      } finally {
+        for (const { style, property, value, priority } of changes.reverse()) {
+          if (value) style.setProperty(property, value, priority);
+          else style.removeProperty(property);
+        }
+        delete scope.__cebianScreenshotScroll;
+      }
+    }
+    scope.__cebianScreenshotScroll = session;
+    document.addEventListener(restoreEvent, restore);
     const root = document.scrollingElement;
     if (root instanceof HTMLElement) setStyle(changes, root, 'scroll-snap-type', 'none');
     for (const element of document.querySelectorAll('body *')) {
@@ -58,9 +71,13 @@ async function scrollForScreenshot(action: ScrollAction, captureId: string) {
   const session = scope.__cebianScreenshotScroll;
   if (session?.id !== captureId) return;
   if (action.kind === 'restore') {
-    restore();
+    session.restore();
     return;
   }
+  // An extension reload can stop the worker before it reaches its cleanup block.
+  window.clearTimeout(session.restoreTimer);
+  session.restoreTimer = window.setTimeout(session.restore, restoreAfterIdleMs);
+  if (action.kind === 'keep-alive') return;
   if (action.kind !== 'measure') {
     const top = action.kind === 'scroll' ? action.top : 0;
     if (top > 0) {
@@ -112,6 +129,10 @@ async function capturePageTiles(
     return frame?.result;
   }
 
+  // Keep the document alive during slow browser captures or image encoding.
+  const heartbeat = setInterval(() => {
+    void scroll({ kind: 'keep-alive' }).catch(() => {});
+  }, 1500);
   try {
     await assertCurrent();
     const first = await scroll({ kind: 'begin' });
@@ -189,6 +210,7 @@ async function capturePageTiles(
     if (!canvas) throw new Error('Could not capture the webpage');
     return await readPng(await canvas.convertToBlob({ type: 'image/png' }));
   } finally {
+    clearInterval(heartbeat);
     // Only the original document can be restored, even if its tab has since navigated.
     try {
       await scroll({ kind: 'restore' });

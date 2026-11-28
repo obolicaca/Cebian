@@ -8,6 +8,7 @@
 //   必须显式写而不是省略：省略时会从外层继承（如设置页预览嵌在侧边栏根节点里，会拿到已保存的字体）。
 
 import type { CSSProperties } from 'react';
+import { browser } from 'wxt/browser';
 import { chatAppearance, resolveChatAppearance, type ChatAppearance } from '@/lib/persistence/storage';
 
 /** 衬线预设：优先系统衬线，再给中文宋体 / 思源宋体兜底，避免中文落回无衬线。 */
@@ -51,6 +52,7 @@ function chatAppearanceStyle(appearance: ChatAppearance): CSSProperties {
 }
 
 function watchChatAppearance(onChange: (appearance: ChatAppearance) => void): () => void {
+  if (!browser.runtime?.id) return () => {};
   let active = true;
   let updated = false;
   const unwatch = chatAppearance.watch((next) => {
@@ -60,14 +62,15 @@ function watchChatAppearance(onChange: (appearance: ChatAppearance) => void): ()
   void chatAppearance.getValue().then(
     (initial) => { if (active && !updated) onChange(resolveChatAppearance(initial)); },
     (error) => {
-      if (!active || updated) return;
+      if (!active || updated || !browser.runtime?.id) return;
       console.warn('[chat-appearance] load failed, using defaults:', error);
       onChange(resolveChatAppearance(null));
     },
   );
   return () => {
     active = false;
-    unwatch();
+    // Reloading the extension removes its listeners before React unmounts the page toolbar.
+    if (browser.runtime?.id) unwatch();
   };
 }
 

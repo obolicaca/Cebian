@@ -668,11 +668,14 @@ async function verifyPageToolbar(context, origin) {
   await elementPill.hover();
   await panel.getByRole('group').getByText('Local browser test content.', { exact: false }).waitFor();
   await source.bringToFront();
-  await panel.getByRole('button', { name: 'Start recording', exact: true }).evaluate((button) => button.click());
+  await panel.getByRole('button', { name: 'Record', exact: true }).click();
+  await panel.getByRole('button', { name: 'Page actions', exact: true }).click();
   const stopRecording = panel.getByRole('button', { name: /^Stop recording/ });
   await stopRecording.waitFor();
+  await panel.getByRole('button', { name: 'Page actions', exact: true }).waitFor({ state: 'hidden' });
   await source.locator('main p').click();
-  await stopRecording.evaluate((button) => button.click());
+  await stopRecording.click();
+  await panel.getByRole('button', { name: 'Record', exact: true }).waitFor();
   const recordingPill = composer.locator('[data-attachment-pill="recording"]');
   await recordingPill.hover();
   await panel.getByRole('group').getByText(/Download recording JSON/).waitFor();
