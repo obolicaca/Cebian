@@ -8,8 +8,10 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Badge } from "@/components/ui/badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { isCustomProvider } from "@/lib/providers/custom-models";
 import { t } from "@/lib/i18n";
+import { showConfirm } from "@/lib/ui/dialog";
 import type { ApiKeyCredential } from "@/lib/persistence/storage";
 
 interface ProviderApiKeyItemProps {
@@ -17,6 +19,7 @@ interface ProviderApiKeyItemProps {
   label: string;
   models?: Model<Api>[];
   credential?: ApiKeyCredential;
+  saveKey?: (key: string) => Promise<void>;
   onSave: (credential: ApiKeyCredential) => void;
   onRemove?: () => void;
 }
@@ -26,6 +29,7 @@ export function ProviderApiKeyItem({
   label,
   models: modelsProp,
   credential,
+  saveKey,
   onSave,
   onRemove,
 }: ProviderApiKeyItemProps) {
@@ -54,43 +58,42 @@ export function ProviderApiKeyItem({
   }, [provider, modelsProp]);
 
   const handleSave = async () => {
-    if (!cheapestModel || !key.trim()) return;
+    const apiKey = key.trim();
+    if ((!cheapestModel && !saveKey) || !apiKey) return;
 
     setSaving(true);
 
     try {
-      const result = await complete(
-        cheapestModel,
-        {
-          messages: [
-            { role: "user", content: "Reply only: ok", timestamp: Date.now() },
-          ],
-        },
-        { apiKey: key, maxTokens: 5 },
-      );
+      if (saveKey) {
+        await saveKey(apiKey);
+        return;
+      }
+      if (cheapestModel) {
+        const result = await complete(
+          cheapestModel,
+          { messages: [{ role: "user", content: "Reply only: ok", timestamp: Date.now() }] },
+          { apiKey, maxTokens: 5 },
+        );
+        if (result instanceof Error) throw result;
 
-      // complete() resolves (not rejects) with an Error on failure
-      if (result instanceof Error) {
-        throw result;
+        const text = result.content
+          .filter((b) => b.type === "text")
+          .map((b) => ("text" in b ? b.text : ""))
+          .join("");
+        if (!text.toLowerCase().includes("ok")) throw new Error();
       }
 
-      const text = result.content
-        .filter((b) => b.type === "text")
-        .map((b) => ("text" in b ? b.text : ""))
-        .join("");
-
-      if (!text.toLowerCase().includes("ok")) {
-        // 仅为进入 catch 走「失败也保存」分支；无具体原因，toast 只显示标题。
-        throw new Error();
-      }
-
-      onSave({ authType: "apiKey", apiKey: key, verified: true });
+      onSave({ authType: "apiKey", apiKey, verified: true });
     } catch (err) {
+      if (saveKey) {
+        toast.error(err instanceof Error ? err.message : t('provider.apiKey.noModels'));
+        return;
+      }
       // 连通性测试是脆弱的启发式（最便宜模型可能下架/限流/不听话回 "ok"），
       // 失败不应阻断保存：仍写入 verified:false，徒留黄色「未验证」徐章；
       // 有具体原因时（一次性信息，不持久化）用 toast 的 description 告知。
       console.error(`[ApiKey Verify] ${provider}:`, err);
-      onSave({ authType: "apiKey", apiKey: key, verified: false });
+      onSave({ authType: "apiKey", apiKey, verified: false });
       const reason = err instanceof Error && err.message ? err.message : undefined;
       toast.warning(t('provider.apiKey.savedUnverified'), reason ? { description: reason } : undefined);
     } finally {
@@ -143,7 +146,7 @@ export function ProviderApiKeyItem({
     );
   };
 
-  if (!cheapestModel) {
+  if (!cheapestModel && !saveKey) {
     return (
       <div className="flex items-center gap-2">
         <p className="text-sm font-medium">{label}</p>
@@ -173,33 +176,50 @@ export function ProviderApiKeyItem({
           />
         </div>
 
-        <Button
-          size="icon"
-          variant="ghost"
-          disabled={saving || !key.trim()}
-          onClick={handleSave}
-          title={t('common.save')}
-        >
-          {saving ? (
-            <Spinner className="size-3.5" />
-          ) : (
-            <Save className="size-3.5" />
-          )}
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="inline-flex">
+              <Button
+                size="icon"
+                variant="ghost"
+                disabled={saving || !key.trim()}
+                onClick={handleSave}
+                aria-label={t('provider.apiKey.saveAndConnect')}
+              >
+                {saving ? <Spinner className="size-3.5" /> : <Save className="size-3.5" />}
+              </Button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="top" align="center">{t('provider.apiKey.saveAndConnect')}</TooltipContent>
+        </Tooltip>
 
-        <Button
-          size="icon"
-          variant="ghost"
-          className="text-destructive hover:text-destructive hover:bg-destructive/10"
-          disabled={saving || !credential}
-          onClick={() => {
-            onRemove?.();
-            setKey("");
-          }}
-          title={t('provider.apiKey.disconnect')}
-        >
-          <Unplug className="size-3.5" />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="inline-flex">
+              <Button
+                size="icon"
+                variant="ghost"
+                className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                disabled={saving || !credential || !onRemove}
+                onClick={async () => {
+                  const confirmed = await showConfirm({
+                    title: t('provider.apiKey.disconnectTitle'),
+                    description: t('provider.apiKey.disconnectDescription', [label]),
+                    confirmText: t('provider.apiKey.disconnect'),
+                    destructive: true,
+                  });
+                  if (!confirmed) return;
+                  onRemove?.();
+                  setKey("");
+                }}
+                aria-label={t('provider.apiKey.disconnect')}
+              >
+                <Unplug className="size-3.5" />
+              </Button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="top" align="center">{t('provider.apiKey.disconnect')}</TooltipContent>
+        </Tooltip>
       </div>
     </div>
   );

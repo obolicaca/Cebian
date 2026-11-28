@@ -2,6 +2,7 @@ import { getBuiltinModels, type BuiltinProvider } from '@earendil-works/pi-ai/pr
 import type { Api, Model } from '@earendil-works/pi-ai';
 import type { ModelIdentity, ProviderCredentials, CustomProviderConfig } from '@/lib/persistence/storage';
 import { isCustomProvider, getCustomModels, customProviderKey } from '@/lib/providers/custom-models';
+import { BAILIAN_ID, BAILIAN_PROVIDER, connectedBailianConfig } from '@/lib/providers/bailian';
 
 /** 一组可选模型：同一 provider 下的全部模型 + 展示用 label。 */
 export interface ModelGroup {
@@ -27,7 +28,13 @@ export function listUsableModelGroups(
   const groups: ModelGroup[] = [];
   const seen = new Set<string>();
 
+  const bailian = connectedBailianConfig(credentials[BAILIAN_PROVIDER]);
+  if (bailian?.models.length) {
+    groups.push({ provider: BAILIAN_PROVIDER, label: bailian.name, models: getCustomModels(bailian) });
+  }
+
   for (const config of customProviders) {
+    if (config.id === BAILIAN_ID) continue;
     const providerKey = customProviderKey(config.id);
     const models = getCustomModels(config);
     if (models.length > 0) {

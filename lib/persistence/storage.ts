@@ -16,6 +16,8 @@ export interface ApiKeyCredential {
   authType: 'apiKey';
   apiKey: string;
   verified: boolean;
+  /** 模型目录属于当前密钥，随凭据替换或删除。 */
+  discoveredModels?: CustomModelDef[];
 }
 
 export interface OAuthCredential {

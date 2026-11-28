@@ -88,6 +88,7 @@ export function dashScopeThinkingProfile(baseUrl: string, modelId: string): Thin
   }
 
   if (/^qwen4-max(?:-preview)?$/.test(id)) return effort({ minimal: null, medium: null, xhigh: 'xhigh' });
+  if (/^qwen3-omni-flash(?:-\d{4}-\d{2}-\d{2})?$/.test(id)) return toggle;
   if (/^qwen3\.8-(?:max(?:-0902)?|flash|2\.4t-a95b|27b|omni-flash)$/.test(id)) {
     return effort({ minimal: null, high: null, xhigh: 'xhigh' });
   }

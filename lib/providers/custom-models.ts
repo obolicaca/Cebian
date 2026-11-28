@@ -2,6 +2,7 @@ import type { Api, Model } from '@earendil-works/pi-ai';
 import type { CustomProviderConfig, CustomModelDef } from '@/lib/persistence/storage';
 import { t } from '@/lib/i18n';
 import { dashScopeThinkingProfile, GLM_53_LEVELS } from './dashscope-models';
+import { BAILIAN_ID, bailianConfig } from './bailian';
 
 /** Prefix used to distinguish custom providers from built-in ones */
 export const CUSTOM_PREFIX = 'custom:';
@@ -26,6 +27,7 @@ export const DEFAULT_MAX_TOKENS = 0;
 
 /** Convert a CustomProviderConfig + CustomModelDef into a pi-ai Model object */
 export function toModel(config: CustomProviderConfig, model: CustomModelDef): Model<Api> {
+  if (config.id === BAILIAN_ID) config = bailianConfig(config.models);
   const thinking = dashScopeThinkingProfile(config.baseUrl, model.modelId);
   const base: Model<Api> = {
     id: model.modelId,
@@ -55,6 +57,13 @@ export function toModel(config: CustomProviderConfig, model: CustomModelDef): Mo
     if (thinking.samplingParamsByThinkingLevel) base.samplingParamsByThinkingLevel = thinking.samplingParamsByThinkingLevel;
   } else if (model.reasoning && /^(?:z-ai\/)?glm-5\.3-prime$/i.test(model.modelId)) {
     base.thinkingLevelMap = GLM_53_LEVELS;
+  } else if (config.id === BAILIAN_ID && model.reasoning) {
+    // 新推理模型尚无已验证的思考参数，使用服务端默认行为。
+    base.thinkingLevelMap = { off: null, minimal: null, low: null, medium: null, xhigh: null, max: null };
+    base.compat = { ...base.compat, supportsReasoningEffort: false };
+  }
+  if (config.id === BAILIAN_ID && /^qwen[\d.]+-omni-/i.test(model.modelId)) {
+    base.samplingParams = { ...base.samplingParams, modalities: ['text'] };
   }
   // 用户自定义请求头并进 model.headers（pi-ai 会合并进请求头）；仅非空时附加
   if (config.headers && Object.keys(config.headers).length > 0) {

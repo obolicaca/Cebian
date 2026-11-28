@@ -5,7 +5,8 @@ import type {
   ProviderCredentials,
   CustomProviderConfig,
 } from '@/lib/persistence/storage';
-import { isCustomProvider, findCustomModel } from '@/lib/providers/custom-models';
+import { isCustomProvider, findCustomModel, toModel } from '@/lib/providers/custom-models';
+import { BAILIAN_PROVIDER, connectedBailianConfig } from '@/lib/providers/bailian';
 import { getCopilotBaseUrl } from '@/lib/providers/oauth';
 
 /**
@@ -26,7 +27,11 @@ export function resolveModel(
 ): Model<Api> | null {
   let model: Model<Api> | undefined;
 
-  if (isCustomProvider(identity.provider)) {
+  if (identity.provider === BAILIAN_PROVIDER) {
+    const config = connectedBailianConfig(creds[BAILIAN_PROVIDER]);
+    const selected = config?.models.find((candidate) => candidate.modelId === identity.modelId);
+    return config && selected ? toModel(config, selected) : null;
+  } else if (isCustomProvider(identity.provider)) {
     model = findCustomModel(customProviders, identity.provider, identity.modelId) ?? undefined;
   } else {
     try {
