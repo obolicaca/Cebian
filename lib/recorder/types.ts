@@ -106,7 +106,7 @@ export type RecordedSession = {
   network?: NetworkLog;
 };
 
-/** 录制哪些内容。两项都可以关：此时界面上的开始按钮置灰，后台收到这样的开始请求也不开始。 */
+/** 录制哪些内容。界面至少选择一项，后台拒绝两项均关闭的请求。 */
 export type RecorderOptions = {
   /** 页面上的操作（点击、输入、按键、滚动、结构变化）；关掉时不注入内容脚本，标签页事件照记。 */
   interactions: boolean;

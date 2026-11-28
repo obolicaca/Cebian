@@ -11,13 +11,15 @@ import {
   markFont,
   touchesMark,
 } from './canvas.js';
+import { createEditorViewport } from './viewport.js';
+import { setupToolbarTooltips } from '@/lib/ui/toolbar-tooltip.js';
 import markup from './editor.html?raw';
 import { t } from '@/lib/i18n';
 import styles from './editor.css?inline';
 
 export function startEditor(
   root,
-  { image, capture, name, state, onApply, cancel, signal, copyImage, download },
+  { image, capture, applyLabel, name, state, onApply, cancel, signal, copyImage, download },
 ) {
   const style = document.createElement('style');
   style.textContent = styles;
@@ -31,12 +33,15 @@ export function startEditor(
     );
   }
   for (const element of template.content.querySelectorAll('[data-tooltip], [data-label]')) {
-    if (element.dataset.tooltip) element.title = t('chat.imageEditor.' + element.dataset.tooltip);
+    if (element.dataset.tooltip) element.dataset.tooltip = t('chat.imageEditor.' + element.dataset.tooltip);
     if (element.dataset.label)
       element.setAttribute('aria-label', t('chat.imageEditor.' + element.dataset.label));
   }
   root.append(style, template.content);
   const $ = (id) => root.getElementById(id);
+  const frame = root.querySelector('.frame');
+  const guideColor = getComputedStyle(frame).getPropertyValue('--mark-guide-color').trim();
+  const hideTooltip = setupToolbarTooltips(root, capture ? root.querySelector('.frame') : $('editor'), signal);
   const sample = $('sample'),
     overlay = $('selection'),
     editCanvas = $('editCanvas');
@@ -65,36 +70,37 @@ export function startEditor(
     erase: t('chat.imageEditor.deleteMark'),
     pixelErase: t('chat.imageEditor.erasePixels'),
   });
+  const eraserPath = 'm4.6 13.6 8-8a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8L13 19H8l-3.4-2.6a2 2 0 0 1 0-2.8ZM9 9l7 7m-3 3h7';
   const icons = {
-    select: '<path d="m5 3 14 9-7 1-3 7z"/>',
-    pen: '<path d="m4 20 4-1L20 7l-3-3L5 16zM14 7l3 3"/>',
-    line: '<path d="M4 19 20 5"/>',
-    arrow: '<path d="M4 19 20 5m-7 0h7v7"/>',
-    rect: '<rect x="4" y="5" width="16" height="14" rx="2"/>',
-    ellipse: '<ellipse cx="12" cy="12" rx="8" ry="6"/>',
-    text: '<path d="M4 6h16m-8 0v13m-3 0h6"/>',
-    highlight: '<path d="m6 15 8-10 5 4-8 10H5zm1 6h10m-6-9 5 4"/>',
-    number: '<circle cx="12" cy="12" r="9"/><path d="m9 10 3-2v8m-3 0h6"/>',
-    mosaic:
-      '<rect x="4" y="4" width="16" height="16" rx="1"/><path fill="currentColor" d="M4 4h8v8H4zm8 8h8v8h-8z"/>',
-    erase: '<path d="m3 15 9-10a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-7 7H8zm5-5 9 8m-5 2h9"/>',
-    crop: '<path d="M7 3v14h14M3 7h14v14"/>',
-    undo: '<path d="M9 4 4 9l5 5M4 9h10a5 5 0 0 1 0 10h-2"/>',
-    redo: '<path d="m15 4 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/>',
-    cancel: '<path d="m6 6 12 12M18 6 6 18"/>',
-    download: '<path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/>',
-    copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
-    apply: '<path d="m5 12 4 4L19 6"/>',
-    dashRect: '<rect x="4" y="5" width="16" height="14" rx="2" stroke-dasharray="3 3"/>',
-    dashEllipse: '<ellipse cx="12" cy="12" rx="8" ry="6" stroke-dasharray="3 3"/>',
-    pixelErase:
-      '<path d="m3 15 9-10a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-7 7H8zm5-5 9 8m-5 2h9" stroke-dasharray="3 2"/>',
-    dashLine: '<path d="M4 19 20 5" stroke-dasharray="3 3"/>',
-    dashArrow: '<path d="M4 19 20 5" stroke-dasharray="3 3"/><path d="M13 5h7v7"/>',
+    select: '<path d="m5 4 14 8-6 1.5L10 20z"/>',
+    pen: '<path d="m5 19 4-1 11-11-3-3L6 15zm9-12 3 3"/>',
+    line: '<path d="M5 19 19 5"/>',
+    arrow: '<path d="M5 19 19 5m-7 0h7v7"/>',
+    rect: '<rect x="4" y="5" width="16" height="14" rx="2.5"/>',
+    ellipse: '<ellipse cx="12" cy="12" rx="8" ry="7"/>',
+    text: '<path d="M5 7V5h14v2M12 5v14m-3 0h6"/>',
+    highlight: '<path d="m6 15 9-11 5 4-9 11H6zm4-5 5 4M4 20h15"/>',
+    number: '<circle cx="12" cy="12" r="8"/><path d="m9.5 10 2.5-2v8m-2.5 0h5"/>',
+    mosaic: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path fill="currentColor" stroke="none" d="M5 5h7v7H5zm7 7h7v7h-7z"/>',
+    erase: `<path d="${eraserPath}"/><path fill="currentColor" stroke="none" d="M9 9l3.6-3.4a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8L16 16Z"/>`,
+    crop: '<path d="M7 4v13h13M4 7h13v13"/>',
+    fit: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
+    undo: '<path d="m9 5-5 5 5 5m-5-5h10.5a4.5 4.5 0 0 1 0 9h-2"/>',
+    redo: '<path d="m15 5 5 5-5 5m5-5H9.5a4.5 4.5 0 0 0 0 9h2"/>',
+    cancel: '<path d="M5 5 19 19M19 5 5 19"/>',
+    download: '<path d="M12 4v11m-4-4 4 4 4-4M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/>',
+    copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    apply: '<path d="m5 12 4 4 10-8"/>',
+    dashRect: '<rect x="4" y="5" width="16" height="14" rx="2.5" stroke-dasharray="3 3"/>',
+    dashEllipse: '<ellipse cx="12" cy="12" rx="8" ry="7" stroke-dasharray="3 3"/>',
+    pixelErase: `<path d="${eraserPath}"/>`,
+    dashLine: '<path d="M5 19 19 5" stroke-dasharray="3 3"/>',
+    dashArrow: '<path d="M5 19 17 7" stroke-dasharray="3 3"/><path d="M12 5h7v7"/>',
+    chevron: '<path d="m6 9 6 6 6-6"/>',
   };
   function icon(id) {
     return (
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
       icons[id] +
       '</svg>'
     );
@@ -176,9 +182,37 @@ export function startEditor(
     gesture = null;
   let undoStack = [],
     redoStack = [];
+  let positioningMark = -1;
   let selectedMark = -1,
     resizeBurst = null;
   let textEntry = null;
+  const board = $('board');
+  const viewport = capture ? null : createEditorViewport(board, editCanvas, {
+    signal,
+    canZoom: () => Boolean(draft) && !gesture,
+    canGrab: () => tool === 'select',
+    canDrag: (event) => {
+      if (!draft || gesture || (event.target !== editCanvas && event.target !== board)) return false;
+      if (event.button === 1) return true;
+      if (event.button !== 0 || tool !== 'select') return false;
+      if (event.target === editCanvas) {
+        const p = sourcePoint(event);
+        if (canMoveMark(editCanvas, p) || hit(p) >= 0) return false;
+      }
+      finishText(true);
+      if (confirmPosition()) refresh();
+      return true;
+    },
+    onViewChange: positionText,
+    onScaleChange: () => {
+      if (positioningMark >= 0) schedulePreview();
+    },
+  });
+  board.addEventListener('pointerdown', (event) => {
+    if (event.target !== board || event.button !== 0) return;
+    finishText(true);
+    if (confirmPosition()) refresh();
+  }, { signal });
   function point(canvas, event) {
     const rect = canvas.getBoundingClientRect();
     return {
@@ -186,19 +220,40 @@ export function startEditor(
       y: clamp(((event.clientY - rect.top) * canvas.height) / rect.height, 0, canvas.height),
     };
   }
-  function drawMosaicGuide(ctx, originX = 0, originY = 0) {
-    const mark =
-      gesture?.kind === 'select' && gesture.end ? draft.state.marks[gesture.index] : gesture?.mark;
-    if (mark?.kind !== 'mosaic') return;
-    const { x, y, w, h } = box(mark.a, mark.b);
-    if (!w || !h) return;
+  function markGuide(canvas, preview = false) {
+    const mark = draft?.state.marks[positioningMark] ??
+      (preview && gesture?.mark?.kind === 'mosaic' ? gesture.mark : undefined);
+    if (!mark) return;
+    const crop = draft.state.crop;
+    const units = canvas.width / Math.max(1, canvas.clientWidth);
+    const bounds = markBounds(mark, measurement);
+    const padding = 4 * units;
+    const left = Math.max(crop.x + padding, bounds.x - padding);
+    const top = Math.max(crop.y + padding, bounds.y - padding);
+    const right = Math.min(crop.x + crop.w - padding, bounds.x + bounds.w + padding);
+    const bottom = Math.min(crop.y + crop.h - padding, bounds.y + bounds.h + padding);
+    if (right <= left || bottom <= top) return;
+    return { x: left, y: top, w: right - left, h: bottom - top, units };
+  }
+  function onMarkGuide(canvas, p) {
+    const guide = markGuide(canvas);
+    if (!guide) return false;
+    const { x, y, w, h, units } = guide;
+    const hitSlop = 4 * units;
+    return inside({ x: x - hitSlop, y: y - hitSlop, w: w + 2 * hitSlop, h: h + 2 * hitSlop }, p) &&
+      !inside({ x: x + hitSlop, y: y + hitSlop, w: w - 2 * hitSlop, h: h - 2 * hitSlop }, p);
+  }
+  function drawMarkGuide(ctx, originX = 0, originY = 0) {
+    const guide = markGuide(ctx.canvas, true);
+    if (!guide) return;
+    const { x, y, w, h, units } = guide;
     ctx.save();
+    ctx.setLineDash([4 * units, 3 * units]);
     ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3 * units;
     ctx.strokeRect(x - originX, y - originY, w, h);
-    ctx.strokeStyle = '#294c3c';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([5, 3]);
+    ctx.strokeStyle = guideColor;
+    ctx.lineWidth = 1.5 * units;
     ctx.strokeRect(x - originX, y - originY, w, h);
     ctx.restore();
   }
@@ -223,7 +278,7 @@ export function startEditor(
           x,
           y,
         );
-      drawMosaicGuide(ctx);
+      drawMarkGuide(ctx);
       ctx.strokeStyle = '#5c9d7d';
       ctx.strokeRect(x, y, w, h);
       for (const a of [x, x + w / 2, x + w])
@@ -243,6 +298,10 @@ export function startEditor(
         ctx.setLineDash([]);
       }
     }
+    positionBadge();
+    if (!$('captureTools').hidden && selection) positionTools();
+  }
+  function positionBadge() {
     const badge = $('captureSize');
     badge.hidden = !selection || selection.w < 1 || selection.h < 1;
     if (!badge.hidden) {
@@ -256,7 +315,6 @@ export function startEditor(
           ? selection.y * verticalScale - badge.offsetHeight - 4
           : selection.y * verticalScale + 6) + 'px';
     }
-    if (!$('captureTools').hidden && selection) positionTools();
   }
   function positionTools() {
     const bar = $('captureTools'),
@@ -278,15 +336,25 @@ export function startEditor(
         stage.clientWidth - bar.offsetWidth,
       ) + 'px';
   }
+  if (capture) {
+    const observer = new ResizeObserver(() => {
+      if (!selection) return;
+      positionBadge();
+      if (!$('captureTools').hidden) positionTools();
+    });
+    observer.observe($('captureTools'));
+    observer.observe($('captureSize'));
+    signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+  }
   function moveTools(toCapture) {
     closeToolMenus();
     if (toCapture)
-      $('captureTools').append($('tools'), $('toolVariants'), $('settings'), $('editorFoot'));
+      $('captureTools').append($('tools'), $('settings'), $('editorFoot'));
     else {
-      $('board').before($('tools'), $('toolVariants'), $('settings'));
+      $('board').before($('tools'), $('settings'));
       $('board').after($('editorFoot'));
     }
-    $('zoomControl').hidden = toCapture;
+    updateSettingsRow();
   }
   $('cancelSelection').onclick = cancel;
   overlay.onpointerdown = (event) => {
@@ -300,10 +368,14 @@ export function startEditor(
       h = Math.abs(old.x - p.x) <= 10 ? -1 : Math.abs(old.x + old.w - p.x) <= 10 ? 1 : 0;
       v = Math.abs(old.y - p.y) <= 10 ? -1 : Math.abs(old.y + old.h - p.y) <= 10 ? 1 : 0;
     }
-    if (draft && old && !h && !v && inside(old, p) && (tool !== 'select' || hit(p) >= 0)) {
+    const onGuide = canMoveMark(overlay, p);
+    if (draft && old && inside(old, p) && (onGuide || (!h && !v && (tool !== 'select' || hit(p) >= 0)))) {
       startMark(event);
       return;
     }
+    const confirmed = confirmPosition();
+    if (draft && tool === 'select' && selectedMark >= 0) selectMark(-1);
+    if (confirmed) showSelection();
     regionDrag = {
       start: p,
       old,
@@ -372,6 +444,7 @@ export function startEditor(
 
   function setTool(id, groupToKeep = null) {
     finishText(true);
+    confirmPosition();
     showToolVariants(groupToKeep);
     tool = id;
     selectedMark = -1;
@@ -389,6 +462,7 @@ export function startEditor(
     $('textControls').hidden = id !== 'text';
     if (sizes[id]) showColor();
     syncSizeControl();
+    if (draft) refresh();
   }
   function syncSizeControl() {
     const mark = sizeMark(),
@@ -420,6 +494,12 @@ export function startEditor(
                   : size
                     ? t('chat.imageEditor.hintResizeTool', [size.label])
                     : '';
+    $('sizeSlider').dataset.tooltip = $('editorHint').textContent;
+    updateSettingsRow();
+  }
+  function updateSettingsRow() {
+    $('settings').hidden = ['toolVariants', 'textControls', 'sizeControl', 'palette']
+      .every((id) => $(id).hidden);
     if (inline() && draft) positionTools();
   }
   function showToolVariants(current) {
@@ -428,14 +508,14 @@ export function startEditor(
       group.trigger.setAttribute('aria-expanded', String(group === current));
     }
     $('toolVariants').hidden = !current;
-    if (inline() && draft) positionTools();
+    updateSettingsRow();
   }
   function closeToolMenus() {
     showToolVariants(null);
   }
   function toolButton(id) {
     const button = document.createElement('button');
-    button.className = 'icon-button';
+    button.className = 'icon-button cebian-toolbar-button';
     button.innerHTML = icon(id);
     labelIcon(button, labels[id]);
     button.dataset.tool = id;
@@ -451,7 +531,7 @@ export function startEditor(
     return button;
   }
   function labelIcon(button, label) {
-    button.title = label;
+    button.dataset.tooltip = label;
     button.setAttribute('aria-label', label);
   }
   function resetEditorDefaults() {
@@ -462,15 +542,16 @@ export function startEditor(
   function createToolGroup(group) {
     const trigger = document.createElement('button'),
       menu = document.createElement('div'),
-      hint = document.createElement('span'),
+      indicator = document.createElement('span'),
       glyph = document.createElement('span');
     group.trigger = trigger;
     group.menu = menu;
-    trigger.className = 'icon-button group-trigger';
-    hint.textContent = '▾';
-    hint.setAttribute('aria-hidden', 'true');
+    trigger.className = 'icon-button cebian-toolbar-button group-trigger';
+    glyph.className = 'group-glyph';
     glyph.innerHTML = icon(group.last);
-    trigger.append(glyph, hint);
+    indicator.className = 'group-chevron';
+    indicator.innerHTML = icon('chevron');
+    trigger.append(glyph, indicator);
     labelIcon(trigger, group.name);
     trigger.setAttribute('aria-expanded', 'false');
     menu.className = 'tool-menu';
@@ -481,8 +562,6 @@ export function startEditor(
     trigger.setAttribute('aria-controls', menu.id);
     for (const choice of group.choices) {
       const button = toolButton(choice);
-      button.className = '';
-      button.append(labels[choice]);
       button.onclick = () => setTool(choice, group);
       menu.append(button);
     }
@@ -497,6 +576,15 @@ export function startEditor(
     if (typeof entry === 'string') $('tools').append(toolButton(entry));
     else createToolGroup(entry);
   }
+  if (viewport) {
+    const button = document.createElement('button');
+    button.id = 'fitWindow';
+    button.className = 'icon-button cebian-toolbar-button';
+    button.innerHTML = icon('fit');
+    labelIcon(button, t('chat.imageEditor.fit'));
+    button.onclick = viewport.fit;
+    $('tools').append(button);
+  }
   for (const [id, label] of [
     ['undo', t('chat.imageEditor.undo')],
     ['redo', t('chat.imageEditor.redo')],
@@ -504,7 +592,7 @@ export function startEditor(
     const button = document.createElement('button');
     button.id = id;
     labelIcon(button, label);
-    button.className = 'icon-button' + (id === 'undo' ? ' history-start' : '');
+    button.className = 'icon-button cebian-toolbar-button' + (id === 'undo' ? ' history-start' : '');
     button.innerHTML = icon(id);
     $('tools').append(button);
   }
@@ -515,7 +603,7 @@ export function startEditor(
     ['apply', 'apply', t('chat.imageEditor.applyToComposer')],
   ]) {
     const button = $(id);
-    button.classList.add('icon-button');
+    button.classList.add('icon-button', 'cebian-toolbar-button');
     button.innerHTML = icon(glyph);
     labelIcon(button, label);
   }
@@ -527,7 +615,10 @@ export function startEditor(
     const mark = sizeMark(),
       current = mark?.width ?? sizes[tool].value;
     $('width').value = current;
-    $('sizeSlider').value = current;
+    const slider = $('sizeSlider');
+    slider.value = current;
+    const progress = (slider.valueAsNumber - Number(slider.min)) / (Number(slider.max) - Number(slider.min));
+    slider.style.setProperty('--size-progress', String(progress));
   }
   $('sizeSlider').onpointerdown = () => {
     resizeBurst = null;
@@ -545,11 +636,12 @@ export function startEditor(
       size = sizes[mark?.kind || tool];
     if (!size || !Number.isFinite(value)) return;
     const next = clamp(Math.round(value), minimumToolSize, size.max);
+    size.value = next;
     if (mark && mark.width !== next) {
       if (textEntry?.mark === mark) {
         mark.width = next;
         positionText();
-      } else if (gesture?.mark === mark) {
+      } else if (gesture?.mark === mark || (gesture?.kind === 'move' && gesture.index === selectedMark)) {
         mark.width = next;
         refresh();
       } else {
@@ -567,12 +659,9 @@ export function startEditor(
         mark.width = next;
         refresh();
       }
-    } else if (!mark) {
-      size.value = next;
-      if (gesture?.eraser) {
-        gesture.eraser.width = next;
-        refresh();
-      }
+    } else if (!mark && gesture?.eraser) {
+      gesture.eraser.width = next;
+      refresh();
     }
     showSize();
   }
@@ -621,6 +710,9 @@ export function startEditor(
     $('italic').setAttribute('aria-pressed', 'false');
     $('font').value = 'system-ui';
   }
+  function textFrameInset(container) {
+    return container.clientLeft + parseFloat(getComputedStyle(container).paddingLeft);
+  }
   function positionText() {
     if (!textEntry) return;
     const { input, container, mark } = textEntry,
@@ -637,11 +729,12 @@ export function startEditor(
     ctx.font = font;
     const measured = ctx.measureText(input.value || input.placeholder).width;
     ctx.restore();
-    container.style.left = left + 'px';
-    container.style.top = top + 'px';
+    const inset = textFrameInset(container);
+    container.style.left = left - inset + 'px';
+    container.style.top = top - inset + 'px';
     input.style.font = font;
     input.style.color = mark.color;
-    input.style.width = Math.max(40, Math.min(measured + 10, bounds.right - left - 23)) + 'px';
+    input.style.width = Math.max(40, Math.min(measured + 10, bounds.right - left - inset)) + 'px';
   }
   function translateMark(mark, dx, dy) {
     const shift = (value) => ({ x: value.x + dx, y: value.y + dy });
@@ -653,21 +746,19 @@ export function startEditor(
     return mark;
   }
   function startText(mark, index = -1) {
-    const input = document.createElement('input'),
-      container = document.createElement('div'),
-      grip = document.createElement('button');
+    const input = document.createElement('input');
+    const container = document.createElement('div');
     input.type = 'text';
     input.className = 'canvas-text-entry';
     input.placeholder = t('chat.imageEditor.placeholder');
     input.setAttribute('aria-label', t('chat.imageEditor.annotationText'));
     input.value = mark.text || '';
     container.className = 'canvas-text-box';
-    grip.type = 'button';
-    grip.className = 'text-grip';
-    grip.tabIndex = -1;
-    grip.textContent = '⠿';
-    labelIcon(grip, t('chat.imageEditor.dragText'));
-    container.append(input, grip);
+    if (index < 0) {
+      container.classList.add('positioning-text');
+      input.setAttribute('aria-description', t('chat.imageEditor.dragText'));
+    }
+    container.append(input);
     textEntry = {
       input,
       container,
@@ -677,8 +768,8 @@ export function startEditor(
     };
     (inline() ? $('sampleStage') : $('board')).append(container);
     let drag = null;
-    grip.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0) return;
+    container.addEventListener('pointerdown', (event) => {
+      if (index >= 0 || event.button !== 0 || event.target !== container) return;
       event.preventDefault();
       const canvas = inline() ? overlay : editCanvas;
       const bounds = canvas.getBoundingClientRect();
@@ -689,17 +780,19 @@ export function startEditor(
         verticalScale: bounds.height / canvas.height,
         mark: clone(textEntry.mark),
       };
-      grip.setPointerCapture(event.pointerId);
+      container.setPointerCapture(event.pointerId);
     });
-    grip.addEventListener('pointermove', (event) => {
+    container.addEventListener('pointermove', (event) => {
       if (!drag || !textEntry) return;
       const crop = draft.state.crop;
       const { startX, startY, scale, verticalScale, mark: initial } = drag;
+      const inset = textFrameInset(container) / scale;
       const boxWidth = container.getBoundingClientRect().width / scale;
+      const minX = Math.min(crop.x + inset, crop.x + crop.w - 1);
       const x = clamp(
         initial.a.x + (event.clientX - startX) / scale,
-        crop.x,
-        Math.max(crop.x, crop.x + crop.w - boxWidth),
+        minX,
+        Math.max(minX, crop.x + crop.w - boxWidth + inset),
       );
       const y = clamp(
         initial.a.y + (event.clientY - startY) / verticalScale,
@@ -709,7 +802,7 @@ export function startEditor(
       translateMark(textEntry.mark, x - textEntry.mark.a.x, y - textEntry.mark.a.y);
       positionText();
     });
-    grip.addEventListener('lostpointercapture', () => {
+    container.addEventListener('lostpointercapture', () => {
       drag = null;
     });
     input.addEventListener('input', positionText);
@@ -757,10 +850,12 @@ export function startEditor(
     event.preventDefault();
     setSize((mark?.width ?? size.value) + (event.deltaY < 0 ? 1 : -1) * (size.step || 1), 'wheel');
   }
-  for (const element of [$('sizeControl'), overlay, editCanvas])
-    element.addEventListener('wheel', wheelSize, { passive: false });
+  for (const element of [$('sizeControl'), overlay])
+    element.addEventListener('wheel', wheelSize, { passive: false, signal });
+  editCanvas.addEventListener('wheel', (event) => {
+    if (tool !== 'select') wheelSize(event);
+  }, { passive: false, signal });
   document.addEventListener('scroll', positionText, { capture: true, signal });
-  $('board').addEventListener('scroll', positionText, { signal });
   let pendingFrame = 0;
   signal.addEventListener('abort', () => cancelAnimationFrame(pendingFrame), { once: true });
   function schedulePreview() {
@@ -783,16 +878,8 @@ export function startEditor(
     const ctx = editCanvas.getContext('2d');
     ctx.clearRect(0, 0, result.width, result.height);
     ctx.drawImage(result, 0, 0);
-    drawMosaicGuide(ctx, draft.state.crop.x, draft.state.crop.y);
-    const ratio =
-      $('zoom').value === 'fit'
-        ? Math.min(
-            1,
-            Math.max(100, $('board').clientWidth - 36) / result.width,
-            Math.max(120, innerHeight * 0.61) / result.height,
-          )
-        : Number($('zoom').value);
-    editCanvas.style.width = Math.max(1, Math.round(result.width * ratio)) + 'px';
+    viewport.layout();
+    drawMarkGuide(ctx, draft.state.crop.x, draft.state.crop.y);
     if (gesture?.kind === 'crop' && gesture.end) {
       const rect = box(gesture.start, gesture.end);
       ctx.strokeStyle = '#293d29';
@@ -816,18 +903,27 @@ export function startEditor(
     redoStack = [];
     gesture = null;
     resetEditorDefaults();
-    $('editorTitle').textContent = t('chat.imageEditor.editTitle', [item.name]);
-    labelIcon($('apply'), t('chat.imageEditor.apply'));
-    $('zoom').value = 'fit';
-    setTool('select');
+    labelIcon($('apply'), applyLabel ?? t('chat.imageEditor.apply'));
     $('editor').showModal();
-    refresh();
+    setTool('select');
   }
   function change(before) {
     resizeBurst = null;
     undoStack.push(before);
     redoStack = [];
     refresh();
+  }
+  function confirmPosition() {
+    if (positioningMark < 0) return false;
+    positioningMark = -1;
+    overlay.style.cursor = '';
+    editCanvas.style.cursor = '';
+    return true;
+  }
+  function canMoveMark(canvas, p) {
+    const mark = draft?.state.marks[positioningMark];
+    return Boolean(mark && (onMarkGuide(canvas, p) ||
+      inside(markBounds(mark, measurement), p) && hasVisibleMarkAt(mark, p)));
   }
   function selectMark(index) {
     selectedMark = sizes[draft?.state.marks[index]?.kind] ? index : -1;
@@ -863,6 +959,15 @@ export function startEditor(
     finishText(true);
     const p = sourcePoint(event),
       before = clone(draft.state);
+    const canvas = event.currentTarget;
+    if (canMoveMark(canvas, p)) {
+      gesture = { kind: 'move', start: p, before, index: positioningMark };
+      selectMark(positioningMark);
+      canvas.setPointerCapture(event.pointerId);
+      canvas.style.cursor = 'move';
+      return;
+    }
+    confirmPosition();
     if (tool === 'text') {
       event.preventDefault();
       const mark = newMark(tool, {
@@ -872,57 +977,53 @@ export function startEditor(
       startText(mark);
       return;
     }
-    if (tool === 'number') {
-      const mark = newMark(tool, p);
-      mark.number =
-        1 +
-        Math.max(
-          0,
-          ...draft.state.marks.filter((mark) => mark.kind === 'number').map((mark) => mark.number),
-        );
-      draft.state.marks.push(mark);
-      selectMark(draft.state.marks.length - 1);
-      change(before);
-      return;
-    }
-    const index =
-      tool === 'mosaic'
-        ? draft.state.marks.findLastIndex(
-            (mark) => mark.kind === 'mosaic' && inside(box(mark.a, mark.b), p),
-          )
-        : hit(p);
-    if (tool === 'erase') {
-      if (index >= 0) {
+    if (tool === 'erase' || tool === 'select') {
+      const index = hit(p);
+      if (tool === 'erase' && index >= 0) {
         draft.state.marks.splice(index, 1);
         selectMark(-1);
         change(before);
+      } else {
+        selectMark(tool === 'select' ? index : -1);
+        refresh();
       }
       return;
     }
-    if (tool === 'select' && index < 0) return;
-    const moving = tool === 'select' || (tool === 'mosaic' && index >= 0);
-    gesture = { kind: moving ? 'select' : tool, start: p, before, index };
+    gesture = { kind: tool, start: p, before };
     if (tool === 'pixelErase') {
       gesture.eraser = { width: sizes.pixelErase.value, points: [p] };
-    } else if (!moving && tool !== 'crop') {
-      gesture.mark = newMark(tool, p);
-      if (['pen', 'highlight'].includes(tool)) gesture.mark.points = [p];
+    } else if (tool !== 'crop') {
+      const mark = newMark(tool, p);
+      if (tool === 'number') {
+        mark.number = 1 + draft.state.marks.reduce(
+          (highest, item) => item.kind === 'number' ? Math.max(highest, item.number) : highest, 0,
+        );
+      }
+      if (['pen', 'highlight'].includes(tool)) mark.points = [p];
+      gesture.mark = mark;
     }
-    selectMark(moving ? index : -1);
-    event.currentTarget.setPointerCapture(event.pointerId);
-    if (gesture.eraser) refresh();
+    selectMark(-1);
+    canvas.setPointerCapture(event.pointerId);
+    refresh();
   }
   function moveMark(event) {
-    if (!gesture) return;
+    const canvas = event.currentTarget;
+    if (!gesture) {
+      const p = inline() ? point(canvas, event) : sourcePoint(event);
+      canvas.style.cursor = canMoveMark(canvas, p) ? 'move' : '';
+      return;
+    }
     const p = sourcePoint(event);
     gesture.end = p;
     if (gesture.eraser) gesture.eraser.points.push(p);
     if (gesture.mark) {
       gesture.mark.b = p;
+      if (gesture.kind === 'number') gesture.mark.a = p;
       gesture.mark.points?.push(p);
     }
-    if (gesture.kind === 'select') {
+    if (gesture.kind === 'move') {
       const mark = clone(gesture.before.marks[gesture.index]);
+      mark.width = draft.state.marks[gesture.index].width;
       let dx = p.x - gesture.start.x,
         dy = p.y - gesture.start.y;
       if (mark.kind === 'mosaic') {
@@ -947,10 +1048,10 @@ export function startEditor(
     if (!gesture) return;
     const { before, kind, start, end, mark, eraser, index } = gesture;
     gesture = null;
-    if (kind === 'select' && before.marks[index].kind === 'mosaic') {
-      const previous = before.marks[index].a,
-        current = draft.state.marks[index].a;
-      if (current.x !== previous.x || current.y !== previous.y) change(before);
+    if (kind === 'move') {
+      const previous = before.marks[index],
+        current = draft.state.marks[index];
+      if (current.a.x !== previous.a.x || current.a.y !== previous.a.y || current.width !== previous.width) change(before);
       else refresh();
       return;
     }
@@ -961,7 +1062,7 @@ export function startEditor(
       else refresh();
       return;
     }
-    if (end && (Math.abs(end.x - start.x) >= 1 || Math.abs(end.y - start.y) >= 1)) {
+    if (kind === 'number' || (end && (Math.abs(end.x - start.x) >= 1 || Math.abs(end.y - start.y) >= 1))) {
       if (kind === 'crop') {
         const crop = box(start, end);
         if (crop.w < 1 || crop.h < 1) {
@@ -972,7 +1073,8 @@ export function startEditor(
       }
       if (mark) {
         draft.state.marks.push(mark);
-        selectMark(draft.state.marks.length - 1);
+        positioningMark = draft.state.marks.length - 1;
+        selectMark(positioningMark);
       }
       change(before);
     } else refresh();
@@ -996,8 +1098,9 @@ export function startEditor(
     startText(clone(mark), index);
   };
   $('undo').onclick = () => {
-    if (undoStack.length) {
+    if (!gesture && !regionDrag && undoStack.length) {
       finishText(false);
+      confirmPosition();
       redoStack.push(draft.state);
       draft.state = undoStack.pop();
       selectMark(-1);
@@ -1005,19 +1108,19 @@ export function startEditor(
     }
   };
   $('redo').onclick = () => {
-    if (redoStack.length) {
+    if (!gesture && !regionDrag && redoStack.length) {
       finishText(false);
+      confirmPosition();
       undoStack.push(draft.state);
       draft.state = redoStack.pop();
       selectMark(-1);
       refresh();
     }
   };
-  $('zoom').onchange = refresh;
   window.addEventListener(
     'resize',
     () => {
-      if (draft) {
+      if (draft && inline()) {
         refresh();
         positionText();
       } else if (inline()) showSelection();
@@ -1032,10 +1135,10 @@ export function startEditor(
   }
   function resultCanvas() {
     finishText(true);
+    if (confirmPosition()) refresh();
     return composite(draft.state);
   }
   $('apply').onclick = async () => {
-    const frame = root.querySelector('.frame');
     frame.inert = true;
     try {
       const result = resultCanvas().toDataURL('image/png');
@@ -1048,6 +1151,7 @@ export function startEditor(
       if (!signal.aborted) $('apply').focus({ preventScroll: true });
     }
   };
+  $('closeEditor').innerHTML = icon('cancel');
   $('cancelEditor').onclick = $('closeEditor').onclick = cancel;
   $('editor').addEventListener(
     'cancel',
@@ -1090,7 +1194,13 @@ export function startEditor(
     'keydown',
     (event) => {
       const expanded = allToolGroups.find((group) => !group.menu.hidden);
+      if (event.key === 'Enter' && !event.isComposing && !gesture && !regionDrag &&
+          !event.target.closest?.('button, input, select, textarea') && confirmPosition()) {
+        event.preventDefault();
+        refresh();
+      }
       if (event.key === 'Escape') {
+        hideTooltip();
         event.preventDefault();
         event.stopPropagation();
         if (expanded) {

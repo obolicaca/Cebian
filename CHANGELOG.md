@@ -27,6 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 内置阿里云百炼供应商，保存 API Key 后自动发现可选的对话、推理和视觉模型
 - 网页划词对话可从最新一条已完成的回复继续到侧栏，保留原始选区和多轮记录，侧栏不可用时会打开聊天标签页
 - 网页和侧栏的划词搜索边生成边渲染 Markdown，复制时保留正文引用链接和来源列表
+- 图片预览打开时按原比例完整显示，支持滚轮缩放，放大超出预览范围后可拖动查看。草稿中的截图和粘贴图片可直接打开图片预览与编辑窗口。已发送图片的预览支持下载。图片预览和编辑窗口共用标题、图标及放大后显示的滚动条样式。
+- 截图菜单新增窗口截图和滚动长截图，可直接截取网页可见区或从页首截到页尾，再进入图片编辑器裁剪与标注。
 
 - Edit a webpage screenshot directly below the selection. Reopen any draft image to crop it, annotate it, apply mosaic or erase marks, and copy or download the flattened PNG.
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
@@ -35,15 +37,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Alibaba Cloud Bailian is built in and discovers available chat, reasoning, and vision models when you save an API key
 - Continue a page selection chat from the latest completed reply, keeping the original selection and all turns. If the sidebar is unavailable, the chat opens in a tab
 - Page and sidebar selection search render Markdown as it streams and preserve inline links and sources when copied
+- Image previews fit the full image at its original aspect ratio, with scroll to zoom and drag to pan once it extends beyond the preview area. Screenshot and pasted image pills in drafts open the image editor directly. Sent image previews support downloads. The preview and editor share title, icon, and zoomed scrollbar styling.
+- The screenshot menu can capture the visible webpage or the full page from top to bottom, then open the image editor for cropping and annotation.
 
 ### 变更 / Changed
 
+- 截图工具框跟随对话字体和字号设置，并使用方形色块、带进度的滑杆和居中的方形数值框。
+- 截图工具的子选项、滑杆和调色板合并到同一行，子工具图标支持悬停和键盘聚焦提示。
+- 网页划词与截图工具栏共用尺寸和样式，随对话字体和字号变化，并采用黑底白字提示。
+- 截图主栏和子工具使用统一对齐的图标，编号图标显示圆圈里的 1，橡皮擦使用实线。
+- 聊天工具栏只保留一个录制按钮，可选择页面操作、网络请求或同时录制，也可用同一按钮停止。录制菜单和截图菜单同宽，将鼠标停在录制方式上可查看范围说明，点击选项立即开始录制。
+- 截图与图片编辑工具会记住本次编辑中最近一次调整的尺寸。新标注可在确认前拖动，确认后位置锁定。
 - 划词结果卡用带悬浮提示的图标呈现底部操作，并支持重新生成结果
+- 图片编辑器支持滚轮缩放和拖动查看，工具栏可以一键恢复适应窗口。
 
+- Screenshot editor controls follow the chat font and font size settings and use square swatches, filled sliders, and compact number fields.
+- Screenshot tool variants, sliders, and the palette share one row. Icon-only variants show tooltips on hover and keyboard focus.
+- The page selection and screenshot toolbars share styling and dimensions, follow chat typography, and show white-on-black tooltips.
+- Screenshot tool icons share a centerline, with a circled 1 for numbering and solid outlines for erasers.
+- One chat toolbar button starts page interaction recording, network recording, or both, and stops the active recording. The recording and screenshot menus use the same width. Hover over a recording mode to see its scope, or click it to start recording immediately.
+- Image editing tools reuse their last adjusted sizes during the edit. New annotations can be dragged before confirmation, then their positions are locked.
 - Selection result cards use icon buttons with tooltips and let you retry a completed action
+- The image editor supports zooming with the mouse wheel and dragging to pan. A toolbar button restores the fit-to-window view.
 
 ### 修复 / Fixed
 
+- 截图连接中断时自动退出编辑并允许重新截图，已添加到草稿的图片会保留。
 - 百炼端点的已知千问、DeepSeek、Kimi、GLM、MiniMax 和 Macaron 模型自动显示各自支持的思考档位，并转换旧会话的档位
 - 网页和侧栏的 AI 搜索卡始终显示来源编号，并与正文引用对应
 - 语音输入支持连续听写。中途停顿后可以继续说，约 20 秒没有语音时自动结束
@@ -54,6 +73,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 修复 Vivaldi 网页加载时的存储报错，扩展重载后自动清理旧标签页的悬浮球和划词工具条
 - 修复 Vivaldi 联网搜索偶尔无法打开后台结果页的问题
 
+- Interrupted screenshot sessions close cleanly and can be retried. Images already added to the draft are kept.
 - Known Qwen, DeepSeek, Kimi, GLM, MiniMax, and Macaron models on DashScope offer their supported thinking levels and adjust previously saved levels
 - AI search cards in the page and sidebar always display source numbers that match inline citations
 - Dictation continues across pauses and ends automatically after about 20 seconds of silence

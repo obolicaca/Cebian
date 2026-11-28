@@ -1,9 +1,9 @@
 import { ComposerUploadButton } from './ComposerUploadButton';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useImperativeHandle, forwardRef, type KeyboardEvent } from 'react';
-import { AtSign, Box, Check, Globe, History, Send, Settings, Square, MousePointer2, Camera, Paperclip, Smartphone, FileText, ListPlus, CornerDownRight } from 'lucide-react';
+import { AtSign, Box, Check, Globe, History, Send, Settings, Square, MousePointer2, Paperclip, Smartphone, FileText, ListPlus, CornerDownRight } from 'lucide-react';
 import { attachmentName, imageAttachmentSrc } from './attachment-pill';
-import { capturePage } from '@/lib/image-editor/protocol';
+import { capturePage, type CaptureMode } from '@/lib/image-editor/protocol';
 import { editedAttachment } from '@/lib/image-editor/attachment';
 import { editImage } from '@/components/image-editor/session';
 import type { EditableImage, EditorResult } from '@/lib/image-editor/model';
@@ -14,6 +14,7 @@ import { ComposerToolTooltip } from './ComposerToolTooltip';
 import { ModelSelector } from '@/components/chat/ModelSelector';
 import { ThinkingLevelSelector } from '@/components/chat/ThinkingLevelSelector';
 import { RecordButton } from '@/components/chat/RecordButton';
+import { ScreenshotButton } from '@/components/chat/ScreenshotButton';
 import { MicButton } from '@/components/chat/MicButton';
 import { ContextUsageIndicator } from '@/components/chat/ContextUsageIndicator';
 import { QueuedMessages } from '@/components/chat/QueuedMessages';
@@ -1247,17 +1248,26 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }
   };
 
-  const handleScreenshot = () => {
+  const handleScreenshot = (mode: CaptureMode) => {
     if (freeSlots() <= 0) {
       toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
       return;
     }
     if (imageEdit.current) return;
-    void runImageEdit((signal) => capturePage(signal, (source, result) => applyImageEdit(signal, source, result)));
+    void runImageEdit(async (signal) => {
+      const outcome = await capturePage(mode, signal, (source, result) => applyImageEdit(signal, source, result));
+      if (outcome === 'interrupted' && !signal.aborted) {
+        toast.info(t('chat.composer.screenshotInterrupted'));
+      }
+    });
   };
 
   const handleEditImage = (attachment: ImageAttachment) => {
     if (!getAttachments().includes(attachment)) return;
+    if (imageEdit.current) {
+      toast.info(t('chat.composer.imageEditInProgress'));
+      return;
+    }
     const image = editableImages.current.get(attachment) ?? { source: imageAttachmentSrc(attachment) };
     void runImageEdit((signal) => editImage(image, {
       name: attachmentName(attachment),
@@ -1572,12 +1582,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             </Button>
           </ComposerToolTooltip>
           <RecordButton disabled={isDispatching} />
-          <ComposerToolTooltip label={supportsImage ? t('chat.composer.screenshot') : t('chat.composer.modelNoImage')}>
-            <Button variant="ghost" size="icon-xs" aria-label={t('chat.composer.screenshot')}
-              onClick={handleScreenshot} disabled={isDispatching || !supportsImage} className="size-7">
-              <Camera className="size-3.5" />
-            </Button>
-          </ComposerToolTooltip>
+          <ScreenshotButton disabled={isDispatching} supportsImage={supportsImage} onCapture={handleScreenshot} />
           {mobileSupported && (
             <ComposerToolTooltip label={t('chat.composer.mobileMode')}>
               <Button

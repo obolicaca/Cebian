@@ -15,7 +15,11 @@ export function DialogOutlet() {
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) setState(null); }}>
-      <DialogContent className="max-w-[calc(100%-2rem)] max-h-[90vh] flex flex-col gap-0 p-0" autoFocus={false}>
+      <DialogContent
+        className="max-w-[calc(100%-2rem)] max-h-[90vh] flex flex-col gap-0 p-0"
+        showCloseButton={state.name !== 'image-preview'}
+        autoFocus={false}
+      >
         <Component {...state.options} />
       </DialogContent>
     </Dialog>

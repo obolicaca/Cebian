@@ -64,7 +64,7 @@ function HistoryAttachmentPill({ attachment }: { attachment: InlineAttachment })
   return (
     <span ref={ref} data-attachment-pill={attachment.type} className={attachmentPillClass(attachment.type)}>
       {attachment.type === 'image' ? (
-        <button type="button" className="contents" onClick={() => previewImageAttachment(attachment)}>
+        <button type="button" className="contents" onClick={() => previewImageAttachment(attachment, { allowDownload: true })}>
           <img src={imageAttachmentSrc(attachment)} className="size-3.5 shrink-0 rounded-sm object-cover" alt="" />
           <span className={ATTACHMENT_LABEL_CLASS}>{name}</span>
         </button>

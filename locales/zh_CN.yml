@@ -289,7 +289,7 @@ settings:
       dark: "深色"
     fontScale:
       label: "对话字号"
-      hint: "缩放对话中的消息和输入框，工具卡片等其余界面保持原样。"
+      hint: "调整对话消息、输入框、网页划词工具栏和截图编辑器中的文字大小。"
       # $1 = 缩放百分比
       value: "$1%"
     font:
@@ -718,14 +718,14 @@ chat:
     hintCrop: "拖出新范围并释放鼠标"
     hintDelete: "点击要移除的标注"
     hintErase: "拖动笔刷擦除经过的标注"
-    hintMosaic: "拖动已有马赛克，或在空白处框选"
+    hintMosaic: "框选马赛克范围，确认前可拖动"
     undo: "撤回"
     redo: "重做"
     download: "下载 PNG"
     copy: "复制图片"
     placeholder: "输入文字"
     annotationText: "图片上的标注文字"
-    dragText: "拖动文字框"
+    dragText: "拖动虚线边缘可移动文字框。"
     apply: "应用"
     applyError: "无法应用图片，请重试。"
     downloaded: "已下载 PNG"
@@ -734,8 +734,7 @@ chat:
     copyError: "无法写入剪贴板，可下载 PNG。"
     selectionArea: "截图框选区域"
     dragSelection: "拖动鼠标框选"
-    editorTitle: "截图编辑"
-    staticOutput: "编辑结果以静态 PNG 输出。"
+    editorTitle: "图片预览与编辑"
     cancelEdit: "取消编辑"
     tools: "标注工具"
     bold: "加粗"
@@ -756,8 +755,6 @@ chat:
     hintResizeTool: "滚轮可调节$1"
     # $1 = number of annotations
     markCount: "$1 条标注"
-    # $1 = file name
-    editTitle: "编辑 $1"
     # $1 = measurement label
     sliderFor: "$1滑杆"
     # $1 = tool group name
@@ -773,6 +770,9 @@ chat:
     pickElement: "选择元素"
     cancelPick: "取消选择"
     screenshot: "截图"
+    screenshotRegion: "区域截图"
+    screenshotViewport: "窗口截图"
+    screenshotFullPage: "滚动长截图"
     historyReferenceUnavailable: "这条历史对话没有可引用的消息。"
     historyPreviewUser: "用户"
     historyPreviewAssistant: "助手"
@@ -788,6 +788,8 @@ chat:
     elementPickNavigated: "页面已跳转，元素选取已取消"
     imageAlreadyAdded: "该图片已添加"
     screenshotFailed: "截图失败"
+    screenshotInterrupted: "截图已中断，点击「截图」可重试。"
+    imageEditInProgress: "请先完成或取消当前的截图或图片编辑。"
     imageEditUnavailable: "当前草稿图片已不可编辑。"
     imageEditTooLarge: "编辑后的 PNG 超过 5 MB，请裁剪后重试。"
     # $1 = 附件上限个数
@@ -888,15 +890,18 @@ chat:
     recordingHarDownload: "下载 HAR（完整网络记录）"
     recordingHarOpen: "打开 HAR（完整网络记录）"
   recorder:
-    start: "开始录制"
-    stop: "停止录制（会随下一条消息发送）"
+    record: "录制"
+    stop: "停止录制"
     startRejectedBusy: "另一个侧边栏正在录制，请先停止后再开始新的录制。"
     autoStoppedEvents: "录制已自动停止：达到事件上限"
     autoStoppedTime: "录制已自动停止：达到时长上限"
     options: "录制选项"
     interactions: "页面操作"
     network: "网络请求"
-    noneSelected: "请先在录制选项里至少勾选一项"
+    both: "两者都录"
+    interactionsHint: "记录网页上的点击、输入、滚动等操作。"
+    networkScopeHint: "记录网页发出的网络请求，包括请求地址、方法和状态。"
+    bothHint: "同时记录网页操作和网络请求。"
     networkHint: "录制期间浏览器窗口顶部会显示调试提示条，停止录制后消失（移动端模式仍开着时会保留）。点提示条上的「取消」会停止网络录制，移动端模式也会一起关闭。"
     networkHintFirefox: "Firefox 下只记录请求信息，不记录响应内容。"
     networkAborted: "调试提示条被取消，网络录制已停止。"
@@ -1205,6 +1210,7 @@ dialogs:
     edit: "编辑图片"
     title: "图片预览"
     alt: "预览"
+    close: "关闭"
   updateNotice:
     title: "发现新版本"
     # $1 = latest version, $2 = current version
@@ -1342,8 +1348,7 @@ errors:
     toggleFailed: "移动端模式切换失败"
   recorder:
     networkPermissionDenied: "未授予查看网络请求的权限，不会录制网络请求。"
-    networkPermissionDeniedNotStarted: "未开始录制：未授予查看网络请求的权限，且未勾选页面操作。"
-    optionsChanged: "未开始录制：录制选项没有保存成功或刚被修改，请确认后重新开始。"
+    networkPermissionDeniedNotStarted: "未开始录制：未授予查看网络请求的权限。"
     networkUnavailable: "无法录制此页面的网络请求，可能已有其他调试器连接到该页面。"
     networkUnavailableFirefox: "当前无法在此浏览器中录制网络请求。"
   skillPackage:

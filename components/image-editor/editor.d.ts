@@ -3,6 +3,7 @@ import type { EditorResult, EditorState } from '@/lib/image-editor/model';
 export function startEditor(root: ShadowRoot, options: {
   image: HTMLImageElement;
   capture: boolean;
+    applyLabel?: string;
   name: string;
   state?: EditorState;
   onApply: (result: EditorResult) => string | void | Promise<string | void>;

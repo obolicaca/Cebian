@@ -10,6 +10,9 @@ import {
 } from 'react';
 import { Copy, Check, Sparkles, Languages, ScrollText, Wand2, GripVertical, Quote, Search, MessageSquare } from 'lucide-react';
 import { openSearchEngine, quotePageSelection } from '@/lib/page-actions/channel';
+import { useChatAppearance } from '@/hooks/useChatAppearance';
+import { chatAppearanceStyle } from '@/lib/ui/chat-appearance';
+import { setupToolbarTooltips } from '@/lib/ui/toolbar-tooltip.js';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import {
   pageActionsConfig,
@@ -20,7 +23,7 @@ import {
 import { visibleToolbarActions } from '@/lib/page-actions/actions';
 import type { PageActionId } from '@/lib/page-actions/types';
 import { matchesPageScope } from '@/lib/page-actions/match';
-import { t } from '@/lib/i18n';
+import { getDisplayLanguage, t } from '@/lib/i18n';
 import { copyText } from './clipboard';
 import { gatherPageVars } from './context';
 import { ResultCard, SelectionChatCard, type SelectionLines } from '@/components/chat/SelectionActionCard';
@@ -210,60 +213,15 @@ function useSelectionAnchor(enabled: boolean): SelectionAnchor | null {
   return anchor;
 }
 
-// ─── 样式（内联，避免把 Tailwind 打进内容脚本；Shadow DOM 已隔离页面样式） ───
-
-const barStyle: CSSProperties = {
-  position: 'fixed',
-  zIndex: 2147483647,
-  pointerEvents: 'auto',
-  display: 'flex',
-  flexWrap: 'wrap',
-  maxWidth: 'calc(100vw - 16px)',
-  alignItems: 'stretch',
-  gap: 2,
-  padding: 3,
-  background: '#ffffff',
-  border: '1px solid rgba(0, 0, 0, 0.08)',
-  borderRadius: 10,
-  boxShadow: '0 4px 16px rgba(0, 0, 0, 0.16)',
-  color: '#1c1d25',
-  font: "13px/1 system-ui, -apple-system, 'Segoe UI', sans-serif",
-  userSelect: 'none',
-};
-
 const gripStyle: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
-  paddingLeft: 2,
-  paddingRight: 2,
+  paddingInline: 2,
   color: '#9aa0aa',
   cursor: 'grab',
   touchAction: 'none',
 };
 
-const btnStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 5,
-  padding: '6px 9px',
-  margin: 0,
-  border: 'none',
-  borderRadius: 7,
-  background: 'transparent',
-  color: 'inherit',
-  font: 'inherit',
-  cursor: 'pointer',
-  whiteSpace: 'nowrap',
-};
-
-const dividerStyle: CSSProperties = {
-  width: 1,
-  alignSelf: 'stretch',
-  margin: '3px 1px',
-  background: 'rgba(0, 0, 0, 0.08)',
-};
-
-/** 工具条上的一个动作按钮（图标 + 文案，hover 变底色）。 */
 function ToolButton({
   icon,
   label,
@@ -273,16 +231,8 @@ function ToolButton({
   label: string;
   onClick: React.MouseEventHandler<HTMLButtonElement>;
 }) {
-  const [hover, setHover] = useState(false);
   return (
-    <button
-      type="button"
-      style={{ ...btnStyle, background: hover ? 'rgba(0, 0, 0, 0.06)' : 'transparent' }}
-      title={label}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      onClick={onClick}
-    >
+    <button type="button" className="cebian-toolbar-button" data-tooltip={label} onClick={onClick}>
       {icon}
       {label}
     </button>
@@ -315,6 +265,7 @@ export function SelectionToolbar() {
   const [storedActions] = useStorageItem(pageActionsConfig, undefined);
   const settings = resolvePageInteractionSettings(stored);
   const url = useCurrentUrl();
+  const appearance = useChatAppearance();
 
   // 不在生效范围时连选区监听一起停掉（enabled=false 会清空锚点），不只是不渲染。
   // 工具条整条不渲染，故动作各自的范围天然是在这之内再收窄。
@@ -382,21 +333,36 @@ export function SelectionToolbar() {
       return;
     }
     const el = barRef.current;
-    const w = el.offsetWidth;
-    const h = el.offsetHeight;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const leftFor = (rect: DOMRect) =>
-      Math.max(GAP, Math.min(rect.left + rect.width / 2 - w / 2, vw - w - GAP));
-    const above = { left: leftFor(anchor.first), top: anchor.first.top - h - GAP };
-    const below = { left: leftFor(anchor.last), top: anchor.last.bottom + GAP };
-    const fitsAbove = above.top >= GAP;
-    const fitsBelow = below.top <= vh - h - GAP;
-    // 首选一侧放得下就用它，否则翻到另一侧；两侧都放不下时落在另一侧并夹进视口。
-    const pos =
-      toolbarPlacement === 'below' ? (fitsBelow ? below : above) : fitsAbove ? above : below;
-    setComputed({ left: pos.left, top: Math.max(GAP, Math.min(pos.top, vh - h - GAP)) });
-  }, [anchor, toolbarPlacement]);
+    const position = () => {
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const leftFor = (rect: DOMRect) =>
+        Math.max(GAP, Math.min(rect.left + rect.width / 2 - w / 2, vw - w - GAP));
+      const above = { left: leftFor(anchor.first), top: anchor.first.top - h - GAP };
+      const below = { left: leftFor(anchor.last), top: anchor.last.bottom + GAP };
+      const fitsAbove = above.top >= GAP;
+      const fitsBelow = below.top <= vh - h - GAP;
+      // 首选一侧放得下就用它，否则翻到另一侧；两侧都放不下时落在另一侧并夹进视口。
+      const pos =
+        toolbarPlacement === 'below' ? (fitsBelow ? below : above) : fitsAbove ? above : below;
+      setComputed({ left: pos.left, top: Math.max(GAP, Math.min(pos.top, vh - h - GAP)) });
+    };
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [anchor, toolbarPlacement, action, enabled]);
+
+  const showToolbar = enabled && !action && Boolean(anchor);
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!showToolbar || !bar) return;
+    const scope = new AbortController();
+    setupToolbarTooltips(bar, bar, scope.signal);
+    return () => scope.abort();
+  }, [showToolbar]);
 
   const startDrag = useCallback(
     (e: ReactPointerEvent) => {
@@ -500,7 +466,12 @@ export function SelectionToolbar() {
 
   const pos = dragPos ?? computed;
   const style: CSSProperties = {
-    ...barStyle,
+    ...(appearance && chatAppearanceStyle(appearance)),
+    position: 'fixed',
+    zIndex: 2147483647,
+    pointerEvents: 'auto',
+    overflowX: 'auto',
+    maxWidth: 'calc(100vw - 16px)',
     left: pos?.left ?? 0,
     top: pos?.top ?? 0,
     // 首帧尚未测量出位置时先隐藏，避免闪到 (0,0)。
@@ -512,6 +483,8 @@ export function SelectionToolbar() {
   return (
     <div
       ref={barRef}
+      className="cebian-toolbar-type cebian-toolbar-surface cebian-toolbar-row"
+      lang={getDisplayLanguage()}
       style={style}
       // 按下工具条不清空页面选区（保住已选文本给解释 / 翻译用）。
       onMouseDown={(e) => e.preventDefault()}
@@ -524,7 +497,7 @@ export function SelectionToolbar() {
         label={copied ? t('common.copied') : t('common.copy')}
         onClick={handleCopy}
       />
-      <div style={dividerStyle} />
+      <div className="cebian-toolbar-separator" aria-hidden="true" />
       {actions.map((a) => (
         <ToolButton
           key={a.id}

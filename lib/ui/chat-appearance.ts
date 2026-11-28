@@ -1,6 +1,6 @@
 // 对话区外观 → CSS 变量的换算（渲染边界）。
 //
-// 只产出两个局部 CSS 变量，由侧边栏根节点（及设置页预览）挂上，对话组件经
+// 产出两个局部 CSS 变量，由侧边栏、设置页预览和截图编辑器挂上，对话组件经
 // assets/tailwind.css 里的 `chat-text-*` / `chat-font` 工具类消费：
 // - `--chat-text-scale`：字号倍率。消费方写成 `calc(<原始 rem> * var(--chat-text-scale, 1))`，
 //   没挂变量的上下文（如 VFS 预览复用 MarkdownRenderer）按 1 渲染、保持原样。
@@ -8,7 +8,7 @@
 //   必须显式写而不是省略：省略时会从外层继承（如设置页预览嵌在侧边栏根节点里，会拿到已保存的字体）。
 
 import type { CSSProperties } from 'react';
-import type { ChatAppearance } from '@/lib/persistence/storage';
+import { chatAppearance, resolveChatAppearance, type ChatAppearance } from '@/lib/persistence/storage';
 
 /** 衬线预设：优先系统衬线，再给中文宋体 / 思源宋体兜底，避免中文落回无衬线。 */
 const SERIF_STACK =
@@ -50,4 +50,25 @@ function chatAppearanceStyle(appearance: ChatAppearance): CSSProperties {
   } as CSSProperties;
 }
 
-export { chatAppearanceStyle, toCssString };
+function watchChatAppearance(onChange: (appearance: ChatAppearance) => void): () => void {
+  let active = true;
+  let updated = false;
+  const unwatch = chatAppearance.watch((next) => {
+    updated = true;
+    if (active) onChange(resolveChatAppearance(next));
+  });
+  void chatAppearance.getValue().then(
+    (initial) => { if (active && !updated) onChange(resolveChatAppearance(initial)); },
+    (error) => {
+      if (!active || updated) return;
+      console.warn('[chat-appearance] load failed, using defaults:', error);
+      onChange(resolveChatAppearance(null));
+    },
+  );
+  return () => {
+    active = false;
+    unwatch();
+  };
+}
+
+export { chatAppearanceStyle, toCssString, watchChatAppearance };
