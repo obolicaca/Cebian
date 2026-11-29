@@ -25,6 +25,7 @@ import {
   TOOL_FS_SEARCH,
   TOOL_FS_SAVE_URL,
   TOOL_RUN_SKILL,
+  TOOL_RUN_PYTHON,
   TOOL_CHROME_API,
   TOOL_WEB_SEARCH,
 } from '@/lib/tools/names';
@@ -34,6 +35,9 @@ import { truncate } from '@/lib/utils';
 const MEMORY_ROOT = normalizePath(CEBIAN_MEMORIES_DIR);
 
 export function getToolLabel(name: string, args: Record<string, any> = {}): string {
+  const browserMcp = /^browser_mcp__(.+)_[a-f0-9]{16}$/.exec(name);
+  if (browserMcp) return t('tools.browserMcpCall', [browserMcp[1]]);
+
   // MCP tools: name is `mcp__<slug>__<remoteToolName>`. Parse and prettify;
   // we don't have the original server name (slug is lossy: lowercase + `_`),
   // so we surface the slug with underscores → spaces, which is good enough
@@ -93,6 +97,8 @@ export function getToolLabel(name: string, args: Record<string, any> = {}): stri
         : t('tools.fs.searchFiles', [truncPath(args.pattern)]);
     case TOOL_FS_SAVE_URL:
       return t('tools.fs.saveUrl', [truncPath(args.dest)]);
+    case TOOL_RUN_PYTHON:
+      return t('tools.runPython');
     case TOOL_RUN_SKILL:
       return t('tools.runSkill', [args.skill ?? '']);
     case TOOL_CHROME_API:

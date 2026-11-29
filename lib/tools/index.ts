@@ -89,7 +89,7 @@ export async function buildSessionToolArray(
   const [mcpTools, searchConfig] = await Promise.all([discoverMCPTools(), searchEnginesConfig.getValue()]);
   const runSkill = createSessionRunSkillTool(ctx.sessionId);
   const webSearch = createWebSearchTool(enabledSearchEngines(resolveSearchEnginesConfig(searchConfig)));
-  const pythonTools = import.meta.env.CHROME ? [createPackageBrowserTabsTool(ctx.sessionId)] : [];
+  const pythonTools = ctx.python ? [ctx.python.tool, createPackageBrowserTabsTool(ctx.sessionId)] : [];
   return [...ctx.getInteractiveTools(), ...sharedTools, runSkill, ...pythonTools, webSearch, ...mcpTools];
 }
 

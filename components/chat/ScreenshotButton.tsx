@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Camera, Scan, ScrollText, SquareDashed } from 'lucide-react';
-import { ComposerModeMenu } from './ComposerModeMenu';
+import { ComposerModeMenu, ComposerModeOption } from './ComposerModeMenu';
 import { ComposerToolTooltip } from './ComposerToolTooltip';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverTrigger } from '@/components/ui/popover';
@@ -32,13 +32,15 @@ export function ScreenshotButton({ disabled, supportsImage, onCapture }: {
       </ComposerToolTooltip>
       <ComposerModeMenu label={label}>
         {captureModes.map(({ mode, label, icon: Icon }) => (
-          <Button key={mode} variant="ghost" size="sm" className="flex w-full justify-start gap-2" onClick={() => {
-            setOpen(false);
-            onCapture(mode);
-          }}>
-            <Icon className="size-4" aria-hidden="true" />
-            {t(label)}
-          </Button>
+          <ComposerModeOption
+            key={mode}
+            icon={<Icon className="size-4" aria-hidden="true" />}
+            label={t(label)}
+            onClick={() => {
+              setOpen(false);
+              onCapture(mode);
+            }}
+          />
         ))}
       </ComposerModeMenu>
     </Popover>

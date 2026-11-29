@@ -657,12 +657,18 @@ function PromptOptionButton({
 export function PermissionRequestBlock({
   title,
   permissions,
+  sourceCode,
+  allowAlways = true,
+  alwaysLabel,
   decision,
   isLive,
   onResolve,
 }: {
   title: string;
   permissions: string[];
+  sourceCode?: string;
+  allowAlways?: boolean;
+  alwaysLabel?: string;
   decision: 'pending' | 'once' | 'always' | 'denied' | 'dismissed';
   isLive: boolean;
   onResolve?: (decision: 'once' | 'always' | 'denied') => void;
@@ -700,6 +706,12 @@ export function PermissionRequestBlock({
         </div>
       )}
 
+      {sourceCode !== undefined && pending && (
+        <pre dir="ltr" className="mt-2 max-h-64 overflow-auto rounded-md border bg-background p-2 text-xs">
+          <code>{sourceCode}</code>
+        </pre>
+      )}
+
       {/* Decision buttons */}
       <div className="flex flex-wrap gap-2 mt-2.5">
         <PromptOptionButton
@@ -714,12 +726,14 @@ export function PermissionRequestBlock({
           disabled={!answerable}
           onClick={answerable ? () => onResolve!('once') : undefined}
         />
-        <PromptOptionButton
-          label={t('chat.permission.allowAlways')}
-          selected={decision === 'always'}
-          disabled={!answerable}
-          onClick={answerable ? () => onResolve!('always') : undefined}
-        />
+        {allowAlways && (
+          <PromptOptionButton
+            label={alwaysLabel ?? t('chat.permission.allowAlways')}
+            selected={decision === 'always'}
+            disabled={!answerable}
+            onClick={answerable ? () => onResolve!('always') : undefined}
+          />
+        )}
       </div>
     </div>
   );

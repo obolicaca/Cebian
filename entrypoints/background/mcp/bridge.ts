@@ -3,6 +3,11 @@
 // 侧的 `mcp_status`（设置页一次性状态查询）。文件名取 bridge 而非 client-handlers，
 // 因为它不只处理端口消息。
 
+import { isExtensionPageSender } from '@/lib/ipc/sender';
+import { getBrowserMcpConfig, updateBrowserMcpConfig } from '@/lib/mcp/browser-source-store';
+import { isMcpExtensionId, webMcpOrigin, type BrowserMcpConfig } from '@/lib/mcp/browser-sources';
+import { inspectExtensionMcp } from '@/lib/mcp/extension-source';
+import { inspectWebMcp } from '@/lib/mcp/web-source';
 import { getMCPManager, type ServerStatus } from '@/lib/mcp/manager';
 import { registerClientHandlers, type ClientHandlerMap } from '../ipc/client-router';
 import { post } from '../ipc/port-registry';
@@ -63,7 +68,44 @@ const mcpClientHandlers: ClientHandlerMap = {
 function setupMcpBridge(): void {
   registerClientHandlers(mcpClientHandlers);
 
+  chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+    if (msg?.type !== 'mcp_browser_config') return false;
+    if (!isExtensionPageSender(sender)) return false;
+    const patch: Partial<BrowserMcpConfig> = {};
+    if (msg.extensions && typeof msg.extensions === 'object') {
+      patch.extensions = Object.fromEntries(Object.entries(msg.extensions).slice(0, 64).filter(
+        ([id, enabled]) => isMcpExtensionId(id) && id !== chrome.runtime.id && typeof enabled === 'boolean',
+      )) as Record<string, boolean>;
+    }
+    if (typeof msg.web?.enabled === 'boolean' && Array.isArray(msg.web.origins)) {
+      patch.web = {
+        enabled: msg.web.enabled,
+        origins: [...new Set<string>(msg.web.origins.filter(
+          (origin: unknown) => typeof origin === 'string' && webMcpOrigin(origin) === origin,
+        ))].slice(0, 64),
+      };
+    }
+    const action = Object.keys(patch).length ? updateBrowserMcpConfig(patch) : getBrowserMcpConfig();
+    void action.then(respond, () => respond(null));
+    return true;
+  });
+
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg?.type === 'mcp_extension_status' || msg?.type === 'mcp_web_status' || msg?.type === 'mcp_web_tabs') {
+      if (!isExtensionPageSender(_sender)) return false;
+      const result = msg.type === 'mcp_extension_status'
+        ? typeof msg.id === 'string' && isMcpExtensionId(msg.id)
+          ? inspectExtensionMcp(msg.id, msg.authorize === true)
+          : Promise.resolve({ status: 'unavailable' })
+        : msg.type === 'mcp_web_status'
+          ? inspectWebMcp(Number.isInteger(msg.tabId) ? msg.tabId : undefined)
+          : chrome.tabs.query({}).then(tabs => tabs.flatMap(tab => {
+              const origin = webMcpOrigin(tab.url);
+              return tab.id !== undefined && origin ? [{ id: tab.id, origin, title: tab.title || origin, active: tab.active }] : [];
+            }));
+      void result.then(sendResponse, () => sendResponse({ status: 'error' }));
+      return true;
+    }
     if (msg?.type !== 'mcp_status') return false;
     // One-shot status query for the Settings UI. Returns a map keyed by
     // server id, only for currently-enabled servers (disabled ones never

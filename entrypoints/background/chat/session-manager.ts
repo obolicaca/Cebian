@@ -1,3 +1,5 @@
+import type { PageTarget } from '@/lib/mcp/browser-sources';
+import { watchBrowserMcpConfig } from '@/lib/mcp/browser-source-store';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 // 会话管理器（background 单例）——把 agent 绑到一个持久化的对话会话上。
 // 持有 `Map<sessionId, AgentSession>`，每个会话有自己的 Agent + SessionToolContext（每会话隔离）。
@@ -47,6 +49,7 @@ import {
 } from '@/lib/agent/session-projection';
 import { extractImages, type Attachment } from '@/lib/agent/attachments';
 import { createSessionTools, buildSessionToolArray } from '@/lib/tools';
+import { discoverBrowserMcpTools, existingBrowserMcpTools, replaceBrowserMcpTools } from '@/lib/tools/browser-mcp';
 import { runSkillGate } from '@/lib/tools/run-skill';
 import type { SessionToolContext } from '@/lib/tools/session-context';
 import {
@@ -255,6 +258,7 @@ class SessionManager {
   private keepAliveHeld = false;
   /** Subscription to MCPManager change notifications; pushes refreshed tools into every live session. */
   private mcpUnsubscribe?: () => void;
+  private browserMcpUnsubscribe?: () => void;
   /** 搜索引擎配置的 storage watch；变更后重建各会话的 `web_search`（描述里列的引擎会变）。 */
   private searchEnginesUnwatch?: () => void;
 
@@ -270,6 +274,11 @@ class SessionManager {
         void this.refreshAllSessionTools();
       });
     }
+    this.browserMcpUnsubscribe ??= watchBrowserMcpConfig(() => {
+      for (const session of this.sessions.values()) {
+        session.preamble.tools = replaceBrowserMcpTools(session.preamble.tools, []);
+      }
+    });
     if (!this.searchEnginesUnwatch) {
       this.searchEnginesUnwatch = searchEnginesConfig.watch(() => {
         void this.refreshAllSessionTools();
@@ -505,7 +514,7 @@ class SessionManager {
     // decision entry 会被留在旧分支外，冷加载后卡片折叠回 pending 形态——UI 的
     // 「不在活 pending 集合即过期」规则会把它渲染成过期卡，无功能影响。
     agentSession.agent.state.messages = agentSession.agent.state.messages.map((m) =>
-      isPermissionRequest(m) && m.toolCallId === request.toolCallId
+      isPermissionRequest(m) && m.toolCallId === request.toolCallId && m.requestId === request.requestId
         ? { ...m, decision }
         : m,
     );
@@ -513,6 +522,7 @@ class SessionManager {
       void this.enqueueTreeOp(agentSession, async () => {
         await agentSession.tree!.appendCustomEntry(PERMISSION_DECISION_CUSTOM_TYPE, {
           toolCallId: request.toolCallId,
+          ...(request.requestId ? { requestId: request.requestId } : {}),
           decision,
           timestamp: Date.now(),
         });
@@ -537,7 +547,8 @@ class SessionManager {
       Array.from(this.sessions.values()).map(async (agentSession) => {
         try {
           const tools = await buildSessionToolArray(agentSession.toolCtx);
-          agentSession.preamble.tools = tools;
+          const browserTools = existingBrowserMcpTools(agentSession.preamble.tools);
+          agentSession.preamble.tools = [...tools, ...browserTools];
         } catch (err) {
           console.warn(`[tools] failed to refresh tools for session ${agentSession.sessionId}:`, err);
         }
@@ -818,7 +829,7 @@ class SessionManager {
     // 这里不构成与 agent / AgentSession 的循环依赖。
     const permissionBridge = createInteractiveBridge<PermissionRequest, PermissionDecision>();
     const beforeToolCall = createPermissionGate(
-      PERMISSION_GATES,
+      toolCtx.python ? [...PERMISSION_GATES, toolCtx.python.gate] : PERMISSION_GATES,
       (request, signal) => this.requestPermissionDecision(sessionId, request, signal),
     );
 
@@ -1040,12 +1051,13 @@ class SessionManager {
     selectedSkills?: SelectedSkill[],
     onAccepted?: () => void,
     composerDisplay?: ComposerDisplay,
+    webMcpPage?: PageTarget,
   ): Promise<boolean> {
     // 不带 delivery 却撞上一轮正在准备（典型：自动出队刚取走最后一条，页面看着空闲）：
     // 普通发送此刻必然与它撞车，改为排队。
     if ((delivery && this.isBusy(sessionId)) || (!delivery && this.pendingStarts.has(sessionId))) {
       if (selectedSkills?.length) await resolveSelectedSkills(selectedSkills);
-      const prompt: QueuedPrompt = { id: crypto.randomUUID(), text, attachments, slashPrompts, selectedSkills, composerDisplay, turn: turn ?? {} };
+      const prompt: QueuedPrompt = { id: crypto.randomUUID(), text, attachments, slashPrompts, selectedSkills, composerDisplay, webMcpPage, turn: turn ?? {} };
       await this.acceptFollowUp(sessionId, prompt, delivery ?? 'queue');
       onAccepted?.();
       return true;
@@ -1059,7 +1071,7 @@ class SessionManager {
       // Validate after the synchronous gate, but before creating a session.
       // Reuse this snapshot in the current dispatch to keep acceptance atomic.
       const resolvedSkills = selectedSkills?.length ? await resolveSelectedSkills(selectedSkills) : [];
-      return await this.startPrompt(sessionId, text, attachments, turn, slashPrompts, selectedSkills, resolvedSkills, onAccepted, composerDisplay);
+      return await this.startPrompt(sessionId, text, attachments, turn, slashPrompts, selectedSkills, resolvedSkills, onAccepted, composerDisplay, webMcpPage);
     } finally {
       // 令牌还在 = 这次没跑起来（被取消、上下文到顶、撞上进行中的一轮、抛错）。会话就此
       // 空闲的话，队列里的消息没有收尾会来发，暂停交给用户处理。
@@ -1085,6 +1097,7 @@ class SessionManager {
     resolvedSkills?: ResolvedSkill[],
     onAccepted?: () => void,
     composerDisplay?: ComposerDisplay,
+    webMcpPage?: PageTarget,
   ): Promise<boolean> {
     // Persist + broadcast 'session_created' for brand-new sessions BEFORE any
     // agent setup work (model resolve, tool factory, MCP, createAgent — easily
@@ -1245,9 +1258,13 @@ class SessionManager {
       // turn — bail; `cancel()` already broadcast the authoritative end state.
       if (this.sessions.get(sessionId) !== agentSession) return false;
 
-      const refreshedSystemPrompt = await composeSystemPrompt(sessionId, memoryEnabled);
+      const [refreshedSystemPrompt, browserTools] = await Promise.all([
+        composeSystemPrompt(sessionId, memoryEnabled),
+        discoverBrowserMcpTools(webMcpPage),
+      ]);
       if (this.sessions.get(sessionId) !== agentSession) return false;
       agentSession.preamble.systemPrompt = refreshedSystemPrompt;
+      agentSession.preamble.tools = replaceBrowserMcpTools(agentSession.preamble.tools, browserTools);
 
       // If any interactive tool OR a permission prompt is pending, the agent is
       // paused waiting for the user — steer the new message into the loop and
@@ -1466,7 +1483,7 @@ class SessionManager {
   private async dispatchQueued(sessionId: string, prompt: QueuedPrompt): Promise<void> {
     let handedOff = false;
     try {
-      handedOff = await this.prompt(sessionId, prompt.text, prompt.attachments, prompt.turn, prompt.slashPrompts, undefined, prompt.selectedSkills, undefined, prompt.composerDisplay);
+      handedOff = await this.prompt(sessionId, prompt.text, prompt.attachments, prompt.turn, prompt.slashPrompts, undefined, prompt.selectedSkills, undefined, prompt.composerDisplay, prompt.webMcpPage);
     } catch (err) {
       broadcastToViewers(sessionId, {
         type: 'error',
@@ -2195,8 +2212,8 @@ class SessionManager {
    * `turn` 同 prompt：本轮重试携带的模型 / 思考档。带它且与活 agent 当前选择不同
    * 时才换并落库；不带（或相同）时保持活 agent 当前的会话选择不动。
    */
-  async retry(sessionId: string, turn?: TurnSettings, entryId?: string): Promise<void> {
-    return this.rewindAndResume(sessionId, turn, entryId ? { entryId } : null);
+  async retry(sessionId: string, turn?: TurnSettings, entryId?: string, webMcpPage?: PageTarget): Promise<void> {
+    return this.rewindAndResume(sessionId, turn, entryId ? { entryId } : null, webMcpPage);
   }
 
   /**
@@ -2211,8 +2228,9 @@ class SessionManager {
     entryId: string,
     text: string,
     turn?: TurnSettings,
+    webMcpPage?: PageTarget,
   ): Promise<void> {
-    return this.rewindAndResume(sessionId, turn, { entryId, text });
+    return this.rewindAndResume(sessionId, turn, { entryId, text }, webMcpPage);
   }
 
   /** retry / editMessage 共用的回卷 + 续跑实现。`target` 三态：
@@ -2223,6 +2241,7 @@ class SessionManager {
     sessionId: string,
     turn: TurnSettings | undefined,
     target: { entryId: string; text?: string } | null,
+    webMcpPage?: PageTarget,
   ): Promise<void> {
     // Cold-load if needed. If multiple retry() calls land concurrently for
     // a session not yet in the map, they all await the same in-flight
@@ -2357,6 +2376,9 @@ class SessionManager {
       // 全局」需要补读的场景。Tools 由 `refreshAllSessionTools` 保活（MCP / 搜索引擎变更），
       // 此处不动。model 与 thinking 各自可选、分别判断、分别落库。
       // 模型的解析已在本 try 顶部完成（见那里的注释），此处只负责应用与落库。
+
+      const browserTools = await discoverBrowserMcpTools(webMcpPage);
+      agentSession.preamble.tools = replaceBrowserMcpTools(agentSession.preamble.tools, browserTools);
 
       // Single abort checkpoint — cancel landed during the DB flush or the
       // async settings load, both BEFORE we mutate the agent. Commit an
@@ -2715,11 +2737,14 @@ class SessionManager {
     sessionId: string,
     toolCallId: string,
     decision: 'once' | 'always' | 'denied',
+    requestId?: string,
   ): void {
     const agentSession = this.sessions.get(sessionId);
     if (!agentSession) return;
     const pending = agentSession.permissionBridge.getPending();
-    if (!pending || pending.toolCallId !== toolCallId) return; // stale / mismatched
+    if (!pending || pending.toolCallId !== toolCallId || pending.request.requestId !== requestId) return; // stale / mismatched
+    if (decision !== 'once' && decision !== 'denied' &&
+        (decision !== 'always' || pending.request.allowAlways === false)) return;
     agentSession.permissionBridge.resolve(decision);
   }
 

@@ -168,7 +168,7 @@ export function createMCPAgentTool(
 
 interface RawContentBlock { type: string; [k: string]: unknown }
 
-function convertContent(blocks: RawContentBlock[]): Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }> {
+export function convertContent(blocks: RawContentBlock[]): Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }> {
   const out: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }> = [];
   for (const block of blocks) {
     if (block.type === 'text' && typeof block.text === 'string') {

@@ -37,3 +37,9 @@ export async function ensureOffscreen(): Promise<void> {
   }
   return offscreenReady;
 }
+
+/** Forget a closed document without invalidating a newer creation in flight. */
+export async function resetOffscreenIfMissing(): Promise<void> {
+  const cached = offscreenReady;
+  if (!(await chrome.offscreen.hasDocument()) && offscreenReady === cached) offscreenReady = null;
+}

@@ -504,6 +504,35 @@ settings:
       # $1 = 技能名称（多个时以逗号分隔）
       confirmOverwriteDescription: "“$1” 将被替换，且已授予的权限将被清除。是否继续？"
   mcp:
+    browserSources:
+      extensions: "扩展服务"
+      extensionsHint: "使用已安装的兼容扩展提供的 MCP 工具。"
+      add: "添加扩展"
+      thisExtension: "本扩展"
+      copyId: "复制扩展 ID"
+      copied: "已复制扩展 ID"
+      extensionId: "提供方扩展 ID"
+      invalidId: "请输入另一个已安装的扩展 ID。"
+      duplicateId: "该扩展已添加。"
+      emptyExtensions: "尚未添加扩展服务。"
+      toggleSource: "启用扩展服务"
+      remove: "移除扩展服务"
+      refresh: "刷新工具"
+      authorize: "授权"
+      loading: "正在检查工具…"
+      connected: "已连接"
+      approval: "需要授权"
+      unavailable: "扩展服务不可用"
+      disabled: "已停用"
+      error: "无法加载工具"
+      noTools: "未发现工具"
+      webHint: "允许所选站点在其网页处于活动状态时向 Cebian 提供工具。"
+      choosePage: "选择网页"
+      noPage: "没有可用网页"
+      unsupported: "当前浏览器或网页配置未开放原生 WebMCP 接口。"
+      available: "网页工具可用"
+      allowSite: "允许 $1"
+      revoke: "撤销"
     title: "MCP 服务器"
     description: "接入 Model Context Protocol 服务器，把它们的工具暴露给 agent 使用。"
     empty:
@@ -928,6 +957,8 @@ chat:
     requests: "它申请以下权限："
     deny: "拒绝"
     allowOnce: "仅本次允许"
+    runPython: "运行以下 Python 代码？"
+    allowPythonAlways: "总是允许"
     allowAlways: "始终允许此技能"
     # 该请求已无法再被响应时显示（例如待决期间后台被重启）。
     expired: "此授权请求已失效"
@@ -1142,8 +1173,10 @@ tools:
   # $1 = 搜索词（截断）
   webSearch: "正在联网搜索「$1」"
   # $1 = 技能名称
+  runPython: "正在运行 Python"
   runSkill: "正在执行技能脚本 $1"
   # $1 = MCP 服务器 slug（展示形式），$2 = 远端工具名
+  browserMcpCall: "正在调用浏览器 MCP 工具 $1"
   mcpCall: "$1 · $2"
   fs:
     # $1 = 文件路径

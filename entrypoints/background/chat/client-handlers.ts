@@ -1,3 +1,4 @@
+import { captureWebMcpPage } from '@/lib/mcp/web-source';
 import { snapshotTabReferences } from '../agent/tab-references';
 import { findTabReferences } from '@/lib/agent/tab-references';
 
@@ -10,8 +11,9 @@ import { findTabReferences } from '@/lib/agent/tab-references';
 
 import { sessionManager } from './session-manager';
 import { sessionStore, type LoadedSession } from './session-store';
+import { isExtensionPageSender } from '@/lib/ipc/sender';
 import type { SessionSnapshot } from '@/lib/ipc/protocol';
-import { setViewing, stopViewing, hasViewer } from './viewers';
+import { setViewing, stopViewing, isViewing, hasViewer } from './viewers';
 import { flushStreamOps } from './stream-broadcast';
 import { registerClientHandlers, type ClientHandlerMap } from '../ipc/client-router';
 import { onPortDisconnect, post, broadcastAll } from '../ipc/port-registry';
@@ -185,10 +187,11 @@ const chatClientHandlers: ClientHandlerMap = {
       const { request, context } = await snapshotTabReferences(msg.text, budget);
       return request + '\n<tab-reference-data>' + context + '</tab-reference-data>';
     };
-    prepare().then((text) => sessionManager.prompt(sessionId, text, msg.attachments, {
+    const webMcpPage = captureWebMcpPage(port.sender?.tab?.windowId);
+    Promise.all([prepare(), webMcpPage]).then(([text, page]) => sessionManager.prompt(sessionId, text, msg.attachments, {
       model: msg.model,
       thinkingLevel: msg.thinkingLevel,
-    }, msg.slashPrompts, msg.delivery, msg.selectedSkills, accept, msg.composerDisplay)).then((accepted) => {
+    }, msg.slashPrompts, msg.delivery, msg.selectedSkills, accept, msg.composerDisplay, page)).then((accepted) => {
       if (!accepted && msg.requestId && !acknowledged) post(port, { type: 'prompt_ack', requestId: msg.requestId, accepted: false, error: 'Message was not accepted' });
     }).catch((err) => {
       if (msg.requestId && !acknowledged) post(port, { type: 'prompt_ack', requestId: msg.requestId, accepted: false, error: err instanceof Error ? err.message : String(err) });
@@ -211,7 +214,8 @@ const chatClientHandlers: ClientHandlerMap = {
     sessionManager.sendQueuedNow(msg.sessionId, msg.id).catch((err) => postPromptError(port, msg.sessionId, err));
   },
 
-  cancel(_port, msg) {
+  cancel(port, msg) {
+    if (!port.sender || !isExtensionPageSender(port.sender) || !isViewing(port, msg.sessionId)) return;
     // User-initiated cancel — immediate, no grace period.
     cancelGrace(msg.sessionId);
     sessionManager.cancel(msg.sessionId).catch(err =>
@@ -227,10 +231,10 @@ const chatClientHandlers: ClientHandlerMap = {
     setViewing(port, msg.sessionId);
     // 同 prompt：透传本轮重试携带的 model / thinkingLevel 作 override；
     // entryId 指定要重试的轮（缺省 = 最后一轮）。
-    sessionManager.retry(msg.sessionId, {
+    void captureWebMcpPage(port.sender?.tab?.windowId).then(page => sessionManager.retry(msg.sessionId, {
       model: msg.model,
       thinkingLevel: msg.thinkingLevel,
-    }, msg.entryId).catch((err) => {
+    }, msg.entryId, page)).catch((err) => {
       post(port, {
         type: 'error',
         sessionId: msg.sessionId,
@@ -243,10 +247,10 @@ const chatClientHandlers: ClientHandlerMap = {
     // 编辑已发送的 user 消息并从该点重新生成（issue #44）。错误经 `error`
     // ServerMessage 冒泡，与 prompt / retry 一致。
     setViewing(port, msg.sessionId);
-    sessionManager.editMessage(msg.sessionId, msg.entryId, msg.text, {
+    void captureWebMcpPage(port.sender?.tab?.windowId).then(page => sessionManager.editMessage(msg.sessionId, msg.entryId, msg.text, {
       model: msg.model,
       thinkingLevel: msg.thinkingLevel,
-    }).catch((err) => {
+    }, page)).catch((err) => {
       post(port, {
         type: 'error',
         sessionId: msg.sessionId,
@@ -275,8 +279,9 @@ const chatClientHandlers: ClientHandlerMap = {
     sessionManager.cancelTool(msg.sessionId, msg.toolName);
   },
 
-  resolve_permission(_port, msg) {
-    sessionManager.resolvePermission(msg.sessionId, msg.toolCallId, msg.decision);
+  resolve_permission(port, msg) {
+    if (!port.sender || !isExtensionPageSender(port.sender) || !isViewing(port, msg.sessionId)) return;
+    sessionManager.resolvePermission(msg.sessionId, msg.toolCallId, msg.decision, msg.requestId);
   },
 
   switch_branch(port, msg) {

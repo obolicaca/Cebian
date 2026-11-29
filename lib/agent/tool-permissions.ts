@@ -48,6 +48,9 @@ interface PermissionRequest {
   toolName: string;
   title: string;
   permissions: string[];
+  requestId?: string;
+  sourceCode?: string;
+  allowAlways?: boolean;
 }
 
 /**
@@ -55,7 +58,7 @@ interface PermissionRequest {
  * 工具调用的身份（toolCallId / toolName）由通用门禁从 `context.toolCall`
  * 派生后补全，policy 拿不到也不该编造这些 id。
  */
-type PermissionRequestDetails = Pick<PermissionRequest, 'title' | 'permissions'>;
+type PermissionRequestDetails = Pick<PermissionRequest, 'title' | 'permissions' | 'requestId' | 'sourceCode' | 'allowAlways'>;
 
 // ─── permissionRequest 自定义消息 ───
 
@@ -122,6 +125,7 @@ type PermissionRequestEntryData = Omit<PermissionRequestMessage, 'role'>;
 /** permissionDecision CustomEntry 的 data 载荷。 */
 interface PermissionDecisionEntryData {
   toolCallId: string;
+  requestId?: string;
   decision: PermissionDecision;
   timestamp: number;
 }
@@ -219,9 +223,12 @@ interface ToolGate {
   check(
     args: unknown,
     toolCallId: string,
+    messages?: BeforeToolCallContext['context']['messages'],
   ): Promise<{ needsGrant: boolean; request?: PermissionRequestDetails }>;
   /** 用户选「始终允许」时持久化授权。`once` / `denied` / `dismissed` 不调用。 */
-  persistGrant(args: unknown, toolCallId: string): Promise<void>;
+  persistGrant?(args: unknown, toolCallId: string): Promise<void>;
+  /** 将已获授权的调用与本次执行绑定，包括复用已有授权的调用。 */
+  approveExecution?(toolCallId: string, signal?: AbortSignal): void;
   /** 授权未放行时清理由 check 为该次调用保留的临时状态。 */
   discard?(toolCallId: string): void;
 }
@@ -267,53 +274,40 @@ function createPermissionGate(
     if (!gate) return undefined;
 
     const toolCallId = context.toolCall.id;
-    const { needsGrant, request: details } = await gate.check(context.args, toolCallId);
-    // 无需授权 / 已授权 → 放行
-    if (!needsGrant) return undefined;
-
-    // 安全边界：声称需要授权却没给展示信息，是 gate 实现的 bug。
-    // 绝不 fail open——抛错让框架转成 error tool result，工具不执行。
-    if (!details) {
-      gate.discard?.(toolCallId);
-      throw new Error(
-        `Permission gate for "${context.toolCall.name}" reported needsGrant but returned no request.`,
-      );
-    }
-
-    // 身份由通用门禁从受信的 context.toolCall 派生，policy 不参与。
-    const request: PermissionRequest = {
-      toolCallId: context.toolCall.id,
-      toolName: context.toolCall.name,
-      title: details.title,
-      permissions: details.permissions,
-    };
-
-    let decision: PermissionDecision;
     try {
-      decision = await requestDecision(request, signal);
+      const { needsGrant, request: details } = await gate.check(context.args, toolCallId, context.context.messages);
+      let decision: PermissionDecision = 'once';
+      if (needsGrant) {
+        if (!details) {
+          throw new Error(
+            `Permission gate for "${context.toolCall.name}" reported needsGrant but returned no request.`,
+          );
+        }
+        decision = await requestDecision({
+          ...details,
+          toolCallId,
+          toolName: context.toolCall.name,
+        }, signal);
+      }
+
+      signal?.throwIfAborted();
+      if (decision === 'always' && details?.allowAlways !== false && gate.persistGrant) {
+        await gate.persistGrant(context.args, toolCallId);
+      } else if (decision !== 'once') {
+        gate.discard?.(toolCallId);
+        return {
+          block: true,
+          reason: decision === 'dismissed' ? PERMISSION_DISMISSED_REASON : PERMISSION_DENIED_REASON,
+        };
+      }
+
+      signal?.throwIfAborted();
+      gate.approveExecution?.(toolCallId, signal);
+      return undefined;
     } catch (err) {
       gate.discard?.(toolCallId);
       throw err;
     }
-
-    if (decision === 'denied') {
-      gate.discard?.(toolCallId);
-      return { block: true, reason: PERMISSION_DENIED_REASON };
-    }
-    if (decision === 'dismissed') {
-      gate.discard?.(toolCallId);
-      return { block: true, reason: PERMISSION_DISMISSED_REASON };
-    }
-    if (decision === 'always') {
-      try {
-        await gate.persistGrant(context.args, toolCallId);
-      } catch (err) {
-        gate.discard?.(toolCallId);
-        throw err;
-      }
-    }
-    // once / always → 放行
-    return undefined;
   };
 }
 

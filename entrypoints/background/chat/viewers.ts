@@ -39,6 +39,10 @@ function stopViewing(port: chrome.runtime.Port): string | null {
   return previous;
 }
 
+function isViewing(port: chrome.runtime.Port, sessionId: string): boolean {
+  return viewers.get(port) === sessionId;
+}
+
 /** 是否还有窗口正在看这个会话 */
 function hasViewer(sessionId: string): boolean {
   for (const id of viewers.values()) {
@@ -56,4 +60,4 @@ function broadcastToViewers(sessionId: string, msg: ServerMessage): void {
 
 // ─── 公开 API ───
 
-export { setViewing, stopViewing, hasViewer, broadcastToViewers };
+export { setViewing, stopViewing, isViewing, hasViewer, broadcastToViewers };

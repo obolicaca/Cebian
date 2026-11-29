@@ -949,10 +949,10 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   // as `pending` with no live entry, which `PermissionRequestBlock` would
   // render as the "expired" state — a misleading flash on a valid click.
   const resolvePermission = useCallback(
-    (toolCallId: string, decision: 'once' | 'always' | 'denied') => {
+    (toolCallId: string, decision: 'once' | 'always' | 'denied', requestId?: string) => {
       const sessionId = sessionIdRef.current;
       if (sessionId) {
-        postMessage({ type: 'resolve_permission', sessionId, toolCallId, decision });
+        postMessage({ type: 'resolve_permission', sessionId, toolCallId, decision, requestId });
       }
     },
     [postMessage],

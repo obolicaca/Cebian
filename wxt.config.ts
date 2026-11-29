@@ -1,11 +1,31 @@
 import { defineConfig } from 'wxt';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const pyodideAssets = [
+  'pyodide.js',
+  'pyodide.asm.js',
+  'pyodide.asm.wasm',
+  'pyodide-lock.json',
+  'python_stdlib.zip',
+] as const;
 
 // See https://wxt.dev/api/config.html
 export default defineConfig({
   modules: ['@wxt-dev/module-react', '@wxt-dev/i18n/module'],
   hooks: {
+    'build:publicAssets': (wxt, files) => {
+      if (wxt.config.browser !== 'chrome') return;
+      for (const asset of pyodideAssets) {
+        files.push({ absoluteSrc: require.resolve(`pyodide/${asset}`), relativeDest: `pyodide/${asset}` });
+      }
+      files.push({
+        absoluteSrc: path.resolve(wxt.config.root, 'licenses/pyodide-MPL-2.0.txt'),
+        relativeDest: 'pyodide/LICENSE.txt',
+      });
+    },
     'prepare:tsconfig': (_wxt, { tsconfig }) => {
       // 该选项会一次性要求全仓约 40 个文件重构，留待独立任务渐进启用。
       tsconfig.compilerOptions.noUncheckedIndexedAccess = false;
