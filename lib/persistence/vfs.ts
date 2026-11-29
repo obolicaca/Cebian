@@ -464,6 +464,10 @@ async function walkFiles(rootPath: string): Promise<VfsFileEntry[]> {
 
 // Typed wrappers instead of .bind() to preserve overload signatures
 export const vfs = {
+  async flush(): Promise<void> {
+    await ensureDefaults();
+    await pfs().flush();
+  },
   async readFile(path: string, opts?: 'utf8' | { encoding?: 'utf8' }) {
     await ensureDefaults();
     return pfs().readFile(normalizePath(path), opts);

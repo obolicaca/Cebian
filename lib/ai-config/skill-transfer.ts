@@ -461,6 +461,8 @@ export async function importSkillPackage(
     installed.push({ targetDirName, overwritten });
   }
 
+  // 导入成功后设置页可以立即关闭，必须先持久化目录索引。
+  await vfs.flush();
   return { installed };
 }
 
