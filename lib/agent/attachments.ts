@@ -1,3 +1,4 @@
+import type { FolderAttachment } from './folder-attachment';
 import type { ImageContent } from '@earendil-works/pi-ai';
 import { escapeXml } from '@/lib/utils';
 import { RECORDING_SCHEMA_COMMENT } from '@/lib/recorder/schema-doc';
@@ -71,7 +72,7 @@ export interface RecordingAttachment {
   harFailed?: boolean;
 }
 
-export type Attachment = ImageAttachment | TextFileAttachment | ElementAttachment | RecordingAttachment;
+export type Attachment = ImageAttachment | TextFileAttachment | ElementAttachment | RecordingAttachment | FolderAttachment;
 
 /** MIME type for serialized recording JSON. Used for both the agent-prompt
  *  envelope and browser downloads of recording attachments. */
@@ -198,6 +199,14 @@ export function buildTextPrefix(attachments: Attachment[]): string {
       blocks.push(
         `<attached-file name="${escapeXml(a.name, { forAttribute: true })}" type="${escapeXml(a.mimeType, { forAttribute: true })}" content-length="${a.content.length}">\n${a.content}\n</attached-file>`,
       );
+    }
+
+    if (a.type === 'folder') {
+      const attributes = [
+        ['name', a.name], ['file-count', String(a.fileCount)],
+        ...(a.workspacePath ? [['workspace-relative-path', a.workspacePath]] : []),
+      ].map(([key, value]) => `${key}="${escapeXml(value, { forAttribute: true })}"`).join(' ');
+      blocks.push(`<attached-folder ${attributes} />`);
     }
 
     if (a.type === 'recording') {

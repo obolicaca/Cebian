@@ -11,7 +11,7 @@ import type { QueuedPrompt, QueuedPromptView } from '@/lib/ipc/protocol';
  *  写下的 HAR（插话被撤回时要删掉）。 */
 interface Steering {
   message: AgentMessage;
-  writtenHars: string[];
+  writtenAttachmentPaths: string[];
 }
 
 interface QueueEntry {
@@ -43,8 +43,8 @@ class PromptQueue {
   }
 
   /** 记一条已交给 `agent.steer()` 的插话。 */
-  addSteering(prompt: QueuedPrompt, message: AgentMessage, writtenHars: string[]): void {
-    this.entries.push({ prompt, steering: { message, writtenHars } });
+  addSteering(prompt: QueuedPrompt, message: AgentMessage, writtenAttachmentPaths: string[]): void {
+    this.entries.push({ prompt, steering: { message, writtenAttachmentPaths } });
   }
 
   /** 插话项交给 agent 的那条消息；排队项或不存在返回 undefined。 */
@@ -98,7 +98,7 @@ class PromptQueue {
     const returned = this.entries.filter((e) => e.steering && inAgent.has(e.steering.message));
     const queued = this.entries.filter((e) => !e.steering);
     this.entries = [...returned.map((e) => ({ prompt: e.prompt })), ...queued];
-    return returned.flatMap((e) => e.steering!.writtenHars);
+    return returned.flatMap((e) => e.steering!.writtenAttachmentPaths);
   }
 
   view(): QueuedPromptView[] {

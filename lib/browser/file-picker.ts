@@ -24,7 +24,7 @@ export async function pickFiles(accept: string, multiple: boolean) {
   return Promise.all(handles.map((handle) => handle.getFile()));
 }
 
-export async function pickFolderFiles() {
+export async function pickFolder() {
   const folder = await filePicker.showDirectoryPicker!();
   const files: { path: string; file: File }[] = [];
   async function walk(directory: DirectoryHandle, prefix: string) {
@@ -35,5 +35,9 @@ export async function pickFolderFiles() {
     }
   }
   await walk(folder, '');
-  return files;
+  return { name: folder.name, files };
+}
+
+export async function pickFolderFiles() {
+  return (await pickFolder()).files;
 }

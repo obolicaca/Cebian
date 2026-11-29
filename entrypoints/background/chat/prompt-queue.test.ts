@@ -75,7 +75,7 @@ describe('PromptQueue', () => {
     queue.addSteering(prompt('s3'), m3, []);
 
     const removed = queue.remove('s2');
-    expect(removed?.steering?.writtenHars).toEqual(['/h2']);
+    expect(removed?.steering?.writtenAttachmentPaths).toEqual(['/h2']);
     // m3 已被 loop 取走：不再交回 agent
     expect(queue.steeringMessagesIn(new Set([m1, m2]))).toEqual([m1]);
     expect(queue.remove('missing')).toBeUndefined();

@@ -22,7 +22,7 @@ import { clampThinkingLevel } from '@earendil-works/pi-ai';
 import { createCebianAgent, requestPreamble, type AgentPreamble } from '../agent/factory';
 import { composeUserMessage, composeSystemPrompt } from '../agent/prompt-composer';
 import { resolveSelectedSkills, type SelectedSkill, type ResolvedSkill } from '@/lib/ai-config/selected-skills';
-import { discardRecordingHars, saveRecordingHars } from './recording-har';
+import { discardTurnAttachmentPaths, saveTurnAttachments } from './turn-attachments';
 import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import { resolveProviderApiKey } from '../providers/credentials';
 import type { SessionRecord } from '@/lib/persistence/db';
@@ -1229,7 +1229,7 @@ class SessionManager {
 
     // 录制附件里的 HAR 写进会话工作目录，消息里只带相对路径。放在忙碌 / 模型检查之后；
     // 之后这一轮仍可能没发出去（被取消、会话被删、撞上进行中的一轮），见下面的 handedOff
-    const { attachments: sentAttachments, written: writtenHars } = await saveRecordingHars(sessionId, attachments);
+    const { attachments: sentAttachments, written: writtenAttachmentPaths } = await saveTurnAttachments(sessionId, attachments);
     // 这一轮的用户消息是否已经交出去（交给 agent 或已提交进转录）。没交出去就删掉上面写下的
     // HAR，不留没有消息指向的文件；抛错的出口同样适用
     let handedOff = false;
@@ -1282,6 +1282,13 @@ class SessionManager {
         // Enqueue BEFORE cancelling so getSteeringMessages() sees it when the loop drains.
         handedOff = true;
         agentSession.agent.steer(userMessage);
+        if (writtenAttachmentPaths.length) {
+          this.queueFor(sessionId).addSteering({
+            id: crypto.randomUUID(), text, attachments, slashPrompts, selectedSkills,
+            composerDisplay, webMcpPage, turn: turn ?? {},
+          }, userMessage, writtenAttachmentPaths);
+          this.broadcastQueue(sessionId);
+        }
         acknowledge();
         agentSession.toolCtx.cancelAll();
         agentSession.permissionBridge.cancel();
@@ -1330,7 +1337,7 @@ class SessionManager {
         await run;
       }
     } finally {
-      if (!handedOff) await discardRecordingHars(sessionId, writtenHars);
+      if (!handedOff) await discardTurnAttachmentPaths(sessionId, writtenAttachmentPaths);
     }
     return handedOff;
   }
@@ -1416,7 +1423,7 @@ class SessionManager {
    */
   private async steerPrompt(agentSession: AgentSession, prompt: QueuedPrompt): Promise<boolean> {
     const { sessionId } = agentSession;
-    const { attachments: sentAttachments, written } = await saveRecordingHars(sessionId, prompt.attachments);
+    const { attachments: sentAttachments, written } = await saveTurnAttachments(sessionId, prompt.attachments);
     let steered = false;
     try {
       const memoryEnabled = (await memorySettings.getValue()).enabled;
@@ -1431,7 +1438,7 @@ class SessionManager {
       this.broadcastQueue(sessionId);
       return true;
     } finally {
-      if (!steered) await discardRecordingHars(sessionId, written);
+      if (!steered) await discardTurnAttachmentPaths(sessionId, written);
     }
   }
 
@@ -1460,7 +1467,7 @@ class SessionManager {
   private settleSteering(agentSession: AgentSession, queue: PromptQueue): void {
     const inAgent = new Set(agentSession.agent.peekQueuedMessages());
     agentSession.agent.clearSteeringQueue();
-    void discardRecordingHars(agentSession.sessionId, queue.settleSteering(inAgent));
+    void discardTurnAttachmentPaths(agentSession.sessionId, queue.settleSteering(inAgent));
   }
 
   /** 会话空闲且队列没暂停时，取队首发出去。 */
@@ -1525,7 +1532,7 @@ class SessionManager {
       // 队列不会夹在中间。
       live.agent.clearSteeringQueue();
       for (const message of queue.steeringMessagesIn(inAgent)) live.agent.steer(message);
-      void discardRecordingHars(sessionId, removed.steering.writtenHars);
+      void discardTurnAttachmentPaths(sessionId, removed.steering.writtenAttachmentPaths);
     }
     this.broadcastQueue(sessionId);
   }

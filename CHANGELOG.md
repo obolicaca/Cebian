@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 历史记录支持按对话标题和消息正文搜索，结果保留置顶、日期和归档分组。
 - MCP 设置支持添加兼容的扩展服务，并按站点启用 WebMCP 网页工具。
 - Agent 可在 Chrome 和 Vivaldi 的对话中请求运行粘贴或上传的 Python 代码。浏览器使用内置 Pyodide 离线执行。用户可仅允许本次，或为此浏览器配置中的后续 Python 运行保存授权。
+- 对话工具栏的上传菜单支持选择文件或文件夹。文件夹可在发送前逐项筛选，发送后保留子目录和相对路径。支持本地目录读取的浏览器会使用其目录选择器。
 
 - Edit a webpage screenshot directly below the selection. Reopen any draft image to crop it, annotate it, apply mosaic or erase marks, and copy or download the flattened PNG.
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
@@ -45,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Search history by conversation title and message text while keeping the pinned, date, and archived groups.
 - MCP settings can connect to compatible browser extensions and enable WebMCP tools by site.
 - In Chrome and Vivaldi, the agent can run pasted or attached Python code offline with bundled Pyodide after you approve the current run or save permission for future Python runs in this browser profile.
+- The chat toolbar upload menu accepts files and folders. Review and exclude individual files before sending a folder. Included files keep their relative paths. Cebian uses the browser’s local directory picker when available.
 
 ### 变更 / Changed
 

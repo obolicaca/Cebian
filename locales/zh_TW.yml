@@ -812,6 +812,19 @@ chat:
     historyReferenceUnavailable: "這條歷史對話沒有可引用的訊息。"
     historyPreviewUser: "使用者"
     historyPreviewAssistant: "助理"
+    upload: "上傳檔案與資料夾"
+    uploadFolder: "上傳資料夾"
+    # $1 = 選取的文件數量
+    folderSelection:
+      1: "已選 1 個檔案"
+      n: "已選 $1 個檔案"
+    emptyFolder: "資料夾內沒有檔案"
+    folderReadFailed: "無法讀取資料夾"
+    folderUnavailable: "無法新增"
+    folderMessageTooLarge: "這則訊息太大。請移除部分附件後重試。"
+    addFolder: "新增資料夾"
+    # $1 = 文件數量上限，$2 = 格式化後的大小上限
+    folderLimit: "最多選取 $1 個檔案，共 $2"
     uploadFile: "上傳檔案"
     mobileMode: "行動裝置模式"
     needModel: "請先選擇一個 AI 模型"

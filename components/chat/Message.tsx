@@ -262,6 +262,7 @@ export function UserMessageBubble({
   const elements = attachments?.elements ?? [];
   const recordings = attachments?.recordings ?? [];
   const displayAttachments = new Map<string, InlineAttachment>();
+  const folders = new Map<string, string>();
   const captures = new Map<string, ElementAttachment | ParsedRecording>();
   let imageIndex = 0;
   let fileIndex = 0;
@@ -271,6 +272,8 @@ export function UserMessageBubble({
     if (ref.type === 'image') {
       const image = images[imageIndex++];
       if (image) displayAttachments.set(ref.id, { ...image, type: 'image', source: 'upload', name: ref.name });
+    } else if (ref.type === 'folder') {
+      folders.set(ref.id, ref.name);
     } else if (ref.type === 'file') {
       const file = files[fileIndex++];
       if (file) displayAttachments.set(ref.id, { type: 'file', name: file.name, mimeType: file.type, content: file.content ?? '', size: 0 });
@@ -303,6 +306,12 @@ export function UserMessageBubble({
     ...findAttachmentTokens(bubbleText).map(({ id, from, to }) => {
       const attachment = displayAttachments.get(id);
       const capture = captures.get(id);
+      const folder = folders.get(id);
+      if (folder) return { from, to, node: (
+        <span key={from} data-attachment-pill="folder" className={attachmentPillClass('file')}>
+          {folder}
+        </span>
+      ) };
       return { from, to, node: attachment ? <HistoryAttachmentPill key={from} attachment={attachment} />
         : capture && ('selector' in capture ? <HistoryCapturePill key={from} selector={capture.selector} />
           : <HistoryCapturePill key={from} recording={capture} sessionId={sessionId} />) };
@@ -343,7 +352,8 @@ export function UserMessageBubble({
   }
   const copySource = [...legacyNames.map(({ name }) => `/${name}`), bubbleText].filter(Boolean).join(' ');
   const copyText = displayQuotedText(describeAttachmentTokens(describeTabReferences(copySource), new Map(
-    [...copiedAttachments].map(([id, att]) => [id, att.type === 'image' || att.type === 'file' ? attachmentName(att) : copiedAttachmentLabel(att)]),
+    [...folders, ...[...copiedAttachments].map(([id, att]): [string, string] =>
+      [id, att.type === 'image' || att.type === 'file' ? attachmentName(att) : copiedAttachmentLabel(att)])],
   )));
   const hasBubble = bubbleText.length > 0 || legacyNames.length > 0 || children != null;
 

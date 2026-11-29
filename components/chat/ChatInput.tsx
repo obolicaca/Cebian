@@ -331,7 +331,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
   const isComposerLocked = useCallback(() => isDispatchingRef.current, []);
   const {
-    attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, waitForIntake,
+    attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, ingestFolder, waitForIntake,
   } = useComposerAttachments({ supportsImage, isLocked: isComposerLocked });
 
   const imageEdit = useRef<AbortController | null>(null);
@@ -677,7 +677,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       const displayAttachments = outgoing.map((att) => {
         const id = attachmentIds.current.get(att) ?? crypto.randomUUID();
         if (!positioned.has(id)) missingTokens.push(attachmentToken(id));
-        return { id, name: att.type === 'element' ? att.selector : att.type === 'recording' ? att.name : attachmentName(att), type: att.type };
+        return { id, name: att.type === 'element' ? att.selector : (att.type === 'recording' || att.type === 'folder') ? att.name : attachmentName(att), type: att.type };
       });
       const displayText = [outgoingText, ...missingTokens].filter(Boolean).join(missingTokens.length ? ' ' : '');
       const composerDisplay = references.length || displayAttachments.length || findQuoteTokens(displayText).some(({ title }) => title !== undefined)
@@ -1551,9 +1551,14 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         {/* Top row: tools + attachments */}
         <div className="flex items-center gap-0.5 px-2.5 pt-2.5 pb-2">
           <ComposerUploadButton
+            key={sessionId ?? "new-folder-picker"}
             accept={`${supportsImage ? 'image/*,' : ''}.txt,.md,.csv,.tsv,.log,.js,.ts,.jsx,.tsx,.mjs,.cjs,.py,.java,.c,.cpp,.h,.hpp,.go,.rs,.rb,.php,.sh,.bash,.sql,.yaml,.yml,.toml,.ini,.cfg,.json,.xml,.html,.htm,.css,.scss,.less,.env,.gitignore,.editorconfig`}
             disabled={isDispatching}
             onFiles={(files) => addDroppedFiles(files, [])}
+            onFolder={({ name, files }) => {
+              const draft = webDropDraft.current;
+              if (draft) ingestFolder(name, files, draft.signal);
+            }}
           />
           <ComposerToolTooltip label={t('chat.composer.selectReferences')}>
             <Button ref={tabTriggerRef} type="button" variant="ghost" size="icon-xs" className="size-7"

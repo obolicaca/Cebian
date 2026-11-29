@@ -654,8 +654,13 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     // 挂了斜杠提示词时空文本也算有内容——提示词本身就是这一轮的请求（issue #53）。
     if (!trimmed && !slashPrompts?.length && !selectedSkills?.length && !attachments?.length) return { status: 'notDispatched', reason: 'empty' };
 
+    const hasFolder = attachments?.some((attachment) => attachment.type === 'folder');
+    if (hasFolder && new Blob([JSON.stringify({ text: trimmed, attachments, turn, slashPrompts, selectedSkills, composerDisplay })]).size > 60 * 1024 * 1024) {
+      toast.error(t('chat.composer.folderMessageTooLarge'));
+      return { status: 'notDispatched', reason: 'unavailable' };
+    }
     const startedSessionId = expectedSessionId;
-    const requestId = selectedSkills?.length || findTabReferences(trimmed).length ? crypto.randomUUID() : undefined;
+    const requestId = hasFolder || selectedSkills?.length || findTabReferences(trimmed).length ? crypto.randomUUID() : undefined;
     const pendingSessionId = startedSessionId ?? (requestId ? crypto.randomUUID() : undefined);
     const waitForAck = (): Promise<PromptDispatchResult> => {
       if (!requestId) return Promise.resolve({ status: 'dispatched', sessionId: startedSessionId });

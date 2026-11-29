@@ -121,10 +121,10 @@ class AttachmentPillWidget extends WidgetType {
     const att = this.attachment;
     if (!att) return pill;
     pill.dataset.attachmentPill = att.type;
-    const name = att.type === 'element' ? att.selector : att.type === 'recording' ? att.name : attachmentName(att);
+    const name = att.type === 'element' ? att.selector : (att.type === 'recording' || att.type === 'folder') ? att.name : attachmentName(att);
     pill.className = att.type === 'element' ? 'chat-inline-pill bg-info/10 text-info'
       : att.type === 'recording' ? 'chat-inline-pill bg-amber-500/10 text-amber-600 dark:text-amber-400'
-      : attachmentPillClass(att.type);
+      : attachmentPillClass(att.type === 'folder' ? 'file' : att.type);
     const icon = document.createElement('span');
     icon.className = 'group relative size-3.5 shrink-0';
     const visual = document.createElement('span');
@@ -151,6 +151,9 @@ class AttachmentPillWidget extends WidgetType {
         ? '<circle cx="12" cy="12" r="8"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>'
         : '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>';
       visual.innerHTML = `<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${shape}</svg>`;
+    } else if (att.type === 'folder') {
+      visual.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+      label.textContent = name + ' · ' + t('chat.composer.folderSelection', att.fileCount);
     } else {
       visual.innerHTML = PROMPT_PILL_ICON_SVG;
     }
@@ -187,7 +190,7 @@ class AttachmentPillWidget extends WidgetType {
       }
       this.detach = attachPillPreview(pill, [name, recordingTitle(att)].join('\n'), undefined, undefined, 'full');
     } else {
-      this.detach = attachAttachmentPreview(pill, name, att.type === 'file' ? att.content : undefined);
+      this.detach = attachAttachmentPreview(pill, name, att.type === 'file' ? att.content : att.type === 'folder' ? att.files?.map(({ path }) => path).join('\n') : undefined);
     }
     return pill;
   }
