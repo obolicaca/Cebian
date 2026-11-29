@@ -126,6 +126,11 @@ export type { ThinkingLevel };
 
 // ─── Storage items (WXT defineItem) ───
 
+export const pythonAlwaysAllow = storage.defineItem<boolean>(
+  'local:pythonAlwaysAllow',
+  { fallback: false },
+);
+
 export const providerCredentials = storage.defineItem<ProviderCredentials>(
   'local:providerCredentials',
   { fallback: {} },

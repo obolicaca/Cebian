@@ -6,6 +6,7 @@ import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
 import { runScriptHookInFreshSandbox, type ScriptHook } from './transform-sandbox';
 import { cancelPythonSkill, packageSkillInPython, runPythonSkill } from './python-skill';
+import { MAX_PYTHON_SOURCE_LENGTH } from '@/lib/tools/python-skill-protocol';
 import type { PythonSkillCancelRequest, PythonSkillPackageRequest, PythonSkillRunRequest } from '@/lib/tools/python-skill-protocol';
 import {
   handlePdfInfo,
@@ -166,12 +167,13 @@ chrome.runtime.onMessage.addListener(
     // ─── Original offscreen handlers ───
     const req = message as OffscreenRequest;
     if (req.type === 'python-skill:run' || req.type === 'python-skill:cancel') {
-      if (sender.id !== chrome.runtime.id || sender.tab || typeof req.id !== 'string') return false;
+      if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('background.js') ||
+          sender.tab || typeof req.id !== 'string') return false;
       if (req.type === 'python-skill:cancel') {
         cancelPythonSkill(req.id);
         return false;
       }
-      if (typeof req.code !== 'string' || req.code.length > 131072 ||
+      if (typeof req.code !== 'string' || req.code.length > MAX_PYTHON_SOURCE_LENGTH ||
         typeof req.argsJson !== 'string' || req.argsJson.length > 65536) {
         sendResponse({ error: 'Invalid Python request' });
         return false;

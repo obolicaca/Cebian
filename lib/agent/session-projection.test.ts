@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import type { Entry } from '@/lib/shims/pi-harness/session/types';
-import { buildBranchInfo } from './session-projection';
+import { buildBranchInfo, projectEntries } from '@/lib/agent/session-projection';
 
 function msg(text: string): AgentMessage {
   return { role: 'user', content: text, timestamp: 1 } as unknown as AgentMessage;
@@ -55,4 +55,26 @@ describe('buildBranchInfo', () => {
     const info = buildBranchInfo(all, ['u2']);
     expect(info['u2']).toEqual({ index: 1, count: 2, siblings: ['u1', 'u2'] });
   });
+});
+
+
+it('keeps decisions separate when Python approvals reuse a provider tool call ID', () => {
+  const request = (requestId: string, seq: number, parentId: string | null): Entry => ({
+    type: 'custom', id: requestId, seq, parentId, timestamp: seq,
+    customType: 'permissionRequest',
+    data: { requestId, toolCallId: 'reused', toolName: 'run_python', title: 'Approve Python', permissions: [], decision: 'pending' },
+  });
+  const entries: Entry[] = [
+    request('first', 1, null),
+    {
+      type: 'custom', id: 'decision', seq: 2, parentId: 'first', timestamp: 2,
+      customType: 'permissionDecision',
+      data: { requestId: 'first', toolCallId: 'reused', decision: 'once', timestamp: 2 },
+    },
+    request('second', 3, 'decision'),
+  ];
+  expect(projectEntries(entries).messages).toMatchObject([
+    { requestId: 'first', decision: 'once' },
+    { requestId: 'second', decision: 'pending' },
+  ]);
 });

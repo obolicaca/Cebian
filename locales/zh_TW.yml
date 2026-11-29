@@ -504,6 +504,35 @@ settings:
       # $1 = 技能名稱（多個時以逗號分隔）
       confirmOverwriteDescription: "「$1」將被取代，且已授予的權限將被清除。是否繼續？"
   mcp:
+    browserSources:
+      extensions: "擴充功能服務"
+      extensionsHint: "使用已安裝的相容擴充功能提供的 MCP 工具。"
+      add: "新增擴充功能"
+      thisExtension: "本擴充功能"
+      copyId: "複製擴充功能 ID"
+      copied: "已複製擴充功能 ID"
+      extensionId: "提供方擴充功能 ID"
+      invalidId: "請輸入另一個已安裝的擴充功能 ID。"
+      duplicateId: "已新增此擴充功能。"
+      emptyExtensions: "尚未新增擴充功能服務。"
+      toggleSource: "啟用擴充功能服務"
+      remove: "移除擴充功能服務"
+      refresh: "重新整理工具"
+      authorize: "授權"
+      loading: "正在檢查工具…"
+      connected: "已連線"
+      approval: "需要授權"
+      unavailable: "擴充功能服務無法使用"
+      disabled: "已停用"
+      error: "無法載入工具"
+      noTools: "未找到工具"
+      webHint: "允許所選網站在網頁使用中時向 Cebian 提供工具。"
+      choosePage: "選擇網頁"
+      noPage: "沒有可用網頁"
+      unsupported: "目前瀏覽器或網頁設定未開放原生 WebMCP 介面。"
+      available: "網頁工具可用"
+      allowSite: "允許 $1"
+      revoke: "撤銷"
     title: "MCP 伺服器"
     description: "連接 Model Context Protocol 伺服器，把它們的工具開放給 agent 使用。"
     empty:
@@ -928,6 +957,8 @@ chat:
     requests: "它申請以下權限："
     deny: "拒絕"
     allowOnce: "僅本次允許"
+    runPython: "執行以下 Python 程式碼？"
+    allowPythonAlways: "總是允許"
     allowAlways: "永遠允許此技能"
     # 該請求已無法再被回應時顯示（例如待決期間背景被重新啟動）。
     expired: "此授權請求已失效"
@@ -1142,8 +1173,10 @@ tools:
   # $1 = 搜尋詞（截斷）
   webSearch: "正在進行網路搜尋「$1」"
   # $1 = 技能名稱
+  runPython: "正在執行 Python"
   runSkill: "正在執行技能腳本 $1"
   # $1 = MCP 伺服器 slug（展示形式），$2 = 遠端工具名
+  browserMcpCall: "正在呼叫瀏覽器 MCP 工具 $1"
   mcpCall: "$1 · $2"
   fs:
     # $1 = 檔案路徑

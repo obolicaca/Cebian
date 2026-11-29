@@ -3,7 +3,7 @@ import { Activity, CircleDot, Layers2, MousePointer2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { browser } from 'wxt/browser';
 import { Button } from '@/components/ui/button';
-import { ComposerModeMenu } from './ComposerModeMenu';
+import { ComposerModeMenu, ComposerModeOption } from './ComposerModeMenu';
 import { ComposerToolTooltip } from './ComposerToolTooltip';
 import { Popover, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -148,11 +148,10 @@ export function RecordButton({ disabled }: RecordButtonProps) {
           {recordingScopes.map(({ label, hint, icon: Icon, options }) => (
             <Tooltip key={label} open={hovered?.label === label} disableHoverableContent>
               <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
+                <ComposerModeOption
+                  icon={<Icon className="size-4" aria-hidden="true" />}
+                  label={t(label)}
                   disabled={!menuOpen}
-                  className="flex w-full justify-start gap-2"
                   onPointerEnter={(event) => {
                     if (event.pointerType !== 'mouse' || event.buttons !== 0) return;
                     clearHover();
@@ -163,10 +162,7 @@ export function RecordButton({ disabled }: RecordButtonProps) {
                   onPointerDown={clearHover}
                   onPointerCancel={clearHover}
                   onClick={() => startRecording(options)}
-                >
-                  <Icon className="size-4" aria-hidden="true" />
-                  {t(label)}
-                </Button>
+                />
               </TooltipTrigger>
               <TooltipContent
                 side={narrow ? 'top' : 'right'}

@@ -24,6 +24,7 @@ import {
   lastSelectedThinkingLevel,
   mcpServers,
   providerCredentials,
+  pythonAlwaysAllow,
   webdavConfig,
   settingsFilePanelWidth,
   lastSettingsSection,
@@ -381,6 +382,8 @@ export const BACKUP_REGISTRY: BackupEntry<any>[] = [
   entry({ item: mobileEmulatedTabs, storageClass: 'exclude' }),
   // 「在侧边栏继续」的一次性交接标记（派生，备份无意义）。
   entry({ item: pendingSidePanelHandoff, storageClass: 'exclude' }),
+  // Python 执行授权仅在当前浏览器配置中有效。
+  entry({ item: pythonAlwaysAllow, storageClass: 'exclude' }),
   entry({ item: settingsFilePanelWidth, storageClass: 'exclude' }),
   entry({ item: lastSettingsSection, storageClass: 'exclude' }),
   entry({ item: updateNoticeState, storageClass: 'exclude' }),

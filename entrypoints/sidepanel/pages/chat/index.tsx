@@ -35,6 +35,7 @@ import {
   extractUserText,
 } from '@/lib/agent/message-helpers';
 import { getToolLabel } from '@/lib/tools/labels';
+import { TOOL_RUN_PYTHON } from '@/lib/tools/names';
 import { uiToolRegistry } from '@/lib/tools/ui-registry';
 import { isCompactionSummary } from '@/lib/agent/compaction-summary';
 import { isPermissionRequest } from '@/lib/agent/tool-permissions';
@@ -381,15 +382,19 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
             if (isPermissionRequest(msg)) {
               // isLive = 后台有活 agent 正等这次授权（按 toolCallId 匹配）。
               // 查不到 → 失效态（如 SW 重启后），卡片置灰且按钮禁用。
-              const isLive = pendingPermissions.has(msg.toolCallId);
+              const liveRequest = pendingPermissions.get(msg.toolCallId);
+              const isLive = !!liveRequest && liveRequest.requestId === msg.requestId;
               return (
                 <PermissionRequestBlock
-                  key={`perm-${msg.toolCallId}`}
+                  key={`perm-${msg.requestId ?? msg.toolCallId}`}
                   title={msg.title}
                   permissions={msg.permissions}
+                  sourceCode={msg.sourceCode}
+                  allowAlways={msg.allowAlways}
+                  alwaysLabel={msg.toolName === TOOL_RUN_PYTHON ? t('chat.permission.allowPythonAlways') : undefined}
                   decision={msg.decision}
                   isLive={isLive}
-                  onResolve={isLive ? (decision) => resolvePermission(msg.toolCallId, decision) : undefined}
+                  onResolve={isLive ? (decision) => resolvePermission(msg.toolCallId, decision, msg.requestId) : undefined}
                 />
               );
             }

@@ -509,6 +509,35 @@ settings:
       # $1 = skill name(s), comma-separated
       confirmOverwriteDescription: "\"$1\" will be replaced and its saved permissions will be cleared. Continue?"
   mcp:
+    browserSources:
+      extensions: "Extension services"
+      extensionsHint: "Use tools from installed extensions that expose a compatible MCP endpoint."
+      add: "Add extension"
+      thisExtension: "This extension"
+      copyId: "Copy extension ID"
+      copied: "Copied extension ID"
+      extensionId: "Provider extension ID"
+      invalidId: "Enter the ID of another installed extension."
+      duplicateId: "This extension is already added."
+      emptyExtensions: "No extension services added."
+      toggleSource: "Enable extension service"
+      remove: "Remove extension service"
+      refresh: "Refresh tools"
+      authorize: "Authorize"
+      loading: "Checking tools…"
+      connected: "Connected"
+      approval: "Authorization required"
+      unavailable: "Provider unavailable"
+      disabled: "Disabled"
+      error: "Could not load tools"
+      noTools: "No tools found"
+      webHint: "Allow selected sites to offer tools to Cebian while their page is active."
+      choosePage: "Choose a webpage"
+      noPage: "No webpage available"
+      unsupported: "This browser or page configuration does not expose the native WebMCP interface."
+      available: "Page tools available"
+      allowSite: "Allow $1"
+      revoke: "Revoke"
     title: "MCP Servers"
     description: "Connect Model Context Protocol servers to expose their tools to the agent."
     empty:
@@ -933,6 +962,8 @@ chat:
     requests: "It is requesting these permissions:"
     deny: "Deny"
     allowOnce: "Allow once"
+    runPython: "Run this Python code?"
+    allowPythonAlways: "Always allow"
     allowAlways: "Always allow this skill"
     # Shown when the request can no longer be answered (e.g. the background
     # was restarted while it was pending).
@@ -1157,8 +1188,10 @@ tools:
   # $1 = search query (truncated)
   webSearch: "Searching the web for \"$1\""
   # $1 = skill name
+  runPython: "Running Python"
   runSkill: "Running skill script $1"
   # $1 = MCP server slug (display form), $2 = remote tool name
+  browserMcpCall: "Calling browser MCP tool $1"
   mcpCall: "$1 · $2"
   fs:
     # $1 = file path

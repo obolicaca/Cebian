@@ -1,3 +1,5 @@
+export const MAX_PYTHON_SOURCE_LENGTH = 131072;
+
 export interface PythonSnapshotPage {
   url: string;
   title: string;

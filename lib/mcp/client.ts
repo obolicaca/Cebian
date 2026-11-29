@@ -102,7 +102,7 @@ const MCP_APPS_MIME_TYPE = 'text/html;profile=mcp-app';
  *   - `additionalProperties` defaults to permissive (matching AJV's default
  *     when unspecified), so extra fields don't fail validation.
  */
-const typeboxSchemaValidator: jsonSchemaValidator = {
+export const typeboxSchemaValidator: jsonSchemaValidator = {
   getValidator: <T>(schema: JsonSchemaType): JsonSchemaValidator<T> => {
     return (input: unknown): JsonSchemaValidatorResult<T> => {
       try {

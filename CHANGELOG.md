@@ -30,6 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 图片预览打开时按原比例完整显示，支持滚轮缩放，放大超出预览范围后可拖动查看。草稿中的截图和粘贴图片可直接打开图片预览与编辑窗口。已发送图片的预览支持下载。图片预览和编辑窗口共用标题、图标及放大后显示的滚动条样式。
 - 截图菜单新增窗口截图和滚动长截图，可直接截取网页可见区或从页首截到页尾，再进入图片编辑器裁剪与标注。
 - 历史记录支持按对话标题和消息正文搜索，结果保留置顶、日期和归档分组。
+- MCP 设置支持添加兼容的扩展服务，并按站点启用 WebMCP 网页工具。
+- Agent 可在 Chrome 和 Vivaldi 的对话中请求运行粘贴或上传的 Python 代码。浏览器使用内置 Pyodide 离线执行。用户可仅允许本次，或为此浏览器配置中的后续 Python 运行保存授权。
 
 - Edit a webpage screenshot directly below the selection. Reopen any draft image to crop it, annotate it, apply mosaic or erase marks, and copy or download the flattened PNG.
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
@@ -41,6 +43,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Image previews fit the full image at its original aspect ratio, with scroll to zoom and drag to pan once it extends beyond the preview area. Screenshot and pasted image pills in drafts open the image editor directly. Sent image previews support downloads. The preview and editor share title, icon, and zoomed scrollbar styling.
 - The screenshot menu can capture the visible webpage or the full page from top to bottom, then open the image editor for cropping and annotation.
 - Search history by conversation title and message text while keeping the pinned, date, and archived groups.
+- MCP settings can connect to compatible browser extensions and enable WebMCP tools by site.
+- In Chrome and Vivaldi, the agent can run pasted or attached Python code offline with bundled Pyodide after you approve the current run or save permission for future Python runs in this browser profile.
 
 ### 变更 / Changed
 
@@ -48,7 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 截图工具的子选项、滑杆和调色板合并到同一行，子工具图标支持悬停和键盘聚焦提示。
 - 网页划词与截图工具栏共用尺寸和样式，随对话字体和字号变化，并采用黑底白字提示。
 - 截图主栏和子工具使用统一对齐的图标，编号图标显示圆圈里的 1，橡皮擦使用实线。
-- 聊天工具栏只保留一个录制按钮，可选择页面操作、网络请求或同时录制，也可用同一按钮停止。录制菜单和截图菜单同宽，将鼠标停在录制方式上可查看范围说明，点击选项立即开始录制。
+- 聊天工具栏只保留一个录制按钮，可选择页面操作、网络请求或同时录制，也可用同一按钮停止。录制菜单和截图菜单同宽，字体与字号和 Prompt／Skill 菜单一致，将鼠标停在录制方式上可查看范围说明，点击选项立即开始录制。
 - 截图与图片编辑工具会记住本次编辑中最近一次调整的尺寸。新标注可在确认前拖动，确认后位置锁定。
 - 划词结果卡用带悬浮提示的图标呈现底部操作，并支持重新生成结果
 - 图片编辑器支持滚轮缩放和拖动查看，工具栏可以一键恢复适应窗口。
@@ -58,7 +62,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Screenshot tool variants, sliders, and the palette share one row. Icon-only variants show tooltips on hover and keyboard focus.
 - The page selection and screenshot toolbars share styling and dimensions, follow chat typography, and show white-on-black tooltips.
 - Screenshot tool icons share a centerline, with a circled 1 for numbering and solid outlines for erasers.
-- One chat toolbar button starts page interaction recording, network recording, or both, and stops the active recording. The recording and screenshot menus use the same width. Hover over a recording mode to see its scope, or click it to start recording immediately.
+- One chat toolbar button starts page interaction recording, network recording, or both, and stops the active recording. The recording and screenshot menus share a width and follow the Prompt and Skill menu typography. Hover over a recording mode to see its scope, or click it to start recording immediately.
 - Image editing tools reuse their last adjusted sizes during the edit. New annotations can be dragged before confirmation, then their positions are locked.
 - Selection result cards use icon buttons with tooltips and let you retry a completed action
 - The image editor supports zooming with the mouse wheel and dragging to pan. A toolbar button restores the fit-to-window view.
@@ -76,6 +80,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 麦克风开始采集后才显示正在听写。采集超时会恢复语音按钮并提示检查系统声音输入，保留草稿
 - 修复 Vivaldi 网页加载时的存储报错。Chrome 和 Vivaldi 重载扩展后，会自动清理旧标签页的悬浮球和划词工具条。
 - 修复 Vivaldi 联网搜索偶尔无法打开后台结果页的问题
+- Chrome 扩展构建和 ZIP 安装包会自动包含离线 Pyodide 运行时，授权后可直接运行 Skill 中的 Python 脚本。
 
 - Screenshot sessions can be retried after a connection loss or editor startup timeout. Images already added to the draft are kept. Duplicate requests and restricted pages show specific notices. If the extension reloads during a full-page capture, the webpage restores its original scroll position and styles.
 - Known Qwen, DeepSeek, Kimi, GLM, MiniMax, and Macaron models on DashScope offer their supported thinking levels and adjust previously saved levels
@@ -87,6 +92,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Dictation shows a listening state once microphone capture starts. A capture timeout resets the microphone button, keeps the draft, and prompts users to check system sound input
 - Fixed storage errors on page load in Vivaldi. Stale floating buttons and selection toolbars are removed after the extension reloads in Chrome or Vivaldi.
 - Fixed web search sometimes failing to open its background results tab in Vivaldi
+- Chrome builds and ZIP archives bundle the offline Pyodide runtime so authorized Python Skill scripts can run without manually staging runtime files.
 
 ## 1.8.6 - 2026-11-25
 

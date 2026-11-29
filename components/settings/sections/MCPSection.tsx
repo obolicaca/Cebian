@@ -2,6 +2,8 @@ import { useStorageItem } from '@/hooks/useStorageItem';
 import { mcpServers } from '@/lib/persistence/storage';
 import { MCPServerCard } from '@/components/settings/mcp/MCPServerCard';
 import { MCPServerAddForm } from '@/components/settings/mcp/MCPServerForm';
+import { MCPEmptyState, MCPSectionHeading } from '@/components/settings/mcp/MCPSectionHeading';
+import { BrowserMcpSettings } from '@/components/settings/mcp/BrowserMcpSettings';
 import { t } from '@/lib/i18n';
 
 /**
@@ -16,16 +18,10 @@ export function MCPSection() {
 
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-6">
-      <div className="space-y-1">
-        <h2 className="text-base font-semibold">{t('settings.mcp.title')}</h2>
-        <p className="text-xs text-muted-foreground">{t('settings.mcp.description')}</p>
-      </div>
+      <MCPSectionHeading title={t('settings.mcp.title')} description={t('settings.mcp.description')} />
 
       {servers.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border p-6 text-center">
-          <p className="text-sm text-muted-foreground">{t('settings.mcp.empty.title')}</p>
-          <p className="text-xs text-muted-foreground mt-1">{t('settings.mcp.empty.hint')}</p>
-        </div>
+        <MCPEmptyState title={t('settings.mcp.empty.title')} hint={t('settings.mcp.empty.hint')} />
       ) : (
         <div className="space-y-2">
           {servers.map((s) => (
@@ -35,6 +31,7 @@ export function MCPSection() {
       )}
 
       <MCPServerAddForm />
+      <BrowserMcpSettings />
     </div>
   );
 }

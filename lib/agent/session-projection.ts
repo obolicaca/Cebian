@@ -94,7 +94,7 @@ function projectEntries(entries: readonly Entry[]): ProjectedBranch {
   for (const entry of entries) {
     if (entry.type === 'custom' && entry.customType === PERMISSION_DECISION_CUSTOM_TYPE) {
       const data = entry.data as PermissionDecisionEntryData;
-      if (data && typeof data.toolCallId === 'string') decisions.set(data.toolCallId, data);
+      if (data && typeof data.toolCallId === 'string') decisions.set(data.requestId ?? data.toolCallId, data);
     }
   }
 
@@ -125,7 +125,7 @@ function projectEntries(entries: readonly Entry[]): ProjectedBranch {
         const data = entry.data as PermissionRequestEntryData;
         // 与 decision 侧同款防御：畸形 entry（data 缺失）跳过，不让整次水合投影抛错
         if (!data || typeof data.toolCallId !== 'string') break;
-        const resolved = decisions.get(data.toolCallId);
+        const resolved = decisions.get(data.requestId ?? data.toolCallId);
         const message: PermissionRequestMessage = {
           role: 'permissionRequest',
           ...data,

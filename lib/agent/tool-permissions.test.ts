@@ -187,7 +187,7 @@ describe('createPermissionGate — 安全不变式', () => {
 
     await gate(ctx('run_skill', 'call-bound', { skill: 's' }));
 
-    expect(check).toHaveBeenCalledWith({ skill: 's' }, 'call-bound');
+    expect(check).toHaveBeenCalledWith({ skill: 's' }, 'call-bound', []);
     expect(persistGrant).toHaveBeenCalledWith({ skill: 's' }, 'call-bound');
   });
 

@@ -201,7 +201,7 @@ async function resolveSkillRun(
  * 解析失败（skill 不存在 / SKILL.md 损坏 / 路径穿越）在 `check` 里一律 fail-open 到
  * `execute()`：那时尚无脚本执行，execute 会再解析并抛出权威错误给 LLM，无安全风险。
  */
-export const runSkillGate: ToolGate = {
+export const runSkillGate = {
   toolName: TOOL_RUN_SKILL,
 
   async check(args, toolCallId): Promise<{ needsGrant: boolean; request?: PermissionRequestDetails }> {
@@ -252,4 +252,4 @@ export const runSkillGate: ToolGate = {
   discard(toolCallId): void {
     skillSnapshots.delete(toolCallId);
   },
-};
+} satisfies ToolGate;

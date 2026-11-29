@@ -1,3 +1,4 @@
+import type { PageTarget } from '@/lib/mcp/browser-sources';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 // Client ↔ background 的端口通信协议。
 // Client = 一个 UI 实例（侧边栏，或独立标签页里打开的同一套界面）。
@@ -67,6 +68,7 @@ export interface QueuedPrompt {
   composerDisplay?: ComposerDisplay;
   selectedSkills?: SelectedSkill[];
   turn: TurnSettings;
+  webMcpPage?: PageTarget;
 }
 
 /** 排队列表的展示摘要。不带附件正文（录制 / 图片可能很大）；编辑要完整内容时经
@@ -142,7 +144,7 @@ export type ClientMessage =
    *  `toolCallId`. Only the three explicit allow/deny choices travel here;
    *  an implicit "dismissed" (the user sent a new message instead) is handled
    *  by the existing steer/cancel path, not this message. */
-  | { type: 'resolve_permission'; sessionId: string; toolCallId: string; decision: 'once' | 'always' | 'denied' }
+  | { type: 'resolve_permission'; sessionId: string; toolCallId: string; requestId?: string; decision: 'once' | 'always' | 'denied' }
   | { type: 'session_list' }
   /** 删除会话。天生批量——单条就是长度 1 的数组，不为它单开一条消息。后台逐个清理
    *  （工作区 / DB / 活 agent），成功的那些统一由一条 `session_deleted` 广播回来；
