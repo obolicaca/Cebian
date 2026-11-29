@@ -12,6 +12,7 @@ export async function editImage(
     name: string;
     signal: AbortSignal;
     download?: (png: string, filename: string) => Promise<void>;
+    onReady?: () => void;
     onApply: (result: EditorResult) => string | void | Promise<string | void>;
   },
 ) {
@@ -78,6 +79,7 @@ export async function editImage(
           return error;
         },
       });
+      options.onReady?.();
     } catch (error) {
       signal.removeEventListener('abort', close);
       controller.abort();

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, ArchiveRestore, ArrowLeft, MessageSquare, Pin, PinOff, Trash2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, MessageSquare, Pin, PinOff, Search, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Accordion,
@@ -17,6 +18,8 @@ import { HistorySessionRow } from '@/components/layout/HistorySessionRow';
 import { toast } from 'sonner';
 import { showConfirm } from '@/lib/ui/dialog';
 import { t } from '@/lib/i18n';
+import { normalizeSearchText } from '@/lib/agent/history-search';
+import { useHistorySearch } from '@/hooks/useHistorySearch';
 
 interface HistoryPanelProps {
   open: boolean;
@@ -47,6 +50,23 @@ export function HistoryPanel({ open, onClose, onSelectSession, onDeleteSession }
   // 分组边界只随列表变化重算（`Date.now()` 不进依赖）；每行的相对时间则在每次渲染时
   // 现算，免得面板长时间开着而时间文案冻在最后一次列表更新的时刻。
   const groups = useMemo(() => groupSessions(sessions, Date.now()), [sessions]);
+  const [search, setSearch] = useState('');
+  const [collapsedSearchBuckets, setCollapsedSearchBuckets] = useState<string[]>([]);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const query = normalizeSearchText(search);
+  const { matchingIds, searching, incomplete } = useHistorySearch(sessions, query, open && !loading);
+  const visibleGroups = useMemo(() => {
+    if (!query) return groups;
+    return groups.flatMap((group) => {
+      const matches = group.sessions.filter(({ id }) => matchingIds.has(id));
+      return matches.length ? [{ ...group, sessions: matches }] : [];
+    });
+  }, [groups, query, matchingIds]);
+  const selectableSessions = useMemo(
+    () => query ? visibleGroups.flatMap((group) => group.sessions) : sessions,
+    [query, sessions, visibleGroups],
+  );
 
   // Accordion 必须是受控的：本面板从不卸载（App 里始终挂着，只靠 translate 滑进滑出），
   // 非受控的 defaultValue 只在首次挂载时读一次，此后新冒出来的分组（第一次置顶、某个
@@ -71,6 +91,21 @@ export function HistoryPanel({ open, onClose, onSelectSession, onDeleteSession }
       return [...kept, ...opened];
     });
   }, [groups]);
+  // 搜索时默认展开匹配分组（包括归档），普通历史列表的折叠状态单独保留。
+  const visibleBuckets = query
+    ? visibleGroups.map(({ bucket }) => bucket).filter((bucket) => !collapsedSearchBuckets.includes(bucket))
+    : openBuckets;
+  const setVisibleBuckets = (buckets: string[]) => {
+    if (query) setCollapsedSearchBuckets(visibleGroups.map(({ bucket }) => bucket).filter((bucket) => !buckets.includes(bucket)));
+    else setOpenBuckets(buckets);
+  };
+
+  const updateSearch = (value: string) => {
+    setSearch(value);
+    if (normalizeSearchText(value) === query) return;
+    setCollapsedSearchBuckets([]);
+    viewportRef.current?.scrollTo({ top: 0 });
+  };
 
   // 选择模式：`null` = 不在选择模式。用一个可空集合而不是「布尔 + 集合」，省掉两者可能
   // 互相矛盾的状态（在选择模式却没有集合 / 有集合却不在选择模式）。
@@ -99,23 +134,24 @@ export function HistoryPanel({ open, onClose, onSelectSession, onDeleteSession }
     if (!open) {
       setSelectedIds(null);
       anchorRef.current = null;
+      setSearch('');
+      setCollapsedSearchBuckets([]);
     }
   }, [open]);
 
-  // 列表变了（别的窗口删了会话）时，把已选集合里失效的 id 摘掉，免得批量操作发出一批
-  // 根本不存在的 id。
+  // 重新搜索时先保留仍存在的选中项，搜索完成后再移除不匹配的会话。
   useEffect(() => {
     setSelectedIds((prev) => {
       if (!prev) return prev;
-      const alive = new Set(sessions.map((s) => s.id));
+      const alive = new Set((searching ? sessions : selectableSessions).map((s) => s.id));
       const next = new Set([...prev].filter((id) => alive.has(id)));
       return next.size === prev.size ? prev : next;
     });
-  }, [sessions]);
+  }, [searching, sessions, selectableSessions]);
 
   const selectedSessions = useMemo(
-    () => (selectedIds ? sessions.filter((s) => selectedIds.has(s.id)) : []),
-    [sessions, selectedIds],
+    () => (selectedIds ? selectableSessions.filter((s) => selectedIds.has(s.id)) : []),
+    [selectableSessions, selectedIds],
   );
 
   // 分叉会话的来源标题查表（issue #60）：源会话已删时查不到，行上退化为通用提示。
@@ -135,7 +171,7 @@ export function HistoryPanel({ open, onClose, onSelectSession, onDeleteSession }
     // range 为 null = 没有有效区间（锚点已失效）：退化成单选，并把锚点换成本次点击的
     // 这条，否则失效锚点会一直卡住后续每一次 shift 点击。
     const range = shiftKey && anchor
-      ? rangeBetween(visibleOrder(groups, openBuckets), anchor, sessionId)
+      ? rangeBetween(visibleOrder(visibleGroups, visibleBuckets), anchor, sessionId)
       : null;
     if (!range) anchorRef.current = sessionId;
     setSelectedIds((prev) => {
@@ -259,8 +295,37 @@ export function HistoryPanel({ open, onClose, onSelectSession, onDeleteSession }
         )}
       </div>
 
+      <div className="shrink-0 px-5 pt-3">
+        <div className="relative">
+          <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            ref={searchRef}
+            type="search"
+            aria-label={t('common.historySearch.label')}
+            placeholder={t('common.historySearch.placeholder')}
+            value={search}
+            disabled={selectionMode}
+            onChange={(event) => updateSearch(event.target.value)}
+            className="h-8 pl-8 pr-9 [&::-webkit-search-cancel-button]:appearance-none"
+          />
+          {search && !selectionMode && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="absolute right-1 top-1/2 -translate-y-1/2 text-muted-foreground"
+              aria-label={t('common.historySearch.clear')}
+              title={t('common.historySearch.clear')}
+              onClick={() => { updateSearch(''); searchRef.current?.focus(); }}
+            >
+              <X className="size-3.5" />
+            </Button>
+          )}
+        </div>
+      </div>
+
       {/* Body */}
-      <ScrollArea className="flex-1 min-h-0">
+      <ScrollArea viewportRef={viewportRef} className="flex-1 min-h-0">
         <div className="px-5 py-3">
           {loading && (
             <div className="text-center text-sm text-muted-foreground py-12">
@@ -275,9 +340,21 @@ export function HistoryPanel({ open, onClose, onSelectSession, onDeleteSession }
             </div>
           )}
 
-          {!loading && groups.length > 0 && (
-            <Accordion type="multiple" value={openBuckets} onValueChange={setOpenBuckets}>
-              {groups.map((group) => (
+          {!loading && query && sessions.length > 0 && visibleGroups.length === 0 && !incomplete && (
+            <p role="status" className="text-center text-sm text-muted-foreground py-12">
+              {t(searching ? 'common.historySearch.searching' : 'common.historySearch.noResults')}
+            </p>
+          )}
+
+          {incomplete && (
+            <p role="status" className="px-2 py-3 text-center text-sm text-muted-foreground">
+              {t('common.historySearch.incomplete')}
+            </p>
+          )}
+
+          {!loading && visibleGroups.length > 0 && (
+            <Accordion type="multiple" value={visibleBuckets} onValueChange={setVisibleBuckets}>
+              {visibleGroups.map((group) => (
                 <AccordionItem key={group.bucket} value={group.bucket} className="border-b-0">
                   <AccordionTrigger className="py-2 text-xs text-muted-foreground hover:no-underline">
                     {t(`common.historyGroup.${group.bucket}`)}

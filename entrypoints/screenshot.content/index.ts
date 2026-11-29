@@ -1,5 +1,5 @@
 import { initI18n, t } from '@/lib/i18n';
-import { EDIT_CAPTURE, type OpenCaptureEditor } from '@/lib/image-editor/protocol';
+import { EDIT_CAPTURE, disconnectScreenshotPort, postScreenshotMessage, type OpenCaptureEditor } from '@/lib/image-editor/protocol';
 import { editImage } from '@/components/image-editor/session';
 import type { EditorResult } from '@/lib/image-editor/model';
 
@@ -13,7 +13,6 @@ export default defineContentScript({
     target[scopeKey]?.();
     const scope = new AbortController();
     const languageReady = initI18n();
-    ctx.onInvalidated(() => scope.abort());
     const connect = (port: chrome.runtime.Port) => {
       if (port.name !== EDIT_CAPTURE) return;
       const controller = new AbortController();
@@ -21,11 +20,26 @@ export default defineContentScript({
       let reply: ((error?: string) => void) | undefined;
       let started = false;
       let downloadReply: { resolve: () => void; reject: (reason: Error) => void } | undefined;
-      port.onDisconnect.addListener(() => {
-        void chrome.runtime.lastError;
+      function send(message: unknown) {
+        const delivery = postScreenshotMessage(port, message);
+        if (delivery === 'sent') return;
         controller.abort();
+        if (delivery === 'failed' && postScreenshotMessage(port, { kind: 'error' }) === 'sent') return;
+        disconnectScreenshotPort(port);
+      }
+      signal.addEventListener('abort', () => {
         reply?.();
         downloadReply?.reject(new Error('Screenshot editor closed'));
+      }, { once: true });
+      function stopEditor() {
+        controller.abort();
+        disconnectScreenshotPort(port);
+      }
+      scope.signal.addEventListener('abort', stopEditor, { once: true });
+      port.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError;
+        scope.signal.removeEventListener('abort', stopEditor);
+        controller.abort();
       });
       port.onMessage.addListener((message: OpenCaptureEditor | { kind: 'applied'; error?: string } | { kind: 'downloaded'; ok: boolean }) => {
         if (message.kind === 'applied') {
@@ -40,7 +54,7 @@ export default defineContentScript({
         if (started || message.kind !== 'start' || typeof message.source !== 'string') return;
         started = true;
         if (message.url !== location.href) {
-          port.postMessage({ kind: 'error' });
+          send({ kind: 'interrupted' });
           return;
         }
         void languageReady.then(() => editImage({ source: message.source }, {
@@ -48,24 +62,33 @@ export default defineContentScript({
           applyLabel: t('chat.imageEditor.applyToComposer'),
           name: t('chat.attachments.screenshot'),
           signal,
+          onReady: () => send({ kind: 'ready' }),
           download: (png, filename) => new Promise((resolve, reject) => {
             downloadReply = { resolve, reject };
-            port.postMessage({ kind: 'download', png, filename });
+            send({ kind: 'download', png, filename });
           }),
           onApply: (result: EditorResult) => new Promise((resolve) => {
-            reply = resolve;
-            port.postMessage({ kind: 'apply', result });
+            const timeout = setTimeout(() => {
+              send({ kind: 'interrupted' });
+              controller.abort();
+            }, 20_000);
+            reply = (error) => {
+              clearTimeout(timeout);
+              resolve(error);
+            };
+            send({ kind: 'apply', result });
           }),
         })).then(() => {
-          if (!signal.aborted) port.postMessage({ kind: 'closed' });
+          if (!signal.aborted) send({ kind: 'closed' });
         }).catch(() => {
-          if (!signal.aborted) port.postMessage({ kind: 'error' });
+          if (!signal.aborted) send({ kind: 'error' });
         });
       });
     };
     chrome.runtime.onConnect.addListener(connect);
     const stop = () => {
-      chrome.runtime.onConnect.removeListener(connect);
+      scope.abort();
+      if (chrome.runtime?.id) chrome.runtime.onConnect.removeListener(connect);
       if (target[scopeKey] === stop) delete target[scopeKey];
     };
     target[scopeKey] = stop;

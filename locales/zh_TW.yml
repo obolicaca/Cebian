@@ -15,6 +15,13 @@ common:
   returnToSidePanel: "返回側邊欄"
   send: "傳送"
   history: "歷史記錄"
+  historySearch:
+    label: "搜尋對話"
+    placeholder: "搜尋對話"
+    clear: "清除歷史搜尋"
+    noResults: "找不到符合的對話"
+    searching: "正在搜尋對話…"
+    incomplete: "部分對話內容無法搜尋"
   # 歷史清單依最後活動時間分組
   historyGroup:
     today: "今天"
@@ -789,6 +796,7 @@ chat:
     imageAlreadyAdded: "此圖片已新增"
     screenshotFailed: "螢幕截圖失敗"
     screenshotInterrupted: "截圖已中斷，點選「截圖」即可重試。"
+    screenshotUnsupported: "目前頁面不支援截圖，請切換到一般網頁後重試。"
     imageEditInProgress: "請先完成或取消目前的截圖或圖片編輯。"
     imageEditUnavailable: "目前的草稿圖片已無法編輯。"
     imageEditTooLarge: "編輯後的 PNG 超過 5 MB，請裁剪後重試。"

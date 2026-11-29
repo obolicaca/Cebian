@@ -17,6 +17,13 @@ common:
   returnToSidePanel: "Return to side panel"
   send: "Send"
   history: "History"
+  historySearch:
+    label: "Search conversations"
+    placeholder: "Search conversations"
+    clear: "Clear history search"
+    noResults: "No matching conversations"
+    searching: "Searching conversations…"
+    incomplete: "Some conversations could not be searched"
   # History list date groupings (by last-activity time)
   historyGroup:
     today: "Today"
@@ -794,6 +801,7 @@ chat:
     imageAlreadyAdded: "Image already added"
     screenshotFailed: "Screenshot failed"
     screenshotInterrupted: "Screenshot interrupted. Click Screenshot to try again."
+    screenshotUnsupported: "This page cannot be captured. Switch to a webpage and try again."
     imageEditInProgress: "Finish or cancel the current screenshot or image edit first."
     imageEditUnavailable: "This draft image is no longer editable."
     imageEditTooLarge: "The edited PNG exceeds 5 MB. Crop the image and try again."
