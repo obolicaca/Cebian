@@ -7,6 +7,8 @@ import { gfm } from 'turndown-plugin-gfm';
 import { runScriptHookInFreshSandbox, type ScriptHook } from './transform-sandbox';
 import { cancelPythonSkill, packageSkillInPython, runPythonSkill } from './python-skill';
 import { MAX_PYTHON_SOURCE_LENGTH } from '@/lib/tools/python-skill-protocol';
+import { cancelCodeProject, deliverProjectSkillResponse, runCodeProject } from './code-project';
+import type { CodeCancelRequest, CodeRunRequest } from '@/lib/tools/code-project-protocol';
 import type { PythonSkillCancelRequest, PythonSkillPackageRequest, PythonSkillRunRequest } from '@/lib/tools/python-skill-protocol';
 import {
   handlePdfInfo,
@@ -20,6 +22,8 @@ import {
 // ─── Message types ───
 
 export type OffscreenRequest =
+  | CodeRunRequest
+  | CodeCancelRequest
   | PythonSkillPackageRequest
   | PythonSkillRunRequest
   | PythonSkillCancelRequest
@@ -144,6 +148,8 @@ chrome.runtime.onMessage.addListener(
     // ─── Sandbox relay: forward messages to/from sandbox iframe ───
     if ('type' in message && typeof message.type === 'string' && message.type.startsWith('sandbox:')) {
       const sandboxMsg = message as SandboxRelayMessage;
+      if (sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL('background.js') &&
+        deliverProjectSkillResponse(sandboxMsg)) return false;
 
       // Messages TO sandbox (run, chrome_result, page_exec_result, vfs_result, bg_fetch_result)
       if (sandboxMsg.type === 'sandbox:run' ||
@@ -166,6 +172,16 @@ chrome.runtime.onMessage.addListener(
 
     // ─── Original offscreen handlers ───
     const req = message as OffscreenRequest;
+    if (req.type === 'code:run' || req.type === 'code:cancel') {
+      if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('background.js') ||
+        sender.tab || typeof req.id !== 'string') return false;
+      if (req.type === 'code:cancel') {
+        cancelCodeProject(req.id);
+        return false;
+      }
+      void runCodeProject(req).then(sendResponse);
+      return true;
+    }
     if (req.type === 'python-skill:run' || req.type === 'python-skill:cancel') {
       if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('background.js') ||
           sender.tab || typeof req.id !== 'string') return false;

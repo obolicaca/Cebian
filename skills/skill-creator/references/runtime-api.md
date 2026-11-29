@@ -1,6 +1,6 @@
 # Skill script runtime (sandbox + chrome.* + executeInPage)
 
-How a skill's `scripts/*.js` runs when invoked via the `run_skill` tool. Read this whenever you author or debug a skill that ships scripts.
+How a Skill's JavaScript runs when invoked via `run_skill`. Pass the file's path relative to the Skill root. JavaScript files can be at the root or in any subdirectory.
 
 ## Execution environment
 

@@ -33,6 +33,7 @@ async function readFileAttachment(file: File, kind: FileIntakeKind, source: File
     return { type: 'file', content: await readFile(file, 'text'), name: file.name, mimeType: file.type || 'text/plain', size: file.size };
   }
   const data = (await readFile(file, 'dataUrl')).split(',', 2)[1] ?? '';
+  if (kind === 'archive') return { type: 'folder', name: file.name, fileCount: 0, archive: data };
   return { type: 'image', source, data, mimeType: file.type || 'image/png', name: file.name || undefined };
 }
 

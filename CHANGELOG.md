@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - MCP 设置支持添加兼容的扩展服务，并按站点启用 WebMCP 网页工具。
 - Agent 可在 Chrome 和 Vivaldi 的对话中请求运行粘贴或上传的 Python 代码。浏览器使用内置 Pyodide 离线执行。用户可仅允许本次，或为此浏览器配置中的后续 Python 运行保存授权。
 - 对话工具栏的上传菜单支持选择文件或文件夹。文件夹可在发送前逐项筛选，发送后保留子目录和相对路径。支持本地目录读取的浏览器会使用其目录选择器。
+- Chrome 和 Vivaldi 中，Agent 可用 run_code 运行 Python 或 JavaScript 单文件、聊天上传的文件夹和 ZIP 项目。项目保留目录结构，支持本地模块、相对路径资源及双向跨语言调用。已安装 Skill 的 run_skill 也支持多文件。
 
 - Edit a webpage screenshot directly below the selection. Reopen any draft image to crop it, annotate it, apply mosaic or erase marks, and copy or download the flattened PNG.
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
@@ -47,6 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - MCP settings can connect to compatible browser extensions and enable WebMCP tools by site.
 - In Chrome and Vivaldi, the agent can run pasted or attached Python code offline with bundled Pyodide after you approve the current run or save permission for future Python runs in this browser profile.
 - The chat toolbar upload menu accepts files and folders. Review and exclude individual files before sending a folder. Included files keep their relative paths. Cebian uses the browser’s local directory picker when available.
+- In Chrome and Vivaldi, run_code executes Python and JavaScript snippets, single files, and uploaded folder or ZIP projects. Projects retain their directory structure and support local modules, relative resources, and calls between languages. Installed Skills support multi-file execution through run_skill.
 
 ### 变更 / Changed
 
@@ -59,6 +61,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 划词结果卡用带悬浮提示的图标呈现底部操作，并支持重新生成结果
 - 图片编辑器支持滚轮缩放和拖动查看，工具栏可以一键恢复适应窗口。
 - 聊天输入区的「@」引用菜单与「/」菜单使用统一的弹窗、选中行和滚动条样式。
+- Chrome 构建可以运行已导入 Skill 根目录或任意子目录里的 Python 脚本。导入预览会提示包内任意目录的 Python 和 JavaScript 脚本。
 
 - Screenshot editor controls follow the chat font and font size settings and use square swatches, filled sliders, and compact number fields.
 - Screenshot tool variants, sliders, and the palette share one row. Icon-only variants show tooltips on hover and keyboard focus.
@@ -69,6 +72,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Selection result cards use icon buttons with tooltips and let you retry a completed action
 - The image editor supports zooming with the mouse wheel and dragging to pan. A toolbar button restores the fit-to-window view.
 - The chat composer’s @ reference and slash menus share the same popup, selected-row, and scrollbar styling.
+- Chrome builds can run Python scripts from the root or any subdirectory of an imported Skill. The import preview flags Python and JavaScript scripts throughout the package.
 
 ### 修复 / Fixed
 

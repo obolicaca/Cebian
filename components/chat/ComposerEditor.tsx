@@ -153,7 +153,7 @@ class AttachmentPillWidget extends WidgetType {
       visual.innerHTML = `<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${shape}</svg>`;
     } else if (att.type === 'folder') {
       visual.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
-      label.textContent = name + ' · ' + t('chat.composer.folderSelection', att.fileCount);
+      label.textContent = att.archive !== undefined ? name : name + ' · ' + t('chat.composer.folderSelection', att.fileCount);
     } else {
       visual.innerHTML = PROMPT_PILL_ICON_SVG;
     }

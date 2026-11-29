@@ -1,11 +1,13 @@
 export const MAX_FOLDER_BYTES = 4 * 1024 * 1024;
 export const MAX_FOLDER_FILES = 500;
+export const FOLDER_UPLOAD_DIR = 'uploads';
 
 export interface FolderAttachment {
   type: 'folder';
   name: string;
   fileCount: number;
   files?: { path: string; data: string }[];
+  archive?: string;
   workspacePath?: string;
 }
 

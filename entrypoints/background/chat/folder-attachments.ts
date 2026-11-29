@@ -1,19 +1,20 @@
-import { MAX_FOLDER_BYTES, MAX_FOLDER_FILES, isFolderRelativePath, type FolderAttachment } from '@/lib/agent/folder-attachment';
+import { FOLDER_UPLOAD_DIR, MAX_FOLDER_BYTES, MAX_FOLDER_FILES, isFolderRelativePath, type FolderAttachment } from '@/lib/agent/folder-attachment';
 import { vfs } from '@/lib/persistence/vfs';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { base64ToBytes, isValidSessionId } from '@/lib/utils';
+import { unpackProjectZip } from './project-zip';
 
-export const FOLDER_UPLOAD_DIR = 'uploads';
-
-export async function saveFolderAttachment(sessionId: string, folder: FolderAttachment, written: string[]): Promise<FolderAttachment> {
-  if (!isValidSessionId(sessionId) || typeof folder.name !== 'string' || !isFolderRelativePath(folder.name) || folder.name.includes('/') ||
-      !Array.isArray(folder.files) || !folder.files.length || folder.files.length > MAX_FOLDER_FILES) {
+function decodeFiles(folder: FolderAttachment) {
+  if (typeof folder.archive === 'string' && !folder.files) {
+    if (folder.archive.length > Math.ceil(MAX_FOLDER_BYTES / 3) * 4) throw new Error('ZIP exceeds the upload limit');
+    return unpackProjectZip(base64ToBytes(folder.archive));
+  }
+  if (!Array.isArray(folder.files) || !folder.files.length || folder.files.length > MAX_FOLDER_FILES) {
     throw new Error('Invalid folder attachment');
   }
-
   const paths = new Set<string>();
   let size = 0;
-  const files = folder.files.map(({ path, data }) => {
+  return folder.files.map(({ path, data }) => {
     if (typeof path !== 'string' || !isFolderRelativePath(path) || paths.has(path) ||
         typeof data !== 'string' || data.length > Math.ceil(MAX_FOLDER_BYTES / 3) * 4) {
       throw new Error('Invalid folder attachment file');
@@ -24,7 +25,13 @@ export async function saveFolderAttachment(sessionId: string, folder: FolderAtta
     if (size > MAX_FOLDER_BYTES) throw new Error('Folder attachment exceeds the size limit');
     return { path, bytes };
   });
+}
 
+export async function saveFolderAttachment(sessionId: string, folder: FolderAttachment, written: string[]): Promise<FolderAttachment> {
+  if (!isValidSessionId(sessionId) || typeof folder.name !== 'string' || !isFolderRelativePath(folder.name) || folder.name.includes('/')) {
+    throw new Error('Invalid folder attachment');
+  }
+  const files = await decodeFiles(folder);
   const workspacePath = `${FOLDER_UPLOAD_DIR}/${crypto.randomUUID()}`;
   const root = `${workspaceRootForSession(sessionId)}/${workspacePath}`;
   try {

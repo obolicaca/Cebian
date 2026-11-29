@@ -4,7 +4,8 @@
 // to the session manager — only register it here via ctx.register().
 
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import { createSessionRunPython } from './run-python';
+import { createSessionRunCode } from './run-code';
+import { createSessionRunSkill } from './run-skill';
 import type { InteractiveBridge, PendingRequest } from './interactive-bridge';
 
 export type ToolStateCallback = (
@@ -23,10 +24,13 @@ export class SessionToolContext {
    *  工具读取（目前是 run-skill —— 计算 vfs 作用域）。其余工具不应依赖这个
    *  字段；它存在的代价就是 SessionToolContext 不再是纯接线板，而是携带身份。 */
   readonly sessionId: string;
-  readonly python = import.meta.env.CHROME ? createSessionRunPython() : undefined;
+  readonly runCode: ReturnType<typeof createSessionRunCode> | undefined;
+  readonly runSkill: ReturnType<typeof createSessionRunSkill>;
 
   constructor(sessionId: string) {
     this.sessionId = sessionId;
+    this.runSkill = createSessionRunSkill(sessionId);
+    this.runCode = import.meta.env.CHROME ? createSessionRunCode(sessionId) : undefined;
   }
 
   /**

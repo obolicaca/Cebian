@@ -487,7 +487,7 @@ settings:
       titleBackup: "匯入技能備份"
       permissionsHeading: "申請的權限"
       permissionsNone: "未申請特殊權限。"
-      hasScriptsWarning: "包含 scripts/ 下的可執行指令稿。"
+      hasScriptsWarning: "包含指令稿檔案。"
       # $1 = 檔案數
       fileCount:
         1: "1 個檔案"
@@ -971,12 +971,15 @@ chat:
     deny: "拒絕"
     allowOnce: "僅本次允許"
     runPython: "執行以下 Python 程式碼？"
+    runCode: "使用 $2 執行 $1？"
     allowPythonAlways: "總是允許"
     allowAlways: "永遠允許此技能"
     # 該請求已無法再被回應時顯示（例如待決期間背景被重新啟動）。
     expired: "此授權請求已失效"
     perm:
       pythonOffline: "在隔離的瀏覽器 Worker 中離線執行此 Python 腳本"
+      javascriptOffline: "在隔離的瀏覽器 Worker 中執行此 JavaScript 指令稿"
+      codeCrossLanguage: "執行此專案內的 Python 和 JavaScript 進入點檔案"
       pageExecuteJs: "在你的網頁中執行腳本 —— 讀取和變更頁面內容，並借助你的登入狀態進行操作"
       vfsRead: "讀取該技能自己工作區資料夾中的檔案"
       vfsWrite: "讀寫該技能自己工作區資料夾中的檔案"
@@ -1187,6 +1190,7 @@ tools:
   webSearch: "正在進行網路搜尋「$1」"
   # $1 = 技能名稱
   runPython: "正在執行 Python"
+  runCode: "正在執行程式碼"
   runSkill: "正在執行技能腳本 $1"
   # $1 = MCP 伺服器 slug（展示形式），$2 = 遠端工具名
   browserMcpCall: "正在呼叫瀏覽器 MCP 工具 $1"

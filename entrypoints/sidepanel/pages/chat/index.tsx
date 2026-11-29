@@ -35,7 +35,7 @@ import {
   extractUserText,
 } from '@/lib/agent/message-helpers';
 import { getToolLabel } from '@/lib/tools/labels';
-import { TOOL_RUN_PYTHON } from '@/lib/tools/names';
+import { TOOL_RUN_CODE, TOOL_RUN_PYTHON } from '@/lib/tools/names';
 import { uiToolRegistry } from '@/lib/tools/ui-registry';
 import { isCompactionSummary } from '@/lib/agent/compaction-summary';
 import { isPermissionRequest } from '@/lib/agent/tool-permissions';
@@ -391,7 +391,7 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
                   permissions={msg.permissions}
                   sourceCode={msg.sourceCode}
                   allowAlways={msg.allowAlways}
-                  alwaysLabel={msg.toolName === TOOL_RUN_PYTHON ? t('chat.permission.allowPythonAlways') : undefined}
+                  alwaysLabel={msg.toolName === TOOL_RUN_PYTHON || msg.toolName === TOOL_RUN_CODE ? t('chat.permission.allowPythonAlways') : undefined}
                   decision={msg.decision}
                   isLive={isLive}
                   onResolve={isLive ? (decision) => resolvePermission(msg.toolCallId, decision, msg.requestId) : undefined}

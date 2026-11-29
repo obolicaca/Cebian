@@ -492,7 +492,7 @@ settings:
       titleBackup: "Import skill backup"
       permissionsHeading: "Requested permissions"
       permissionsNone: "No special permissions requested."
-      hasScriptsWarning: "Contains executable scripts under scripts/."
+      hasScriptsWarning: "Contains script files."
       # $1 = file count
       fileCount:
         1: "1 file"
@@ -976,6 +976,7 @@ chat:
     deny: "Deny"
     allowOnce: "Allow once"
     runPython: "Run this Python code?"
+    runCode: "Run $1 with $2?"
     allowPythonAlways: "Always allow"
     allowAlways: "Always allow this skill"
     # Shown when the request can no longer be answered (e.g. the background
@@ -983,6 +984,8 @@ chat:
     expired: "This permission request has expired"
     perm:
       pythonOffline: "Run this Python script offline in an isolated browser worker"
+      javascriptOffline: "Run this JavaScript in an isolated browser worker"
+      codeCrossLanguage: "Run Python and JavaScript entry files from this project"
       pageExecuteJs: "Run scripts in your web pages — read and change page content, and act through your logged-in sessions"
       vfsRead: "Read files in this skill's own workspace folder"
       vfsWrite: "Read and write files in this skill's own workspace folder"
@@ -1202,6 +1205,7 @@ tools:
   webSearch: "Searching the web for \"$1\""
   # $1 = skill name
   runPython: "Running Python"
+  runCode: "Running code"
   runSkill: "Running skill script $1"
   # $1 = MCP server slug (display form), $2 = remote tool name
   browserMcpCall: "Calling browser MCP tool $1"

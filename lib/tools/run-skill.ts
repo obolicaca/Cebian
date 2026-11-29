@@ -3,7 +3,6 @@ import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_RUN_SKILL } from '@/lib/tools/names';
 import { CEBIAN_SKILLS_DIR, SKILL_ENTRY_FILE } from '@/lib/persistence/vfs-paths';
 import { vfs, normalizePath } from '@/lib/persistence/vfs';
-import { parseFrontmatter } from '@/lib/content/frontmatter';
 import { getSkillGrants, setSkillGrant, permissionsMatch } from '@/lib/ai-config/skill-grants';
 import { validateSkillName } from '@/lib/ai-config/skill-validator';
 import { t } from '@/lib/i18n';
@@ -11,8 +10,11 @@ import type { ToolGate, PermissionRequestDetails } from '@/lib/agent/tool-permis
 import { runInSandbox } from './sandbox-rpc';
 import { executePythonSkill } from './run-python-skill';
 import { SkillSnapshotRegistry, createSkillSnapshot } from './skill-snapshot';
+import { parseSkillPermissions, snapshotProject, type ProjectSnapshot } from './code-project';
+import { codeLanguage } from './code-project-protocol';
+import { executeCode } from './execute-code';
+import { parse } from 'es-module-lexer/js';
 
-const skillSnapshots = new SkillSnapshotRegistry();
 const PYTHON_PERMISSION = 'python.offline';
 
 // ─── Tool definition ───
@@ -22,7 +24,7 @@ const RunSkillParameters = Type.Object({
     description: 'Skill folder name (e.g. "web-summary"). Must match a directory under ~/.cebian/skills/.',
   }),
   script: Type.String({
-    description: 'Relative path to a Skill script (e.g. "scripts/extract.js" or "scripts/process.py").',
+    description: 'Path relative to the Skill root, such as "main.py" or "tools/extract.js". Scripts may be at the root or in any subdirectory.',
   }),
   args: Type.Optional(Type.Record(Type.String(), Type.Unknown(), {
     description: 'Arguments passed to the script, accessible via the `args` variable.',
@@ -36,8 +38,9 @@ export const runSkillTool: AgentTool<typeof RunSkillParameters> = {
   name: TOOL_RUN_SKILL,
   label: 'Run Skill',
   description:
-    'Execute a JavaScript file from a skill\'s scripts/ directory in a sandboxed environment. ' +
-    'On Chrome, scripts/*.py run offline in an isolated Pyodide worker after explicit Python authorization. Python receives args, returns a JSON-compatible result variable, and can print to stdout. ' +
+    'Execute an entry at any path inside a Skill in a sandboxed environment. ' +
+    'On Chrome, project entries can load local code and resources from the installed Skill directory. ' +
+    'On Chrome, Python files at any path inside a Skill run offline in an isolated Pyodide worker after explicit Python authorization. Python receives args, returns a JSON-compatible result variable, and can print to stdout. ' +
     'The script runs with chrome.* APIs as declared in the skill\'s metadata.permissions. ' +
     'If the skill declares no permissions, only basic JS APIs (fetch, JSON, crypto, etc.) are available. ' +
     'If the skill declares "page.executeJs" permission, an executeInPage(code) async function is available ' +
@@ -55,10 +58,10 @@ export const runSkillTool: AgentTool<typeof RunSkillParameters> = {
   parameters: RunSkillParameters,
 
   async execute(): Promise<AgentToolResult<{}>> {
-    // run-skill 必须通过 createSessionRunSkillTool(sessionId) 拿到 session 绑定
+    // run-skill 必须通过 createSessionRunSkill(sessionId) 拿到 session 绑定
     // 的实例 —— 这个共享单例只用来填 tool registry / schema 引用，不应被实际调用。
     throw new Error(
-      'runSkillTool placeholder invoked. Build the per-session instance via createSessionRunSkillTool(sessionId).',
+      'runSkillTool placeholder invoked. Build the per-session instance via createSessionRunSkill(sessionId).',
     );
   },
 };
@@ -71,14 +74,17 @@ export const runSkillTool: AgentTool<typeof RunSkillParameters> = {
  * 工厂模式跟 `createSessionAskUserTool` 同款 —— 每个 session 有独立实例，
  * 但 description / parameters / name 完全复用上面的共享定义，避免漂移。
  */
-export function createSessionRunSkillTool(sessionId: string): AgentTool<typeof RunSkillParameters> {
-  return {
+export function createSessionRunSkill(sessionId: string) {
+  const snapshots = new SkillSnapshotRegistry();
+  const tool: AgentTool<typeof RunSkillParameters> = {
     ...runSkillTool,
-    execute: (toolCallId, params, signal) => executeRunSkill(toolCallId, sessionId, params, signal),
+    execute: (toolCallId, params, signal) => executeRunSkill(snapshots, toolCallId, sessionId, params, signal),
   };
+  return { tool, gate: createRunSkillGate(snapshots) };
 }
 
 async function executeRunSkill(
+  skillSnapshots: SkillSnapshotRegistry,
   toolCallId: string,
   sessionId: string,
   params: Static<typeof RunSkillParameters>,
@@ -97,9 +103,18 @@ async function executeRunSkill(
 
   signal?.throwIfAborted();
 
-  const result = script.endsWith('.py')
-    ? await executePythonSkill(code, args, signal)
-    : await runInSandbox(code, args as Record<string, unknown>, permissions, skill, sessionId, tabId);
+  const result = resolved.project && resolved.language
+    ? await executeCode({
+      language: resolved.language,
+      entry: resolved.entry,
+      files: resolved.project.files,
+      mixed: resolved.mixed,
+      args,
+      skill: { name: skill, sessionId, permissions, tabId },
+    }, signal)
+    : resolved.language === 'python'
+      ? await executePythonSkill(code, args, signal)
+      : await runInSandbox(code, args, permissions, skill, sessionId, tabId);
   const serialized = result !== undefined ? JSON.stringify(result, null, 2) : '(no return value)';
 
   return {
@@ -140,20 +155,12 @@ async function resolveSkillPermissions(
 
   const raw = await vfs.readFile(skillMdPath, 'utf8');
   const content = typeof raw === 'string' ? raw : new TextDecoder().decode(raw as Uint8Array);
-  let permissions: string[] = [];
   try {
-    const { data } = parseFrontmatter(content);
-    if (data.metadata && typeof data.metadata === 'object') {
-      const meta = data.metadata as Record<string, unknown>;
-      if (Array.isArray(meta.permissions)) {
-        permissions = meta.permissions.filter((p): p is string => typeof p === 'string');
-      }
-    }
+    return { normalizedSkillDir, permissions: parseSkillPermissions(content), skillMd: content };
   } catch (err) {
     throw new Error(`Failed to parse SKILL.md: ${(err as Error).message}`);
   }
 
-  return { normalizedSkillDir, permissions, skillMd: content };
 }
 
 /**
@@ -163,31 +170,61 @@ async function resolveSkillPermissions(
 async function resolveSkillRun(
   skill: string,
   script: string,
-): Promise<{
-  permissions: string[];
-  skillMd: string;
-  scriptPath: string;
-  script: string;
-  code: string;
-}> {
-  const { normalizedSkillDir, permissions, skillMd } = await resolveSkillPermissions(skill);
+) {
+  const manifest = await resolveSkillPermissions(skill);
+  const { normalizedSkillDir } = manifest;
 
   const normalizedScriptPath = normalizePath(`${normalizedSkillDir}/${script}`);
-  const isPython = script.endsWith('.py');
-  if (isPython && (!import.meta.env.CHROME || !script.startsWith('scripts/') ||
-    normalizedScriptPath !== `${normalizedSkillDir}/${script}`)) {
-    throw new Error('Python requires Chrome and a script under the Skill scripts/ directory.');
+  const language = codeLanguage(script);
+  const isPython = language === 'python';
+  if (isPython && !import.meta.env.CHROME) {
+    throw new Error('Python Skill scripts require Chrome.');
   }
   if (!normalizedScriptPath.startsWith(normalizedSkillDir + '/')) {
     throw new Error('Script path escapes skill directory.');
+  }
+  if (isPython && normalizedScriptPath !== `${normalizedSkillDir}/${script}`) {
+    throw new Error('Use a normalized Python script path relative to the Skill root.');
   }
   if (!(await vfs.exists(normalizedScriptPath))) {
     throw new Error(`Script not found: ${normalizedScriptPath}`);
   }
   const rawScript = await vfs.readFile(normalizedScriptPath, 'utf8');
-  const code = typeof rawScript === 'string' ? rawScript : new TextDecoder().decode(rawScript as Uint8Array);
+  let code = typeof rawScript === 'string' ? rawScript : new TextDecoder().decode(rawScript as Uint8Array);
 
-  return { permissions: isPython ? [PYTHON_PERMISSION] : permissions, skillMd, scriptPath: script, script: code, code };
+  const entry = normalizedScriptPath.slice(normalizedSkillDir.length + 1);
+  let project: ProjectSnapshot | undefined;
+  const syntax = language === 'javascript' && !/\.[cm]js$/iu.test(entry) ? parse(code) : undefined;
+  const usesProjectJavaScript = language === 'javascript' && (
+    !syntax || syntax[0].length > 0 || syntax[3] ||
+    /\b(?:require\s*\(|(?:fs|project)\s*[.\[]|__dirname\b|__filename\b)/u.test(code)
+  );
+  if (import.meta.env.CHROME && (usesProjectJavaScript || isPython)) {
+    const snapshot = await snapshotProject(normalizedSkillDir, skill);
+    const hasOtherFiles = snapshot.files.some(file => file.path !== SKILL_ENTRY_FILE && file.path !== entry);
+    if (usesProjectJavaScript || (isPython && hasOtherFiles)) project = snapshot;
+  }
+  let { permissions, skillMd } = manifest;
+  if (project) {
+    const files = new Map(project.files.map(file => [file.path, file.data]));
+    const decode = (path: string) => {
+      const data = files.get(path);
+      if (data === undefined) throw new Error(`Skill project file disappeared: ${path}`);
+      return new TextDecoder().decode(Uint8Array.from(atob(data), character => character.charCodeAt(0)));
+    };
+    skillMd = decode(SKILL_ENTRY_FILE);
+    permissions = parseSkillPermissions(skillMd);
+    code = decode(entry);
+  }
+  const mixed = project?.files.some(file => {
+    const type = codeLanguage(file.path);
+    return type && type !== language;
+  }) ?? false;
+  const effective = isPython ? [PYTHON_PERMISSION] : [...permissions];
+  if (project && language === 'javascript') effective.unshift('javascript.offline');
+  if (mixed) effective.push('code.crossLanguage');
+  return { permissions: effective, skillMd, scriptPath: script, script: code, code, project, entry, language, mixed,
+    projectDigest: project?.digest, grantKey: project ? `project:${skill}` : isPython ? `python:${skill}` : skill };
 }
 
 // ─── Permission gate (registered into session-manager's PERMISSION_GATES) ───
@@ -201,55 +238,56 @@ async function resolveSkillRun(
  * 解析失败（skill 不存在 / SKILL.md 损坏 / 路径穿越）在 `check` 里一律 fail-open 到
  * `execute()`：那时尚无脚本执行，execute 会再解析并抛出权威错误给 LLM，无安全风险。
  */
-export const runSkillGate = {
-  toolName: TOOL_RUN_SKILL,
+function createRunSkillGate(skillSnapshots: SkillSnapshotRegistry): ToolGate {
+  return {
+    toolName: TOOL_RUN_SKILL,
 
-  async check(args, toolCallId): Promise<{ needsGrant: boolean; request?: PermissionRequestDetails }> {
-    const { skill, script } = args as Static<typeof RunSkillParameters>;
+    async check(args, toolCallId): Promise<{ needsGrant: boolean; request?: PermissionRequestDetails }> {
+      const { skill, script } = args as Static<typeof RunSkillParameters>;
 
-    let resolved: Awaited<ReturnType<typeof resolveSkillRun>>;
-    try {
-      resolved = await resolveSkillRun(skill, script);
-    } catch {
-      // 解析失败 → 交给 execute 抛权威错误
-      return { needsGrant: false };
-    }
-    const { permissions } = resolved;
-    const snapshot = await createSkillSnapshot(resolved);
-    skillSnapshots.set(toolCallId, snapshot);
+      let resolved: Awaited<ReturnType<typeof resolveSkillRun>>;
+      try {
+        resolved = await resolveSkillRun(skill, script);
+      } catch {
+        // 解析失败 → 交给 execute 抛权威错误
+        return { needsGrant: false };
+      }
+      const { permissions } = resolved;
+      const snapshot = await createSkillSnapshot(resolved);
+      const bindDigest = Boolean(resolved.project || resolved.language === 'python');
+      snapshot.grant = { key: resolved.grantKey, bindDigest };
+      skillSnapshots.set(toolCallId, snapshot);
 
-    if (permissions.length === 0) return { needsGrant: false };
+      if (permissions.length === 0) return { needsGrant: false };
 
-    const grants = await getSkillGrants();
-    const isPython = script.endsWith('.py');
-    const grant = grants[isPython ? `python:${skill}` : skill];
-    const expected = isPython ? [...permissions, snapshot.digest] : permissions;
-    if (grant?.granted === 'always' && permissionsMatch(grant.permissions, expected)) {
-      return { needsGrant: false };
-    }
+      const grants = await getSkillGrants();
+      const grant = grants[resolved.grantKey];
+      const expected = bindDigest ? [...permissions, snapshot.digest] : permissions;
+      if (grant?.granted === 'always' && permissionsMatch(grant.permissions, expected)) {
+        return { needsGrant: false };
+      }
 
-    return {
-      needsGrant: true,
-      request: {
-        title: t('chat.permission.title', [skill, script]),
-        permissions,
-      },
-    };
-  },
+      return {
+        needsGrant: true,
+        request: {
+          title: t('chat.permission.title', [skill, script]),
+          permissions,
+        },
+      };
+    },
 
-  async persistGrant(args, toolCallId): Promise<void> {
-    const { skill, script } = args as Static<typeof RunSkillParameters>;
-    try {
-      const { permissions, digest } = skillSnapshots.get(toolCallId);
-      const isPython = script.endsWith('.py');
-      await setSkillGrant(isPython ? `python:${skill}` : skill, isPython ? [...permissions, digest] : permissions);
-    } catch (err) {
-      // 持久化失败不阻断本次已授权的执行——降级为「仅本次」。
-      console.warn('[run-skill] failed to persist skill grant:', err);
-    }
-  },
+    async persistGrant(_args, toolCallId): Promise<void> {
+      try {
+        const { permissions, digest, grant } = skillSnapshots.get(toolCallId);
+        if (grant) await setSkillGrant(grant.key, grant.bindDigest ? [...permissions, digest] : permissions);
+      } catch (err) {
+        // 持久化失败不阻断本次已授权的执行——降级为「仅本次」。
+        console.warn('[run-skill] failed to persist skill grant:', err);
+      }
+    },
 
-  discard(toolCallId): void {
-    skillSnapshots.delete(toolCallId);
-  },
-} satisfies ToolGate;
+    discard(toolCallId): void {
+      skillSnapshots.delete(toolCallId);
+    },
+  };
+}

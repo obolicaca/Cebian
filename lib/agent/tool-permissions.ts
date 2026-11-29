@@ -164,6 +164,8 @@ const CHROME_NS_I18N = {
  */
 function describePermission(permission: string): string {
   if (permission === 'python.offline') return t('chat.permission.perm.pythonOffline');
+  if (permission === 'javascript.offline') return t('chat.permission.perm.javascriptOffline');
+  if (permission === 'code.crossLanguage') return t('chat.permission.perm.codeCrossLanguage');
   const perm = parsePermission(permission);
   if (!perm) return permission;
 

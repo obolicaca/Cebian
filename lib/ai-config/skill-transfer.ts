@@ -392,7 +392,7 @@ export async function inspectSkillPackage(blob: Blob): Promise<SkillImportPrevie
       name: fm.name || sourceDirName,
       description: fm.description,
       permissions: fm.permissions,
-      hasScripts: fileEntries.some(([rel]) => rel.startsWith('scripts/')),
+      hasScripts: fileEntries.some(([rel]) => rel.startsWith('scripts/') || rel.endsWith('.py') || rel.endsWith('.js')),
       fileCount: fileEntries.length,
       totalBytes: fileEntries.reduce((sum, [, bytes]) => sum + bytes.byteLength, 0),
     });

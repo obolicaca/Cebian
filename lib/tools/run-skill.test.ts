@@ -4,7 +4,9 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { getSkillGrant } from '@/lib/ai-config/skill-grants';
 import { vfs } from '@/lib/persistence/vfs';
 import { CEBIAN_SKILLS_DIR } from '@/lib/persistence/vfs-paths';
-import { createSessionRunSkillTool, runSkillGate } from '@/lib/tools/run-skill';
+import { executePythonSkill } from '@/lib/tools/run-python-skill';
+import { executeCode } from '@/lib/tools/execute-code';
+import { createSessionRunSkill } from '@/lib/tools/run-skill';
 import { runInSandbox } from '@/lib/tools/sandbox-rpc';
 
 vi.mock('@/lib/i18n', () => ({
@@ -13,6 +15,14 @@ vi.mock('@/lib/i18n', () => ({
 
 vi.mock('@/lib/tools/sandbox-rpc', () => ({
   runInSandbox: vi.fn(async () => ({ ok: true })),
+}));
+
+vi.mock('@/lib/tools/run-python-skill', () => ({
+  executePythonSkill: vi.fn(async () => ({ result: 42, stdout: '', stderr: '' })),
+}));
+
+vi.mock('@/lib/tools/execute-code', () => ({
+  executeCode: vi.fn(async () => ({ result: 42, stdout: '', stderr: '' })),
 }));
 
 const SKILL = 'snapshot-test';
@@ -31,19 +41,24 @@ async function writeSkill(permission: string, script: string): Promise<void> {
 }
 
 describe('runSkillGate 快照绑定', () => {
+  let session: ReturnType<typeof createSessionRunSkill>;
+
   beforeEach(async () => {
+    session = createSessionRunSkill('session-1');
     fakeBrowser.reset();
     vi.mocked(runInSandbox).mockClear();
+    vi.mocked(executePythonSkill).mockClear();
+    vi.mocked(executeCode).mockClear();
     await writeSkill('vfs.read', 'module.exports = "before";');
   });
 
   it('授权检查后脚本变化则执行失败关闭', async () => {
     const args = { skill: SKILL, script: SCRIPT, args: {}, tabId: 1 };
-    const checked = await runSkillGate.check(args, 'call-script-changed');
+    const checked = await session.gate.check(args, 'call-script-changed');
     expect(checked.needsGrant).toBe(true);
     await vfs.writeFile(`${SKILL_DIR}/${SCRIPT}`, 'module.exports = "after";');
 
-    const tool = createSessionRunSkillTool('session-1');
+    const tool = session.tool;
     await expect(tool.execute('call-script-changed', args)).rejects.toThrow(
       /changed while permission approval was pending/i,
     );
@@ -51,21 +66,21 @@ describe('runSkillGate 快照绑定', () => {
 
   it('always 只持久化授权卡片展示的权限集合', async () => {
     const args = { skill: SKILL, script: SCRIPT, args: {}, tabId: 1 };
-    await runSkillGate.check(args, 'call-always');
+    await session.gate.check(args, 'call-always');
     await vfs.writeFile(`${SKILL_DIR}/SKILL.md`, skillMd('chrome.cookies'));
 
-    await runSkillGate.persistGrant(args, 'call-always');
+    await session.gate.persistGrant?.(args, 'call-always');
 
     expect((await getSkillGrant(SKILL))?.permissions).toEqual(['vfs.read']);
-    runSkillGate.discard?.('call-always');
+    session.gate.discard?.('call-always');
   });
 
   it('授权检查后权限变化则执行失败关闭', async () => {
     const args = { skill: SKILL, script: SCRIPT, args: {}, tabId: 1 };
-    await runSkillGate.check(args, 'call-permission-changed');
+    await session.gate.check(args, 'call-permission-changed');
     await vfs.writeFile(`${SKILL_DIR}/SKILL.md`, skillMd('chrome.cookies'));
 
-    const tool = createSessionRunSkillTool('session-1');
+    const tool = session.tool;
     await expect(tool.execute('call-permission-changed', args)).rejects.toThrow(
       /changed while permission approval was pending/i,
     );
@@ -74,10 +89,10 @@ describe('runSkillGate 快照绑定', () => {
 
   it('授权检查后改用另一脚本则执行失败关闭', async () => {
     const checkedArgs = { skill: SKILL, script: SCRIPT, args: {}, tabId: 1 };
-    await runSkillGate.check(checkedArgs, 'call-script-path-changed');
+    await session.gate.check(checkedArgs, 'call-script-path-changed');
     await vfs.writeFile(`${SKILL_DIR}/scripts/other.js`, 'module.exports = "before";');
 
-    const tool = createSessionRunSkillTool('session-1');
+    const tool = session.tool;
     await expect(tool.execute('call-script-path-changed', {
       ...checkedArgs,
       script: 'scripts/other.js',
@@ -87,8 +102,8 @@ describe('runSkillGate 快照绑定', () => {
 
   it('内容未变化时正常进入沙箱，并且快照不可重放', async () => {
     const args = { skill: SKILL, script: SCRIPT, args: { value: 1 }, tabId: 1 };
-    await runSkillGate.check(args, 'call-unchanged');
-    const tool = createSessionRunSkillTool('session-1');
+    await session.gate.check(args, 'call-unchanged');
+    const tool = session.tool;
 
     const result = await tool.execute('call-unchanged', args);
 
@@ -97,6 +112,62 @@ describe('runSkillGate 快照绑定', () => {
     await expect(tool.execute('call-unchanged', args)).rejects.toThrow(
       /no authorization snapshot/i,
     );
+    expect(runInSandbox).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['main.py', 'tools/nested/main.py'])('从 Skill 内的 %s 运行 Python', async (script) => {
+    await vfs.mkdir(`${SKILL_DIR}/tools/nested`, { recursive: true });
+    await vfs.writeFile(`${SKILL_DIR}/${script}`, 'result = args["value"]');
+    const args = { skill: SKILL, script, args: { value: 42 }, tabId: 1 };
+
+    const checked = await session.gate.check(args, 'call-python');
+    expect(checked.request?.permissions).toEqual(['python.offline', 'code.crossLanguage']);
+    await session.tool.execute('call-python', args);
+
+    expect(executeCode).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      language: 'python', entry: script, args: args.args, mixed: true,
+    }), undefined);
+  });
+
+  it.each(['main.js', 'tools/nested/main.js'])('从 Skill 内的 %s 运行 JavaScript', async (script) => {
+    await vfs.mkdir(`${SKILL_DIR}/tools/nested`, { recursive: true });
+    await vfs.writeFile(`${SKILL_DIR}/${script}`, 'module.exports = fs.readFileSync("SKILL.md", "utf8");');
+    const args = { skill: SKILL, script, args: { value: 42 }, tabId: 1 };
+
+    await session.gate.check(args, 'call-javascript');
+    await session.tool.execute('call-javascript', args);
+
+    expect(executeCode).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      language: 'javascript', entry: script, args: args.args,
+      skill: expect.objectContaining({ permissions: ['javascript.offline', 'vfs.read'] }),
+    }), undefined);
+  });
+
+  it.each(['../other/main.py', '../other/main.js'])('拒绝越出 Skill 目录的 %s', async (script) => {
+    const args = { skill: SKILL, script, tabId: 1 };
+    const tool = session.tool;
+
+    await expect(tool.execute('call-outside-skill', args)).rejects.toThrow(/escapes skill directory/i);
+    expect(executePythonSkill).not.toHaveBeenCalled();
+    expect(runInSandbox).not.toHaveBeenCalled();
+  });
+
+  it('拒绝未经规范化的 Python 脚本路径', async () => {
+    await vfs.writeFile(`${SKILL_DIR}/main.py`, 'result = 42');
+    const tool = session.tool;
+
+    await expect(tool.execute('call-python-alias', {
+      skill: SKILL, script: './main.py', tabId: 1,
+    })).rejects.toThrow(/normalized Python script path/i);
+    expect(executePythonSkill).not.toHaveBeenCalled();
+  });
+
+  it('在多个对话中用相同调用 ID 时隔离授权', async () => {
+    const args = { skill: SKILL, script: SCRIPT, tabId: 1 };
+    await session.gate.check(args, 'shared-call');
+    const other = createSessionRunSkill('session-2');
+    await expect(other.tool.execute('shared-call', args)).rejects.toThrow(/no authorization snapshot/i);
+    await session.tool.execute('shared-call', args);
     expect(runInSandbox).toHaveBeenCalledTimes(1);
   });
 });

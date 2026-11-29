@@ -18,6 +18,11 @@ export default defineConfig({
   hooks: {
     'build:publicAssets': (wxt, files) => {
       if (wxt.config.browser !== 'chrome') return;
+      files.push({ absoluteSrc: require.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'), relativeDest: 'quickjs/runtime.wasm' });
+      files.push({
+        absoluteSrc: path.resolve(path.dirname(require.resolve('@jitl/quickjs-wasmfile-release-sync/package.json')), 'LICENSE'),
+        relativeDest: 'quickjs/LICENSE.txt',
+      });
       for (const asset of pyodideAssets) {
         files.push({ absoluteSrc: require.resolve(`pyodide/${asset}`), relativeDest: `pyodide/${asset}` });
       }
