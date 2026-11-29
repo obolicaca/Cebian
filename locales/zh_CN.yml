@@ -15,6 +15,13 @@ common:
   returnToSidePanel: "返回侧边栏"
   send: "发送"
   history: "历史记录"
+  historySearch:
+    label: "搜索对话"
+    placeholder: "搜索对话"
+    clear: "清空历史搜索"
+    noResults: "没有找到匹配的对话"
+    searching: "正在搜索对话…"
+    incomplete: "部分对话内容无法搜索"
   # 历史列表按最后活动时间分组
   historyGroup:
     today: "今天"
@@ -789,6 +796,7 @@ chat:
     imageAlreadyAdded: "该图片已添加"
     screenshotFailed: "截图失败"
     screenshotInterrupted: "截图已中断，点击「截图」可重试。"
+    screenshotUnsupported: "当前页面不支持截图，请切换到普通网页后重试。"
     imageEditInProgress: "请先完成或取消当前的截图或图片编辑。"
     imageEditUnavailable: "当前草稿图片已不可编辑。"
     imageEditTooLarge: "编辑后的 PNG 超过 5 MB，请裁剪后重试。"

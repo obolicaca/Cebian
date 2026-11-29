@@ -104,6 +104,13 @@ export interface ChatInputHandle {
   addWebImages: (urls: readonly string[], unreadable: boolean) => void;
 }
 
+const MENU_CLASS =
+  'chat-menu-text absolute bottom-full -inset-x-px mb-7 bg-popover border border-border rounded-lg shadow-xl z-50 animate-in slide-in-from-bottom-1 fade-in duration-150 overflow-hidden';
+const MENU_LIST_CLASS = 'max-h-52 overflow-y-auto';
+const MENU_SECTION_CLASS = 'px-3 py-1 text-[0.85em] text-muted-foreground';
+const MENU_ROW_CLASS =
+  'flex w-full gap-2.5 px-3 py-2 text-left transition-colors hover:bg-accent/50 data-[highlighted]:bg-accent data-[highlighted]:hover:bg-accent';
+const MENU_FOOTER_CLASS = 'flex items-center gap-1.5 p-1.5';
 const MENU_SEARCH_CLASS =
   'chat-menu-text w-full rounded-md border border-border bg-transparent px-2 py-1 outline-none focus:border-primary focus:ring-1 focus:ring-primary/40';
 
@@ -168,7 +175,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     session.title.toLowerCase().includes(tabMenu.query.trim().toLowerCase())) : [];
   useEffect(() => {
     if (!tabMenuOpen || activeReferenceChoice === null) return;
-    tabMenuRef.current?.querySelector('[data-reference-highlighted]')?.scrollIntoView({ block: 'nearest' });
+    tabMenuRef.current?.querySelector('[data-highlighted]')?.scrollIntoView({ block: 'nearest' });
   }, [tabMenuOpen, activeReferenceChoice]);
 
   const insertTabs = (tabs: chrome.tabs.Tab[]) => {
@@ -1253,12 +1260,16 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
       return;
     }
-    if (imageEdit.current) return;
+    if (imageEdit.current) {
+      toast.info(t('chat.composer.imageEditInProgress'));
+      return;
+    }
     void runImageEdit(async (signal) => {
       const outcome = await capturePage(mode, signal, (source, result) => applyImageEdit(signal, source, result));
-      if (outcome === 'interrupted' && !signal.aborted) {
-        toast.info(t('chat.composer.screenshotInterrupted'));
-      }
+      if (signal.aborted) return;
+      if (outcome === 'interrupted') toast.info(t('chat.composer.screenshotInterrupted'));
+      else if (outcome === 'busy') toast.info(t('chat.composer.imageEditInProgress'));
+      else if (outcome === 'unsupported') toast.info(t('chat.composer.screenshotUnsupported'));
     });
   };
 
@@ -1345,111 +1356,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
   return (
     <footer className="px-4 py-4 border-t border-border bg-background relative" onKeyDown={handleFooterKeyDown}>
-      {/* Slash menu — dynamic VFS prompts */}
-      {isSlashMenuVisible && (
-        <div
-          ref={slashMenuRef}
-          className="chat-menu-text absolute bottom-full left-4 right-4 mb-3 bg-popover border border-border rounded-lg shadow-xl z-50 animate-in slide-in-from-bottom-1 fade-in duration-150 overflow-hidden"
-        >
-          <div className="max-h-52 overflow-y-auto">
-            {slashItems.length === 0 && !(prompts.length === 0 && slashFilter === '') ? (
-              <p className="text-[0.85em] text-muted-foreground text-center py-3 px-2.5">
-                {t('chat.composer.noMatch')}
-              </p>
-            ) : (
-              <div className="py-1">
-                {(filteredPrompts.length > 0 || (prompts.length === 0 && slashFilter === '')) && (
-                  <p className="px-3 py-1 text-[0.85em] text-muted-foreground">Prompt</p>
-                )}
-                {filteredPrompts.length === 0 && prompts.length === 0 && slashFilter === '' && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenSettings?.('prompts')}
-                    className="w-full px-3 py-2.5 text-center text-[0.85em] text-muted-foreground transition-colors hover:bg-accent/50"
-                  >
-                    {t('chat.composer.noPrompts')}
-                  </button>
-                )}
-                {filteredPrompts.map((p, idx) => {
-                  const selected = idx === selectedPromptIndex;
-                  const referenced = docPromptTokens.some((token) => token.name === p.name);
-                  return (
-                    <button
-                      key={p.fileName}
-                      data-prompt-index={idx}
-                      disabled={isDispatching}
-                      onClick={() => handlePromptSelect(p)}
-                      onMouseMove={() => { if (!isDispatching) setSelectedPromptIndex(idx); }}
-                      className={`w-full flex items-start gap-2.5 px-3 py-2 text-left transition-colors ${selected ? 'bg-accent' : 'hover:bg-accent/50'}`}
-                    >
-                      <FileText className="size-4 mt-0.5 shrink-0 text-success" />
-                      <div className="flex-1 min-w-0">
-                        <p className="chat-menu-text truncate text-success">{p.name}</p>
-                        {p.description && (
-                          <p className="text-[0.85em] text-muted-foreground truncate">{p.description}</p>
-                        )}
-                      </div>
-                      {referenced && <Check aria-label={t('chat.composer.tabReferenced')} className="size-4 shrink-0 self-center text-primary" />}
-                    </button>
-                  );
-                })}
-                {filteredSkills.length > 0 && <p className="px-3 py-1 text-[0.85em] text-muted-foreground">Skill</p>}
-                {filteredSkills.map((skill, offset) => {
-                  const idx = filteredPrompts.length + offset;
-                  const referenced = docTokens.some((token) => token.filePath === skill.filePath);
-                  return (
-                    <button
-                      key={skill.filePath}
-                      data-prompt-index={idx}
-                      disabled={isDispatching}
-                      onClick={() => handleSkillSelect(skill)}
-                      onMouseMove={() => { if (!isDispatching) setSelectedPromptIndex(idx); }}
-                      className={`w-full flex items-start gap-2.5 px-3 py-2 text-left transition-colors ${idx === selectedPromptIndex ? 'bg-accent' : 'hover:bg-accent/50'}`}
-                    >
-                      <Box aria-hidden="true" className="size-4 mt-0.5 shrink-0 text-info" />
-                      <div className="flex-1 min-w-0">
-                        <p className="chat-menu-text truncate text-info">{skill.name}</p>
-                        {skill.description && <p className="text-[0.85em] text-muted-foreground truncate">{skill.description}</p>}
-                      </div>
-                      {referenced && <Check aria-label={t('chat.composer.tabReferenced')} className="size-4 shrink-0 self-center text-primary" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5 p-1.5">
-            <input
-              ref={slashSearchRef}
-              type="search"
-              className={MENU_SEARCH_CLASS}
-              aria-label={t('chat.composer.searchPromptsAndSkills')}
-              placeholder={t('chat.composer.searchPromptsAndSkills')}
-              value={slashSearch ?? slashToken?.filter ?? ''}
-              onFocus={() => setSlashSearch((query) => query ?? slashToken?.filter ?? '')}
-              onChange={(event) => {
-                setSlashSearch(event.target.value);
-                setSelectedPromptIndex(0);
-              }}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-                if (!['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(event.key)) return;
-                event.preventDefault();
-                event.stopPropagation();
-                if (event.key === 'Escape' || slashItems.length > 0) handleKeyDown(event.nativeEvent);
-                if (event.key === 'Escape') editorRef.current?.focus();
-              }}
-            />
-            {onOpenSettings && <ComposerToolTooltip label={t('chat.composer.goToSettings')}>
-              <Button type="button" variant="ghost" size="icon-xs" className="size-7 shrink-0"
-                aria-label={t('chat.composer.goToSettings')} onClick={() => onOpenSettings('skills')}>
-                <Settings className="size-3.5" />
-              </Button>
-            </ComposerToolTooltip>}
-          </div>
-        </div>
-      )}
-
       <QueuedMessages
         queue={queue}
         paused={queuePaused}
@@ -1467,68 +1373,179 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       )}
 
       <div className="relative border border-border rounded-xl bg-card focus-within:border-border/80 focus-within:ring-2 focus-within:ring-primary/10 transition-all">
-        {tabMenu && (
-          <div ref={tabMenuRef} role="region" aria-label={t('chat.composer.selectReferences')} className="chat-menu-text absolute bottom-full left-0 right-0 z-30 mb-1 rounded-xl border bg-popover p-1.5 shadow-lg">
-            <div className="max-h-52 overflow-y-auto">
-              <p className="px-2 py-1 text-[0.85em] text-muted-foreground">{t('chat.composer.tabListTitle')}</p>
-              {!visibleTabs.length && <div className="p-2 text-[0.85em] text-muted-foreground">{t('chat.composer.noTabs')}</div>}
-              {visibleTabs.map((tab) => {
-                const id = tab.id;
-                const disabled = id === undefined;
-                const referenceOnly = !isReferenceableTab(tab.url);
-                const referenced = id !== undefined && referencedTabs.has(`${id}:${tab.url ?? ''}`);
-                const highlighted = activeReferenceChoice !== null && selectableTabs[activeReferenceChoice] === tab;
-                return (
-                  <button key={id ?? tab.index} type="button" disabled={disabled}
-                    data-reference-highlighted={highlighted || undefined}
-                    onMouseDown={(event) => event.preventDefault()} onClick={() => insertTabs([tab])}
-                    onMouseMove={() => { if (!disabled) setActiveReferenceChoice(selectableTabs.indexOf(tab)); }}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 chat-menu-text text-left disabled:opacity-50 ${highlighted ? 'bg-accent' : ''}`}>
-                    <span aria-hidden="true" className="relative size-4 shrink-0">
-                      {tab.url && tabLink(tab.url) && tab.favIconUrl && <img key={tab.favIconUrl} src={tab.favIconUrl} alt="" referrerPolicy="no-referrer"
-                        className="peer size-4 rounded-sm object-contain" onError={(event) => { event.currentTarget.hidden = true; }} />}
-                      <Globe className="absolute inset-0 size-4 text-muted-foreground peer-[:not([hidden])]:hidden" />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">{tabTitle(tab)}</span>
-                    <span className="max-w-[40%] truncate text-[0.85em] text-muted-foreground">
-                      {disabled ? t('chat.composer.tabUnavailable') : referenceOnly ? t('chat.composer.tabBodyUnavailable') : tabDomain(tab)}
-                    </span>
-                    <Check aria-label={referenced ? t('chat.composer.tabReferenced') : undefined} aria-hidden={!referenced}
-                      data-tab-referenced={referenced || undefined}
-                      className={`size-4 shrink-0 text-primary ${referenced ? '' : 'invisible'}`} />
-                  </button>
-                );
-              })}
-              <p className="px-2 py-1 text-[0.85em] text-muted-foreground">{t('common.history')}</p>
-              {historyLoading && <p className="px-2 py-1 text-[0.85em] text-muted-foreground">{t('common.loading')}</p>}
-              {!historyLoading && !visibleHistory.length && <p className="px-2 py-1 text-[0.85em] text-muted-foreground">{t('common.empty.history')}</p>}
-              {visibleHistory.map((session, index) => {
-                const title = session.title.trim().slice(0, 512) || 'Chat';
-                const choice = selectableTabs.length + index;
-                const highlighted = activeReferenceChoice === choice;
-                const referenced = historyReferences.some((ref) => ref.sessionId === session.id)
-                  || (historyReferences.some((ref) => !ref.sessionId && ref.title === title)
-                    && historyChoices.filter((item) => (item.title.trim().slice(0, 512) || 'Chat') === title).length === 1);
-                return (
-                  <button key={session.id} type="button" title={session.title} disabled={historyPending || isDispatching}
-                    data-reference-highlighted={highlighted || undefined}
-                    onMouseDown={(event) => event.preventDefault()} onClick={() => void insertHistory(session.id)}
-                    onMouseMove={() => { if (!historyPending && !isDispatching) setActiveReferenceChoice(choice); }}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 chat-menu-text text-left disabled:opacity-50 ${highlighted ? 'bg-accent' : ''}`}>
-                    <History className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate">{session.title}</span>
-                    {referenced && <Check aria-label={t('chat.composer.tabReferenced')} className="size-4 shrink-0 text-primary" />}
-                  </button>
-                );
-              })}
+        {/* Slash menu — dynamic VFS prompts */}
+        {isSlashMenuVisible && (
+          <div
+            ref={slashMenuRef}
+            className={MENU_CLASS}
+          >
+            <div className={MENU_LIST_CLASS}>
+              {slashItems.length === 0 && !(prompts.length === 0 && slashFilter === '') ? (
+                <p className="text-[0.85em] text-muted-foreground text-center py-3 px-2.5">
+                  {t('chat.composer.noMatch')}
+                </p>
+              ) : (
+                <div className="py-1">
+                  {(filteredPrompts.length > 0 || (prompts.length === 0 && slashFilter === '')) && (
+                    <p className={MENU_SECTION_CLASS}>Prompt</p>
+                  )}
+                  {filteredPrompts.length === 0 && prompts.length === 0 && slashFilter === '' && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenSettings?.('prompts')}
+                      className="w-full px-3 py-2.5 text-center text-[0.85em] text-muted-foreground transition-colors hover:bg-accent/50"
+                    >
+                      {t('chat.composer.noPrompts')}
+                    </button>
+                  )}
+                  {filteredPrompts.map((p, idx) => {
+                    const selected = idx === selectedPromptIndex;
+                    const referenced = docPromptTokens.some((token) => token.name === p.name);
+                    return (
+                      <button
+                        key={p.fileName}
+                        data-prompt-index={idx}
+                        disabled={isDispatching}
+                        onClick={() => handlePromptSelect(p)}
+                        onMouseMove={() => { if (!isDispatching) setSelectedPromptIndex(idx); }}
+                        data-highlighted={selected || undefined}
+                        className={`${MENU_ROW_CLASS} items-start`}
+                      >
+                        <FileText className="size-4 mt-0.5 shrink-0 text-success" />
+                        <div className="flex-1 min-w-0">
+                          <p className="chat-menu-text truncate text-success">{p.name}</p>
+                          {p.description && (
+                            <p className="text-[0.85em] text-muted-foreground truncate">{p.description}</p>
+                          )}
+                        </div>
+                        {referenced && <Check aria-label={t('chat.composer.tabReferenced')} className="size-4 shrink-0 self-center text-primary" />}
+                      </button>
+                    );
+                  })}
+                  {filteredSkills.length > 0 && <p className={MENU_SECTION_CLASS}>Skill</p>}
+                  {filteredSkills.map((skill, offset) => {
+                    const idx = filteredPrompts.length + offset;
+                    const referenced = docTokens.some((token) => token.filePath === skill.filePath);
+                    return (
+                      <button
+                        key={skill.filePath}
+                        data-prompt-index={idx}
+                        disabled={isDispatching}
+                        onClick={() => handleSkillSelect(skill)}
+                        onMouseMove={() => { if (!isDispatching) setSelectedPromptIndex(idx); }}
+                        data-highlighted={idx === selectedPromptIndex || undefined}
+                        className={`${MENU_ROW_CLASS} items-start`}
+                      >
+                        <Box aria-hidden="true" className="size-4 mt-0.5 shrink-0 text-info" />
+                        <div className="flex-1 min-w-0">
+                          <p className="chat-menu-text truncate text-info">{skill.name}</p>
+                          {skill.description && <p className="text-[0.85em] text-muted-foreground truncate">{skill.description}</p>}
+                        </div>
+                        {referenced && <Check aria-label={t('chat.composer.tabReferenced')} className="size-4 shrink-0 self-center text-primary" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-            <input className={MENU_SEARCH_CLASS + " mt-1"}
-              aria-label={t('chat.composer.searchReferences')} placeholder={t('chat.composer.searchReferences')}
-              value={tabMenu.query} onChange={(event) => {
-                setActiveReferenceChoice(null);
-                setTabMenu({ ...tabMenu, query: event.target.value });
-              }}
-              onKeyDown={(event) => { if (handleReferenceKeyDown(event.nativeEvent)) event.preventDefault(); }} />
+            <div className={MENU_FOOTER_CLASS}>
+              <input
+                ref={slashSearchRef}
+                type="search"
+                className={MENU_SEARCH_CLASS}
+                aria-label={t('chat.composer.searchPromptsAndSkills')}
+                placeholder={t('chat.composer.searchPromptsAndSkills')}
+                value={slashSearch ?? slashToken?.filter ?? ''}
+                onFocus={() => setSlashSearch((query) => query ?? slashToken?.filter ?? '')}
+                onChange={(event) => {
+                  setSlashSearch(event.target.value);
+                  setSelectedPromptIndex(0);
+                }}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                  if (!['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(event.key)) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (event.key === 'Escape' || slashItems.length > 0) handleKeyDown(event.nativeEvent);
+                  if (event.key === 'Escape') editorRef.current?.focus();
+                }}
+              />
+              {onOpenSettings && <ComposerToolTooltip label={t('chat.composer.goToSettings')}>
+                <Button type="button" variant="ghost" size="icon-xs" className="size-7 shrink-0"
+                  aria-label={t('chat.composer.goToSettings')} onClick={() => onOpenSettings('skills')}>
+                  <Settings className="size-3.5" />
+                </Button>
+              </ComposerToolTooltip>}
+            </div>
+          </div>
+        )}
+
+        {tabMenu && (
+          <div ref={tabMenuRef} role="region" aria-label={t('chat.composer.selectReferences')} className={MENU_CLASS}>
+            <div className={MENU_LIST_CLASS}>
+              <div className="py-1">
+                <p className={MENU_SECTION_CLASS}>{t('chat.composer.tabListTitle')}</p>
+                {!visibleTabs.length && <div className={MENU_SECTION_CLASS}>{t('chat.composer.noTabs')}</div>}
+                {visibleTabs.map((tab) => {
+                  const id = tab.id;
+                  const disabled = id === undefined;
+                  const referenceOnly = !isReferenceableTab(tab.url);
+                  const referenced = id !== undefined && referencedTabs.has(`${id}:${tab.url ?? ''}`);
+                  const highlighted = activeReferenceChoice !== null && selectableTabs[activeReferenceChoice] === tab;
+                  return (
+                    <button key={id ?? tab.index} type="button" disabled={disabled}
+                      data-highlighted={highlighted || undefined}
+                      onMouseDown={(event) => event.preventDefault()} onClick={() => insertTabs([tab])}
+                      onMouseMove={() => { if (!disabled) setActiveReferenceChoice(selectableTabs.indexOf(tab)); }}
+                      className={`${MENU_ROW_CLASS} items-center disabled:opacity-50`}>
+                      <span aria-hidden="true" className="relative size-4 shrink-0">
+                        {tab.url && tabLink(tab.url) && tab.favIconUrl && <img key={tab.favIconUrl} src={tab.favIconUrl} alt="" referrerPolicy="no-referrer"
+                          className="peer size-4 rounded-sm object-contain" onError={(event) => { event.currentTarget.hidden = true; }} />}
+                        <Globe className="absolute inset-0 size-4 text-muted-foreground peer-[:not([hidden])]:hidden" />
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{tabTitle(tab)}</span>
+                      <span className="max-w-[40%] truncate text-[0.85em] text-muted-foreground">
+                        {disabled ? t('chat.composer.tabUnavailable') : referenceOnly ? t('chat.composer.tabBodyUnavailable') : tabDomain(tab)}
+                      </span>
+                      <Check aria-label={referenced ? t('chat.composer.tabReferenced') : undefined} aria-hidden={!referenced}
+                        data-tab-referenced={referenced || undefined}
+                        className={`size-4 shrink-0 text-primary ${referenced ? '' : 'invisible'}`} />
+                    </button>
+                  );
+                })}
+                <p className={MENU_SECTION_CLASS}>{t('common.history')}</p>
+                {historyLoading && <p className={MENU_SECTION_CLASS}>{t('common.loading')}</p>}
+                {!historyLoading && !visibleHistory.length && <p className={MENU_SECTION_CLASS}>{t('common.empty.history')}</p>}
+                {visibleHistory.map((session, index) => {
+                  const title = session.title.trim().slice(0, 512) || 'Chat';
+                  const choice = selectableTabs.length + index;
+                  const highlighted = activeReferenceChoice === choice;
+                  const referenced = historyReferences.some((ref) => ref.sessionId === session.id)
+                    || (historyReferences.some((ref) => !ref.sessionId && ref.title === title)
+                      && historyChoices.filter((item) => (item.title.trim().slice(0, 512) || 'Chat') === title).length === 1);
+                  return (
+                    <button key={session.id} type="button" title={session.title} disabled={historyPending || isDispatching}
+                      data-highlighted={highlighted || undefined}
+                      onMouseDown={(event) => event.preventDefault()} onClick={() => void insertHistory(session.id)}
+                      onMouseMove={() => { if (!historyPending && !isDispatching) setActiveReferenceChoice(choice); }}
+                      className={`${MENU_ROW_CLASS} items-center disabled:opacity-50`}>
+                      <History className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate">{session.title}</span>
+                      {referenced && <Check aria-label={t('chat.composer.tabReferenced')} className="size-4 shrink-0 text-primary" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className={MENU_FOOTER_CLASS}>
+              <input type="search" className={MENU_SEARCH_CLASS}
+                aria-label={t('chat.composer.searchReferences')} placeholder={t('chat.composer.searchReferences')}
+                value={tabMenu.query} onChange={(event) => {
+                  setActiveReferenceChoice(null);
+                  setTabMenu({ ...tabMenu, query: event.target.value });
+                }}
+                onKeyDown={(event) => { if (handleReferenceKeyDown(event.nativeEvent)) event.preventDefault(); }} />
+            </div>
           </div>
         )}
         {/* Top row: tools + attachments */}
@@ -1545,6 +1562,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 if (tabMenu) { setTabMenu(null); return; }
+                if (isSlashMenuVisible) dismissSlashMenu();
                 const selection = editorRef.current?.getSelection() ?? { start: value.length, end: value.length };
                 setActiveReferenceChoice(null);
                 setTabMenu({ from: selection.start, to: selection.end, query: '' });

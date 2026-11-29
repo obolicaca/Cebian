@@ -1,18 +1,21 @@
 import { acquireDebugger } from '@/lib/browser/debugger-session';
 import { isInjectablePage } from '@/lib/browser/tab-actions';
-import { CAPTURE_PORT, EDIT_CAPTURE, type CaptureMode, type OpenCaptureEditor } from '@/lib/image-editor/protocol';
-import { captureFullPage } from './full-page-screenshot';
+import { CAPTURE_PORT, EDIT_CAPTURE, disconnectScreenshotPort, postScreenshotMessage, type CaptureMode, type CaptureUpdate, type OpenCaptureEditor } from '@/lib/image-editor/protocol';
+import { captureFullPage, FULL_PAGE_RESTORE_IDLE_MS } from './full-page-screenshot';
 
 // Chromium permits at most two captureVisibleTab calls per second, across all tabs.
 const CAPTURE_SPACING_MS = 550;
 let nextViewportCapture = 0;
 
 async function captureVisiblePage(windowId: number | undefined, assertCurrent: () => Promise<void>) {
-  const now = Date.now();
-  const at = Math.max(now, nextViewportCapture);
-  nextViewportCapture = at + CAPTURE_SPACING_MS;
-  if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now));
   await assertCurrent();
+  let remaining = nextViewportCapture - performance.now();
+  while (remaining > 0) {
+    await new Promise((resolve) => setTimeout(resolve, remaining));
+    await assertCurrent();
+    remaining = nextViewportCapture - performance.now();
+  }
+  nextViewportCapture = performance.now() + CAPTURE_SPACING_MS;
   return await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
 }
 
@@ -21,40 +24,35 @@ async function captureTarget(sender: chrome.runtime.MessageSender | undefined, p
   const windowId = origin?.windowId ?? panelWindowId;
   const query = windowId === undefined ? { lastFocusedWindow: true } : { windowId };
   const [active] = await chrome.tabs.query({ ...query, active: true });
-  if (active && isInjectablePage(active.url)) return active;
+  if (active && isInjectablePage(active.url)) return { tab: active, switchedFromComposer: false };
   // A standalone chat can be tiled in Split View or opened from a web tab.
   if (!origin || origin.id !== active?.id || !origin.url?.startsWith(chrome.runtime.getURL(''))) {
-    throw new Error('No active webpage');
+    return;
   }
   const peers = (await chrome.tabs.query(query)).filter((tab) => isInjectablePage(tab.url));
   const inSplit = typeof origin.splitViewId === 'number' && origin.splitViewId >= 0;
   const split = inSplit ? peers.find((tab) => tab.splitViewId === origin.splitViewId) : undefined;
   const page = split ?? peers.find((tab) => tab.id === origin.openerTabId)
     ?? peers.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0))[0];
-  if (page?.id === undefined) throw new Error('No webpage in the chat window');
-  return chrome.tabs.update(page.id, { active: true });
+  if (page?.id === undefined) return;
+  return { tab: page, switchedFromComposer: true };
 }
 
-async function capture(tab: chrome.tabs.Tab & { id: number }, mode: CaptureMode, target: chrome.scripting.InjectionTarget, assertCurrent: () => Promise<void>) {
-  const assertActivePage = async () => {
-    await assertCurrent();
-    const current = await chrome.tabs.get(tab.id);
-    if (!current.active || current.url !== tab.url) throw new Error('The webpage changed during capture');
-  };
-  await assertActivePage();
+async function capture(tab: chrome.tabs.Tab & { id: number }, mode: CaptureMode, target: chrome.scripting.InjectionTarget, assertCurrent: () => Promise<void>, signal: AbortSignal) {
+  await assertCurrent();
   if (mode === 'fullPage') {
-    const source = await captureFullPage(target, assertActivePage, () => captureVisiblePage(tab.windowId, assertActivePage));
-    await assertActivePage();
+    const source = await captureFullPage(target, assertCurrent, () => captureVisiblePage(tab.windowId, assertCurrent), signal);
+    await assertCurrent();
     return source;
   }
   let source: string;
   try {
-    source = await captureVisiblePage(tab.windowId, assertActivePage);
+    source = await captureVisiblePage(tab.windowId, assertCurrent);
   } catch {
-    await assertActivePage();
+    await assertCurrent();
     const lease = await acquireDebugger(tab.id);
     try {
-      await assertActivePage();
+      await assertCurrent();
       const { data } = await lease.send<{ data: string }>('Page.captureScreenshot', {
         format: 'png', fromSurface: true, captureBeyondViewport: false,
       });
@@ -63,12 +61,12 @@ async function capture(tab: chrome.tabs.Tab & { id: number }, mode: CaptureMode,
       await lease.release();
     }
   }
-  await assertActivePage();
+  await assertCurrent();
   return source;
 }
 
 export function setupScreenshotCapture() {
-  const activeCaptures = new Set<number>();
+  const activeCaptures = new Map<number, symbol>();
 
   chrome.runtime.onConnect.addListener((client) => {
     const sender = client.sender;
@@ -76,53 +74,115 @@ export function setupScreenshotCapture() {
     let editor: chrome.runtime.Port | undefined;
     let tabId: number | undefined;
     let original: string;
+    let switchedFromComposer = false;
     let disconnected = false;
     let started = false;
     let completed = false;
     let pageChanged = false;
     let preparing = false;
-    client.onDisconnect.addListener(() => {
+    let stopWatchingPage: (() => void) | undefined;
+    const owner = Symbol();
+    const controller = new AbortController();
+    let releaseDeadline: ReturnType<typeof setTimeout> | undefined;
+    function freeCapture() {
+      clearTimeout(releaseDeadline);
+      if (tabId !== undefined && activeCaptures.get(tabId) === owner) activeCaptures.delete(tabId);
+    }
+    function release() {
+      if (disconnected) return;
       disconnected = true;
-      editor?.disconnect();
-      if (!preparing && tabId !== undefined) activeCaptures.delete(tabId);
+      controller.abort();
+      stopWatchingPage?.();
+      if (editor) disconnectScreenshotPort(editor);
+      // Let the full-page cleanup restore the document first, even if a browser API never settles.
+      if (preparing) releaseDeadline = setTimeout(freeCapture, FULL_PAGE_RESTORE_IDLE_MS + 1000);
+      else freeCapture();
+      if (!completed && !pageChanged) returnToComposer();
+    }
+    client.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError;
+      release();
     });
+    function sendToClient(update: CaptureUpdate) {
+      if (disconnected) return;
+      const delivery = postScreenshotMessage(client, update);
+      if (delivery === 'sent') return;
+      if (delivery === 'failed' && update.kind === 'apply') return finish('error');
+      release();
+      disconnectScreenshotPort(client);
+    }
+    function finish(kind: 'closed' | 'interrupted' | 'unsupported' | 'busy' | 'error') {
+      if (completed || disconnected) return;
+      completed = true;
+      sendToClient({ kind });
+      if (!pageChanged) returnToComposer();
+    }
+    function sendToEditor(message: unknown) {
+      const delivery = editor ? postScreenshotMessage(editor, message) : 'disconnected';
+      if (delivery !== 'sent') finish(delivery === 'failed' ? 'error' : 'interrupted');
+    }
     function returnToComposer() {
       const chat = sender?.tab;
       const chatId = chat?.id;
-      if (chatId === undefined || tabId === undefined || chatId === tabId) return;
+      if (!switchedFromComposer || chatId === undefined || tabId === undefined || chatId === tabId) return;
       void chrome.tabs.get(tabId).then((page) => {
         if (page.active && page.windowId === chat?.windowId) return chrome.tabs.update(chatId, { active: true });
       }).catch(() => {});
     }
 
     async function start(windowId: number | undefined, mode: CaptureMode) {
-      const tab = await captureTarget(sender, windowId);
+      const targetTab = await captureTarget(sender, windowId);
       if (disconnected) return;
-      if (!tab || tab.id === undefined || activeCaptures.has(tab.id)) throw new Error('Screenshot already open');
-      tabId = tab.id;
-      const captureTabId = tabId;
-      activeCaptures.add(captureTabId);
+      const captureTabId = targetTab?.tab.id;
+      if (!targetTab || captureTabId === undefined) return finish('unsupported');
+      const tab = targetTab.tab;
+      switchedFromComposer = targetTab.switchedFromComposer;
+      if (activeCaptures.has(captureTabId)) return finish('busy');
+      tabId = captureTabId;
+      activeCaptures.set(captureTabId, owner);
       preparing = true;
       const checkActivation = (active: { tabId: number; windowId: number }) => {
         if (active.windowId === tab.windowId && active.tabId !== captureTabId) pageChanged = true;
       };
+      const invalidatePage = () => {
+        pageChanged = true;
+        if (!preparing) finish('interrupted');
+      };
       const checkNavigation = (frame: chrome.webNavigation.WebNavigationFramedCallbackDetails) => {
-        if (frame.tabId === captureTabId && frame.frameId === 0) pageChanged = true;
+        if (frame.tabId === captureTabId && frame.frameId === 0) invalidatePage();
+      };
+      const checkClose = (removedTabId: number) => {
+        if (removedTabId === captureTabId) invalidatePage();
       };
       chrome.tabs.onActivated.addListener(checkActivation);
+      chrome.tabs.onRemoved.addListener(checkClose);
       chrome.webNavigation.onCommitted.addListener(checkNavigation);
+      stopWatchingPage = () => {
+        chrome.tabs.onRemoved.removeListener(checkClose);
+        chrome.webNavigation.onCommitted.removeListener(checkNavigation);
+        stopWatchingPage = undefined;
+      };
       try {
+        if (switchedFromComposer) await chrome.tabs.update(captureTabId, { active: true });
+        if (disconnected) return;
         const frame = await chrome.webNavigation.getFrame({ tabId: captureTabId, frameId: 0 });
-        if (!frame || frame.url !== tab.url) throw new Error('The webpage changed before capture');
+        if (!frame || frame.url !== tab.url) return finish('interrupted');
         const assertCurrent = async () => {
-          const current = await chrome.webNavigation.getFrame({ tabId: captureTabId, frameId: 0 });
-          if (disconnected || pageChanged || !current || current.url !== frame.url || current.documentId !== frame.documentId) {
+          controller.signal.throwIfAborted();
+          const [current, active] = await Promise.all([
+            chrome.webNavigation.getFrame({ tabId: captureTabId, frameId: 0 }),
+            chrome.tabs.get(captureTabId),
+          ]);
+          controller.signal.throwIfAborted();
+          if (pageChanged || !active.active || active.windowId !== tab.windowId || active.url !== tab.url ||
+              !current || current.url !== frame.url || current.documentId !== frame.documentId) {
+            pageChanged = true;
             throw new Error('The webpage changed during capture');
           }
         };
         const documentId = frame.documentId;
         const target = documentId ? { tabId: captureTabId, documentIds: [documentId] } : { tabId: captureTabId, frameIds: [0] };
-        original = await capture({ ...tab, id: captureTabId }, mode, target, assertCurrent);
+        original = await capture({ ...tab, id: captureTabId }, mode, target, assertCurrent, controller.signal);
         if (disconnected) return;
         await chrome.scripting.executeScript({ target, files: ['/content-scripts/screenshot.js'] });
         if (disconnected) return;
@@ -132,19 +192,15 @@ export function setupScreenshotCapture() {
           : { name: EDIT_CAPTURE, frameId: 0 });
       } finally {
         chrome.tabs.onActivated.removeListener(checkActivation);
-        chrome.webNavigation.onCommitted.removeListener(checkNavigation);
         preparing = false;
-        if (disconnected) activeCaptures.delete(captureTabId);
+        if (disconnected) freeCapture();
       }
       editor.onDisconnect.addListener(() => {
         void chrome.runtime.lastError;
-        if (!disconnected && !completed) {
-          completed = true;
-          client.postMessage({ kind: 'interrupted' });
-        }
+        finish('interrupted');
       });
       editor.onMessage.addListener((message) => {
-        if (disconnected) return;
+        if (disconnected || completed) return;
         if (message.kind === 'download') {
           const { png, filename } = message;
           void (async () => {
@@ -156,30 +212,28 @@ export function setupScreenshotCapture() {
                 ok = true;
               }
             } finally {
-              if (!disconnected && !completed) editor?.postMessage({ kind: 'downloaded', ok });
+              if (!disconnected && !completed) sendToEditor({ kind: 'downloaded', ok });
             }
           })().catch(() => { /* The editor displays the failed acknowledgment. */ });
-        } else if (message.kind === 'apply') client.postMessage({ ...message, original });
-        else {
-          completed = true;
-          client.postMessage(message);
-          // In a standalone chat we switched away temporarily to show the editor.
-          // Respect any tab switch the user made while it was open.
-          if (message.kind === 'closed' || message.kind === 'error') returnToComposer();
+        } else if (message.kind === 'apply') sendToClient({ kind: 'apply', original, result: message.result });
+        else if (message.kind === 'ready') sendToClient({ kind: 'ready' });
+        else if (message.kind === 'closed' || message.kind === 'error' || message.kind === 'interrupted') {
+          finish(message.kind);
         }
       });
-      editor.postMessage({ kind: 'start', source: original, url: tab.url, mode } satisfies OpenCaptureEditor);
+      sendToEditor({ kind: 'start', source: original, url: tab.url, mode } satisfies OpenCaptureEditor);
     }
     client.onMessage.addListener((message) => {
-      if (message.kind === 'applied') {
-        editor?.postMessage(message);
+      if (completed || disconnected) return;
+      if (message.kind === 'ping') {
+        sendToClient({ kind: 'pong' });
+      } else if (message.kind === 'applied' && editor) {
+        sendToEditor(message);
       } else if (message.kind === 'start' && !started) {
         started = true;
         const mode = message.mode === 'viewport' || message.mode === 'fullPage' ? message.mode : 'region';
         void start(typeof message.windowId === 'number' ? message.windowId : undefined, mode).catch(() => {
-          if (disconnected) return;
-          client.postMessage({ kind: pageChanged ? 'interrupted' : 'error' });
-          if (!pageChanged) returnToComposer();
+          finish(pageChanged ? 'interrupted' : 'error');
         });
       }
     });

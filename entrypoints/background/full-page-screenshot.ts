@@ -2,14 +2,14 @@ const MAX_IMAGE_EDGE = 16_384;
 const MAX_IMAGE_PIXELS = 16_000_000;
 const MAX_TILES = 80;
 const SCROLL_PRECISION = 0.5;
+export const FULL_PAGE_RESTORE_IDLE_MS = 5000;
 
 type ScrollAction = { kind: 'begin' | 'measure' | 'keep-alive' | 'restore' } | { kind: 'scroll'; top: number };
 class PageHeightChangedError extends Error {}
 
 /** Runs in the extension's isolated world of the capture document. */
-async function scrollForScreenshot(action: ScrollAction, captureId: string) {
+async function scrollForScreenshot(action: ScrollAction, captureId: string, restoreAfterIdleMs: number) {
   const restoreEvent = 'cebian:restore-screenshot-scroll';
-  const restoreAfterIdleMs = 5000;
   type StyleChange = { style: CSSStyleDeclaration; property: string; value: string; priority: string };
   const scope = globalThis as typeof globalThis & {
     __cebianScreenshotScroll?: {
@@ -118,13 +118,14 @@ async function capturePageTiles(
   target: chrome.scripting.InjectionTarget,
   assertCurrent: () => Promise<void>,
   captureViewport: () => Promise<string>,
+  signal: AbortSignal,
 ) {
   const captureId = crypto.randomUUID();
   async function scroll(action: ScrollAction) {
     const [frame] = await chrome.scripting.executeScript({
       target,
       func: scrollForScreenshot,
-      args: [action, captureId],
+      args: [action, captureId, FULL_PAGE_RESTORE_IDLE_MS],
     });
     return frame?.result;
   }
@@ -133,6 +134,8 @@ async function capturePageTiles(
   const heartbeat = setInterval(() => {
     void scroll({ kind: 'keep-alive' }).catch(() => {});
   }, 1500);
+  const stopHeartbeat = () => clearInterval(heartbeat);
+  signal.addEventListener('abort', stopHeartbeat, { once: true });
   try {
     await assertCurrent();
     const first = await scroll({ kind: 'begin' });
@@ -210,7 +213,8 @@ async function capturePageTiles(
     if (!canvas) throw new Error('Could not capture the webpage');
     return await readPng(await canvas.convertToBlob({ type: 'image/png' }));
   } finally {
-    clearInterval(heartbeat);
+    stopHeartbeat();
+    signal.removeEventListener('abort', stopHeartbeat);
     // Only the original document can be restored, even if its tab has since navigated.
     try {
       await scroll({ kind: 'restore' });
@@ -224,13 +228,15 @@ async function captureFullPage(
   target: chrome.scripting.InjectionTarget,
   assertCurrent: () => Promise<void>,
   captureViewport: () => Promise<string>,
+  signal: AbortSignal,
 ) {
   try {
-    return await capturePageTiles(target, assertCurrent, captureViewport);
+    return await capturePageTiles(target, assertCurrent, captureViewport, signal);
   } catch (error) {
     if (!(error instanceof PageHeightChangedError)) throw error;
     // Lazy-loaded content can change the page length when it first comes into view.
-    return await capturePageTiles(target, assertCurrent, captureViewport);
+    signal.throwIfAborted();
+    return await capturePageTiles(target, assertCurrent, captureViewport, signal);
   }
 }
 
