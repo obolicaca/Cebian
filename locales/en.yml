@@ -817,6 +817,19 @@ chat:
     historyReferenceUnavailable: "This chat has no available messages to reference."
     historyPreviewUser: "User"
     historyPreviewAssistant: "Assistant"
+    upload: "Upload files and folders"
+    uploadFolder: "Upload folder"
+    # $1 = selected file count
+    folderSelection:
+      1: "1 file selected"
+      n: "$1 files selected"
+    emptyFolder: "This folder has no files"
+    folderReadFailed: "Could not read the folder"
+    folderUnavailable: "Unavailable"
+    folderMessageTooLarge: "This message is too large. Remove some attachments and try again."
+    addFolder: "Add folder"
+    # $1 = maximum file count, $2 = formatted size limit
+    folderLimit: "Select up to $1 files and $2"
     uploadFile: "Upload file"
     mobileMode: "Mobile mode"
     needModel: "Please select an AI model first"

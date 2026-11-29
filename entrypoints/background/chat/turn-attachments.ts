@@ -1,6 +1,5 @@
-// 录制附件里的 HAR（完整网络记录）在发送时写进会话工作目录 `recordings/`，发给模型的内容里
-// 只带相对路径；模型需要细节时用文件工具读。写失败时标记 harFailed，不阻止这一轮发送。
-// 这一轮最终没有发出去（被取消 / 被拒绝 / 出错）时由 discardRecordingHars 删掉这次写下的文件。
+// 将录制 HAR 和用户确认上传的目录写入会话工作区。
+// 未派发的消息通过返回的路径清理已有写入。
 
 import type { Attachment, RecordingAttachment } from '@/lib/agent/attachments';
 import { RECORDING_HAR_DIR } from '@/lib/recorder/constants';
@@ -8,9 +7,10 @@ import { vfs } from '@/lib/persistence/vfs';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { isValidSessionId, randomId } from '@/lib/utils';
 import { sessionStore } from './session-store';
+import { FOLDER_UPLOAD_DIR, saveFolderAttachment } from './folder-attachments';
 
-/** 一次发送写 HAR 的结果：替换后的附件，与这次实际写下的文件（VFS 绝对路径）。 */
-interface SavedRecordingHars {
+/** 发送准备结果：替换后的附件及本次新建的工作区绝对路径。 */
+interface SavedTurnAttachments {
   attachments: Attachment[];
   written: string[];
 }
@@ -84,29 +84,36 @@ async function saveHar(sessionId: string, attachment: RecordingAttachment, writt
   }
 }
 
-/**
- * 把附件里录制的 HAR 写进会话工作目录，返回替换后的附件（HAR 内容换成相对路径，不再
- * 携带）与这次写下的文件。没有 HAR 的附件原样返回。
- */
-async function saveRecordingHars(sessionId: string, attachments: Attachment[]): Promise<SavedRecordingHars> {
+/** 持久化需要工作区存储的附件，保留其余附件与原顺序。 */
+async function saveTurnAttachments(sessionId: string, attachments: Attachment[]): Promise<SavedTurnAttachments> {
   const written: string[] = [];
-  if (!attachments.some((a) => a.type === 'recording')) return { attachments, written };
-  const saved = await Promise.all(attachments.map((a) => (a.type === 'recording' ? saveHar(sessionId, a, written) : a)));
-  return { attachments: saved, written };
+  const saved: Attachment[] = [];
+  try {
+    for (const attachment of attachments) {
+      if (attachment.type === 'folder') saved.push(await saveFolderAttachment(sessionId, attachment, written));
+      else if (attachment.type === 'recording') saved.push(await saveHar(sessionId, attachment, written));
+      else saved.push(attachment);
+    }
+    return { attachments: saved, written };
+  } catch (error) {
+    await discardTurnAttachmentPaths(sessionId, written);
+    throw error;
+  }
 }
 
-/**
- * 这一轮没有发出去时删掉 saveRecordingHars 这次写下的 HAR（只认它返回的路径，且必须在该
- * 会话的 recordings/ 下）。写入期间会话被删除的话，删除流程清掉的工作目录可能又被这次写入
- * 建了回来，这时整个工作目录一并删掉。尽力而为，不抛错。
- */
-async function discardRecordingHars(sessionId: string, written: string[]): Promise<void> {
+/** 清理未发送消息的附件路径，仅处理本会话的录制文件或上传目录。 */
+async function discardTurnAttachmentPaths(sessionId: string, written: string[]): Promise<void> {
   if (written.length === 0 || !isValidSessionId(sessionId)) return;
   const root = workspaceRootForSession(sessionId);
   const dir = `${root}/${RECORDING_HAR_DIR}/`;
   const paths = written.filter((path) => path.startsWith(dir) && !path.slice(dir.length).includes('/'));
+  const uploads = `${root}/${FOLDER_UPLOAD_DIR}/`;
+  const folders = written.filter((path) => path.startsWith(uploads) && isValidSessionId(path.slice(uploads.length)));
   try {
-    await Promise.all(paths.map((path) => vfs.rm(path, { force: true })));
+    await Promise.all([
+      ...paths.map((path) => vfs.rm(path, { force: true })),
+      ...folders.map((path) => vfs.rm(path, { recursive: true, force: true })),
+    ]);
     if (!(await sessionStore.loadMeta(sessionId))) await vfs.rm(root, { recursive: true, force: true });
   } catch (err) {
     console.warn('[recording] failed to discard HAR:', err);
@@ -115,4 +122,4 @@ async function discardRecordingHars(sessionId: string, written: string[]): Promi
 
 // ─── 公开 API ───
 
-export { saveRecordingHars, discardRecordingHars };
+export { saveTurnAttachments, discardTurnAttachmentPaths };

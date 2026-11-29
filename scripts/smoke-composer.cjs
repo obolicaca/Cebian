@@ -231,19 +231,12 @@ async function verifyComposer(context, origin, hasExistingTurn, theme) {
   await page.keyboard.press('Enter');
   await checkReply(interruptedReply + 1);
 
-  const fileInput = page.locator('footer input[type="file"]');
-  await fileInput.evaluate((input) => {
-    input.addEventListener('click', (event) => {
-      input.dataset.trustedUploadClick = String(event.isTrusted);
-    });
-  });
-  const uploadIcon = await page.locator('footer svg.lucide-upload').boundingBox();
-  assert.ok(uploadIcon, 'The upload icon should be visible');
+  await page.getByRole('button', { name: 'Upload files and folders', exact: true }).click();
+  await page.getByRole('button', { name: 'Upload folder', exact: true }).waitFor();
   const [picker] = await Promise.all([
     page.waitForEvent('filechooser', { timeout: 5_000 }),
-    page.mouse.click(uploadIcon.x + uploadIcon.width / 2, uploadIcon.y + uploadIcon.height / 2),
+    page.getByRole('button', { name: 'Upload file', exact: true }).click(),
   ]);
-  assert.equal(await fileInput.getAttribute('data-trusted-upload-click'), 'true');
   assert.ok(picker.isMultiple(), 'The picker should support multiple attachments');
   await picker.setFiles([
     { name: 'mac-upload.txt', mimeType: 'text/plain', buffer: Buffer.from('First attachment') },

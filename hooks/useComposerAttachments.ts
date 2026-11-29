@@ -7,7 +7,8 @@ import {
 } from '@/lib/agent/attachments';
 import { recordingToAttachment } from '@/lib/recorder/to-attachment';
 import { recorderChannel } from '@/lib/recorder/sidepanel-channel';
-import { formatBytes } from '@/lib/utils';
+import { MAX_FOLDER_BYTES, MAX_FOLDER_FILES } from '@/lib/agent/folder-attachment';
+import { bytesToBase64, formatBytes } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { DroppedImageTooLarge, droppedImageName, fetchDroppedImage, validateDroppedImage } from '@/lib/browser/dropped-images';
 
@@ -231,7 +232,41 @@ function useComposerAttachments({ supportsImage, isLocked }: { supportsImage: bo
     intakeQueueRef.current = task.catch((err) => console.error('[Attachments] intake failed:', err));
   }, [freeSlots, getAttachments, updateAttachments]);
 
-  return { attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, waitForIntake };
+  const ingestFolder = useCallback((name: string, files: readonly { path: string; file: File }[], signal: AbortSignal) => {
+    if (isLockedRef.current() || signal.aborted || !files.length) return;
+    if (freeSlots() <= 0) {
+      toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
+      return;
+    }
+    if (files.length > MAX_FOLDER_FILES || files.reduce((size, { file }) => size + file.size, 0) > MAX_FOLDER_BYTES) {
+      toast.error(t('chat.composer.folderLimit', [MAX_FOLDER_FILES, formatBytes(MAX_FOLDER_BYTES)]));
+      return;
+    }
+
+    reservedSlotsRef.current++;
+    const task = intakeQueueRef.current.then(async () => {
+      try {
+        if (signal.aborted) return;
+        const entries = await Promise.all(files.map(async ({ path, file }) => ({
+          path,
+          data: bytesToBase64(new Uint8Array(await file.arrayBuffer())),
+        })));
+        if (signal.aborted) return;
+        if (getAttachments().length >= MAX_ATTACHMENT_COUNT) {
+          toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
+          return;
+        }
+        updateAttachments((previous) => [...previous, { type: 'folder', name, fileCount: entries.length, files: entries }]);
+      } catch {
+        if (!signal.aborted) toast.error(t('chat.composer.folderReadFailed'));
+      } finally {
+        reservedSlotsRef.current--;
+      }
+    });
+    intakeQueueRef.current = task;
+  }, [freeSlots, getAttachments, updateAttachments]);
+
+  return { attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, ingestFolder, waitForIntake };
 }
 
 export { useComposerAttachments };
