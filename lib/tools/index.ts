@@ -16,7 +16,6 @@ import { fsReadFileTool } from './fs-read-file';
 import { fsListTool } from './fs-list';
 import { fsSearchTool } from './fs-search';
 import { fsSaveUrlTool } from './fs-save-url';
-import { createSessionRunSkillTool } from './run-skill';
 import { createPackageBrowserTabsTool } from './package-browser-tabs';
 import { chromeApiTool } from './chrome-api-tool';
 import { createWebSearchTool } from './web-search';
@@ -28,7 +27,7 @@ import { resolveSearchEnginesConfig, searchEnginesConfig } from '@/lib/persisten
 import { enabledSearchEngines } from '@/lib/search/engines';
 
 /** Non-interactive tools shared by all sessions. `runSkillTool` is intentionally
- *  NOT here —— 每个 session 用 `createSessionRunSkillTool(sessionId)` 拿到
+ *  NOT here —— 每个 session 用 `createSessionRunSkill(sessionId)` 拿到
  *  绑定到该 session workspace 的实例，避免 vfs 写入丢失会话上下文。 */
 const sharedTools: AgentTool<any>[] = [
   executeJsTool, readPageTool, interactTool, inspectTool, tabTool, screenshotTool, pdfTool,
@@ -87,9 +86,9 @@ export async function buildSessionToolArray(
   ctx: SessionToolContext,
 ): Promise<AgentTool<any>[]> {
   const [mcpTools, searchConfig] = await Promise.all([discoverMCPTools(), searchEnginesConfig.getValue()]);
-  const runSkill = createSessionRunSkillTool(ctx.sessionId);
+  const runSkill = ctx.runSkill.tool;
   const webSearch = createWebSearchTool(enabledSearchEngines(resolveSearchEnginesConfig(searchConfig)));
-  const pythonTools = ctx.python ? [ctx.python.tool, createPackageBrowserTabsTool(ctx.sessionId)] : [];
+  const pythonTools = ctx.runCode ? [ctx.runCode.tool, createPackageBrowserTabsTool(ctx.sessionId)] : [];
   return [...ctx.getInteractiveTools(), ...sharedTools, runSkill, ...pythonTools, webSearch, ...mcpTools];
 }
 

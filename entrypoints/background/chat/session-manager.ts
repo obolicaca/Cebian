@@ -50,7 +50,6 @@ import {
 import { extractImages, type Attachment } from '@/lib/agent/attachments';
 import { createSessionTools, buildSessionToolArray } from '@/lib/tools';
 import { discoverBrowserMcpTools, existingBrowserMcpTools, replaceBrowserMcpTools } from '@/lib/tools/browser-mcp';
-import { runSkillGate } from '@/lib/tools/run-skill';
 import type { SessionToolContext } from '@/lib/tools/session-context';
 import {
   createInteractiveBridge,
@@ -64,7 +63,6 @@ import {
   PERMISSION_DECISION_CUSTOM_TYPE,
   type PermissionRequest,
   type PermissionDecision,
-  type ToolGate,
 } from '@/lib/agent/tool-permissions';
 import type {
   BroadcastMessage,
@@ -135,16 +133,6 @@ import { queueStreamEvent, snapshotStreamingTail, dropStreamBroadcast } from './
  * is exactly the bug this phase machine fixes.
  */
 type AgentPhase = 'idle' | 'preparing' | 'running' | 'compacting';
-
-/**
- * 注册了执行前授权门禁的工具策略（ToolGate）集合。policy 对象本身是
- * session-independent 的纯策略，所以放模块级单一来源；每个会话只是用它
- * 构造一个绑定到自身 `requestPermissionDecision` 的 `beforeToolCall` 闭包。
- *
- * 目前只有 run_skill 接入；未来 chrome_api / execute_js 等要执行前授权时，
- * 在各自工具文件里实现 ToolGate 并加进这个数组即可，本编排层零改动。
- */
-const PERMISSION_GATES: ToolGate[] = [runSkillGate];
 
 interface AgentSession {
   agent: Agent;
@@ -829,7 +817,7 @@ class SessionManager {
     // 这里不构成与 agent / AgentSession 的循环依赖。
     const permissionBridge = createInteractiveBridge<PermissionRequest, PermissionDecision>();
     const beforeToolCall = createPermissionGate(
-      toolCtx.python ? [...PERMISSION_GATES, toolCtx.python.gate] : PERMISSION_GATES,
+      toolCtx.runCode ? [toolCtx.runSkill.gate, toolCtx.runCode.gate] : [toolCtx.runSkill.gate],
       (request, signal) => this.requestPermissionDecision(sessionId, request, signal),
     );
 

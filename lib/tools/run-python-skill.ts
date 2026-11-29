@@ -1,9 +1,9 @@
 import { ensureOffscreen, resetOffscreenIfMissing } from './offscreen';
 import { MAX_PYTHON_SOURCE_LENGTH, type PythonSkillRunRequest, type PythonSkillRunResponse } from './python-skill-protocol';
 
-export async function executePythonSkill(code: string, args: Record<string, unknown>, signal?: AbortSignal) {
+export async function executePythonSkill(code: string, args: unknown, signal?: AbortSignal) {
   const argsJson = JSON.stringify(args);
-  if (argsJson.length > 65536) throw new Error('Python arguments exceed the input limit');
+  if (argsJson === undefined || argsJson.length > 65536) throw new Error('Invalid or oversized Python arguments');
   if (code.length > MAX_PYTHON_SOURCE_LENGTH) throw new Error('Python script exceeds the input limit');
   await ensureOffscreen();
   signal?.throwIfAborted();

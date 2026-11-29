@@ -26,6 +26,7 @@ import {
   TOOL_FS_SAVE_URL,
   TOOL_RUN_SKILL,
   TOOL_RUN_PYTHON,
+  TOOL_RUN_CODE,
   TOOL_CHROME_API,
   TOOL_WEB_SEARCH,
 } from '@/lib/tools/names';
@@ -99,6 +100,8 @@ export function getToolLabel(name: string, args: Record<string, any> = {}): stri
       return t('tools.fs.saveUrl', [truncPath(args.dest)]);
     case TOOL_RUN_PYTHON:
       return t('tools.runPython');
+    case TOOL_RUN_CODE:
+      return t('tools.runCode');
     case TOOL_RUN_SKILL:
       return t('tools.runSkill', [args.skill ?? '']);
     case TOOL_CHROME_API:

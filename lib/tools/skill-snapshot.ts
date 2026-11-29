@@ -5,11 +5,13 @@ interface SkillSnapshotInput {
   skillMd: string;
   scriptPath: string;
   script: string;
+  projectDigest?: string;
 }
 
 interface SkillSnapshot {
   permissions: string[];
   digest: string;
+  grant?: { key: string; bindDigest: boolean };
 }
 
 class SkillSnapshotRegistry {
@@ -57,6 +59,7 @@ async function createSkillSnapshot(input: SkillSnapshotInput): Promise<SkillSnap
     input.skillMd,
     input.scriptPath,
     input.script,
+    ...(input.projectDigest ? [input.projectDigest] : []),
   ]);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
   return { permissions, digest: bytesToHex(new Uint8Array(digest)) };

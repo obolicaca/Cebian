@@ -7,7 +7,8 @@ import { vfs } from '@/lib/persistence/vfs';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { isValidSessionId, randomId } from '@/lib/utils';
 import { sessionStore } from './session-store';
-import { FOLDER_UPLOAD_DIR, saveFolderAttachment } from './folder-attachments';
+import { FOLDER_UPLOAD_DIR } from '@/lib/agent/folder-attachment';
+import { saveFolderAttachment } from './folder-attachments';
 
 /** 发送准备结果：替换后的附件及本次新建的工作区绝对路径。 */
 interface SavedTurnAttachments {

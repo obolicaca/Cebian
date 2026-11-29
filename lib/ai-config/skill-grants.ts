@@ -47,9 +47,9 @@ export async function setSkillGrant(skillName: string, permissions: string[]): P
  */
 export async function clearSkillGrant(skillName: string): Promise<void> {
   const grants = await getSkillGrants();
-  if (!(skillName in grants) && !(`python:${skillName}` in grants)) return;
-  delete grants[skillName];
-  delete grants[`python:${skillName}`];
+  const keys = [skillName, `python:${skillName}`, `project:${skillName}`];
+  if (!keys.some(key => Object.hasOwn(grants, key))) return;
+  for (const key of keys) delete grants[key];
   await chrome.storage.local.set({ [GRANTS_KEY]: grants });
 }
 

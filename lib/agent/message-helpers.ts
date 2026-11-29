@@ -181,6 +181,7 @@ export function extractSlashPrompts(msg: Message): { name: string; body: string 
 const ELEMENT_RE = /<selected-element\s+selector="([^"]*)"[^>]*>/g;
 const ELEMENT_BODY_RE = /^\n  path: ([^\n]*)\n  tag: ([^\n]*)\n  attributes: ([^\n]*)(?:\n  text: ([\s\S]*?))?(?:\n  rect: [^\n]*)?\n<\/selected-element>/;
 const FILE_RE = /<attached-file\s+name="([^"]*)"\s+type="([^"]*)"(?: content-length="(\d+)")?>/g;
+const FOLDER_RE = /<attached-folder name="([^"]*)" file-count="\d+" workspace-relative-path="([^"]*)" \/>/;
 // Body is XML-escaped JSON. Recorded `<`/`>`/`&` chars are encoded as
 // entities so they can't fake a `</recording>` or `</attachments>` close
 // tag, keeping the non-greedy boundary unambiguous.
@@ -190,6 +191,28 @@ const FILE_RE = /<attached-file\s+name="([^"]*)"\s+type="([^"]*)"(?: content-len
 const RECORDING_RE = /<recording((?:\s+[\w-]+="[^"]*")+)\s*>\n([\s\S]*?)\n<\/recording>/g;
 const ATTRIBUTE_RE = /([\w-]+)="([^"]*)"/g;
 const ATTACHMENTS_BLOCK_RE = /<attachments>([\s\S]*?)<\/attachments>/;
+
+export function extractFolderAttachments(msg: Message): { name: string; workspacePath: string }[] {
+  if (msg.role !== 'user') return [];
+  const raw = getRawUserText(msg);
+  const start = raw.indexOf('<attachments>');
+  const end = raw.lastIndexOf('</attachments>', matchUserRequest(raw)?.start ?? raw.length);
+  if (start < 0 || end < start) return [];
+  const text = raw.slice(start, end);
+  const pattern = new RegExp(FILE_RE.source + '|' + FOLDER_RE.source, 'g');
+  const folders: { name: string; workspacePath: string }[] = [];
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    if (match[4] !== undefined) {
+      folders.push({ name: unescapeXml(match[4]), workspacePath: unescapeXml(match[5]) });
+      continue;
+    }
+    const offset = pattern.lastIndex;
+    const close = match[3] === undefined ? text.indexOf('</attached-file>', offset) : offset + 1 + Number(match[3]);
+    const marker = match[3] === undefined ? '</attached-file>' : '\n</attached-file>';
+    if (close >= offset && text.startsWith(marker, close)) pattern.lastIndex = close + marker.length;
+  }
+  return folders;
+}
 
 // 网络录制状态的全集：用 Record 列出，新增状态时这里不补就编译不过
 const NETWORK_STATES: Record<NetworkCaptureState, true> = { active: true, aborted: true, unavailable: true };

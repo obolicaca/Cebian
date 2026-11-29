@@ -167,14 +167,21 @@ async function acquireDebugger(tabId: number, handlers: DebuggerLeaseHandlers = 
  * 经 CDP `Runtime.evaluate` 在页面里执行代码。页面 CSP 拦住 `new Function` / eval 时的兜底，
  * 或需要直接走 CDP 时使用。只租用连接，不会断开其它功能（如手机模拟）持有的连接。
  */
-async function executeViaDebugger(tabId: number, code: string): Promise<string> {
+async function executeViaDebugger(tabId: number, code: string, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
   const lease = await acquireDebugger(tabId);
+  let onAbort: (() => void) | undefined;
   try {
+    signal?.throwIfAborted();
     const expression = `(async () => { ${code} })()`;
-    const result = await lease.send<{
+    const evaluation = lease.send<{
       result?: { value?: unknown };
       exceptionDetails?: { text?: string; exception?: { description?: string } };
     }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    const result = signal ? await Promise.race([evaluation, new Promise<never>((_, reject) => {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+    })]) : await evaluation;
 
     if (result.exceptionDetails) {
       const errMsg = result.exceptionDetails.exception?.description
@@ -187,6 +194,7 @@ async function executeViaDebugger(tabId: number, code: string): Promise<string> 
     if (value === undefined) return '(no return value)';
     return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
   } finally {
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
     await lease.release();
   }
 }

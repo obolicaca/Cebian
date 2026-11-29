@@ -92,6 +92,7 @@ export async function handleBgFetch(
   rawInit: unknown,
   patterns: readonly MatchPattern[],
   signal?: AbortSignal,
+  maxBytes = DEFAULT_MAX_BYTES,
 ): Promise<RawBgFetchResponse> {
   if (typeof rawUrl !== 'string') {
     throw new Error('bgFetch url must be a string');
@@ -138,7 +139,6 @@ export async function handleBgFetch(
     if (signal?.aborted) throw signal.reason ?? new DOMException('aborted', 'AbortError');
 
     // ── Content-Length 预检 ──
-    const maxBytes = DEFAULT_MAX_BYTES;
     const declaredLen = parseInt(resp.headers.get('content-length') ?? '', 10);
     if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
       controller.abort();

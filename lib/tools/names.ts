@@ -44,6 +44,7 @@ export const TOOL_FS_SAVE_URL = 'fs_save_url' as const;
 export const TOOL_RUN_SKILL = 'run_skill' as const;
 /** Tool that runs approved Python source in the offline browser sandbox */
 export const TOOL_RUN_PYTHON = 'run_python' as const;
+export const TOOL_RUN_CODE = 'run_code' as const;
 /** Tool that calls Chrome browser APIs directly via structured parameters */
 export const TOOL_CHROME_API = 'chrome_api' as const;
 /** 联网搜索：按用户配置的引擎顺序在后台标签页里搜索并返回结构化结果 */

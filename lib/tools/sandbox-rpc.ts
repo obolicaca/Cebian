@@ -14,6 +14,7 @@ import type { MatchPattern } from './url-pattern';
 import { parseBgFetchPatterns } from './url-pattern';
 import { handleBgFetch } from './bg-fetch';
 import { parsePermission, grantsChromeNamespace, grantsPageExec } from './permissions';
+import { MAX_PROJECT_CAPABILITY_BYTES } from './code-project-protocol';
 
 // ─── Pending run requests ───
 
@@ -34,14 +35,16 @@ interface PendingRun {
   /** 权威 tabId：run_skill 启动时后台记录。executeInPage 只用它，不信任
    *  sandbox 消息自带的 tabId（可伪造） */
   tabId: number | undefined;
+  project?: boolean;
 }
 
 const pendingRuns = new Map<string, PendingRun>();
 
 // ─── Handle messages from sandbox (via offscreen relay) ───
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (!message?.type?.startsWith('sandbox:')) return false;
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (!message?.type?.startsWith('sandbox:') || sender.id !== chrome.runtime.id ||
+    sender.url !== chrome.runtime.getURL('offscreen.html')) return false;
 
   switch (message.type) {
     case 'sandbox:run_result': {
@@ -152,7 +155,7 @@ async function handlePageExec(msg: {
     if (!isDebuggerAvailable()) {
       throw new Error('executeInPage needs the debugger API, which this browser does not provide.');
     }
-    resultText = await executeViaDebugger(pending.tabId, msg.code);
+    resultText = await executeViaDebugger(pending.tabId, msg.code, pending.abortCtrl.signal);
   } catch (err) {
     error = (err as Error).message;
   }
@@ -208,6 +211,9 @@ async function handleVfsCall(msg: {
 
     switch (msg.method) {
       case 'readFile': {
+        if (pending.project && (await vfs.stat(absPath)).size > MAX_PROJECT_CAPABILITY_BYTES) {
+          throw new Error('Skill file exceeds the project capability byte limit');
+        }
         // encoding 参数原样透传给 vfs.readFile —— 支持 `'utf8'` / undefined /
         // `{ encoding: 'utf8' }` 三种形式（跟 Node `fs.promises` 一致）。不法的
         // encoding 由 lightning-fs / vfs 底层报 EINVAL，不在这一层扫语义。
@@ -321,6 +327,7 @@ async function handleBgFetchCall(msg: {
       normalizedInit,
       pending.bgFetchPatterns,
       pending.abortCtrl.signal,
+      pending.project ? MAX_PROJECT_CAPABILITY_BYTES : undefined,
     );
 
     // body 反向再走 binary envelope 才能过 chrome.runtime.sendMessage 这一跳。
@@ -348,6 +355,29 @@ async function handleBgFetchCall(msg: {
 // ─── Public API ───
 
 const SANDBOX_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
+/** 为项目的根 JavaScript 运行接入现有 Skill 权限桥。 */
+export function openProjectSkillCapabilities(
+  id: string, skill: string, sessionId: string, permissions: string[], tabId?: number,
+) {
+  const wantsVfs = permissions.some(permission => {
+    const kind = parsePermission(permission)?.kind;
+    return kind === 'vfsRead' || kind === 'vfsWrite';
+  });
+  const vfsRoot = wantsVfs ? sessionSkillRoot(sessionId, skill) : null;
+  const bgFetchPatterns = parseBgFetchPatterns(permissions);
+  const abortCtrl = new AbortController();
+  const dispose = () => {
+    clearTimeout(timeoutId);
+    pendingRuns.delete(id);
+    abortCtrl.abort();
+  };
+  const timeoutId = setTimeout(dispose, SANDBOX_TIMEOUT_MS);
+  pendingRuns.set(id, {
+    resolve() {}, reject() {}, vfsRoot, permissions, bgFetchPatterns, abortCtrl, tabId, timeoutId, project: true,
+  });
+  return { configuration: { permissions, vfsRoot, tabId }, dispose };
+}
 
 /**
  * Execute a skill script in the sandbox page.

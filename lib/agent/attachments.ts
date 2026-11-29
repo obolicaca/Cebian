@@ -1,4 +1,4 @@
-import type { FolderAttachment } from './folder-attachment';
+import { MAX_FOLDER_BYTES, type FolderAttachment } from './folder-attachment';
 import type { ImageContent } from '@earendil-works/pi-ai';
 import { escapeXml } from '@/lib/utils';
 import { RECORDING_SCHEMA_COMMENT } from '@/lib/recorder/schema-doc';
@@ -115,7 +115,7 @@ function isImageFile(file: File): boolean {
 
 // ─── File intake rules ───
 
-export type FileIntakeKind = 'image' | 'text';
+export type FileIntakeKind = 'image' | 'text' | 'archive';
 
 export type FileIntakeRejection =
   | { file: File; reason: 'no-image-model' }
@@ -152,6 +152,12 @@ export function planFileIntake(
         continue;
       }
       kind = 'image';
+    } else if (getFileExtension(file.name) === '.zip') {
+      if (file.size > MAX_FOLDER_BYTES) {
+        plan.rejected.push({ file, reason: 'too-large', maxSize: MAX_FOLDER_BYTES });
+        continue;
+      }
+      kind = 'archive';
     } else if (isTextFile(file.name)) {
       if (file.size > MAX_TEXT_FILE_SIZE) {
         plan.rejected.push({ file, reason: 'too-large', maxSize: MAX_TEXT_FILE_SIZE });
