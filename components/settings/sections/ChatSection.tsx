@@ -215,7 +215,7 @@ const FOLLOW_UP_OPTIONS: RadioOption<FollowUpDelivery>[] = [
   { value: 'steer', getLabel: () => t('settings.chat.followUp.steer') },
 ];
 
-/** 「任务运行中发送消息」：Enter 默认排队还是插话（issue #96）。 */
+/** 「任务运行中发送消息」：发送按钮默认排队还是插话。 */
 function FollowUpDeliveryPanel() {
   const labelId = useId();
   const hintId = useId();
@@ -252,7 +252,7 @@ function FollowUpDeliveryPanel() {
  * - 自定义指引：追加到系统提示词末尾的用户规则。
  * - 上下文压缩：总开关 + 触发阈值 + 压缩专用模型，见 `CompactionPanel`。
  * - 自动标题：首轮结束后用一次短补全替换默认标题（可关；model null = 跟随对话主模型）。
- * - 任务运行中发送消息：Enter 默认排队还是插话，见 `FollowUpDeliveryPanel`。
+ * - 任务运行中发送消息：发送按钮默认排队还是插话，见 `FollowUpDeliveryPanel`。
  * - 联网搜索：`web_search` 工具用哪些引擎、按什么顺序回退。
  */
 function ChatPanel({ onEditEngine }: { onEditEngine: (id: string) => void }) {

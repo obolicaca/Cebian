@@ -378,7 +378,6 @@ interface ComposerEditorProps {
   slashPrompts: readonly SlashPrompt[];
   placeholder: string;
   disabled?: boolean;
-  enterInsertsNewline?: boolean;
   /** Return true when the key was consumed (send / menu nav / history…). */
   onKeyDown: (e: KeyboardEvent) => boolean;
   onPasteAttachments?: (text: string, attachments: Record<string, CopyableAttachment>) => string;
@@ -389,13 +388,13 @@ interface ComposerEditorProps {
 }
 
 export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorProps>(function ComposerEditor(
-  { value, onUpdate, inlineAttachments, onEditImage, skills, promptNames, slashPrompts, placeholder, disabled, enterInsertsNewline, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, className, tabFailures },
+  { value, onUpdate, inlineAttachments, onEditImage, skills, promptNames, slashPrompts, placeholder, disabled, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, className, tabFailures },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const propsRef = useRef({ onUpdate, enterInsertsNewline, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, onEditImage });
-  propsRef.current = { onUpdate, enterInsertsNewline, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, onEditImage };
+  const propsRef = useRef({ onUpdate, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, onEditImage });
+  propsRef.current = { onUpdate, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, onEditImage };
   const editImage = useCallback((attachment: ImageAttachment) => propsRef.current.onEditImage?.(attachment), []);
   const previewEdit = onEditImage ? editImage : undefined;
   const cfgRef = useRef<PillConfig>({ inlineAttachments, onEditImage: previewEdit, skills, promptNames, slashPrompts, tabFailures, version: 0 });
@@ -438,8 +437,8 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
         keydown: (e, view) => {
           // An IME confirmation can report key code 229 after isComposing has cleared.
           if (e.isComposing || e.keyCode === 229 || view.composing) return false;
-          if (e.key === 'Enter' && (propsRef.current.enterInsertsNewline ||
-            (!e.ctrlKey && !e.altKey && e.shiftKey !== e.metaKey))) {
+          const modifiers = Number(e.shiftKey) + Number(e.ctrlKey) + Number(e.metaKey);
+          if (e.key === 'Enter' && !e.altKey && modifiers === 1) {
             return insertNewline(view);
           }
           return propsRef.current.onKeyDown(e);
