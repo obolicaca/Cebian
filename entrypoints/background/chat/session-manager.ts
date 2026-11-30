@@ -23,6 +23,7 @@ import { createCebianAgent, requestPreamble, type AgentPreamble } from '../agent
 import { composeUserMessage, composeSystemPrompt } from '../agent/prompt-composer';
 import { resolveSelectedSkills, type SelectedSkill, type ResolvedSkill } from '@/lib/ai-config/selected-skills';
 import { discardTurnAttachmentPaths, saveTurnAttachments } from './turn-attachments';
+import { releaseFolderUploads } from '@/lib/persistence/folder-uploads';
 import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import { resolveProviderApiKey } from '../providers/credentials';
 import type { SessionRecord } from '@/lib/persistence/db';
@@ -133,6 +134,10 @@ import { queueStreamEvent, snapshotStreamingTail, dropStreamBroadcast } from './
  * is exactly the bug this phase machine fixes.
  */
 type AgentPhase = 'idle' | 'preparing' | 'running' | 'compacting';
+
+function releasePromptUploads(prompt: QueuedPrompt): void {
+  void releaseFolderUploads(prompt.attachments);
+}
 
 interface AgentSession {
   agent: Agent;
@@ -951,7 +956,7 @@ class SessionManager {
 
       case 'message_start':
         // 插话消息被 loop 投进转录：从排队列表里移出（按引用匹配，只认交给 steer 的那个对象）
-        if (event.message.role === 'user' && this.queues.get(sessionId)?.consumeSteered(event.message)) {
+        if (event.message.role === 'user' && this.queues.get(sessionId)?.consumeSteered(event.message, releasePromptUploads)) {
           this.broadcastQueue(sessionId);
         }
         break;
@@ -1222,6 +1227,7 @@ class SessionManager {
     // HAR，不留没有消息指向的文件；抛错的出口同样适用
     let handedOff = false;
     let acceptPending = onAccepted;
+    let steered = false;
     const acknowledge = () => {
       const accept = acceptPending;
       acceptPending = undefined;
@@ -1269,6 +1275,7 @@ class SessionManager {
         } as AgentMessage;
         // Enqueue BEFORE cancelling so getSteeringMessages() sees it when the loop drains.
         handedOff = true;
+        steered = true;
         agentSession.agent.steer(userMessage);
         if (writtenAttachmentPaths.length) {
           this.queueFor(sessionId).addSteering({
@@ -1326,6 +1333,7 @@ class SessionManager {
       }
     } finally {
       if (!handedOff) await discardTurnAttachmentPaths(sessionId, writtenAttachmentPaths);
+      else if (!steered) await releaseFolderUploads(attachments);
     }
     return handedOff;
   }
@@ -1455,7 +1463,7 @@ class SessionManager {
   private settleSteering(agentSession: AgentSession, queue: PromptQueue): void {
     const inAgent = new Set(agentSession.agent.peekQueuedMessages());
     agentSession.agent.clearSteeringQueue();
-    void discardTurnAttachmentPaths(agentSession.sessionId, queue.settleSteering(inAgent));
+    void discardTurnAttachmentPaths(agentSession.sessionId, queue.settleSteering(inAgent, releasePromptUploads));
   }
 
   /** 会话空闲且队列没暂停时，取队首发出去。 */
@@ -1515,6 +1523,7 @@ class SessionManager {
     if (steered && !inAgent.has(steered)) return;
     const removed = queue.remove(id);
     if (!removed) return;
+    releasePromptUploads(removed.prompt);
     if (removed.steering && live) {
       // pi 的插话队列只能整体清空：清掉再把其余插话按原顺序交回。几步都是同步的，loop 取
       // 队列不会夹在中间。
@@ -2780,6 +2789,7 @@ class SessionManager {
   /** Destroy an `AgentSession` entirely */
   destroySession(sessionId: string): void {
     // 会话被删除：队列一并丢弃（插话写下的 HAR 随工作目录删掉，不用单独清）
+    this.queues.get(sessionId)?.allPrompts().forEach(releasePromptUploads);
     this.queues.delete(sessionId);
     const agentSession = this.sessions.get(sessionId);
     if (agentSession) {

@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { MAX_FOLDER_BYTES } from '@/lib/agent/folder-attachment';
+import { MAX_PROJECT_ZIP_BYTES } from '@/lib/agent/folder-attachment';
 import { unpackProjectZip } from './project-zip';
 
 describe('Code project ZIP uploads', () => {
@@ -19,7 +19,7 @@ describe('Code project ZIP uploads', () => {
   });
 
   it('rejects archives whose expanded size exceeds the upload allowance', async () => {
-    const zip = zipSync({ 'large.bin': new Uint8Array(MAX_FOLDER_BYTES + 1) });
+    const zip = zipSync({ 'large.bin': new Uint8Array(MAX_PROJECT_ZIP_BYTES + 1) });
     await expect(unpackProjectZip(zip)).rejects.toThrow(/expanded byte limit/);
   });
 

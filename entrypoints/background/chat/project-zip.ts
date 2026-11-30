@@ -1,5 +1,5 @@
 import { strFromU8 } from 'fflate';
-import { isFolderRelativePath, MAX_FOLDER_BYTES, MAX_FOLDER_FILES } from '@/lib/agent/folder-attachment';
+import { isFolderRelativePath, MAX_PROJECT_ZIP_BYTES, MAX_FOLDER_FILES } from '@/lib/agent/folder-attachment';
 
 const EOCD = 0x06054b50;
 const CENTRAL_FILE = 0x02014b50;
@@ -29,7 +29,7 @@ async function inflateEntry(compressed: Uint8Array, size: number): Promise<Uint8
 }
 
 export async function unpackProjectZip(archive: Uint8Array): Promise<{ path: string; bytes: Uint8Array }[]> {
-  if (archive.length > MAX_FOLDER_BYTES) throw new Error('ZIP exceeds the upload limit');
+  if (archive.length > MAX_PROJECT_ZIP_BYTES) throw new Error('ZIP exceeds the upload limit');
   const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
   const u16 = (at: number) => view.getUint16(at, true);
   const u32 = (at: number) => view.getUint32(at, true);
@@ -76,7 +76,7 @@ export async function unpackProjectZip(archive: Uint8Array): Promise<{ path: str
     if (directory) continue;
 
     total += size;
-    if (total > MAX_FOLDER_BYTES) throw new Error('ZIP exceeds the expanded byte limit');
+    if (total > MAX_PROJECT_ZIP_BYTES) throw new Error('ZIP exceeds the expanded byte limit');
     if (local + 30 > central || u32(local) !== LOCAL_FILE || u16(local + 8) !== method ||
       (method !== 0 && method !== 8) || (method === 0 && compressed !== size)) {
       throw new Error('Invalid or unsupported ZIP file encoding');

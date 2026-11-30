@@ -1,4 +1,4 @@
-import { MAX_FOLDER_BYTES, type FolderAttachment } from './folder-attachment';
+import { MAX_PROJECT_ZIP_BYTES, type FolderAttachment } from './folder-attachment';
 import type { ImageContent } from '@earendil-works/pi-ai';
 import { escapeXml } from '@/lib/utils';
 import { RECORDING_SCHEMA_COMMENT } from '@/lib/recorder/schema-doc';
@@ -153,8 +153,8 @@ export function planFileIntake(
       }
       kind = 'image';
     } else if (getFileExtension(file.name) === '.zip') {
-      if (file.size > MAX_FOLDER_BYTES) {
-        plan.rejected.push({ file, reason: 'too-large', maxSize: MAX_FOLDER_BYTES });
+      if (file.size > MAX_PROJECT_ZIP_BYTES) {
+        plan.rejected.push({ file, reason: 'too-large', maxSize: MAX_PROJECT_ZIP_BYTES });
         continue;
       }
       kind = 'archive';

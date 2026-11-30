@@ -74,10 +74,11 @@ class PromptQueue {
   }
 
   /** agent 把插话消息投进转录时调用（按引用匹配）。命中则移出队列并返回 true。 */
-  consumeSteered(message: AgentMessage): boolean {
+  consumeSteered(message: AgentMessage, onConsumed?: (prompt: QueuedPrompt) => void): boolean {
     const index = this.entries.findIndex((e) => e.steering?.message === message);
     if (index < 0) return false;
-    this.entries.splice(index, 1);
+    const [consumed] = this.entries.splice(index, 1);
+    onConsumed?.(consumed.prompt);
     return true;
   }
 
@@ -94,11 +95,18 @@ class PromptQueue {
    *   再派发时会按原始附件重新写。
    * - 已被 loop 取走、只是还没投进转录的，算已消费：直接移出，HAR 留着给转录里那条用。
    */
-  settleSteering(inAgent: ReadonlySet<AgentMessage>): string[] {
+  settleSteering(inAgent: ReadonlySet<AgentMessage>, onConsumed?: (prompt: QueuedPrompt) => void): string[] {
     const returned = this.entries.filter((e) => e.steering && inAgent.has(e.steering.message));
     const queued = this.entries.filter((e) => !e.steering);
+    for (const entry of this.entries) {
+      if (entry.steering && !inAgent.has(entry.steering.message)) onConsumed?.(entry.prompt);
+    }
     this.entries = [...returned.map((e) => ({ prompt: e.prompt })), ...queued];
     return returned.flatMap((e) => e.steering!.writtenAttachmentPaths);
+  }
+
+  allPrompts(): QueuedPrompt[] {
+    return this.entries.map(entry => entry.prompt);
   }
 
   view(): QueuedPromptView[] {

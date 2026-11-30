@@ -5,6 +5,7 @@ import { discardTurnAttachmentPaths, saveTurnAttachments } from './turn-attachme
 import { sessionStore } from './session-store';
 import { buildTextPrefix, type Attachment, type RecordingAttachment } from '@/lib/agent/attachments';
 import { vfs } from '@/lib/persistence/vfs';
+import { readFolderUpload, releaseFolderUploads, retainFolderUploads, stageFolderUpload } from '@/lib/persistence/folder-uploads';
 import { randomId } from '@/lib/utils';
 
 // 随机后缀可控：默认走真实实现，个别用例固定返回值来制造后缀相撞
@@ -178,6 +179,43 @@ describe('discardTurnAttachmentPaths', () => {
 
 
 describe('folder attachments', () => {
+  it('saves large staged folders using a small message and retains the upload for a retry', async () => {
+    const sessionId = sid(34);
+    const data = new Uint8Array(5 * 1024 * 1024);
+    data[data.length - 1] = 255;
+    const folder = await stageFolderUpload('large-project', [{ path: 'assets/sample.bin', file: new Blob([data]) }]);
+    expect(JSON.stringify(folder).length).toBeLessThan(256);
+
+    const { attachments, written: [root] } = await saveTurnAttachments(sessionId, [folder]);
+    try {
+      const file = await vfs.readFile(`${root}/assets/sample.bin`);
+      if (typeof file === 'string') throw new Error('Expected binary file');
+      expect(file.byteLength).toBe(data.byteLength);
+      expect(file.at(-1)).toBe(255);
+      expect(attachments[0]).not.toHaveProperty('uploadId');
+      expect(await readFolderUpload(folder)).toHaveLength(1);
+    } finally {
+      await discardTurnAttachmentPaths(sessionId, [root]);
+      await releaseFolderUploads([folder]);
+    }
+    await expect(readFolderUpload(folder)).rejects.toThrow('Folder upload is unavailable');
+  });
+
+  it('keeps independent queued references when an unconfirmed send is retried', async () => {
+    const draft = await stageFolderUpload('retry', [{ path: 'notes.txt', file: new Blob(['notes']) }]);
+    const [first] = await retainFolderUploads([draft]);
+    const [retry] = await retainFolderUploads([draft]);
+    expect(new Set([draft.uploadId, first.uploadId, retry.uploadId]).size).toBe(3);
+    await releaseFolderUploads([draft, first]);
+    try {
+      const [file] = await readFolderUpload(retry);
+      expect(await file.blob.text()).toBe('notes');
+    } finally {
+      await releaseFolderUploads([retry]);
+    }
+    await expect(readFolderUpload(retry)).rejects.toThrow('Folder upload is unavailable');
+  });
+
   it('keeps nested file bytes in the workspace and only sends directory metadata to the model', async () => {
     const sessionId = sid(32);
     const { attachments, written } = await saveTurnAttachments(sessionId, [{

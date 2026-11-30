@@ -19,7 +19,7 @@ export default defineContentScript({
       const signal = AbortSignal.any([scope.signal, controller.signal]);
       let reply: ((error?: string) => void) | undefined;
       let started = false;
-      let downloadReply: { resolve: () => void; reject: (reason: Error) => void } | undefined;
+      let downloadReply: { resolve: (saved: boolean) => void; reject: (reason: Error) => void } | undefined;
       function send(message: unknown) {
         const delivery = postScreenshotMessage(port, message);
         if (delivery === 'sent') return;
@@ -41,13 +41,13 @@ export default defineContentScript({
         scope.signal.removeEventListener('abort', stopEditor);
         controller.abort();
       });
-      port.onMessage.addListener((message: OpenCaptureEditor | { kind: 'applied'; error?: string } | { kind: 'downloaded'; ok: boolean }) => {
+      port.onMessage.addListener((message: OpenCaptureEditor | { kind: 'applied'; error?: string } | { kind: 'downloaded'; ok: boolean; cancelled?: boolean }) => {
         if (message.kind === 'applied') {
           reply?.(message.error);
           reply = undefined;
         }
         if (message.kind === 'downloaded') {
-          if (message.ok) downloadReply?.resolve();
+          if (message.ok || message.cancelled) downloadReply?.resolve(message.ok);
           else downloadReply?.reject(new Error('Could not download the PNG'));
           downloadReply = undefined;
         }

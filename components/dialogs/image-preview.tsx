@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { Download, X } from 'lucide-react';
-import { browser } from 'wxt/browser';
+import { saveDownload } from '@/lib/browser/downloads';
 import { toast } from 'sonner';
 import { DialogClose, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -167,7 +167,7 @@ export function ImagePreviewDialog({ src, alt, onEdit, downloadName, revokeSrcOn
               aria-label={t('common.download')}
               title={t('common.download')}
               onClick={() => {
-                void browser.downloads.download({ url: src, filename: downloadName, conflictAction: 'uniquify' })
+                void saveDownload(src, downloadName)
                   .catch(() => toast.error(t('common.downloadFailed')));
               }}
             >

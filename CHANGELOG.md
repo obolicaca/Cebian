@@ -32,8 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 历史记录支持按对话标题和消息正文搜索，结果保留置顶、日期和归档分组。
 - MCP 设置支持添加兼容的扩展服务，并按站点启用 WebMCP 网页工具。
 - Agent 可在 Chrome 和 Vivaldi 的对话中请求运行粘贴或上传的 Python 代码。浏览器使用内置 Pyodide 离线执行。用户可仅允许本次，或为此浏览器配置中的后续 Python 运行保存授权。
-- 对话工具栏的上传菜单支持选择文件或文件夹。文件夹可在发送前逐项筛选，发送后保留子目录和相对路径。支持本地目录读取的浏览器会使用其目录选择器。
+- 对话工具栏的上传菜单支持选择文件或文件夹。每个文件夹最多上传 500 个文件，总大小上限为 300 MB。文件可以在发送前逐项筛选，发送后保留子目录和相对路径。支持本地目录读取的浏览器会使用其目录选择器。
 - Chrome 和 Vivaldi 中，Agent 可用 run_code 运行 Python 或 JavaScript 单文件、聊天上传的文件夹和 ZIP 项目。项目保留目录结构，支持本地模块、相对路径资源及双向跨语言调用。已安装 Skill 的 run_skill 也支持多文件。
+- Agent 可直接用 run_code 运行在当前对话虚拟工作区创建的 Python 或 JavaScript 项目。
 
 - Edit a webpage screenshot directly below the selection. Reopen any draft image to crop it, annotate it, apply mosaic or erase marks, and copy or download the flattened PNG.
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
@@ -47,8 +48,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Search history by conversation title and message text while keeping the pinned, date, and archived groups.
 - MCP settings can connect to compatible browser extensions and enable WebMCP tools by site.
 - In Chrome and Vivaldi, the agent can run pasted or attached Python code offline with bundled Pyodide after you approve the current run or save permission for future Python runs in this browser profile.
-- The chat toolbar upload menu accepts files and folders. Review and exclude individual files before sending a folder. Included files keep their relative paths. Cebian uses the browser’s local directory picker when available.
+- The chat toolbar upload menu accepts files and folders. A folder can contain up to 500 files totaling 300 MB. Review and exclude individual files before sending a folder. Included files keep their relative paths. Cebian uses the browser’s local directory picker when available.
 - In Chrome and Vivaldi, run_code executes Python and JavaScript snippets, single files, and uploaded folder or ZIP projects. Projects retain their directory structure and support local modules, relative resources, and calls between languages. Installed Skills support multi-file execution through run_skill.
+- The agent can use run_code to run Python or JavaScript projects it creates in the current conversation's virtual workspace.
 
 ### 变更 / Changed
 
@@ -61,6 +63,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 划词结果卡用带悬浮提示的图标呈现底部操作，并支持重新生成结果
 - 图片编辑器支持滚轮缩放和拖动查看，工具栏可以一键恢复适应窗口。
 - 聊天输入区的「@」引用菜单与「/」菜单使用统一的弹窗、选中行和滚动条样式。
+- 截图、录制和上传菜单在各自图标上方居中显示，靠近侧栏边缘时会向内避让。
+- 下载截图、图片、文件、文件夹、录制、本地备份和更新包时，会打开「另存为」以选择位置和文件名。
 - Chrome 构建可以运行已导入 Skill 根目录或任意子目录里的 Python 脚本。导入预览会提示包内任意目录的 Python 和 JavaScript 脚本。
 
 - Screenshot editor controls follow the chat font and font size settings and use square swatches, filled sliders, and compact number fields.
@@ -72,6 +76,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Selection result cards use icon buttons with tooltips and let you retry a completed action
 - The image editor supports zooming with the mouse wheel and dragging to pan. A toolbar button restores the fit-to-window view.
 - The chat composer’s @ reference and slash menus share the same popup, selected-row, and scrollbar styling.
+- Screenshot, recording, and upload menus open centered above their buttons and shift inward near sidebar edges.
+- Downloading screenshots, images, files, folders, recordings, local backups, and update packages opens a Save As dialog to choose the location and filename.
 - Chrome builds can run Python scripts from the root or any subdirectory of an imported Skill. The import preview flags Python and JavaScript scripts throughout the package.
 
 ### 修复 / Fixed
@@ -87,6 +93,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 修复 Vivaldi 网页加载时的存储报错。Chrome 和 Vivaldi 重载扩展后，会自动清理旧标签页的悬浮球和划词工具条。
 - 修复 Vivaldi 联网搜索偶尔无法打开后台结果页的问题
 - Chrome 扩展构建和 ZIP 安装包会自动包含离线 Pyodide 运行时，授权后可直接运行 Skill 中的 Python 脚本。
+- GitHub 暂时拒绝或限制更新检查请求时，Cebian 会等待后再允许重试，并在「关于」页保留检查结果和发行页入口。
+- 已发送消息的气泡会贴合引用和正文，长引用截断后减少末尾留白。
 
 - Screenshot sessions can be retried after a connection loss or editor startup timeout. Images already added to the draft are kept. Duplicate requests and restricted pages show specific notices. If the extension reloads during a full-page capture, the webpage restores its original scroll position and styles.
 - Known Qwen, DeepSeek, Kimi, GLM, MiniMax, and Macaron models on DashScope offer their supported thinking levels and adjust previously saved levels
@@ -99,6 +107,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Fixed storage errors on page load in Vivaldi. Stale floating buttons and selection toolbars are removed after the extension reloads in Chrome or Vivaldi.
 - Fixed web search sometimes failing to open its background results tab in Vivaldi
 - Chrome builds and ZIP archives bundle the offline Pyodide runtime so authorized Python Skill scripts can run without manually staging runtime files.
+- When GitHub blocks or rate-limits update checks, Cebian waits before allowing another attempt and keeps the check status and releases link available on the About page.
+- Sent message bubbles fit the displayed references and text, removing excess space after truncated references.
 
 ## 1.8.6 - 2026-11-25
 

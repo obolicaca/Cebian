@@ -1168,8 +1168,8 @@ export function startEditor(
       const filename = draft.name
         .replace(/\.[^.]+$/, '')
         .replace(/[\u0000-\u001f<>:"/\\|?*]/g, '_');
-      await download(resultCanvas().toDataURL('image/png'), (filename || 'image') + '.png');
-      if (!signal.aborted) notify(t('chat.imageEditor.downloaded'));
+      const saved = await download(resultCanvas().toDataURL('image/png'), (filename || 'image') + '.png');
+      if (saved && !signal.aborted) notify(t('chat.imageEditor.downloaded'));
     } catch {
       if (!signal.aborted) notify(t('chat.imageEditor.downloadError'));
     } finally {

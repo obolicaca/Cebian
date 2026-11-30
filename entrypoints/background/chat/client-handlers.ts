@@ -18,6 +18,8 @@ import { flushStreamOps } from './stream-broadcast';
 import { registerClientHandlers, type ClientHandlerMap } from '../ipc/client-router';
 import { onPortDisconnect, post, broadcastAll } from '../ipc/port-registry';
 import { vfs } from '@/lib/persistence/vfs';
+import { releaseFolderUploads, retainFolderUploads } from '@/lib/persistence/folder-uploads';
+import type { Attachment } from '@/lib/agent/attachments';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { normalizeSessionTitle } from '@/lib/agent/session-title';
 import { isValidSessionId } from '@/lib/utils';
@@ -177,6 +179,7 @@ const chatClientHandlers: ClientHandlerMap = {
     // prompt() 作 override（B1：会话行是真相，全局仅作新对话种子）。
     // delivery：页面认为会话正忙时携带，后台据此排队或插话（issue #96）。
     let acknowledged = false;
+    let retained: Attachment[] | undefined;
     const accept = msg.requestId ? () => {
       acknowledged = true;
       post(port, { type: 'prompt_ack', requestId: msg.requestId!, accepted: true });
@@ -188,12 +191,17 @@ const chatClientHandlers: ClientHandlerMap = {
       return request + '\n<tab-reference-data>' + context + '</tab-reference-data>';
     };
     const webMcpPage = captureWebMcpPage(port.sender?.tab?.windowId);
-    Promise.all([prepare(), webMcpPage]).then(([text, page]) => sessionManager.prompt(sessionId, text, msg.attachments, {
-      model: msg.model,
-      thinkingLevel: msg.thinkingLevel,
-    }, msg.slashPrompts, msg.delivery, msg.selectedSkills, accept, msg.composerDisplay, page)).then((accepted) => {
+    Promise.all([prepare(), webMcpPage]).then(async ([text, page]) => {
+      retained = msg.attachments && await retainFolderUploads(msg.attachments);
+      return sessionManager.prompt(sessionId, text, retained, {
+        model: msg.model,
+        thinkingLevel: msg.thinkingLevel,
+      }, msg.slashPrompts, msg.delivery, msg.selectedSkills, accept, msg.composerDisplay, page);
+    }).then((accepted) => {
+      if (!accepted && !acknowledged && retained) void releaseFolderUploads(retained);
       if (!accepted && msg.requestId && !acknowledged) post(port, { type: 'prompt_ack', requestId: msg.requestId, accepted: false, error: 'Message was not accepted' });
     }).catch((err) => {
+      if (!acknowledged && retained) void releaseFolderUploads(retained);
       if (msg.requestId && !acknowledged) post(port, { type: 'prompt_ack', requestId: msg.requestId, accepted: false, error: err instanceof Error ? err.message : String(err) });
       postPromptError(port, sessionId, err);
     });

@@ -10,5 +10,5 @@ export function startEditor(root: ShadowRoot, options: {
   cancel: () => void;
   signal: AbortSignal;
   copyImage: (png: Promise<Blob>) => Promise<void>;
-  download: (png: string, filename: string) => Promise<void>;
+  download: (png: string, filename: string) => Promise<boolean>;
 }): void;

@@ -11,8 +11,8 @@ export function ComposerModeMenu({ label, children }: { label: string; children:
     <PopoverContent
       style={appearance ? chatAppearanceStyle(appearance) : undefined}
       className="w-48 max-w-[calc(100vw-1rem)] max-h-(--radix-popover-content-available-height) overflow-y-auto p-2 [&:lang(zh)]:w-[8.25rem]"
-      align="start"
       side="top"
+      collisionPadding={8}
       aria-label={label}
     >
       {children}

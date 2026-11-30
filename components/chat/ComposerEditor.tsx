@@ -1,6 +1,7 @@
 import { attachmentToken, copiedAttachmentLabel, describeAttachmentTokens, findAttachmentTokens, type CopyableAttachment } from '@/lib/agent/attachment-tokens';
 import { RECORDING_MIME, type Attachment, type ImageAttachment } from '@/lib/agent/attachments';
-import { downloadFile } from '@/lib/utils';
+import { toast } from 'sonner';
+import { downloadFile } from '@/lib/browser/downloads';
 import { recordingMetaText, recordingTitle } from './recording-meta';
 import { ATTACHMENT_LABEL_CLASS, attachmentName, attachmentPillClass, attachAttachmentPreview, imageAttachmentSrc, previewImageAttachment } from './attachment-pill';
 import { compactTabText, describeTabReferences, findTabReferences, tabLink, tabReferenceToken, type TabReference } from '@/lib/agent/tab-references';
@@ -170,7 +171,9 @@ class AttachmentPillWidget extends WidgetType {
       button.type = 'button';
       button.className = 'flex min-w-0 cursor-pointer items-center gap-1';
       button.setAttribute('aria-label', t('chat.attachments.recordingDownload'));
-      button.addEventListener('click', () => downloadFile(name, att.json, RECORDING_MIME));
+      button.addEventListener('click', () => {
+        void downloadFile(name, att.json, RECORDING_MIME).catch(() => toast.error(t('common.downloadFailed')));
+      });
       const filename = document.createElement('span');
       filename.className = ATTACHMENT_LABEL_CLASS;
       filename.textContent = name;
@@ -185,12 +188,16 @@ class AttachmentPillWidget extends WidgetType {
         download.className = 'shrink-0 cursor-pointer underline';
         download.textContent = 'HAR';
         download.setAttribute('aria-label', t('chat.attachments.recordingHarDownload'));
-        download.addEventListener('click', () => downloadFile(har.name, har.json, 'application/json'));
+        download.addEventListener('click', () => {
+          void downloadFile(har.name, har.json, 'application/json').catch(() => toast.error(t('common.downloadFailed')));
+        });
         pill.append(download);
       }
       this.detach = attachPillPreview(pill, [name, recordingTitle(att)].join('\n'), undefined, undefined, 'full');
     } else {
-      this.detach = attachAttachmentPreview(pill, name, att.type === 'file' ? att.content : att.type === 'folder' ? att.files?.map(({ path }) => path).join('\n') : undefined);
+      const preview = att.type === 'file' ? att.content
+        : att.type === 'folder' ? (att.paths ?? att.files?.map(({ path }) => path))?.join('\n') : undefined;
+      this.detach = attachAttachmentPreview(pill, name, preview);
     }
     return pill;
   }
