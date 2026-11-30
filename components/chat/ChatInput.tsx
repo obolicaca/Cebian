@@ -42,12 +42,14 @@ import { CEBIAN_PROMPTS_DIR } from '@/lib/persistence/vfs-paths';
 import { MAX_ATTACHMENT_COUNT, type Attachment, type ImageAttachment } from '@/lib/agent/attachments';
 import { useRecorder } from '@/hooks/useRecorder';
 import { useComposerAttachments } from '@/hooks/useComposerAttachments';
+import { releaseFolderUploads } from '@/lib/persistence/folder-uploads';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
 import { appendTranscript, cleanTranscript } from '@/lib/speech/transcript';
 import { correctTranscript } from '@/lib/speech/correction-channel';
 import { openPermissionPage, openPermissionSettings, queryPermission } from '@/lib/ui/user-permission';
 import { useMobileEmulation } from '@/hooks/useMobileEmulation';
 import { formatCompactCount, isApplePlatform } from '@/lib/utils';
+import { saveDownload } from '@/lib/browser/downloads';
 import { t } from '@/lib/i18n';
 import { findTabReferences, isReferenceableTab, splitTabReferenceContext, tabLink, tabReferenceToken } from '@/lib/agent/tab-references';
 import type { PromptDispatchResult, QueueTakeResult } from '@/hooks/useBackgroundAgent';
@@ -712,6 +714,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         return;
       }
       setTabFailures({});
+      void releaseFolderUploads(outgoing);
       // 新对话首发：session_created 广播把 sessionId 从 null 换成本轮创建的 id。
       // 带 Skill 时要等后台 ack 才返回，广播早已落地——这属于本轮发送自身，
       // 不是「用户切了会话」，仍要清空输入框。
@@ -971,6 +974,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     previousAttachmentTokens.current = activeIds;
     if (removed.length) {
       const removedAttachments = new Set(removed.map((id) => inlineAttachments.get(id)));
+      if (userTyped && !isDispatchingRef.current) {
+        void releaseFolderUploads(getAttachments().filter(attachment => removedAttachments.has(attachment)));
+      }
       updateAttachments((prev) => prev.filter((att) => !removedAttachments.has(att)));
     }
     if (userTyped) {
@@ -1283,6 +1289,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     void runImageEdit((signal) => editImage(image, {
       name: attachmentName(attachment),
       signal,
+      download: saveDownload,
       onApply: (result) => applyImageEdit(signal, image.source, result, attachment),
     }));
   };

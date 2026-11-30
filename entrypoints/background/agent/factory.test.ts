@@ -18,7 +18,7 @@ import { createCompactionSummaryMessage } from '@/lib/agent/compaction-summary';
 import { toModel } from '@/lib/providers/custom-models';
 import { resolveModel } from '@/lib/providers/resolve-model';
 import { createCebianAgent, type AgentPreamble } from './factory';
-import { NO_TOOLS_NOTE } from './system-prompt';
+import { DEFAULT_SYSTEM_PROMPT, NO_TOOLS_NOTE } from './system-prompt';
 
 const model: Model<Api> = {
   id: 'test-model',
@@ -358,6 +358,32 @@ describe('createCebianAgent · system 头', () => {
     expect(requests[1][0]).toMatchObject({ role: 'system', content: 'base' });
     expect(agent.state.messages.some((m) => m.role === 'system')).toBe(false);
   });
+
+  it('describes multi-file Python support only when run_code is available to the model', async () => {
+    const unrelated = echoTool('echo');
+    const preamble: AgentPreamble = { systemPrompt: DEFAULT_SYSTEM_PROMPT, tools: [unrelated, echoTool('run_code')] };
+    const agent = createCebianAgent({ model, preamble, thinkingLevel: 'off' });
+    const { requests, streamFn } = scriptedStream([
+      assistant([{ type: 'text', text: '当前支持多文件 Python 项目。' }], 'stop'),
+    ]);
+    agent.streamFunction = streamFn;
+
+    await agent.prompt('这个工具目前支持运行整个 Python 项目代码吗？');
+    expect(toolNames(requests[0][0])).toEqual(['echo', 'run_code']);
+    expect(requests[0][0]).toMatchObject({
+      role: 'system',
+      content: expect.stringContaining('multi-file Python and JavaScript projects'),
+    });
+    expect(requests[0][0]).toMatchObject({
+      content: expect.stringContaining('project: { type: "vfs", path: "that-directory" }'),
+    });
+
+    preamble.tools = [unrelated];
+    await agent.prompt('现在还能运行整个 Python 项目吗？');
+    expect(toolNames(requests[1][0])).toEqual(['echo']);
+    expect(requests[1][0]).toMatchObject({ role: 'system', content: DEFAULT_SYSTEM_PROMPT });
+    expect(DEFAULT_SYSTEM_PROMPT).toContain('If run_code is absent');
+  });
 });
 
 describe('createCebianAgent · 不支持工具调用的模型 (#83)', () => {
@@ -392,7 +418,7 @@ describe('createCebianAgent · 不支持工具调用的模型 (#83)', () => {
   });
 
   it('不声明工具、工具历史改写成文本、提示词追加说明，state 不变', async () => {
-    const preamble: AgentPreamble = { systemPrompt: 'base', tools: [echoTool('echo')] };
+    const preamble: AgentPreamble = { systemPrompt: 'base', tools: [echoTool('echo'), echoTool('run_code')] };
     const history = toolHistory();
     const agent = createCebianAgent({ model: chatOnly, preamble, thinkingLevel: 'off', messages: history });
     const { requests, streamFn } = scriptedStream([]);

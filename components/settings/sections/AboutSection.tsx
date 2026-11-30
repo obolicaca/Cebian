@@ -2,7 +2,9 @@
  * AboutSection — version, update check, project links, and social media.
  */
 import type { ReactElement, ReactNode, SVGProps } from 'react';
+import { toast } from 'sonner';
 import { t } from '@/lib/i18n';
+import { saveDownload } from '@/lib/browser/downloads';
 import { Button } from '@/components/ui/button';
 import { useUpdateCheck } from '@/hooks/useUpdateCheck';
 import { GITHUB_RELEASES_URL, GITHUB_REPO_URL } from '@/lib/github-releases';
@@ -213,10 +215,11 @@ function UpdateCheckRow({ status, onRecheck }: UpdateCheckRowProps) {
           className="rounded-md border border-border bg-accent/40 p-3 space-y-2"
         >
           <p className="text-xs">{t('settings.about.updateAvailable', [status.latest])}</p>
-          <Button asChild size="sm">
-            <a href={status.downloadUrl} target="_blank" rel="noreferrer noopener">
-              {t('settings.about.downloadUpdate')}
-            </a>
+          <Button size="sm" onClick={() => {
+            const filename = status.downloadUrl.split('/').at(-1) || 'cebian.zip';
+            void saveDownload(status.downloadUrl, filename).catch(() => toast.error(t('common.downloadFailed')));
+          }}>
+            {t('settings.about.downloadUpdate')}
           </Button>
         </div>
       )}

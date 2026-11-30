@@ -9,12 +9,13 @@ import { MarkdownRenderer } from '@/components/common/MarkdownRenderer';
 import { MessageMetaRow, type MessageMetaProps } from '@/components/chat/MessageMetaRow';
 import { extractUserText, extractUserAttachments, extractSlashPrompts, extractSelectedSkillNames, extractComposerDisplay, type ParsedRecording } from '@/lib/agent/message-helpers';
 import { compactTabText, describeTabReferences, findTabReferences, tabLink, type TabReference } from '@/lib/agent/tab-references';
-import { attachPillPreview, attachTabPreview, handleTabLinkClick, QUOTE_PILL_STYLE, TAB_PILL_LAYOUT, TAB_TITLE_LINK_CLASS } from './tab-preview';
+import { attachPillPreview, attachTabPreview, handleTabLinkClick, QUOTE_PILL_STYLE, TAB_TITLE_LINK_CLASS } from './tab-preview';
 import { displayQuotedText, findQuoteTokens } from '@/lib/agent/quote-tokens';
 import { RECORDING_MIME, type ElementAttachment } from '@/lib/agent/attachments';
 import { t } from '@/lib/i18n';
 import { describePermission } from '@/lib/agent/tool-permissions';
-import { downloadFile } from '@/lib/utils';
+import { toast } from 'sonner';
+import { downloadFile } from '@/lib/browser/downloads';
 import { recordingMetaText, recordingTitle } from '@/components/chat/recording-meta';
 import { PromptPill } from '@/components/chat/PromptPill';
 import { SkillPill } from '@/components/chat/SkillPill';
@@ -22,6 +23,9 @@ import { RECORDING_HAR_DIR } from '@/lib/recorder/constants';
 import { browser } from 'wxt/browser';
 import type { Message } from '@earendil-works/pi-ai';
 
+// 按对话区宽度限制引用，避免它参与按内容收缩的气泡宽度计算时被算宽。
+// 窄栏扣除气泡内边距和边框后，再给同行短文本预留 3em。
+const HISTORY_REFERENCE_PILL_LAYOUT = 'chat-inline-pill max-w-[min(18rem,calc(95cqi-2rem-2px-3em))]';
 
 function HistoryCapturePill({ selector, recording, sessionId }: { selector?: string; recording?: ParsedRecording; sessionId?: string | null }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -41,7 +45,9 @@ function HistoryCapturePill({ selector, recording, sessionId }: { selector?: str
     <span ref={ref} data-attachment-pill="recording" className="chat-inline-pill bg-amber-500/10 text-amber-600 dark:text-amber-400">
       <button type="button" className="flex min-w-0 items-center gap-1"
         aria-label={t('chat.attachments.recordingDownload')}
-        onClick={() => downloadFile(recording.name, recording.json, RECORDING_MIME)}>
+        onClick={() => {
+          void downloadFile(recording.name, recording.json, RECORDING_MIME).catch(() => toast.error(t('common.downloadFailed')));
+        }}>
         <Film className="size-3.5 shrink-0" />
         <span className={ATTACHMENT_LABEL_CLASS}>{recording.name}</span>
         <span className="truncate">· {recordingMetaText(recording)}{recording.truncated ? ` · ${t('chat.attachments.recordingTruncated')}` : ''}</span>
@@ -84,7 +90,7 @@ function HistoryQuotePill({ quote, title }: { quote: string; title?: string }) {
     if (ref.current) return attachPillPreview(ref.current, title === undefined ? quote : compactTabText(quote, 280), undefined, undefined, title === undefined ? 'full' : 'compact');
   }, [quote, title]);
   return (
-    <span ref={ref} data-quote-pill="true" data-history-reference={title === undefined ? undefined : true} className={`${QUOTE_PILL_STYLE} ${TAB_PILL_LAYOUT}`}>
+    <span ref={ref} data-quote-pill="true" data-history-reference={title === undefined ? undefined : true} className={`${QUOTE_PILL_STYLE} ${HISTORY_REFERENCE_PILL_LAYOUT}`}>
       <span className="grid size-3.5 shrink-0 place-items-center" aria-hidden="true">{title === undefined ? '❝' : '◷'}</span>
       <span className="min-w-0 truncate">{compactTabText(title ?? quote, 28)}</span>
     </span>
@@ -96,7 +102,7 @@ const HistoryTabPill = memo(function HistoryTabPill({ reference }: { reference: 
   const href = tabLink(reference.url);
   const title = compactTabText(reference.title, 28);
   return (
-    <span className={TAB_PILL_LAYOUT + ' bg-primary/10 text-primary'}
+    <span className={HISTORY_REFERENCE_PILL_LAYOUT + ' bg-primary/10 text-primary'}
       aria-label={[reference.title, status].filter(Boolean).join(' · ')} data-tab-reference="true"
       ref={(anchor) => anchor ? attachTabPreview(anchor, reference) : undefined}>
       <Globe className="size-3.5 shrink-0" aria-hidden="true" />

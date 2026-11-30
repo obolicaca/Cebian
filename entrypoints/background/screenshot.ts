@@ -1,4 +1,5 @@
 import { acquireDebugger } from '@/lib/browser/debugger-session';
+import { saveDownload } from '@/lib/browser/downloads';
 import { isInjectablePage } from '@/lib/browser/tab-actions';
 import { CAPTURE_PORT, EDIT_CAPTURE, disconnectScreenshotPort, postScreenshotMessage, type CaptureMode, type CaptureUpdate, type OpenCaptureEditor } from '@/lib/image-editor/protocol';
 import { captureFullPage, FULL_PAGE_RESTORE_IDLE_MS } from './full-page-screenshot';
@@ -204,15 +205,14 @@ export function setupScreenshotCapture() {
         if (message.kind === 'download') {
           const { png, filename } = message;
           void (async () => {
-            let ok = false;
+            let saved: boolean | undefined;
             try {
               if (typeof png === 'string' && png.startsWith('data:image/png;base64,') &&
                   typeof filename === 'string' && filename.endsWith('.png') && !/[\\/]/.test(filename)) {
-                await chrome.downloads.download({ url: png, filename, conflictAction: 'uniquify' });
-                ok = true;
+                saved = await saveDownload(png, filename);
               }
             } finally {
-              if (!disconnected && !completed) sendToEditor({ kind: 'downloaded', ok });
+              if (!disconnected && !completed) sendToEditor({ kind: 'downloaded', ok: saved === true, cancelled: saved === false });
             }
           })().catch(() => { /* The editor displays the failed acknowledgment. */ });
         } else if (message.kind === 'apply') sendToClient({ kind: 'apply', original, result: message.result });

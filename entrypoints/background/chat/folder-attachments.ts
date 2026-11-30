@@ -1,4 +1,5 @@
-import { FOLDER_UPLOAD_DIR, MAX_FOLDER_BYTES, MAX_FOLDER_FILES, isFolderRelativePath, type FolderAttachment } from '@/lib/agent/folder-attachment';
+import { FOLDER_UPLOAD_DIR, MAX_PROJECT_ZIP_BYTES, MAX_FOLDER_FILES, isFolderRelativePath, type FolderAttachment } from '@/lib/agent/folder-attachment';
+import { readFolderUpload } from '@/lib/persistence/folder-uploads';
 import { vfs } from '@/lib/persistence/vfs';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { base64ToBytes, isValidSessionId } from '@/lib/utils';
@@ -6,7 +7,7 @@ import { unpackProjectZip } from './project-zip';
 
 function decodeFiles(folder: FolderAttachment) {
   if (typeof folder.archive === 'string' && !folder.files) {
-    if (folder.archive.length > Math.ceil(MAX_FOLDER_BYTES / 3) * 4) throw new Error('ZIP exceeds the upload limit');
+    if (folder.archive.length > Math.ceil(MAX_PROJECT_ZIP_BYTES / 3) * 4) throw new Error('ZIP exceeds the upload limit');
     return unpackProjectZip(base64ToBytes(folder.archive));
   }
   if (!Array.isArray(folder.files) || !folder.files.length || folder.files.length > MAX_FOLDER_FILES) {
@@ -16,13 +17,13 @@ function decodeFiles(folder: FolderAttachment) {
   let size = 0;
   return folder.files.map(({ path, data }) => {
     if (typeof path !== 'string' || !isFolderRelativePath(path) || paths.has(path) ||
-        typeof data !== 'string' || data.length > Math.ceil(MAX_FOLDER_BYTES / 3) * 4) {
+        typeof data !== 'string' || data.length > Math.ceil(MAX_PROJECT_ZIP_BYTES / 3) * 4) {
       throw new Error('Invalid folder attachment file');
     }
     paths.add(path);
     const bytes = base64ToBytes(data);
     size += bytes.byteLength;
-    if (size > MAX_FOLDER_BYTES) throw new Error('Folder attachment exceeds the size limit');
+    if (size > MAX_PROJECT_ZIP_BYTES) throw new Error('Inline folder attachment exceeds the size limit');
     return { path, bytes };
   });
 }
@@ -31,11 +32,15 @@ export async function saveFolderAttachment(sessionId: string, folder: FolderAtta
   if (!isValidSessionId(sessionId) || typeof folder.name !== 'string' || !isFolderRelativePath(folder.name) || folder.name.includes('/')) {
     throw new Error('Invalid folder attachment');
   }
-  const files = await decodeFiles(folder);
+  const files = folder.uploadId === undefined ? await decodeFiles(folder) : await readFolderUpload(folder);
   const workspacePath = `${FOLDER_UPLOAD_DIR}/${crypto.randomUUID()}`;
   const root = `${workspaceRootForSession(sessionId)}/${workspacePath}`;
   try {
-    for (const { path, bytes } of files) await vfs.writeFile(`${root}/${path}`, bytes);
+    for (const file of files) {
+      const bytes = 'blob' in file ? new Uint8Array(await file.blob.arrayBuffer()) : file.bytes;
+      await vfs.writeFile(`${root}/${file.path}`, bytes);
+    }
+    if (folder.uploadId !== undefined) await vfs.flush();
     written.push(root);
     return { type: 'folder', name: folder.name, fileCount: files.length, workspacePath };
   } catch (error) {

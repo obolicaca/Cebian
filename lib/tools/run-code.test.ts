@@ -9,6 +9,7 @@ import { pythonAlwaysAllow } from '@/lib/persistence/storage';
 import { createSessionRunCode } from '@/lib/tools/run-code';
 import { executePythonSkill } from '@/lib/tools/run-python-skill';
 import { executeCode } from '@/lib/tools/execute-code';
+import { fsCreateFileTool } from '@/lib/tools/fs-create-file';
 import { vfs } from '@/lib/persistence/vfs';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 
@@ -122,6 +123,99 @@ describe('run_code Python source approval', () => {
     gate.discard('discarded');
     await expect(tool.execute('discarded', { code: source })).rejects.toThrow(/not been approved/);
     expect(executePythonSkill).not.toHaveBeenCalled();
+  });
+});
+
+describe('run_code VFS projects', () => {
+  const session = 'db982bfb-eb04-469c-91f6-8eeb29769d89';
+  const workspace = workspaceRootForSession(session);
+  const path = 'generated/demo';
+  const root = workspace + '/' + path;
+  const project = { type: 'vfs' as const, path };
+  const sources = {
+    'tasks/report.py': 'from pathlib import Path\nfrom helper import double\nresult = double(int(Path("data/value.txt").read_text()))',
+    'helper.py': 'def double(value):\n    return value * 2',
+    'data/value.txt': '21',
+  };
+
+  beforeEach(async () => {
+    fakeBrowser.reset();
+    vi.clearAllMocks();
+    await vfs.rm(workspace, { recursive: true, force: true });
+    for (const [file, content] of Object.entries(sources)) {
+      await fsCreateFileTool.execute('write', { path: root + '/' + file, content });
+    }
+  });
+
+  it('inspects files created by the agent using an absolute VFS directory path', async () => {
+    const { gate, tool } = createSessionRunCode(session);
+    const input = { project: { ...project, path: root + '/' }, inspect: true, entry: 'tasks' };
+    expect(await gate.check(input, 'inspect')).toEqual({ needsGrant: false });
+    gate.approveExecution('inspect', undefined);
+    const { content } = await tool.execute('inspect', input);
+    expect(content).toEqual([{ type: 'text', text: expect.stringContaining('tasks/report.py') }]);
+    expect(executeCode).not.toHaveBeenCalled();
+  });
+
+  it('passes the entry, local module and relative resource to the offline runtime after approval', async () => {
+    await pythonAlwaysAllow.setValue(true);
+    const { gate, tool } = createSessionRunCode(session);
+    const input = { project, entry: 'tasks/report.py' };
+    expect(await gate.check(input, 'run')).toMatchObject({
+      needsGrant: true, request: { allowAlways: false, permissions: ['python.offline'] },
+    });
+    gate.approveExecution('run', undefined);
+    await tool.execute('run', input);
+    expect(executeCode).toHaveBeenCalledExactlyOnceWith({
+      language: 'python', entry: input.entry, args: {}, skill: undefined, mixed: false,
+      files: Object.entries(sources).sort(([left], [right]) => left.localeCompare(right))
+        .map(([path, source]) => ({ path, data: btoa(source) })),
+    }, undefined);
+  });
+
+  it('uses the JavaScript entry in a mixed VFS project with offline and cross-language approval', async () => {
+    await fsCreateFileTool.execute('write-js', { path: root + '/tasks/run.mjs', content: 'export default 42;' });
+    const { gate, tool } = createSessionRunCode(session);
+    const input = { project, entry: 'tasks/run.mjs' };
+    expect(await gate.check(input, 'run')).toMatchObject({
+      needsGrant: true, request: { permissions: ['javascript.offline', 'code.crossLanguage'] },
+    });
+    gate.approveExecution('run', undefined);
+    await tool.execute('run', input);
+    expect(executeCode).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      language: 'javascript', entry: input.entry, mixed: true, skill: undefined,
+    }), undefined);
+  });
+
+  it('refuses workspace escapes and the reserved attachment directory', async () => {
+    const { gate } = createSessionRunCode(session);
+    for (const path of ['../outside', workspace, workspace + '/../outside', '/workspaces/other/demo',
+      '~/.cebian/skills/example', 'uploads/existing', workspace + '/uploads/existing']) {
+      await expect(gate.check({ project: { ...project, path }, inspect: true }, 'outside')).rejects
+        .toThrow(/current conversation workspace/);
+    }
+  });
+
+  it('rejects links in the project root path before inspection', async () => {
+    const link = workspace + '/link';
+    await vfs.symlink(workspace + '/generated', link);
+    const { gate } = createSessionRunCode(session);
+    try {
+      await expect(gate.check({ project: { ...project, path: 'link/demo' }, inspect: true }, 'linked')).rejects
+        .toThrow(/contains a link/);
+    } finally {
+      await vfs.unlink(link);
+    }
+  });
+
+  it('rejects a resource edited after approval', async () => {
+    const { gate, tool } = createSessionRunCode(session);
+    const input = { project, entry: 'tasks/report.py' };
+    await gate.check(input, 'run');
+    gate.approveExecution('run', undefined);
+    await vfs.writeFile(root + '/data/value.txt', '30');
+    await expect(tool.execute('run', input)).rejects.toThrow(/Project changed/);
+    expect(executeCode).not.toHaveBeenCalled();
   });
 });
 

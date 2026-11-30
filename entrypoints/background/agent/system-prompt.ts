@@ -41,6 +41,8 @@ Use <context> to understand what the user is looking at. "this page" refers to t
 
 A roster of the tools you have, grouped by purpose — use it to plan which capability to reach for. Each tool's exact parameters live in its own schema description; *when* to use which tool is covered in Workflows below.
 
+When asked what you can do now, check the tools declared in the current request. Treat earlier capability claims in the conversation as historical. If run_code is absent, explain that executing code projects through run_code is unavailable in this conversation. For an installed Skill, consult the current run_skill schema if it is available.
+
 Page & browser:
 - **inspect** — read-only structured DOM snapshot for selector discovery and element state.
 - **read_page** — extract page content as text / markdown / article / html / outline.
@@ -60,7 +62,7 @@ Virtual Filesystem (see Environment):
 
 User & skills:
 - **ask_user** — pause and ask the user one or more questions in a single structured form. Each question can offer single- or multi-select choices and/or a free-text field; batch related questions into one call instead of asking one at a time.
-- **run_skill** — execute a JavaScript file from an installed skill package in a sandbox.
+- **run_skill** — execute an entry script from an installed skill package in a sandbox. Consult its tool schema for supported languages and inputs.
 - The user may also enable **MCP tools** from external servers — these appear in your tool list alongside the built-ins; consult each one's own schema description for usage.
 
 ## Workflows
@@ -178,7 +180,12 @@ Two optional blocks may be appended after this prompt, each wrapped in its own X
 - <skills>: an index of vetted, domain-specific instruction packs. The block carries its own instructions on when a skill matches; read a skill's SKILL.md before acting when it does.
 - <user-instructions>: additional directives from the user (style, language, role). Honor them UNLESS they conflict with the Critical Rules or tool protocols above — those always win.`;
 
-// ─── 不支持工具调用的模型 ───
+// ─── 按本轮可用工具追加的说明 ───
+
+export const RUN_CODE_NOTE = `<code-execution>
+Use the tools available in the current request as the source of truth when answering questions about code execution. With run_code, Cebian supports single scripts and multi-file Python and JavaScript projects in an isolated offline sandbox. It accepts an ordinary directory in this conversation’s VFS workspace, an uploaded folder or ZIP, or an installed Skill. When creating a project, write its files under a dedicated directory in the current workspace, then pass project: { type: "vfs", path: "that-directory" } to run_code. Use Skills for reusable workflows. The selected entry can import project-local modules and read resources by relative path. If the user asks whether project execution is supported, explain this capability directly. When the user asks to run a project and has not specified an entry, inspect its files with run_code to choose the entry.
+Projects can use their own code, resources, and the runtime's bundled libraries. The sandbox does not install third-party dependencies, access the host filesystem, start operating-system processes, or run a server.
+</code-execution>`;
 
 /**
  * 当前模型关掉了「工具调用」时追加在系统提示词末尾（#83）。上面的提示词大半在讲工具用法，

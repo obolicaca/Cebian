@@ -3,6 +3,20 @@ export const GITHUB_REPO_URL = `https://github.com/${REPOSITORY}`;
 export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
 export const GITHUB_RELEASES_API_URL = `https://api.github.com/repos/${REPOSITORY}/releases?per_page=100`;
 
+export function releaseRetryAt(response: Response, now: number): number | undefined {
+  if (response.status !== 403 && response.status !== 429) return undefined;
+
+  const retryAfter = Number(response.headers.get('retry-after'));
+  const resetAt = response.headers.get('x-ratelimit-remaining') === '0'
+    ? Number(response.headers.get('x-ratelimit-reset')) * 1000
+    : 0;
+  const retryAfterAt = Number.isSafeInteger(retryAfter) && retryAfter > 0
+    ? now + retryAfter * 1000
+    : 0;
+  const retryAt = Math.max(Number.isSafeInteger(resetAt) ? resetAt : 0, retryAfterAt);
+  return retryAt > now ? retryAt : now + 60_000;
+}
+
 type Distribution = 'chrome' | 'firefox';
 
 interface GitHubRelease {

@@ -23,6 +23,7 @@ import { setupDefaultSkills } from './lifecycle/default-skills';
 import { setupPortRegistry } from './ipc/port-registry';
 import { setupClientRouter } from './ipc/client-router';
 import { followLanguagePreference, initI18n } from '@/lib/i18n';
+import { initializeFolderUploads } from '@/lib/persistence/folder-uploads';
 
 export default defineBackground(() => {
   console.log('Cebian background started', { id: browser.runtime.id });
@@ -32,6 +33,9 @@ export default defineBackground(() => {
   // background 没有 UI 状态可丢，持续跟随偏好变化（扩展页 / 内容脚本则固定在加载时的语言）。
   followLanguagePreference();
   void initI18n();
+  browser.runtime.onStartup.addListener(() => {
+    void initializeFolderUploads().catch(error => console.warn('[folder-upload] startup cleanup failed:', error));
+  });
 
   chrome.sidePanel
     .setPanelBehavior({ openPanelOnActionClick: true })

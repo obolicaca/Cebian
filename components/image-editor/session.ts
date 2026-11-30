@@ -11,7 +11,7 @@ export async function editImage(
     applyLabel?: string;
     name: string;
     signal: AbortSignal;
-    download?: (png: string, filename: string) => Promise<void>;
+    download: (png: string, filename: string) => Promise<boolean>;
     onReady?: () => void;
     onApply: (result: EditorResult) => string | void | Promise<string | void>;
   },
@@ -69,9 +69,7 @@ export async function editImage(
         signal,
         cancel: () => controller.abort(),
         copyImage: copyPng,
-        download: options.download ?? (async (url, filename) => {
-          await chrome.downloads.download({ url, filename, conflictAction: 'uniquify' });
-        }),
+        download: options.download,
         onApply: async (result) => {
           if (signal.aborted) return;
           const error = await options.onApply(result);

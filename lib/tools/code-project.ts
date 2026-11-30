@@ -3,12 +3,15 @@ import { FOLDER_UPLOAD_DIR, isFolderRelativePath } from '@/lib/agent/folder-atta
 import { extractFolderAttachments } from '@/lib/agent/message-helpers';
 import { validateSkillName } from '@/lib/ai-config/skill-validator';
 import { parseFrontmatter } from '@/lib/content/frontmatter';
-import { vfs } from '@/lib/persistence/vfs';
+import { normalizePath, vfs } from '@/lib/persistence/vfs';
 import { CEBIAN_SKILLS_DIR, SKILL_ENTRY_FILE, workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { bytesToBase64, isValidSessionId } from '@/lib/utils';
 import { codeLanguage, MAX_PROJECT_BYTES, MAX_PROJECT_FILES, type ProjectFile } from './code-project-protocol';
 
-export type ProjectReference = { type: 'attachment'; id: string } | { type: 'skill'; name: string };
+export type ProjectReference =
+  | { type: 'attachment'; id: string }
+  | { type: 'skill'; name: string }
+  | { type: 'vfs'; path: string };
 export type ProjectSnapshot = { name: string; files: ProjectFile[]; digest: string };
 
 function attachmentRoot(sessionId: string, id: string, messages: readonly AgentMessage[]) {
@@ -22,6 +25,18 @@ function attachmentRoot(sessionId: string, id: string, messages: readonly AgentM
 
 export function projectLocation(reference: ProjectReference, sessionId: string, messages: readonly AgentMessage[]) {
   if (reference.type === 'attachment') return attachmentRoot(sessionId, reference.id, messages);
+  if (reference.type === 'vfs') {
+    if (!isValidSessionId(sessionId)) throw new Error('VFS projects require a current conversation workspace');
+    const workspace = workspaceRootForSession(sessionId);
+    const prefix = workspace + '/';
+    const path = reference.path.replace(/\/$/u, '');
+    const relative = path.startsWith(prefix) ? path.slice(prefix.length) : path;
+    if (!isFolderRelativePath(relative) || relative === '~' || relative.startsWith('~/') ||
+      relative === FOLDER_UPLOAD_DIR || relative.startsWith(FOLDER_UPLOAD_DIR + '/')) {
+      throw new Error('Choose a project directory inside the current conversation workspace. Use the attachment source for uploads.');
+    }
+    return { root: prefix + relative, name: relative };
+  }
   if (!validateSkillName(reference.name).valid) throw new Error('Invalid Skill name');
   return { root: `${CEBIAN_SKILLS_DIR}/${reference.name}`, name: reference.name };
 }
@@ -29,7 +44,13 @@ export function projectLocation(reference: ProjectReference, sessionId: string, 
 export async function snapshotProject(root: string, name: string): Promise<ProjectSnapshot> {
   const files: ProjectFile[] = [];
   let totalBytes = 0;
-  if (!(await vfs.lstat(root)).isDirectory()) throw new Error('Project directory is unavailable');
+  let ancestor = '';
+  for (const segment of normalizePath(root).slice(1).split('/')) {
+    ancestor += '/' + segment;
+    if (!(await vfs.lstat(ancestor)).isDirectory()) {
+      throw new Error('Project directory is unavailable or its path contains a link');
+    }
+  }
 
   async function visit(prefix: string): Promise<void> {
     const directory = prefix ? `${root}/${prefix}` : root;

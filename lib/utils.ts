@@ -62,21 +62,6 @@ export function randomId(length = 8, base: 16 | 36 = 36): string {
   return out.slice(0, length);
 }
 
-/** Trigger a browser download of `content` as a file named `name` with the
- *  given `mimeType`. Works for strings (JSON, text), Blobs, and ArrayBuffers.
- *  The object URL is revoked after a short delay so the download can start. */
-export function downloadFile(name: string, content: string | Blob | ArrayBuffer, mimeType: string): void {
-  const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 /** Escape `&` and `<` (and `"` when `forAttribute: true`) for safe inclusion
  *  in XML. Use the default for element text content; pass `{forAttribute:true}`
  *  for attribute values.

@@ -38,7 +38,8 @@ import {
 import { sanitizeAgentMessages, stripComposerDisplayFromMessage } from '@/lib/agent/message-helpers';
 import { supportsToolCalling } from '@/lib/providers/custom-models';
 import { toPlainChat } from './plain-chat';
-import { NO_TOOLS_NOTE } from './system-prompt';
+import { NO_TOOLS_NOTE, RUN_CODE_NOTE } from './system-prompt';
+import { TOOL_RUN_CODE } from '@/lib/tools/names';
 
 // ─── System 头 ───
 
@@ -121,7 +122,11 @@ function requestPreamble(preamble: AgentPreamble, model: Model<Api>): AgentPream
   if (!supportsToolCalling(model)) {
     return { systemPrompt: `${preamble.systemPrompt}\n\n${NO_TOOLS_NOTE}`, tools: [] };
   }
-  return { systemPrompt: preamble.systemPrompt, tools: uniqueByName(preamble.tools) };
+  const tools = uniqueByName(preamble.tools);
+  const systemPrompt = tools.some(tool => tool.name === TOOL_RUN_CODE)
+    ? `${preamble.systemPrompt}\n\n${RUN_CODE_NOTE}`
+    : preamble.systemPrompt;
+  return { systemPrompt, tools };
 }
 
 // ─── Agent factory ───

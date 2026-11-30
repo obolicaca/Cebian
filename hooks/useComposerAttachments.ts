@@ -8,7 +8,8 @@ import {
 import { recordingToAttachment } from '@/lib/recorder/to-attachment';
 import { recorderChannel } from '@/lib/recorder/sidepanel-channel';
 import { MAX_FOLDER_BYTES, MAX_FOLDER_FILES } from '@/lib/agent/folder-attachment';
-import { bytesToBase64, formatBytes } from '@/lib/utils';
+import { releaseFolderUploads, stageFolderUpload } from '@/lib/persistence/folder-uploads';
+import { formatBytes } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { DroppedImageTooLarge, droppedImageName, fetchDroppedImage, validateDroppedImage } from '@/lib/browser/dropped-images';
 
@@ -78,6 +79,10 @@ function useComposerAttachments({ supportsImage, isLocked }: { supportsImage: bo
   supportsImageRef.current = supportsImage;
   const isLockedRef = useRef(isLocked);
   isLockedRef.current = isLocked;
+
+  useEffect(() => () => {
+    if (!isLockedRef.current()) void releaseFolderUploads(attachmentsRef.current);
+  }, []);
 
   // 切换到不支持图片的模型时，自动剥离已有的图片附件（保留文件附件），
   // 避免把图片发给纯文本模型导致请求异常。
@@ -248,16 +253,13 @@ function useComposerAttachments({ supportsImage, isLocked }: { supportsImage: bo
     const task = intakeQueueRef.current.then(async () => {
       try {
         if (signal.aborted) return;
-        const entries = await Promise.all(files.map(async ({ path, file }) => ({
-          path,
-          data: bytesToBase64(new Uint8Array(await file.arrayBuffer())),
-        })));
-        if (signal.aborted) return;
-        if (getAttachments().length >= MAX_ATTACHMENT_COUNT) {
-          toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
+        const attachment = await stageFolderUpload(name, files);
+        if (signal.aborted || getAttachments().length >= MAX_ATTACHMENT_COUNT) {
+          await releaseFolderUploads([attachment]);
+          if (!signal.aborted) toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
           return;
         }
-        updateAttachments((previous) => [...previous, { type: 'folder', name, fileCount: entries.length, files: entries }]);
+        updateAttachments((previous) => [...previous, attachment]);
       } catch {
         if (!signal.aborted) toast.error(t('chat.composer.folderReadFailed'));
       } finally {

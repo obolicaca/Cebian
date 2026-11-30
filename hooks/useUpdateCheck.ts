@@ -6,11 +6,32 @@
  * every About-page mount. Call `recheck()` to force-refresh.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { compareVersions, GITHUB_RELEASES_API_URL, releaseDownloadUrl, releaseVersion, selectDownloadableRelease } from '@/lib/github-releases';
+import { compareVersions, GITHUB_RELEASES_API_URL, releaseDownloadUrl, releaseRetryAt, releaseVersion, selectDownloadableRelease } from '@/lib/github-releases';
 
 const distribution = import.meta.env.FIREFOX ? 'firefox' : 'chrome';
 const CACHE_KEY = `cebian:updateCheck:${GITHUB_RELEASES_API_URL}:${distribution}`;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6h
+const RETRY_KEY = `${CACHE_KEY}:retryAt`;
+let retryAt = 0;
+
+function isWaitingToRetry(): boolean {
+  if (retryAt > Date.now()) return true;
+  try {
+    const stored = Number(localStorage.getItem(RETRY_KEY));
+    return Number.isSafeInteger(stored) && stored > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function rememberRetryAt(time: number): void {
+  retryAt = time;
+  try {
+    localStorage.setItem(RETRY_KEY, String(time));
+  } catch {
+    // 存储不可用时仍在当前页面内遵守重试间隔。
+  }
+}
 
 export type UpdateStatus =
   | { kind: 'idle' }
@@ -78,6 +99,11 @@ export function useUpdateCheck() {
         }
       }
 
+      if (isWaitingToRetry()) {
+        if (mountedRef.current) setStatus({ kind: 'error' });
+        return;
+      }
+
       inflightRef.current = true;
       const controller = new AbortController();
       abortRef.current = controller;
@@ -89,6 +115,12 @@ export function useUpdateCheck() {
           cache: force ? 'no-store' : 'default',
           signal: controller.signal,
         });
+        const nextRetryAt = releaseRetryAt(res, Date.now());
+        if (nextRetryAt !== undefined) {
+          rememberRetryAt(nextRetryAt);
+          if (mountedRef.current) setStatus({ kind: 'error' });
+          return;
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const tag = selectDownloadableRelease(await res.json(), distribution);
         if (!tag) throw new Error('No compatible downloadable release');

@@ -23,7 +23,7 @@ import {
 } from '@/lib/backup/webdav';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { webdavConfig, type WebDavConfig } from '@/lib/persistence/storage';
-import { downloadFile } from '@/lib/utils';
+import { downloadFile } from '@/lib/browser/downloads';
 import { showConfirm } from '@/lib/ui/dialog';
 import { getUiLanguage, t } from '@/lib/i18n';
 import type {
@@ -186,12 +186,12 @@ export function BackupPanel() {
           toast.success(t('settings.backup.webdav.uploadSuccess'));
           await loadSnapshots(config);
         } else {
-          downloadFile(
+          const saved = await downloadFile(
             backupFileName(options.name),
             new Blob([bytes as BlobPart], { type: 'application/zip' }),
             'application/zip',
           );
-          toast.success(t('settings.backup.create.success'));
+          if (saved) toast.success(t('settings.backup.create.success'));
         }
       } catch (err) {
         const msg = createTarget === 'webdav' ? webdavErrorMessage(err) : (err instanceof Error ? err.message : String(err));
