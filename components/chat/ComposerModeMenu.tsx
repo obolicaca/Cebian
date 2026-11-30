@@ -4,6 +4,8 @@ import { chatAppearanceStyle } from '@/lib/ui/chat-appearance';
 import { Button } from '@/components/ui/button';
 import { PopoverContent } from '@/components/ui/popover';
 
+const enabledOption = 'button[data-composer-mode-option]:not(:disabled)';
+
 export function ComposerModeMenu({ label, children }: { label: string; children: ReactNode }) {
   const appearance = useChatAppearance();
 
@@ -14,6 +16,19 @@ export function ComposerModeMenu({ label, children }: { label: string; children:
       side="top"
       collisionPadding={8}
       aria-label={label}
+      onKeyDown={(event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          event.nativeEvent.isComposing || event.keyCode === 229 ||
+          (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+        const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(enabledOption));
+        if (!options.length) return;
+        const current = options.indexOf(document.activeElement as HTMLButtonElement);
+        const direction = event.key === 'ArrowDown' ? 1 : -1;
+        const next = current < 0 ? (direction === 1 ? 0 : options.length - 1)
+          : (current + direction + options.length) % options.length;
+        event.preventDefault();
+        options[next].focus();
+      }}
     >
       {children}
     </PopoverContent>
@@ -28,7 +43,8 @@ export function ComposerModeOption({ icon, label, ...props }: Omit<ComponentProp
     <Button
       variant="ghost"
       size="sm"
-      className="flex h-auto min-h-8 w-full justify-start gap-2 py-1 text-left whitespace-normal"
+      className="flex h-auto min-h-8 w-full justify-start gap-2 py-1 text-left whitespace-normal focus-visible:bg-accent"
+      data-composer-mode-option
       {...props}
     >
       {icon}

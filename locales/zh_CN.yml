@@ -341,7 +341,7 @@ settings:
       followMain: "与对话模型相同"
     followUp:
       label: "任务运行中发送消息"
-      hint: "智能体工作时按 Enter 的效果。排队会等当前任务结束再发送，插话会在当前步骤结束后插入。Mac 上的 ⌘+Shift+Enter 始终插话，其他平台的 Ctrl+Shift+Enter 执行另一种操作。"
+      hint: "设置任务运行时发送按钮是排队还是插话。按 Enter 始终排队。Mac 上按 ⌘+Shift+Enter 插话，其他平台按 Ctrl+Shift+Enter 插话。"
       queue: "排队"
       steer: "插话"
     search:
@@ -890,13 +890,9 @@ chat:
     followUp:
       queue: "排队发送"
       steer: "插话：插入当前任务"
-      # 快捷键提示，按 Enter 执行的动作（设置项）区分。
-      # $1 = 该动作的快捷键（"Enter"），$2 = 另一种动作的快捷键（如 "Shift+Ctrl+Enter"）
+      # $1 = 排队快捷键，$2 = 插话快捷键。
       shortcutHint:
-        browserPanel: "Enter 换行 · 点击按钮发送 · Esc 停止"
         queue: "$1 排队 · $2 插话 · Esc 停止"
-        steer: "$1 插话 · $2 排队 · Esc 停止"
-        steerMac: "$1 或 $2 插话 · Esc 停止"
     queue:
       queued: "排队中"
       steering: "插话中"

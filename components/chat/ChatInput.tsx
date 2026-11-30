@@ -281,11 +281,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
   const [providers] = useStorageItem(providerCredentials, {});
   const [customProviderList] = useStorageItem(customProvidersStorage, []);
-  // 任务运行中按 Enter 的交付方式（设置项）；Shift+⌘/Ctrl+Enter 用另一种（issue #96）
+  // 任务运行中发送按钮使用设置项，键盘回车固定排队。
   const [defaultDelivery] = useStorageItem(followUpDelivery, 'queue');
-  const otherDelivery: FollowUpDelivery = defaultDelivery === 'queue' ? 'steer' : 'queue';
   const applePlatform = isApplePlatform();
-  const otherShortcut = applePlatform ? '⌘+Shift+Enter' : 'Ctrl+Shift+Enter';
+  const steerShortcut = applePlatform ? '⌘+Shift+Enter' : 'Ctrl+Shift+Enter';
 
   // 当前模型解析成 pi-ai Model（内置 + 自定义统一走 resolveModel）。是否支持图片 /
   // 支持哪些思考档 等能力派生共用这一次解析，避免多份内联解析各自漂移
@@ -769,7 +768,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         : (index + count + (forward ? 1 : -1)) % count);
       return true;
     }
-    if (e.key !== 'Enter' || e.shiftKey) return false;
+    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
     if (historyPending) return true;
     if (activeReferenceChoice === null) {
       // After inserting a tab the picker stays open for more selections.
@@ -778,7 +777,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }
     const tab = selectableTabs[activeReferenceChoice];
     const history = visibleHistory[activeReferenceChoice - selectableTabs.length];
-    if (tab) insertTabs([tab]);
+    if (tab) {
+      insertTabs([tab]);
+      setTabMenu(null);
+    }
     else if (history) void insertHistory(history.id);
     return true;
   };
@@ -806,7 +808,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         setSelectedPromptIndex((i) => (i - 1 + slashItems.length) % slashItems.length);
         return true;
       }
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const target = slashItems[selectedPromptIndex] ?? slashItems[0];
         if (target?.kind === 'prompt') void handlePromptSelect(target.prompt);
         if (target?.kind === 'skill') handleSkillSelect(target.skill);
@@ -877,12 +879,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     if (e.key === 'Enter' && e.shiftKey && !e.altKey &&
       (applePlatform ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) {
       // 斜杠菜单开着时不发：`/xxx` 还没选成提示词，原样发出去不是用户想要的
-      const delivery = applePlatform ? 'steer' : otherDelivery;
-      if (!e.repeat && !isDispatching && !isSlashMenuVisible) void handleSend(isAgentRunning ? delivery : undefined);
+      if (!e.repeat && !isDispatching && !isSlashMenuVisible) void handleSend(isAgentRunning ? 'steer' : undefined);
       return true;
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      if (!e.repeat && !isDispatching) void handleSend(isAgentRunning ? defaultDelivery : undefined);
+      if (!e.repeat && !isDispatching) void handleSend(isAgentRunning ? 'queue' : undefined);
       return true;
     }
     return false;
@@ -982,7 +983,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     if (userTyped) {
       const mention = /(?:^|[^a-zA-Z0-9_@])@([^@\s⟦⟧]*)$/u.exec(text.slice(0, caret));
       setTabMenu(mention ? { from: caret - mention[1].length - 1, to: caret, query: mention[1] } : null);
-      setActiveReferenceChoice(null);
+      setActiveReferenceChoice(mention ? 0 : null);
     }
     if (userTyped) slashDismissed.current = false;
     if (!slashDismissed.current) setSlashToken(findSlashToken(text, caret, menuTokens(text)));
@@ -1078,6 +1079,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       editor.replaceRange(end, end, `/${skill.name} `);
     }
     setSlashToken(null);
+    editor?.focus();
   };
 
   // Reset highlight to the top whenever the menu (re)opens.
@@ -1373,9 +1375,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       />
       {isAgentRunning && canSend && (
         <p className="mb-1.5 px-1 text-[0.85em] text-muted-foreground">
-          {embeddedBrowserPanel ? t('chat.composer.followUp.shortcutHint.browserPanel') : defaultDelivery === 'queue'
-            ? t('chat.composer.followUp.shortcutHint.queue', ['Enter', otherShortcut])
-            : t(applePlatform ? 'chat.composer.followUp.shortcutHint.steerMac' : 'chat.composer.followUp.shortcutHint.steer', ['Enter', otherShortcut])}
+          {t('chat.composer.followUp.shortcutHint.queue', ['Enter', steerShortcut])}
         </p>
       )}
 
@@ -1385,6 +1385,17 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           <div
             ref={slashMenuRef}
             className={MENU_CLASS}
+            onKeyDown={(event) => {
+              if (!(event.target instanceof HTMLElement) ||
+                !event.target.closest('input[type="search"], button[data-prompt-index]') ||
+                event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+              if (!['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(event.key)) return;
+              if (event.key === 'Enter' && (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (event.key === 'Escape' || slashItems.length > 0) handleKeyDown(event.nativeEvent);
+              if (event.key === 'Escape') editorRef.current?.focus();
+            }}
           >
             <div className={MENU_LIST_CLASS}>
               {slashItems.length === 0 && !(prompts.length === 0 && slashFilter === '') ? (
@@ -1414,6 +1425,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         data-prompt-index={idx}
                         disabled={isDispatching}
                         onClick={() => handlePromptSelect(p)}
+                        onFocus={() => setSelectedPromptIndex(idx)}
                         onMouseMove={() => { if (!isDispatching) setSelectedPromptIndex(idx); }}
                         data-highlighted={selected || undefined}
                         className={`${MENU_ROW_CLASS} items-start`}
@@ -1439,6 +1451,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         data-prompt-index={idx}
                         disabled={isDispatching}
                         onClick={() => handleSkillSelect(skill)}
+                        onFocus={() => setSelectedPromptIndex(idx)}
                         onMouseMove={() => { if (!isDispatching) setSelectedPromptIndex(idx); }}
                         data-highlighted={idx === selectedPromptIndex || undefined}
                         className={`${MENU_ROW_CLASS} items-start`}
@@ -1468,14 +1481,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                   setSlashSearch(event.target.value);
                   setSelectedPromptIndex(0);
                 }}
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-                  if (!['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(event.key)) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  if (event.key === 'Escape' || slashItems.length > 0) handleKeyDown(event.nativeEvent);
-                  if (event.key === 'Escape') editorRef.current?.focus();
-                }}
               />
               {onOpenSettings && <ComposerToolTooltip label={t('chat.composer.goToSettings')}>
                 <Button type="button" variant="ghost" size="icon-xs" className="size-7 shrink-0"
@@ -1488,7 +1493,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         )}
 
         {tabMenu && (
-          <div ref={tabMenuRef} role="region" aria-label={t('chat.composer.selectReferences')} className={MENU_CLASS}>
+          <div ref={tabMenuRef} role="region" aria-label={t('chat.composer.selectReferences')} className={MENU_CLASS}
+            onKeyDown={(event) => { if (handleReferenceKeyDown(event.nativeEvent)) event.preventDefault(); }}>
             <div className={MENU_LIST_CLASS}>
               <div className="py-1">
                 <p className={MENU_SECTION_CLASS}>{t('chat.composer.tabListTitle')}</p>
@@ -1503,6 +1509,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     <button key={id ?? tab.index} type="button" disabled={disabled}
                       data-highlighted={highlighted || undefined}
                       onMouseDown={(event) => event.preventDefault()} onClick={() => insertTabs([tab])}
+                      onFocus={() => { if (!disabled) setActiveReferenceChoice(selectableTabs.indexOf(tab)); }}
                       onMouseMove={() => { if (!disabled) setActiveReferenceChoice(selectableTabs.indexOf(tab)); }}
                       className={`${MENU_ROW_CLASS} items-center disabled:opacity-50`}>
                       <span aria-hidden="true" className="relative size-4 shrink-0">
@@ -1534,6 +1541,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     <button key={session.id} type="button" title={session.title} disabled={historyPending || isDispatching}
                       data-highlighted={highlighted || undefined}
                       onMouseDown={(event) => event.preventDefault()} onClick={() => void insertHistory(session.id)}
+                      onFocus={() => setActiveReferenceChoice(choice)}
                       onMouseMove={() => { if (!historyPending && !isDispatching) setActiveReferenceChoice(choice); }}
                       className={`${MENU_ROW_CLASS} items-center disabled:opacity-50`}>
                       <History className="size-4 shrink-0 text-muted-foreground" />
@@ -1548,10 +1556,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               <input type="search" className={MENU_SEARCH_CLASS}
                 aria-label={t('chat.composer.searchReferences')} placeholder={t('chat.composer.searchReferences')}
                 value={tabMenu.query} onChange={(event) => {
-                  setActiveReferenceChoice(null);
+                  setActiveReferenceChoice(0);
                   setTabMenu({ ...tabMenu, query: event.target.value });
-                }}
-                onKeyDown={(event) => { if (handleReferenceKeyDown(event.nativeEvent)) event.preventDefault(); }} />
+                }} />
             </div>
           </div>
         )}
@@ -1576,7 +1583,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 if (tabMenu) { setTabMenu(null); return; }
                 if (isSlashMenuVisible) dismissSlashMenu();
                 const selection = editorRef.current?.getSelection() ?? { start: value.length, end: value.length };
-                setActiveReferenceChoice(null);
+                setActiveReferenceChoice(0);
                 setTabMenu({ from: selection.start, to: selection.end, query: '' });
                 requestAnimationFrame(() => tabMenuRef.current?.querySelector('input')?.focus());
               }}>
@@ -1643,7 +1650,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           slashPrompts={slashPrompts}
           placeholder={t('chat.composer.placeholder')}
           disabled={isDispatching}
-          enterInsertsNewline={embeddedBrowserPanel}
           onKeyDown={handleKeyDown}
           onPasteImages={handlePasteImages}
           onPasteAttachments={restorePastedAttachments}

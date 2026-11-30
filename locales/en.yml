@@ -346,7 +346,7 @@ settings:
       followMain: "Same as conversation model"
     followUp:
       label: "Sending while a task runs"
-      hint: "What Enter does while the agent is working. Queue sends your message after the current task finishes; Steer adds it after the current step. On Mac, ⌘+Shift+Enter always steers. On other platforms, Ctrl+Shift+Enter uses the other option."
+      hint: "Choose what the send button does while a task runs. Enter always queues the message. Use ⌘+Shift+Enter on Mac or Ctrl+Shift+Enter on other platforms to steer."
       queue: "Queue"
       steer: "Steer"
     search:
@@ -895,13 +895,9 @@ chat:
     followUp:
       queue: "Queue message"
       steer: "Steer: insert into the current task"
-      # Shortcut hint, keyed by which action Enter does (the setting).
-      # $1 = shortcut for that action ("Enter"), $2 = shortcut for the other one (e.g. "Shift+Ctrl+Enter")
+      # $1 = queue shortcut, $2 = steer shortcut.
       shortcutHint:
-        browserPanel: "Enter inserts a new line · Use the send button · Esc stops"
         queue: "$1 to queue · $2 to steer · Esc to stop"
-        steer: "$1 to steer · $2 to queue · Esc to stop"
-        steerMac: "$1 or $2 to steer · Esc to stop"
     queue:
       queued: "Queued"
       steering: "Steering"
