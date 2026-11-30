@@ -64,7 +64,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 图片编辑器支持滚轮缩放和拖动查看，工具栏可以一键恢复适应窗口。
 - 聊天输入区的「@」引用菜单与「/」菜单使用统一的弹窗、选中行和滚动条样式。
 - 截图、录制和上传菜单在各自图标上方居中显示，靠近侧栏边缘时会向内避让。
-- 输入框的 Prompt、Skill、引用、截图、录制和上传菜单支持方向键选项和 Enter 确认。确认引用后可继续编辑草稿或按 Enter 发送。
+- 截图和录制菜单的六个选项采用与聊天工具栏协调的圆角线框图标。
+- 输入框的 Prompt、Skill、引用、截图、录制和上传菜单支持方向键选择和 Enter 确认。鼠标悬停和键盘选择用深浅不同的底色区分。通过工具栏打开 Prompt／Skill 或引用菜单时自动聚焦搜索框，方向键可在结果和搜索框之间循环。确认引用后可继续编辑草稿或按 Enter 发送。
 - 下载截图、图片、文件、文件夹、录制、本地备份和更新包时，会打开「另存为」以选择位置和文件名。
 - Chrome 构建可以运行已导入 Skill 根目录或任意子目录里的 Python 脚本。导入预览会提示包内任意目录的 Python 和 JavaScript 脚本。
 
@@ -78,7 +79,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The image editor supports zooming with the mouse wheel and dragging to pan. A toolbar button restores the fit-to-window view.
 - The chat composer’s @ reference and slash menus share the same popup, selected-row, and scrollbar styling.
 - Screenshot, recording, and upload menus open centered above their buttons and shift inward near sidebar edges.
-- Use the arrow keys and Enter in the composer’s Prompt, Skill, reference, screenshot, recording, and upload menus. After inserting a reference, keep editing the draft or press Enter to send it.
+- The six screenshot and recording menu options use rounded outline icons that match the chat toolbar.
+- Use the arrow keys and Enter in the composer’s Prompt, Skill, reference, screenshot, recording, and upload menus. Pointer hover and keyboard selection use distinct background shades. Opening the Prompt and Skill or reference menu from the toolbar focuses search. The arrow keys cycle through the results and search field. After inserting a reference, keep editing the draft or press Enter to send it.
 - Downloading screenshots, images, files, folders, recordings, local backups, and update packages opens a Save As dialog to choose the location and filename.
 - Chrome builds can run Python scripts from the root or any subdirectory of an imported Skill. The import preview flags Python and JavaScript scripts throughout the package.
 

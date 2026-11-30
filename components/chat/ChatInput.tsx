@@ -116,6 +116,14 @@ const MENU_FOOTER_CLASS = 'flex items-center gap-1.5 p-1.5';
 const MENU_SEARCH_CLASS =
   'chat-menu-text w-full rounded-md border border-border bg-transparent px-2 py-1 outline-none focus:border-primary focus:ring-1 focus:ring-primary/40';
 
+// Search is the stop after the last result and before the first.
+function stepPickerChoice(current: number | null, count: number, forward: boolean): number | null {
+  const search = count;
+  const index = current !== null && current < count ? current : search;
+  const next = (index + (forward ? 1 : count)) % (count + 1);
+  return next === search ? null : next;
+}
+
 export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput(
   { onSend, onOpenSettings, isAgentRunning, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel, onModelChange, onThinkingChange, contextUsage, agentBusy, onCompact, onDispatchingChange, queue = [], queuePaused = false, onRemoveQueued, onTakeQueued, onSendQueuedNow },
   ref,
@@ -139,6 +147,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     return () => { historySelection.current++; };
   }, [tabMenu, sessionId, value]);
   const tabMenuRef = useRef<HTMLDivElement>(null);
+  const referenceSearchRef = useRef<HTMLInputElement>(null);
   const tabTriggerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!tabMenuOpen) return;
@@ -252,7 +261,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       slashPromptSeqRef.current++;
     }
   }, [value, slashPrompts]);
-  const [selectedPromptIndex, setSelectedPromptIndex] = useState(0);
+  const [selectedPromptIndex, setSelectedPromptIndex] = useState<number | null>(null);
   const [isPicking, setIsPicking] = useState(false);
   // History navigation: null = editing the current draft; otherwise points
   // into `userHistory`. `draft` stashes whatever the user had typed before
@@ -762,10 +771,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }
     const count = selectableTabs.length + visibleHistory.length;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const forward = e.key === 'ArrowDown';
-      if (count) setActiveReferenceChoice((index) => index === null
-        ? (forward ? 0 : count - 1)
-        : (index + count + (forward ? 1 : -1)) % count);
+      if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+      const next = stepPickerChoice(activeReferenceChoice, count, e.key === 'ArrowDown');
+      setActiveReferenceChoice(next);
+      if (!fromComposer || next === null) referenceSearchRef.current?.focus({ preventScroll: true });
       return true;
     }
     if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
@@ -785,6 +794,27 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     return true;
   };
 
+  const handleSlashMenuKeyDown = (e: globalThis.KeyboardEvent, fromComposer: boolean): boolean => {
+    if (!isSlashMenuVisible || e.isComposing || e.keyCode === 229) return false;
+    if (e.key === 'Escape') {
+      dismissSlashMenu();
+      if (!fromComposer) editorRef.current?.focus();
+      return true;
+    }
+    if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const next = stepPickerChoice(selectedPromptIndex, slashItems.length, e.key === 'ArrowDown');
+      setSelectedPromptIndex(next);
+      if (!fromComposer || next === null) slashSearchRef.current?.focus({ preventScroll: true });
+      return true;
+    }
+    if (e.key !== 'Enter') return false;
+    const target = selectedPromptIndex === null ? undefined : slashItems[selectedPromptIndex];
+    if (target?.kind === 'prompt') void handlePromptSelect(target.prompt);
+    if (target?.kind === 'skill') handleSkillSelect(target.skill);
+    return !fromComposer || slashItems.length > 0;
+  };
+
   const handleKeyDown = (e: globalThis.KeyboardEvent): boolean => {
     // Don't intercept anything while the IME is composing (e.g. Chinese pinyin).
     if (e.isComposing || e.keyCode === 229) return false;
@@ -795,32 +825,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       return true;
     }
 
-    // Slash menu keyboard navigation. Only active while the menu is actually
-    // rendered with at least one selectable item — when it's hidden (no
-    // match) all keys fall through to the default editor behaviour
-    // (history nav, send, etc.).
-    if (isSlashMenuVisible && slashItems.length > 0) {
-      if (e.key === 'ArrowDown') {
-        setSelectedPromptIndex((i) => (i + 1) % slashItems.length);
-        return true;
-      }
-      if (e.key === 'ArrowUp') {
-        setSelectedPromptIndex((i) => (i - 1 + slashItems.length) % slashItems.length);
-        return true;
-      }
-      if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const target = slashItems[selectedPromptIndex] ?? slashItems[0];
-        if (target?.kind === 'prompt') void handlePromptSelect(target.prompt);
-        if (target?.kind === 'skill') handleSkillSelect(target.skill);
-        return true;
-      }
-    }
-    // 菜单开着就关菜单，没有候选（「还没有提示词」/ 无匹配）时也一样；消费掉让
-    // footer 上的 Esc 停止不再接手
-    if (isSlashMenuVisible && e.key === 'Escape') {
-      dismissSlashMenu();
-      return true;
-    }
+    if (handleSlashMenuKeyDown(e, true)) return true;
 
 
     // ↑ / ↓ navigate previously sent user messages, but only when the caret
@@ -1055,11 +1060,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
   // Clamp the highlighted index whenever the visible list changes.
   useEffect(() => {
-    if (slashItems.length === 0) {
-      setSelectedPromptIndex(0);
-      return;
-    }
-    setSelectedPromptIndex((i) => Math.min(Math.max(i, 0), slashItems.length - 1));
+    setSelectedPromptIndex((i) => i === null || !slashItems.length ? null : Math.min(i, slashItems.length - 1));
   }, [slashItems.length]);
 
   const handleSkillSelect = (skill: SkillMeta) => {
@@ -1083,13 +1084,14 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   };
 
   // Reset highlight to the top whenever the menu (re)opens.
+  const isSlashInlineSearch = slashSearch === null;
   useEffect(() => {
-    if (isSlashMenuVisible) setSelectedPromptIndex(0);
-  }, [isSlashMenuVisible]);
+    if (isSlashMenuVisible && isSlashInlineSearch) setSelectedPromptIndex(0);
+  }, [isSlashMenuVisible, isSlashInlineSearch]);
 
   // Keep the highlighted item in view when navigating with the keyboard.
   useEffect(() => {
-    if (!isSlashMenuVisible) return;
+    if (!isSlashMenuVisible || selectedPromptIndex === null) return;
     const el = slashMenuRef.current?.querySelector<HTMLElement>(`[data-prompt-index="${selectedPromptIndex}"]`);
     el?.scrollIntoView({ block: 'nearest' });
   }, [selectedPromptIndex, isSlashMenuVisible]);
@@ -1388,13 +1390,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             onKeyDown={(event) => {
               if (!(event.target instanceof HTMLElement) ||
                 !event.target.closest('input[type="search"], button[data-prompt-index]') ||
-                event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-              if (!['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(event.key)) return;
-              if (event.key === 'Enter' && (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey)) return;
+                !handleSlashMenuKeyDown(event.nativeEvent, false)) return;
               event.preventDefault();
               event.stopPropagation();
-              if (event.key === 'Escape' || slashItems.length > 0) handleKeyDown(event.nativeEvent);
-              if (event.key === 'Escape') editorRef.current?.focus();
             }}
           >
             <div className={MENU_LIST_CLASS}>
@@ -1424,9 +1422,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         key={p.fileName}
                         data-prompt-index={idx}
                         disabled={isDispatching}
+                        onMouseDown={(event) => event.preventDefault()}
                         onClick={() => handlePromptSelect(p)}
                         onFocus={() => setSelectedPromptIndex(idx)}
-                        onMouseMove={() => { if (!isDispatching) setSelectedPromptIndex(idx); }}
                         data-highlighted={selected || undefined}
                         className={`${MENU_ROW_CLASS} items-start`}
                       >
@@ -1450,9 +1448,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         key={skill.filePath}
                         data-prompt-index={idx}
                         disabled={isDispatching}
+                        onMouseDown={(event) => event.preventDefault()}
                         onClick={() => handleSkillSelect(skill)}
                         onFocus={() => setSelectedPromptIndex(idx)}
-                        onMouseMove={() => { if (!isDispatching) setSelectedPromptIndex(idx); }}
                         data-highlighted={idx === selectedPromptIndex || undefined}
                         className={`${MENU_ROW_CLASS} items-start`}
                       >
@@ -1510,7 +1508,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                       data-highlighted={highlighted || undefined}
                       onMouseDown={(event) => event.preventDefault()} onClick={() => insertTabs([tab])}
                       onFocus={() => { if (!disabled) setActiveReferenceChoice(selectableTabs.indexOf(tab)); }}
-                      onMouseMove={() => { if (!disabled) setActiveReferenceChoice(selectableTabs.indexOf(tab)); }}
                       className={`${MENU_ROW_CLASS} items-center disabled:opacity-50`}>
                       <span aria-hidden="true" className="relative size-4 shrink-0">
                         {tab.url && tabLink(tab.url) && tab.favIconUrl && <img key={tab.favIconUrl} src={tab.favIconUrl} alt="" referrerPolicy="no-referrer"
@@ -1542,7 +1539,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                       data-highlighted={highlighted || undefined}
                       onMouseDown={(event) => event.preventDefault()} onClick={() => void insertHistory(session.id)}
                       onFocus={() => setActiveReferenceChoice(choice)}
-                      onMouseMove={() => { if (!historyPending && !isDispatching) setActiveReferenceChoice(choice); }}
                       className={`${MENU_ROW_CLASS} items-center disabled:opacity-50`}>
                       <History className="size-4 shrink-0 text-muted-foreground" />
                       <span className="min-w-0 flex-1 truncate">{session.title}</span>
@@ -1553,7 +1549,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               </div>
             </div>
             <div className={MENU_FOOTER_CLASS}>
-              <input type="search" className={MENU_SEARCH_CLASS}
+              <input ref={referenceSearchRef} type="search" className={MENU_SEARCH_CLASS}
                 aria-label={t('chat.composer.searchReferences')} placeholder={t('chat.composer.searchReferences')}
                 value={tabMenu.query} onChange={(event) => {
                   setActiveReferenceChoice(0);
@@ -1580,12 +1576,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               aria-expanded={tabMenuOpen} disabled={isDispatching}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
-                if (tabMenu) { setTabMenu(null); return; }
+                if (tabMenu) { setTabMenu(null); editorRef.current?.focus(); return; }
                 if (isSlashMenuVisible) dismissSlashMenu();
                 const selection = editorRef.current?.getSelection() ?? { start: value.length, end: value.length };
-                setActiveReferenceChoice(0);
+                setActiveReferenceChoice(null);
                 setTabMenu({ from: selection.start, to: selection.end, query: '' });
-                requestAnimationFrame(() => tabMenuRef.current?.querySelector('input')?.focus());
+                requestAnimationFrame(() => referenceSearchRef.current?.focus({ preventScroll: true }));
               }}>
               <AtSign className="size-3.5" />
             </Button>
@@ -1596,12 +1592,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               aria-expanded={isSlashMenuVisible} disabled={isDispatching}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
-                if (isSlashMenuVisible) { dismissSlashMenu(); return; }
+                if (isSlashMenuVisible) { dismissSlashMenu(); editorRef.current?.focus(); return; }
                 const at = editorRef.current?.getSelection().end ?? value.length;
-                editorRef.current?.focus();
                 setTabMenu(null);
                 setSlashSearch('');
+                setSelectedPromptIndex(null);
                 setSlashToken({ from: at, to: at, filter: '' });
+                requestAnimationFrame(() => slashSearchRef.current?.focus({ preventScroll: true }));
               }}>
               <Paperclip className="size-3.5" />
             </Button>

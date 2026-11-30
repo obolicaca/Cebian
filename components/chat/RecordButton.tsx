@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Activity, CircleDot, Layers2, MousePointer2 } from 'lucide-react';
+import { CircleDot } from 'lucide-react';
 import { toast } from 'sonner';
 import { browser } from 'wxt/browser';
 import { Button } from '@/components/ui/button';
+import { CombinedRecording, NetworkRecording, PageRecording } from './ComposerCaptureIcons';
 import { ComposerModeMenu, ComposerModeOption } from './ComposerModeMenu';
 import { ComposerToolTooltip } from './ComposerToolTooltip';
 import { Popover, PopoverTrigger } from '@/components/ui/popover';
@@ -26,9 +27,9 @@ export interface RecordButtonProps {
 const toastedNetworkStates = new Set<string>();
 
 const recordingScopes = [
-  { label: 'chat.recorder.interactions', hint: 'chat.recorder.interactionsHint', icon: MousePointer2, options: { interactions: true, network: false } },
-  { label: 'chat.recorder.network', hint: 'chat.recorder.networkScopeHint', icon: Activity, options: { interactions: false, network: true } },
-  { label: 'chat.recorder.both', hint: 'chat.recorder.bothHint', icon: Layers2, options: { interactions: true, network: true } },
+  { label: 'chat.recorder.interactions', hint: 'chat.recorder.interactionsHint', icon: PageRecording, options: { interactions: true, network: false } },
+  { label: 'chat.recorder.network', hint: 'chat.recorder.networkScopeHint', icon: NetworkRecording, options: { interactions: false, network: true } },
+  { label: 'chat.recorder.both', hint: 'chat.recorder.bothHint', icon: CombinedRecording, options: { interactions: true, network: true } },
 ] as const;
 
 export function RecordButton({ disabled }: RecordButtonProps) {
@@ -149,7 +150,7 @@ export function RecordButton({ disabled }: RecordButtonProps) {
             <Tooltip key={label} open={hovered?.label === label} disableHoverableContent>
               <TooltipTrigger asChild>
                 <ComposerModeOption
-                  icon={<Icon className="size-4" aria-hidden="true" />}
+                  icon={<Icon className="size-4" strokeWidth={1.85} aria-hidden="true" />}
                   label={t(label)}
                   disabled={!menuOpen}
                   onPointerEnter={(event) => {

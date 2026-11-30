@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Camera, Scan, ScrollText, SquareDashed } from 'lucide-react';
+import { Camera } from 'lucide-react';
+import { RegionCapture, ScrollingCapture, WindowCapture } from './ComposerCaptureIcons';
 import { ComposerModeMenu, ComposerModeOption } from './ComposerModeMenu';
 import { ComposerToolTooltip } from './ComposerToolTooltip';
 import { Button } from '@/components/ui/button';
@@ -8,9 +9,9 @@ import { t } from '@/lib/i18n';
 import type { CaptureMode } from '@/lib/image-editor/protocol';
 
 const captureModes = [
-  { mode: 'region', label: 'chat.composer.screenshotRegion', icon: SquareDashed },
-  { mode: 'viewport', label: 'chat.composer.screenshotViewport', icon: Scan },
-  { mode: 'fullPage', label: 'chat.composer.screenshotFullPage', icon: ScrollText },
+  { mode: 'region', label: 'chat.composer.screenshotRegion', icon: RegionCapture },
+  { mode: 'viewport', label: 'chat.composer.screenshotViewport', icon: WindowCapture },
+  { mode: 'fullPage', label: 'chat.composer.screenshotFullPage', icon: ScrollingCapture },
 ] as const;
 
 export function ScreenshotButton({ disabled, supportsImage, onCapture }: {
@@ -34,7 +35,7 @@ export function ScreenshotButton({ disabled, supportsImage, onCapture }: {
         {captureModes.map(({ mode, label, icon: Icon }) => (
           <ComposerModeOption
             key={mode}
-            icon={<Icon className="size-4" aria-hidden="true" />}
+            icon={<Icon className="size-4" strokeWidth={1.85} aria-hidden="true" />}
             label={t(label)}
             onClick={() => {
               setOpen(false);
