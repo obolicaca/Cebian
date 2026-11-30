@@ -43,7 +43,7 @@ export function ComposerModeOption({ icon, label, ...props }: Omit<ComponentProp
     <Button
       variant="ghost"
       size="sm"
-      className="flex h-auto min-h-8 w-full justify-start gap-2 py-1 text-left whitespace-normal focus-visible:bg-accent"
+      className="flex h-auto min-h-8 w-full justify-start gap-2 py-1 text-left whitespace-normal hover:bg-accent/50 focus-visible:bg-accent focus-visible:ring-0 focus-visible:hover:bg-accent"
       data-composer-mode-option
       {...props}
     >
