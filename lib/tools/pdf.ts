@@ -164,7 +164,7 @@ export const pdfTool: AgentTool<typeof PdfParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
-    const approval = await consumeToolApproval(_toolCallId, params);
+    const approval = await consumeToolApproval(_toolCallId, params, signal);
     signal?.throwIfAborted();
     // ── Resolve tab → URL ──
     const tab = await chrome.tabs.get(params.tabId);

@@ -23,7 +23,7 @@ export const fsDeleteTool: AgentTool<typeof FsDeleteParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
-    const approval = await consumeToolApproval(_toolCallId, params);
+    const approval = await consumeToolApproval(_toolCallId, params, signal);
     signal?.throwIfAborted();
     if (!(await vfs.exists(params.path))) {
       throw new Error(`Path not found: ${params.path}`);

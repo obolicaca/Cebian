@@ -21,7 +21,7 @@ export const fsMkdirTool: AgentTool<typeof FsMkdirParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
-    const approval = await consumeToolApproval(_toolCallId, params);
+    const approval = await consumeToolApproval(_toolCallId, params, signal);
     signal?.throwIfAborted();
     await vfs.mkdir(params.path, { recursive: true }, approval?.check);
     return {
