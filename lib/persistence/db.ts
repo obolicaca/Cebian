@@ -1,3 +1,4 @@
+import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import Dexie, { type EntityTable, type Table, type Transaction } from 'dexie';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { asString, isValidSessionId } from '@/lib/utils';
@@ -38,6 +39,7 @@ export interface SessionRecord extends SessionRecordLike {
   provider: string;
   userInstructions: string;
   thinkingLevel: string;
+  approvalPolicy?: ApprovalPolicy;
   messageCount: number;
   messages: AgentMessage[];
   /** 置顶时间；未置顶时字段不存在。非空即置顶，值用于置顶组内部排序（越新越靠前）。 */
@@ -96,6 +98,7 @@ export function toSessionRecord(input: SessionRecordLike): SessionRecord {
     provider: asString(s.provider, ''),
     userInstructions: asString(s.userInstructions, ''),
     thinkingLevel: asString(s.thinkingLevel, 'medium'),
+    approvalPolicy: 'ask',
     createdAt: input.createdAt,
     updatedAt: input.updatedAt,
     messages: input.messages as AgentMessage[],
@@ -308,6 +311,10 @@ export async function getSessionLabels(ids: string[]): Promise<SessionLabelRow[]
  * 历史列表前面，它按 updatedAt 排序）。`provider` 是 provider key（含 custom: 前缀），
  * `model` 是 modelId，与建行时的快照字段同形。
  */
+export async function updateSessionApprovalPolicy(id: string, approvalPolicy: ApprovalPolicy): Promise<boolean> {
+  return (await db.sessions.update(id, { approvalPolicy })) > 0;
+}
+
 export async function updateSessionSettings(
   id: string,
   settings: { provider?: string; model?: string; thinkingLevel?: string },

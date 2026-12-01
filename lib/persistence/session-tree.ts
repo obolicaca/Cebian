@@ -16,6 +16,7 @@
  * 行为合规由 pi 上游的 conformance 套件钉死（随 session 层 vendor 于 lib/shims/pi-harness，
  * 见 session-tree.test.ts）。
  */
+import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import Dexie, { type EntityTable, type Table } from 'dexie';
 import { uuidv7 } from '@earendil-works/pi-ai';
 import { Session } from '@/lib/shims/pi-harness/session/session';
@@ -55,6 +56,7 @@ interface SessionTreeMeta extends SessionMetadata {
   provider: string;
   userInstructions: string;
   thinkingLevel: string;
+  approvalPolicy?: ApprovalPolicy;
   messageCount: number;
 }
 
@@ -65,6 +67,7 @@ interface SessionTreeCreateOptions extends SessionCreateOptions {
   provider?: string;
   userInstructions?: string;
   thinkingLevel?: string;
+  approvalPolicy?: ApprovalPolicy;
 }
 
 /** mutation 日志行。`seq` 从 mutation 内提出来做复合主键（[sessionId+seq]），
@@ -424,6 +427,7 @@ class DexieSessionRepo implements SessionRepo<SessionTreeMeta, SessionTreeCreate
       provider: options.provider ?? '',
       userInstructions: options.userInstructions ?? '',
       thinkingLevel: options.thinkingLevel ?? 'medium',
+      approvalPolicy: options.approvalPolicy ?? 'ask',
       messageCount: 0,
       ...(options.parentSessionId !== undefined ? { parentSessionId: options.parentSessionId } : {}),
     };
@@ -517,6 +521,7 @@ class DexieSessionRepo implements SessionRepo<SessionTreeMeta, SessionTreeCreate
       provider: options.provider ?? sourceMeta.provider,
       userInstructions: options.userInstructions ?? sourceMeta.userInstructions,
       thinkingLevel: options.thinkingLevel ?? sourceMeta.thinkingLevel,
+      approvalPolicy: 'ask',
       messageCount: 0,
       parentSessionId: options.parentSessionId ?? source.id,
     };
