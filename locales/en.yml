@@ -1010,6 +1010,7 @@ chat:
     notFound: "No models found"
     addMore: "Open settings to add more providers"
   approval:
+    saveFailed: "Could not save the approval policy."
     ask: "Request approval"
     askDescription: "Ask before running scripts, using network tools, or making controlled changes."
     assist: "Approve for me"

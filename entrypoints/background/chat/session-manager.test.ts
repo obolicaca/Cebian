@@ -75,8 +75,8 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  for (const item of sessionManager.getQueueState(SID).queue) sessionManager.removeQueued(SID, item.id);
   internals.sessions.delete(SID);
+  for (const item of sessionManager.getQueueState(SID).queue) sessionManager.removeQueued(SID, item.id);
   vi.restoreAllMocks();
 });
 

@@ -49,6 +49,7 @@ export interface AgentPortState {
   sessionId: string | null;
   sessionTitle: string;
   approvalPolicy: ApprovalPolicy;
+  approvalPolicySaving: boolean;
   connected: boolean;
   /** Last error message from the agent, cleared on next prompt. */
   lastError: string | null;
@@ -108,6 +109,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     sessionId: null,
     sessionTitle: '',
     approvalPolicy: 'ask',
+    approvalPolicySaving: false,
     connected: false,
     lastError: null,
     contextUsage: null,
@@ -126,6 +128,8 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   const promptAcksRef = useRef(new Map<string, (accepted: boolean, tabFailure?: { ids: string[]; reason: string }) => void>());
   const sessionIdRef = useRef<string | null>(null);
   // 保存确认可能早于订阅快照。只略过本次请求的旧快照，后续状态帧仍可同步档位。
+  const approvalWriteRef = useRef<string | null>(null);
+  const confirmedApprovalPolicy = useRef<ApprovalPolicy>('ask');
   const approvalSnapshotRef = useRef<'pending' | 'superseded' | null>(null);
   const announcedSessionIdRef = useRef<string | null>(null);
   const settlePromptAcks = useCallback(() => {
@@ -180,7 +184,9 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     const readApprovalSnapshot = (value: unknown) => {
       const superseded = approvalSnapshotRef.current === 'superseded';
       approvalSnapshotRef.current = null;
-      return superseded ? undefined : normalizeApprovalPolicy(value);
+      if (superseded) return undefined;
+      confirmedApprovalPolicy.current = normalizeApprovalPolicy(value);
+      return confirmedApprovalPolicy.current;
     };
 
     const handleMessage = (msg: ServerMessage) => {
@@ -207,13 +213,23 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           break;
         }
 
-        case 'approval_policy_updated':
+        case 'approval_policy_updated': {
           if (!isCurrentSession(msg.sessionId)) break;
           if (approvalSnapshotRef.current === 'pending') {
             approvalSnapshotRef.current = 'superseded';
           }
-          setState(prev => ({ ...prev, approvalPolicy: normalizeApprovalPolicy(msg.approvalPolicy) }));
+          if (approvalWriteRef.current === msg.requestId) {
+            approvalWriteRef.current = null;
+            if (msg.failed) toast.error(t('chat.approval.saveFailed'));
+          }
+          confirmedApprovalPolicy.current = normalizeApprovalPolicy(msg.approvalPolicy);
+          setState(prev => ({
+            ...prev,
+            approvalPolicy: normalizeApprovalPolicy(msg.approvalPolicy),
+            approvalPolicySaving: approvalWriteRef.current !== null,
+          }));
           break;
+        }
 
         case 'session_state': {
           if (!isCurrentSession(msg.sessionId)) break;
@@ -517,7 +533,8 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           forkPendingRef.current = false;
           settleTakeWaiters();
           if (settlePromptAcks()) toast.error(t('chat.session.promptUnconfirmed'));
-          setState(prev => ({ ...prev, connected: false }));
+          approvalWriteRef.current = null;
+          setState(prev => ({ ...prev, connected: false, approvalPolicySaving: false }));
         }
         scheduleRetry();
       };
@@ -600,7 +617,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     sessionIdHint?: string,
     composerDisplay?: ComposerDisplay,
   ): boolean => {
-    if (sessionIdRef.current !== expectedSessionId) return false;
+    if (sessionIdRef.current !== expectedSessionId || approvalWriteRef.current) return false;
 
     const port = portRef.current;
     if (!port) return false;
@@ -679,6 +696,8 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     selectedSkills?: SelectedSkill[],
     composerDisplay?: ComposerDisplay,
   ): Promise<PromptDispatchResult> => {
+    if (approvalWriteRef.current) return { status: 'notDispatched', reason: 'unavailable' };
+    if (turn?.approvalPolicy !== undefined) turn = { ...turn, approvalPolicy: confirmedApprovalPolicy.current };
     const trimmed = text.trim();
     // 挂了斜杠提示词时空文本也算有内容——提示词本身就是这一轮的请求（issue #53）。
     if (!trimmed && !slashPrompts?.length && !selectedSkills?.length && !attachments?.length) return { status: 'notDispatched', reason: 'empty' };
@@ -783,7 +802,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
    *  replaceUserText，附件徽标不闪），随后的权威广播完成收敛。 */
   const editMessage = useCallback((entryId: string, text: string, turn?: TurnSettings) => {
     const sessionId = sessionIdRef.current;
-    if (!sessionId) return;
+    if (!sessionId || approvalWriteRef.current) return;
     if (!portRef.current) {
       setState(prev => ({ ...prev, lastError: t('chat.session.notConnected') }));
       return;
@@ -805,7 +824,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
         lastError: null,
       };
     });
-    postMessage({ type: 'edit_message', sessionId, entryId, text, model: turn?.model, thinkingLevel: turn?.thinkingLevel, approvalPolicy: turn?.approvalPolicy });
+    postMessage({ type: 'edit_message', sessionId, entryId, text, model: turn?.model, thinkingLevel: turn?.thinkingLevel, approvalPolicy: turn?.approvalPolicy === undefined ? undefined : confirmedApprovalPolicy.current });
   }, [postMessage]);
 
   /** 切换到分支点上的另一个兄弟版本。后台 moveLane + 重投影后以 session_state
@@ -861,7 +880,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     entryId?: string,
   ) => {
     const sessionId = sessionIdRef.current;
-    if (!sessionId) return;
+    if (!sessionId || approvalWriteRef.current) return;
     if (!portRef.current) {
       setState(prev => ({ ...prev, lastError: t('chat.session.notConnected') }));
       return;
@@ -901,12 +920,13 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
         lastError: null,
       };
     });
-    postMessage({ type: 'retry', sessionId, entryId, model: turn?.model, thinkingLevel: turn?.thinkingLevel, approvalPolicy: turn?.approvalPolicy });
+    postMessage({ type: 'retry', sessionId, entryId, model: turn?.model, thinkingLevel: turn?.thinkingLevel, approvalPolicy: turn?.approvalPolicy === undefined ? undefined : confirmedApprovalPolicy.current });
   }, [postMessage]);
 
   const setApprovalPolicy = useCallback((approvalPolicy: ApprovalPolicy, expectedSessionId: string | null) => {
-    if (sessionIdRef.current !== expectedSessionId) return;
+    if (sessionIdRef.current !== expectedSessionId || approvalWriteRef.current) return;
     if (expectedSessionId === null) {
+      confirmedApprovalPolicy.current = approvalPolicy;
       setState(prev => ({ ...prev, approvalPolicy }));
       return;
     }
@@ -915,9 +935,14 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       toast.error(t('chat.session.notConnected'));
       return;
     }
+    const requestId = crypto.randomUUID();
+    approvalWriteRef.current = requestId;
+    setState(prev => ({ ...prev, approvalPolicySaving: true }));
     try {
-      port.postMessage({ type: 'set_approval_policy', sessionId: expectedSessionId, approvalPolicy } satisfies ClientMessage);
+      port.postMessage({ type: 'set_approval_policy', sessionId: expectedSessionId, approvalPolicy, requestId } satisfies ClientMessage);
     } catch {
+      approvalWriteRef.current = null;
+      setState(prev => ({ ...prev, approvalPolicySaving: false }));
       toast.error(t('chat.session.notConnected'));
     }
   }, []);
@@ -925,6 +950,8 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   const subscribe = useCallback((sessionId: string) => {
     const isSessionChange = sessionIdRef.current !== sessionId;
     if (isSessionChange) {
+      approvalWriteRef.current = null;
+      confirmedApprovalPolicy.current = 'ask';
       setPendingTools(new Map());
       setPendingPermissions(new Map());
     }
@@ -940,6 +967,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           isCompacting: false,
           sessionTitle: '',
           approvalPolicy: 'ask',
+          approvalPolicySaving: false,
           lastError: null,
           // 不清的话切过去的一瞬间会显示上一个会话的占用，等后台补帧才纠正。
           contextUsage: null,
@@ -953,6 +981,8 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   const unsubscribe = useCallback(() => {
     sessionIdRef.current = null;
     approvalSnapshotRef.current = null;
+    approvalWriteRef.current = null;
+    confirmedApprovalPolicy.current = 'ask';
     setState({
       messages: [],
       branchInfo: {},
@@ -961,6 +991,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       sessionId: null,
       sessionTitle: '',
       approvalPolicy: 'ask',
+      approvalPolicySaving: false,
       connected: true,
       lastError: null,
       contextUsage: null,

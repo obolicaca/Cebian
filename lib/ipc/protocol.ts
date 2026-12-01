@@ -109,7 +109,7 @@ export type ClientMessage =
       delivery?: FollowUpDelivery;
     } & TurnSettings)
   | { type: 'cancel'; sessionId: string }
-  | { type: 'set_approval_policy'; sessionId: string; approvalPolicy: ApprovalPolicy }
+  | { type: 'set_approval_policy'; sessionId: string; approvalPolicy: ApprovalPolicy; requestId: string }
   /** 删除一条排队 / 插话中的消息。 */
   | { type: 'queue_remove'; sessionId: string; id: string }
   /** 取回一条排队消息去编辑：后台把它移出队列，只给发起端口回 `queue_taken`（取不到也回）。 */
@@ -281,7 +281,7 @@ export type SessionMeta = Omit<SessionRecord, 'messages'> & {
 
 export type ServerMessage =
   | { type: 'connected' }
-  | { type: 'approval_policy_updated'; sessionId: string; approvalPolicy: ApprovalPolicy }
+  | { type: 'approval_policy_updated'; sessionId: string; approvalPolicy: ApprovalPolicy; requestId: string; failed?: true }
   | { type: 'prompt_ack'; requestId: string; accepted: boolean; error?: string; tabFailure?: { ids: string[]; reason: string } }
   | {
       type: 'session_state';

@@ -1004,6 +1004,7 @@ chat:
     notFound: "找不到模型"
     addMore: "前往設定新增更多供應商"
   approval:
+    saveFailed: "無法儲存審批策略。"
     ask: "請求核准"
     askDescription: "執行指令碼、使用連網工具或進行受控變更前先詢問。"
     assist: "幫我核准"
