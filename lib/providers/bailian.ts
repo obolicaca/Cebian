@@ -1,5 +1,6 @@
 import type { CustomModelDef, CustomProviderConfig, ProviderCredential } from '@/lib/persistence/storage';
 import { t } from '@/lib/i18n';
+import { readModelCapabilities } from './model-capabilities';
 
 const BAILIAN_ID = 'builtin-bailian';
 const BAILIAN_PROVIDER = `custom:${BAILIAN_ID}`;
@@ -74,11 +75,13 @@ function isChatModel(id: string, meta?: CatalogModel): boolean {
 function modelDefinition(id: string, meta?: CatalogModel): CustomModelDef {
   const info = meta?.model_info;
   const input = meta?.inference_metadata?.request_modality;
+  const capabilities = readModelCapabilities({ ...meta, id }, BAILIAN_BASE_URL);
   return {
     modelId: id,
     name: typeof meta?.name === 'string' && meta.name.trim() ? meta.name : id,
-    reasoning: Array.isArray(meta?.capabilities) && meta.capabilities.includes('Reasoning'),
-    image: Array.isArray(input) && input.length ? input.includes('Image') : /^(?:(?:qwen[\d.]*-(?:vl|omni))|qwen4-max|qwen3\.[5-8]-(?:max|plus|flash)|(?:kimi\/)?kimi-k(?:2\.5|3)|qwen3\.5-ocr)(?:[-.]|$)/i.test(id),
+    reasoning: capabilities.reasoning ?? false,
+    image: capabilities.image ?? (!input?.length && /^(?:(?:qwen[\d.]*-(?:vl|omni))|qwen4-max|qwen3\.[5-8]-(?:max|plus|flash)|(?:kimi\/)?kimi-k(?:2\.5|3)|qwen3\.5-ocr)(?:[-.]|$)/i.test(id)),
+    ...(capabilities.thinkingLevelMap ? { thinkingLevelMap: capabilities.thinkingLevelMap } : {}),
     toolCalling: Array.isArray(meta?.features) && meta.features.includes('function-calling'),
     ...(typeof info?.context_window === 'number' && info.context_window > 0 ? { contextWindow: info.context_window } : {}),
     ...(typeof info?.max_output_tokens === 'number' && info.max_output_tokens > 0 ? { maxTokens: info.max_output_tokens } : {}),

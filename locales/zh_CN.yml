@@ -1156,6 +1156,8 @@ provider:
     headers: "自定义 Headers"
     authOverrideHint: "同时填了 API Key 和 Authorization 头，会优先用 API Key。若要用该 header 鉴权，请清空上面的 API Key。"
     addCustom: "添加自定义提供商"
+    addMagpie: "添加 Magpie"
+    magpieProtocol: "Magpie 协议"
     fetchFailed: "无法获取模型列表，请手动添加"
     # 「自动获取」后勾选要添加哪些模型的弹窗（issue #86）
     pickModels:

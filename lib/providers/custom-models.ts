@@ -3,6 +3,8 @@ import type { CustomProviderConfig, CustomModelDef } from '@/lib/persistence/sto
 import { t } from '@/lib/i18n';
 import { dashScopeThinkingProfile, GLM_53_LEVELS } from './dashscope-models';
 import { BAILIAN_ID, bailianConfig } from './bailian';
+import { magpieProtocol } from './magpie';
+import { readModelCapabilities, type RemoteModelEntry } from './model-capabilities';
 
 /** Prefix used to distinguish custom providers from built-in ones */
 export const CUSTOM_PREFIX = 'custom:';
@@ -28,18 +30,23 @@ export const DEFAULT_MAX_TOKENS = 0;
 /** Convert a CustomProviderConfig + CustomModelDef into a pi-ai Model object */
 export function toModel(config: CustomProviderConfig, model: CustomModelDef): Model<Api> {
   if (config.id === BAILIAN_ID) config = bailianConfig(config.models);
-  const thinking = dashScopeThinkingProfile(config.baseUrl, model.modelId);
+  const api = magpieProtocol(config.magpieProtocol);
+  const thinking = api === 'openai-completions' ? dashScopeThinkingProfile(config.baseUrl, model.modelId) : undefined;
+  // pi-ai passes a custom Gemini URL to Google GenAI with version inference disabled.
+  const baseUrl = api === 'google-generative-ai'
+    ? config.baseUrl.replace(/\/+$/, '').replace(/\/v1(?:beta)?$/, '') + '/v1beta'
+    : config.baseUrl;
   const base: Model<Api> = {
     id: model.modelId,
     name: model.name,
-    api: 'openai-completions' as Api,
+    api,
     provider: customProviderKey(config.id),
-    baseUrl: config.baseUrl,
+    baseUrl,
     reasoning: Boolean(thinking) || model.reasoning,
     input: (model.image ? ['text', 'image'] : ['text']) as ('text' | 'image')[],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: model.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-    maxTokens: (model.maxTokens || thinking?.defaultMaxTokens) ?? DEFAULT_MAX_TOKENS,
+    maxTokens: (model.maxTokens || thinking?.defaultMaxTokens) ?? (api === 'anthropic-messages' ? 4096 : DEFAULT_MAX_TOKENS),
     // 自定义端点面向第三方 OpenAI 兼容 API，pi-ai 对未知 host 的默认值按 OpenAI 本家倾斜，
     // 这里逐项纠偏；getCompat 按字段覆盖，未列出的项不影响自动探测：
     // - supportsDeveloperRole: developer 角色只有 OpenAI 及其严格镜像认识（OpenAI 收到
@@ -48,14 +55,14 @@ export function toModel(config: CustomProviderConfig, model: CustomModelDef): Mo
     //   OpenAI 官方地址的自定义端点同样走 system
     // - maxTokensField: 第三方普遍只认原始的 max_tokens，发 max_completion_tokens 会被
     //   静默忽略，导致「最大输出」设置不生效、被服务端默认上限截断 (#54)
-    compat: { supportsDeveloperRole: false, maxTokensField: 'max_tokens' },
+    ...(api === 'openai-completions' ? { compat: { supportsDeveloperRole: false, maxTokensField: 'max_tokens' } } : {}),
   };
   if (thinking) {
     base.thinkingLevelMap = thinking.levels;
     base.compat = { ...base.compat, ...thinking.compat };
     if (thinking.samplingParams) base.samplingParams = thinking.samplingParams;
     if (thinking.samplingParamsByThinkingLevel) base.samplingParamsByThinkingLevel = thinking.samplingParamsByThinkingLevel;
-  } else if (model.reasoning && /^(?:z-ai\/)?glm-5\.3-prime$/i.test(model.modelId)) {
+  } else if (api === 'openai-completions' && model.reasoning && /^(?:z-ai\/)?glm-5\.3-prime$/i.test(model.modelId)) {
     base.thinkingLevelMap = GLM_53_LEVELS;
   } else if (config.id === BAILIAN_ID && model.reasoning) {
     // 新推理模型尚无已验证的思考参数，使用服务端默认行为。
@@ -65,6 +72,8 @@ export function toModel(config: CustomProviderConfig, model: CustomModelDef): Mo
   if (config.id === BAILIAN_ID && /^qwen[\d.]+-omni-/i.test(model.modelId)) {
     base.samplingParams = { ...base.samplingParams, modalities: ['text'] };
   }
+  if (model.thinkingLevelMap) base.thinkingLevelMap = model.thinkingLevelMap;
+  if (model.capabilityOverrides?.reasoning) base.reasoning = model.reasoning;
   // 用户自定义请求头并进 model.headers（pi-ai 会合并进请求头）；仅非空时附加
   if (config.headers && Object.keys(config.headers).length > 0) {
     base.headers = config.headers;
@@ -98,15 +107,29 @@ export function applyFetchedSelection(
   existing: CustomModelDef[],
   remoteIds: string[],
   selectedIds: ReadonlySet<string>,
+  entries: readonly RemoteModelEntry[] = [],
+  baseUrl = '',
 ): CustomModelDef[] {
   const remote = new Set(remoteIds);
-  const kept = existing.filter(m => !remote.has(m.modelId) || selectedIds.has(m.modelId));
+  const metadata = new Map(entries.map(entry => [entry.id, entry]));
+  const kept = existing.filter(m => !remote.has(m.modelId) || selectedIds.has(m.modelId)).map(model => {
+    const entry = metadata.get(model.modelId);
+    if (!entry) return model;
+    const caps = readModelCapabilities(entry, baseUrl);
+    return {
+      ...model,
+      reasoning: model.capabilityOverrides?.reasoning ? model.reasoning : caps.reasoning ?? model.reasoning,
+      image: model.capabilityOverrides?.image ? model.image : caps.image ?? model.image,
+      thinkingLevelMap: caps.thinkingLevelMap ?? model.thinkingLevelMap,
+    };
+  });
   const present = new Set(kept.map(m => m.modelId));
   const added: CustomModelDef[] = [];
   for (const id of remote) {
     if (!selectedIds.has(id) || present.has(id)) continue;
     present.add(id);
-    added.push({ modelId: id, name: id, reasoning: false, image: false });
+    const entry = metadata.get(id);
+    added.push({ modelId: id, name: id, reasoning: false, image: false, ...(entry ? readModelCapabilities(entry, baseUrl) : {}) });
   }
   return [...kept, ...added];
 }
@@ -138,7 +161,7 @@ export async function fetchRemoteModels(
   baseUrl: string,
   apiKey: string,
   headers?: Record<string, string>,
-): Promise<{ id: string; owned_by?: string }[]> {
+): Promise<RemoteModelEntry[]> {
   // Validate URL format
   let parsed: URL;
   try {
@@ -170,7 +193,11 @@ export async function fetchRemoteModels(
     }
 
     const data = await res.json();
-    return data?.data ?? [];
+    if (!Array.isArray(data?.data)) return [];
+    return data.data.filter((entry: unknown): entry is RemoteModelEntry => (
+      typeof entry === 'object' && entry !== null && 'id' in entry &&
+      typeof entry.id === 'string' && Boolean(entry.id.trim())
+    ));
   } finally {
     clearTimeout(timeoutId);
   }

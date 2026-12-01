@@ -49,6 +49,8 @@ export interface CustomModelDef {
   modelId: string;
   name: string;
   reasoning: boolean;
+  thinkingLevelMap?: import("@earendil-works/pi-ai").Model<import("@earendil-works/pi-ai").Api>["thinkingLevelMap"];
+  capabilityOverrides?: { reasoning?: true; image?: true };
   /** 模型是否支持图片输入（多模态/VLM）。缺省视为 false（纯文本）。 */
   image?: boolean;
   /**
@@ -64,6 +66,7 @@ export interface CustomProviderConfig {
   id: string;
   name: string;
   baseUrl: string;
+  magpieProtocol?: import('@/lib/providers/magpie').MagpieProtocol;
   models: CustomModelDef[];
   /** 用户自定义请求头（可能含密钥，如 Authorization / api-key）；备份时整体视为密钥 */
   headers?: Record<string, string>;

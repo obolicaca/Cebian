@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { applyFetchedSelection, supportsToolCalling, toModel } from '@/lib/providers/custom-models';
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all';
+import { streamSimple } from '@earendil-works/pi-ai/compat';
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai';
+import { magpieBaseUrl, magpieCatalogBaseUrl, type MagpieProtocol } from './magpie';
 import type { CustomModelDef, CustomProviderConfig } from '@/lib/persistence/storage';
 
 const configured: CustomModelDef = {
@@ -12,9 +15,98 @@ const configured: CustomModelDef = {
   maxTokens: 4096,
 };
 
+describe('Magpie gateway requests', () => {
+  const config: CustomProviderConfig = { id: 'existing-id', name: 'Magpie', baseUrl: magpieBaseUrl('openai-completions'), models: [] };
+  const route = { modelId: 'group/cheap-first', name: 'Magpie route', reasoning: false, maxTokens: 64 };
+  const protocols: [MagpieProtocol, string, string][] = [
+    ['openai-completions', '/v1/chat/completions', 'authorization'],
+    ['openai-responses', '/v1/responses', 'authorization'],
+    ['anthropic-messages', '/v1/messages', 'x-api-key'],
+    ['google-generative-ai', '/v1beta/models/group/cheap-first:streamGenerateContent', 'x-goog-api-key'],
+  ];
+
+  it('keeps the legacy model identity and defaults to Chat Completions', () => {
+    expect(toModel(config, route)).toMatchObject({ api: 'openai-completions', provider: 'custom:existing-id', id: route.modelId });
+  });
+
+  it.each(protocols)('routes %s to the native gateway endpoint', async (protocol, path, authHeader) => {
+    const baseUrl = magpieBaseUrl(protocol);
+    expect(magpieCatalogBaseUrl(baseUrl)).toBe(config.baseUrl);
+    const model = toModel({ ...config, baseUrl, magpieProtocol: protocol }, route);
+    const requests: Request[] = [];
+    const reply = streamSimple(model, {
+      messages: [{ role: 'user', content: 'Reply with OK.', timestamp: 1 }],
+    }, {
+      apiKey: 'fixture-key',
+      fetch: async (input, init) => {
+        requests.push(new Request(input, init));
+        return new Response('Unavailable', { status: 400 });
+      },
+    });
+    expect((await reply.result()).stopReason).toBe('error');
+    expect(requests).toHaveLength(1);
+    const [request] = requests;
+    expect(new URL(request.url).pathname).toBe(path);
+    expect(request.headers.get(authHeader)).toContain('fixture-key');
+    if (protocol !== 'google-generative-ai') {
+      expect(await request.json()).toMatchObject({ model: route.modelId });
+    }
+  });
+
+  it.each(protocols)('cancels an in-flight %s request', async (protocol) => {
+    const model = toModel({ ...config, baseUrl: magpieBaseUrl(protocol), magpieProtocol: protocol }, route);
+    const controller = new AbortController();
+    const started = Promise.withResolvers<void>();
+    const reply = streamSimple(model, {
+      messages: [{ role: 'user', content: 'Reply with OK.', timestamp: 1 }],
+    }, {
+      apiKey: 'fixture-key',
+      signal: controller.signal,
+      fetch: (input, init) => {
+        const { signal } = new Request(input, init);
+        started.resolve();
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      },
+    });
+    await started.promise;
+    controller.abort();
+    expect((await reply.result()).stopReason).toBe('aborted');
+  });
+});
+
 describe('applyFetchedSelection', () => {
   const fresh = (modelId: string): CustomModelDef => ({ modelId, name: modelId, reasoning: false, image: false });
   const manual: CustomModelDef = { modelId: 'manual-only', name: 'manual-only', reasoning: true, image: false };
+
+  it('imports Magpie capabilities and limits thinking to the reported levels', () => {
+    const id = 'qwen-cn/deepseek-v4.1-flash';
+    const remote = { id, reasoning: true, modalities: { input: ['text', 'image'] },
+      supported_reasoning_levels: [{ effort: 'none' }, { effort: 'low' }, { effort: 'high' }, { effort: 'max' }] };
+    const [model] = applyFetchedSelection([], [id], new Set([id]), [remote]);
+    expect(model).toMatchObject({ reasoning: true, image: true });
+    const runtime = toModel({ id: 'magpie', name: 'Magpie', baseUrl: magpieBaseUrl('openai-completions'), models: [] }, model);
+    expect(getSupportedThinkingLevels(runtime)).toEqual(['off', 'low', 'high', 'max']);
+    expect(runtime.thinkingLevelMap?.off).toBe('none');
+  });
+
+  it('refreshes legacy flags while preserving explicit user overrides', () => {
+    const id = 'local-route';
+    const legacy = { ...fresh(id), contextWindow: 32000 };
+    const remote = [{ id, supported_parameters: ['reasoning'], architecture: { input_modalities: ['text', 'image'] } }];
+    expect(applyFetchedSelection([legacy], [id], new Set([id]), remote)[0])
+      .toMatchObject({ reasoning: true, image: true, contextWindow: 32000 });
+    const overridden: CustomModelDef = { ...legacy, capabilityOverrides: { image: true } };
+    expect(applyFetchedSelection([overridden], [id], new Set([id]), remote)[0])
+      .toMatchObject({ reasoning: true, image: false });
+  });
+
+  it('honors declared false and leaves unknown aliases disabled', () => {
+    const remote = [{ id: 'opaque-alias' }, { id: 'text-only', reasoning: false, modalities: { input: ['text', 'video'] } }];
+    const ids = remote.map(({ id }) => id);
+    expect(applyFetchedSelection([], ids, new Set(ids), remote)).toEqual(ids.map(fresh));
+  });
 
   it('首次获取（列表为空）：只加入勾选的，以默认值补入，顺序跟随远端', () => {
     expect(applyFetchedSelection([], ['a', 'b', 'c'], new Set(['c', 'a']))).toEqual([fresh('a'), fresh('c')]);
