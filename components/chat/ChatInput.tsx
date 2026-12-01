@@ -1668,11 +1668,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         {/* Bottom row: actions */}
         <div className="@container/composer flex items-center justify-between gap-1 px-2 pb-1.5">
           <div className={`flex min-w-0 items-center gap-0.5 ${isDispatching ? 'pointer-events-none opacity-60' : ''}`}>
-            <ApprovalPolicySelector
-              policy={approvalPolicy}
-              onSelect={onApprovalPolicyChange}
-              disabled={isDispatching || approvalPolicyDisabled}
-            />
             <div className="flex min-w-0 [&>button]:min-w-0">
               <ModelSelector
                 activeModel={currentModel}
@@ -1692,6 +1687,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
+            <ApprovalPolicySelector
+              policy={approvalPolicy}
+              onSelect={onApprovalPolicyChange}
+              disabled={isDispatching || approvalPolicyDisabled}
+            />
             <ContextUsageIndicator usage={contextUsage} onCompact={onCompact} busy={agentBusy || isDispatching} />
             {speech.supported && (
               <MicButton

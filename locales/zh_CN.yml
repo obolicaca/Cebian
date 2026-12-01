@@ -1009,7 +1009,7 @@ chat:
     askDescription: "运行脚本、使用联网工具或进行受控变更前先询问。"
     assist: "帮我批准"
     assistDescription: "自动允许已确认的低风险操作，例如只读取当前对话工作区的离线脚本。"
-    full: "完全访问权限"
+    full: "完全访问"
     fullDescription: "允许符合条件的公开只读请求和工作区编辑。删除、外部变更、外发用户文件或敏感资料，以及影响不明的 MCP 调用仍需批准。"
 
   thinking:

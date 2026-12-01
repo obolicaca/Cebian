@@ -4,10 +4,10 @@ import { toast } from 'sonner';
 import { browser } from 'wxt/browser';
 import { Button } from '@/components/ui/button';
 import { CombinedRecording, NetworkRecording, PageRecording } from './ComposerCaptureIcons';
-import { ComposerModeMenu, ComposerModeOption } from './ComposerModeMenu';
+import { ComposerModeHint, ComposerModeMenu, ComposerModeOption, useComposerModeHintAbove } from './ComposerModeMenu';
 import { ComposerToolTooltip } from './ComposerToolTooltip';
 import { Popover, PopoverTrigger } from '@/components/ui/popover';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Tooltip, TooltipTrigger } from '@/components/ui/tooltip';
 import { useRecorder } from '@/hooks/useRecorder';
 import { t } from '@/lib/i18n';
 import type { RecorderOptions } from '@/lib/recorder/types';
@@ -120,7 +120,7 @@ export function RecordButton({ disabled }: RecordButtonProps) {
   }
 
   const label = t(isOwner ? 'chat.recorder.stop' : 'chat.recorder.record');
-  const narrow = window.innerWidth < 600;
+  const hintAbove = useComposerModeHintAbove();
   return (
     <Popover open={menuOpen} onOpenChange={(next) => {
       if (next) setOpen(true);
@@ -165,18 +165,16 @@ export function RecordButton({ disabled }: RecordButtonProps) {
                   onClick={() => startRecording(options)}
                 />
               </TooltipTrigger>
-              <TooltipContent
-                side={narrow ? 'top' : 'right'}
-                sideOffset={narrow ? 16 + (hovered?.offset ?? 0) : 14}
-                collisionPadding={8}
+              <ComposerModeHint
+                above={hintAbove}
+                offset={hovered?.offset ?? 0}
                 onEscapeKeyDown={closeMenu}
-                className="pointer-events-none max-w-[min(15rem,calc(100vw-1rem))] space-y-1 px-2.5 text-left text-wrap leading-snug"
               >
                 <p>{t(hint)}</p>
                 {options.network && (
                   <p>{t(import.meta.env.FIREFOX ? 'chat.recorder.networkHintFirefox' : 'chat.recorder.networkHint')}</p>
                 )}
-              </TooltipContent>
+              </ComposerModeHint>
             </Tooltip>
           ))}
         </div>
