@@ -172,20 +172,21 @@ const chatClientHandlers: ClientHandlerMap = {
 
   async set_approval_policy(port, msg) {
     if (!port.sender || !isExtensionPageSender(port.sender) || !isViewing(port, msg.sessionId)) return;
+    const { sessionId, requestId } = msg;
     const approvalPolicy = normalizeApprovalPolicy(msg.approvalPolicy);
+    const update = { type: 'approval_policy_updated' as const, sessionId, requestId, approvalPolicy };
     try {
-      if (await sessionStore.setApprovalPolicy(msg.sessionId, approvalPolicy)) {
-        broadcastToViewers(msg.sessionId, { type: 'approval_policy_updated', sessionId: msg.sessionId, approvalPolicy });
+      if (await sessionStore.setApprovalPolicy(sessionId, approvalPolicy)) {
+        broadcastToViewers(sessionId, update);
+        // The initiating port may have changed views during the write.
+        if (!isViewing(port, sessionId)) post(port, update);
+        return;
       }
     } catch (error) {
       console.warn('[approval] Could not save session policy', error);
-      try {
-        const record = await sessionStore.loadMeta(msg.sessionId);
-        post(port, { type: 'approval_policy_updated', sessionId: msg.sessionId, approvalPolicy: normalizeApprovalPolicy(record?.approvalPolicy) });
-      } catch (readError) {
-        console.warn('[approval] Could not reload session policy', readError);
-      }
     }
+    const record = await sessionStore.loadMeta(sessionId).catch(() => undefined);
+    post(port, { ...update, failed: true, approvalPolicy: normalizeApprovalPolicy(record?.approvalPolicy) });
   },
 
   prompt(port, msg) {

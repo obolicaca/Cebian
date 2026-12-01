@@ -32,7 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 截图菜单新增窗口截图和滚动长截图，可直接截取网页可见区或从页首截到页尾，再进入图片编辑器裁剪与标注。
 - 历史记录支持按对话标题和消息正文搜索，结果保留置顶、日期和归档分组。
 - MCP 设置支持添加兼容的扩展服务，并按站点启用 WebMCP 网页工具。
-- Agent 可在 Chrome 和 Vivaldi 的对话中请求运行粘贴或上传的 Python 代码。浏览器使用内置 Pyodide 离线执行。用户可仅允许本次，或为此浏览器配置中的后续 Python 运行保存授权。
+- Agent 可在 Chrome 和 Vivaldi 的对话中请求运行粘贴或上传的 Python 代码。浏览器使用内置 Pyodide 离线执行。
 - 对话工具栏的上传菜单支持选择文件或文件夹。每个文件夹最多上传 500 个文件，总大小上限为 300 MB。文件可以在发送前逐项筛选，发送后保留子目录和相对路径。支持本地目录读取的浏览器会使用其目录选择器。
 - Chrome 和 Vivaldi 中，Agent 可用 run_code 运行 Python 或 JavaScript 单文件、聊天上传的文件夹和 ZIP 项目。项目保留目录结构，支持本地模块、相对路径资源及双向跨语言调用。已安装 Skill 的 run_skill 也支持多文件。
 - Agent 可直接用 run_code 运行在当前对话虚拟工作区创建的 Python 或 JavaScript 项目。
@@ -50,7 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The screenshot menu can capture the visible webpage or the full page from top to bottom, then open the image editor for cropping and annotation.
 - Search history by conversation title and message text while keeping the pinned, date, and archived groups.
 - MCP settings can connect to compatible browser extensions and enable WebMCP tools by site.
-- In Chrome and Vivaldi, the agent can run pasted or attached Python code offline with bundled Pyodide after you approve the current run or save permission for future Python runs in this browser profile.
+- In Chrome and Vivaldi, the agent can run pasted or attached Python code offline with bundled Pyodide.
 - The chat toolbar upload menu accepts files and folders. A folder can contain up to 500 files totaling 300 MB. Review and exclude individual files before sending a folder. Included files keep their relative paths. Cebian uses the browser’s local directory picker when available.
 - In Chrome and Vivaldi, run_code executes Python and JavaScript snippets, single files, and uploaded folder or ZIP projects. Projects retain their directory structure and support local modules, relative resources, and calls between languages. Installed Skills support multi-file execution through run_skill.
 - The agent can use run_code to run Python or JavaScript projects it creates in the current conversation's virtual workspace.

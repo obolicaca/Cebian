@@ -1377,14 +1377,16 @@ class SessionManager {
       // A permission card can appear during prompt preparation. Keep it pending
       // and queue the new message. A same-policy business question can still be steered.
       const approvalPolicy = normalizeApprovalPolicy(turn?.approvalPolicy);
-      if (agentSession.permissionBridge.getPending() ||
-          (agentSession.toolCtx.hasPending() && normalizeApprovalPolicy(agentSession.approvalPolicy) !== approvalPolicy)) {
+      const queuePreparedPrompt = () => {
         this.enqueueFollowUp(sessionId, {
           id: crypto.randomUUID(), text, attachments, slashPrompts, selectedSkills,
           composerDisplay, webMcpPage, turn: { ...turn, approvalPolicy },
         });
         acknowledge();
-        // The queue owns the uploads; discard only the staged paths for this attempt.
+      };
+      if (agentSession.permissionBridge.getPending() ||
+          (agentSession.toolCtx.hasPending() && normalizeApprovalPolicy(agentSession.approvalPolicy) !== approvalPolicy)) {
+        queuePreparedPrompt();
         return true;
       }
       if (agentSession.toolCtx.hasPending()) {
@@ -1445,12 +1447,17 @@ class SessionManager {
             return handedOff;
           }
         }
+        if (this.sessions.get(sessionId) !== agentSession) return false;
+        if (agentSession.permissionBridge.getPending()) {
+          queuePreparedPrompt();
+          return true;
+        }
         // 进行中的一轮还没结束（过期的 IPC）时下面的 prompt 会同步抛错，消息不进转录。判断与
         // 调用之间不能有 await，否则那一轮可能恰好结束，这条消息就带着已删掉的 HAR 发出去
         handedOff = !agentSession.agent.state.isStreaming;
         selection?.signal.throwIfAborted();
         if (selection) selection.dispatched = true;
-        if (handedOff) agentSession.approvalPolicy = normalizeApprovalPolicy(turn?.approvalPolicy);
+        if (handedOff) agentSession.approvalPolicy = approvalPolicy;
         const run = agentSession.agent.prompt(enriched, images.length > 0 ? images : undefined);
         acknowledge();
         await run;
@@ -1674,7 +1681,7 @@ class SessionManager {
   /**
    * 立即发送一条排队消息：
    * - 会话空闲 → 直接派发；
-   * - agent 停下来等工具 / 授权 → 也走普通发送，即现有的「插话 + 取消卡片」；
+   * - 正在审批 → 留在队列；正在等待业务问题回复 → 走普通发送，允许同档插话；
    * - 正在跑 → 转为插话，插不进去就放回原位；
    * - 一轮在准备 / 压缩 / 收尾中 → 留在队列，等它收尾时出队。
    */

@@ -769,7 +769,7 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
         onThinkingChange={handleThinkingChange}
         approvalPolicy={approvalPolicy}
         onApprovalPolicyChange={handleApprovalPolicyChange}
-        approvalPolicyDisabled={!approvalSessionReady || (!isNewChat && !state.connected)}
+        approvalPolicyDisabled={!approvalSessionReady || state.approvalPolicySaving || (!isNewChat && !state.connected)}
         contextUsage={contextUsage}
         agentBusy={isAgentRunning}
         onCompact={compact}

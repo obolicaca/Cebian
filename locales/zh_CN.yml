@@ -1004,6 +1004,7 @@ chat:
     notFound: "未找到模型"
     addMore: "前往设置添加更多提供商"
   approval:
+    saveFailed: "无法保存审批策略。"
     ask: "请求批准"
     askDescription: "运行脚本、使用联网工具或进行受控变更前先询问。"
     assist: "帮我批准"
