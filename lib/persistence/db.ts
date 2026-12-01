@@ -304,6 +304,11 @@ export async function getSessionLabels(ids: string[]): Promise<SessionLabelRow[]
   }));
 }
 
+/** Save the policy preference without bumping the conversation in history. */
+export async function updateSessionApprovalPolicy(id: string, approvalPolicy: ApprovalPolicy): Promise<boolean> {
+  return (await db.sessions.update(id, { approvalPolicy })) > 0;
+}
+
 /**
  * 更新会话的模型 / 思考档。这是「每个对话各记一个模型」的落库点——用户在某会话切换
  * 模型并发送时，后台据此把选择写进该会话行（运行时再从会话行回读，不再读全局）。
@@ -311,10 +316,6 @@ export async function getSessionLabels(ids: string[]): Promise<SessionLabelRow[]
  * 历史列表前面，它按 updatedAt 排序）。`provider` 是 provider key（含 custom: 前缀），
  * `model` 是 modelId，与建行时的快照字段同形。
  */
-export async function updateSessionApprovalPolicy(id: string, approvalPolicy: ApprovalPolicy): Promise<boolean> {
-  return (await db.sessions.update(id, { approvalPolicy })) > 0;
-}
-
 export async function updateSessionSettings(
   id: string,
   settings: { provider?: string; model?: string; thinkingLevel?: string },

@@ -202,11 +202,11 @@ class SessionStore {
     return { id, title };
   }
 
-  /** 把会话的模型 / 思考档落库（background 是唯一写者，故经由此处）。 */
   async setApprovalPolicy(id: string, policy: ApprovalPolicy): Promise<boolean> {
     return updateSessionApprovalPolicy(id, policy);
   }
 
+  /** 把会话的模型 / 思考档落库（background 是唯一写者，故经由此处）。 */
   async updateSettings(
     id: string,
     settings: { provider?: string; model?: string; thinkingLevel?: string },
