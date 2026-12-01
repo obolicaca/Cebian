@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## 1.9.0 - 2026-12-01
+
 ### 新增 / Added
 
 - 网页截图可以直接在选区下方编辑。草稿图片支持再次编辑、裁剪、标注、马赛克和橡皮擦，并可复制或下载合成 PNG。
