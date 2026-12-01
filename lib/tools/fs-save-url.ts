@@ -1,3 +1,5 @@
+import { approvalLabel } from '@/lib/agent/approval-policy';
+import { consumeToolApproval, identifyVfsPath, manual } from './tool-approval';
 import { Type, type Static } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_FS_SAVE_URL } from '@/lib/tools/names';
@@ -109,6 +111,8 @@ export const fsSaveUrlTool: AgentTool<typeof FsSaveUrlParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
+    const approval = await consumeToolApproval(_toolCallId, params);
+    signal?.throwIfAborted();
 
     // ── Input validation ──
     let parsedUrl: URL;
@@ -144,7 +148,10 @@ export const fsSaveUrlTool: AgentTool<typeof FsSaveUrlParameters> = {
     try {
       let response: Response;
       try {
-        response = await fetch(parsedUrl.href, buildRequestInit(params.init, controller.signal));
+        const init = buildRequestInit(params.init, controller.signal);
+        if (approval) init.redirect = 'error';
+        controller.signal.throwIfAborted();
+        response = await fetch(parsedUrl.href, init);
       } catch (err) {
         // AbortError / 被取消的请求：原样抛，保留 cancellation 语义；
         // 真网络错误（DNS / TCP / TLS handshake）的 fetch 原生 message
@@ -246,7 +253,17 @@ export const fsSaveUrlTool: AgentTool<typeof FsSaveUrlParameters> = {
       // dirs. The vfs change event fires automatically on success, so any
       // listeners (e.g. the skill index cache invalidator in scanner.ts)
       // pick up writes under ~/.cebian/skills/ without per-tool plumbing.
-      await vfs.writeFile(finalDest, buf);
+      const destination = approval && destIsDirectory ? await identifyVfsPath(finalDest) : undefined;
+      if (approval && destination) {
+        const verb = destination.stat ? 'Overwrite' : 'Save download to';
+        await approval.authorize(manual(`${verb} ${approvalLabel(finalDest)}`, 'vfs.write'), controller.signal);
+      }
+      await vfs.writeFile(finalDest, buf, undefined, approval && (async () => {
+        if (destination) await destination.check();
+        else await approval.check?.();
+        if (!overwrite && await vfs.exists(finalDest)) throw new Error('The download destination already exists.');
+        controller.signal.throwIfAborted();
+      }));
 
       // ── Optional text sample ──
       // For textual MIMEs we attach a short preview to the return so the

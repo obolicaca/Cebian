@@ -93,6 +93,7 @@ export async function handleBgFetch(
   patterns: readonly MatchPattern[],
   signal?: AbortSignal,
   maxBytes = DEFAULT_MAX_BYTES,
+  approve?: (url: URL, init: RequestInit, signal: AbortSignal) => Promise<void>,
 ): Promise<RawBgFetchResponse> {
   if (typeof rawUrl !== 'string') {
     throw new Error('bgFetch url must be a string');
@@ -123,13 +124,17 @@ export async function handleBgFetch(
   }
 
   try {
+    const init = normalizeInit(rawInit);
+    if ((approve || !allowsAllHttpUrls(patterns)) && init.redirect !== 'manual') {
+      init.redirect = 'error';
+    }
+    init.signal = controller.signal;
+    controller.signal.throwIfAborted();
+    await approve?.(parsed, init, controller.signal);
+    controller.signal.throwIfAborted();
+
     let resp: Response;
     try {
-      const init = normalizeInit(rawInit);
-      if (!allowsAllHttpUrls(patterns) && init.redirect !== 'manual') {
-        init.redirect = 'error';
-      }
-      init.signal = controller.signal;
       resp = await fetch(parsed.href, init);
     } catch (err) {
       // AbortError 原样向上报，保留 cancellation 语义。

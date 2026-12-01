@@ -6,12 +6,14 @@ import { vfs, normalizePath } from '@/lib/persistence/vfs';
 import { getSkillGrants, setSkillGrant, permissionsMatch } from '@/lib/ai-config/skill-grants';
 import { validateSkillName } from '@/lib/ai-config/skill-validator';
 import { t } from '@/lib/i18n';
-import type { ToolGate, PermissionRequestDetails } from '@/lib/agent/tool-permissions';
+import { approvalLabel } from '@/lib/agent/approval-policy';
+import type { AuthorizeAction, ToolGate, PermissionRequestDetails } from '@/lib/agent/tool-permissions';
 import { runInSandbox } from './sandbox-rpc';
 import { executePythonSkill } from './run-python-skill';
 import { SkillSnapshotRegistry, createSkillSnapshot } from './skill-snapshot';
 import { parseSkillPermissions, snapshotProject, type ProjectSnapshot } from './code-project';
 import { codeLanguage } from './code-project-protocol';
+import { scriptApprovalPermissions } from './tool-approval';
 import { executeCode } from './execute-code';
 import { parse } from 'es-module-lexer/js';
 
@@ -76,11 +78,61 @@ export const runSkillTool: AgentTool<typeof RunSkillParameters> = {
  */
 export function createSessionRunSkill(sessionId: string) {
   const snapshots = new SkillSnapshotRegistry();
+  const active = new Map<string, { signature: string; authorize?: AuthorizeAction; removeListener?: () => void }>();
+  const discardActive = (id: string) => {
+    active.get(id)?.removeListener?.();
+    active.delete(id);
+  };
   const tool: AgentTool<typeof RunSkillParameters> = {
     ...runSkillTool,
-    execute: (toolCallId, params, signal) => executeRunSkill(snapshots, toolCallId, sessionId, params, signal),
+    async execute(toolCallId, params, signal) {
+      const approval = active.get(toolCallId);
+      discardActive(toolCallId);
+      try {
+        if (approval && (!approval.authorize || approval.signature !== JSON.stringify(params))) {
+          throw new Error('The Skill arguments changed or approval expired. Request permission again.');
+        }
+        return await executeRunSkill(snapshots, toolCallId, sessionId, params, signal, approval?.authorize);
+      } finally {
+        snapshots.delete(toolCallId);
+      }
+    },
   };
-  return { tool, gate: createRunSkillGate(snapshots) };
+  const legacyGate = createRunSkillGate(snapshots);
+  const gate: ToolGate = {
+    ...legacyGate,
+    sessionId,
+    async classify(args, toolCallId) {
+      const { skill, script } = args as Static<typeof RunSkillParameters>;
+      const signature = JSON.stringify(args);
+      const resolved = await resolveSkillRun(skill, script, true);
+      snapshots.set(toolCallId, await createSkillSnapshot(resolved));
+      active.set(toolCallId, { signature });
+      const capabilities = resolved.capabilities;
+      const language = resolved.language === 'python' ? 'Python' : 'JavaScript';
+      return {
+        kind: capabilities.length ? 'manual' : 'offlineScript',
+        title: `Run ${language} Skill ${approvalLabel(skill + '/' + resolved.entry)}`,
+        permissions: scriptApprovalPermissions(language, capabilities, resolved.mixed),
+      };
+    },
+    approveExecution(id, signal, authorize) {
+      if (!authorize) return;
+      const approval = active.get(id);
+      if (!approval) throw new Error('Skill approval expired.');
+      approval.authorize = authorize;
+      if (signal) {
+        const onAbort = () => gate.discard?.(id);
+        signal.addEventListener('abort', onAbort, { once: true });
+        approval.removeListener = () => signal.removeEventListener('abort', onAbort);
+      }
+    },
+    discard(id) {
+      discardActive(id);
+      snapshots.delete(id);
+    },
+  };
+  return { tool, gate };
 }
 
 async function executeRunSkill(
@@ -89,6 +141,7 @@ async function executeRunSkill(
   sessionId: string,
   params: Static<typeof RunSkillParameters>,
   signal?: AbortSignal,
+  authorize?: AuthorizeAction,
 ): Promise<AgentToolResult<{}>> {
   signal?.throwIfAborted();
 
@@ -96,7 +149,7 @@ async function executeRunSkill(
 
   // 授权已由 beforeToolCall 门禁（runSkillGate）在执行前强制：execute 能跑到这里，
   // 即代表「该 skill 无需授权」或「用户已授权」。这里只解析路径 + 进沙箱执行。
-  const resolved = await resolveSkillRun(skill, script);
+  const resolved = await resolveSkillRun(skill, script, Boolean(authorize));
   const { permissions, code } = resolved;
   const currentSnapshot = await createSkillSnapshot(resolved);
   skillSnapshots.assertMatch(toolCallId, currentSnapshot);
@@ -110,7 +163,7 @@ async function executeRunSkill(
       files: resolved.project.files,
       mixed: resolved.mixed,
       args,
-      skill: { name: skill, sessionId, permissions, tabId },
+      skill: { name: skill, sessionId, permissions: authorize ? resolved.capabilities : permissions, tabId, authorize },
     }, signal)
     : resolved.language === 'python'
       ? await executePythonSkill(code, args, signal)
@@ -170,12 +223,16 @@ async function resolveSkillPermissions(
 async function resolveSkillRun(
   skill: string,
   script: string,
+  active = false,
 ) {
   const manifest = await resolveSkillPermissions(skill);
   const { normalizedSkillDir } = manifest;
 
   const normalizedScriptPath = normalizePath(`${normalizedSkillDir}/${script}`);
   const language = codeLanguage(script);
+  if (active && (!language || !import.meta.env.CHROME)) {
+    throw new Error('This Skill entry requires a sandbox that supports scoped execution approval.');
+  }
   const isPython = language === 'python';
   if (isPython && !import.meta.env.CHROME) {
     throw new Error('Python Skill scripts require Chrome.');
@@ -199,10 +256,10 @@ async function resolveSkillRun(
     !syntax || syntax[0].length > 0 || syntax[3] ||
     /\b(?:require\s*\(|(?:fs|project)\s*[.\[]|__dirname\b|__filename\b)/u.test(code)
   );
-  if (import.meta.env.CHROME && (usesProjectJavaScript || isPython)) {
+  if (import.meta.env.CHROME && (active || usesProjectJavaScript || isPython)) {
     const snapshot = await snapshotProject(normalizedSkillDir, skill);
     const hasOtherFiles = snapshot.files.some(file => file.path !== SKILL_ENTRY_FILE && file.path !== entry);
-    if (usesProjectJavaScript || (isPython && hasOtherFiles)) project = snapshot;
+    if (active || usesProjectJavaScript || (isPython && hasOtherFiles)) project = snapshot;
   }
   let { permissions, skillMd } = manifest;
   if (project) {
@@ -223,7 +280,7 @@ async function resolveSkillRun(
   const effective = isPython ? [PYTHON_PERMISSION] : [...permissions];
   if (project && language === 'javascript') effective.unshift('javascript.offline');
   if (mixed) effective.push('code.crossLanguage');
-  return { permissions: effective, skillMd, scriptPath: script, script: code, code, project, entry, language, mixed,
+  return { permissions: effective, capabilities: isPython ? [] : permissions, skillMd, scriptPath: script, script: code, code, project, entry, language, mixed,
     projectDigest: project?.digest, grantKey: project ? `project:${skill}` : isPython ? `python:${skill}` : skill };
 }
 
