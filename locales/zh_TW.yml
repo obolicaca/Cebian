@@ -1156,6 +1156,8 @@ provider:
     headers: "自訂 Headers"
     authOverrideHint: "同時填了 API Key 與 Authorization 標頭，會優先使用 API Key。若要用該標頭驗證，請清空上面的 API Key。"
     addCustom: "新增自訂供應商"
+    addMagpie: "新增 Magpie"
+    magpieProtocol: "Magpie 通訊協定"
     fetchFailed: "無法擷取模型清單，請手動新增"
     # 「自動擷取」後勾選要新增哪些模型的對話框（issue #86）
     pickModels:

@@ -246,7 +246,7 @@ function ModelList({
       </div>
 
       {fetchError && (
-        <p className="text-xs text-destructive">{fetchError}</p>
+        <p role="alert" className="text-xs text-destructive">{fetchError}</p>
       )}
 
       {pickerRemoteIds && (

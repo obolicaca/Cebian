@@ -1171,6 +1171,8 @@ provider:
     headers: "Custom headers"
     authOverrideHint: "You set both an API Key and an Authorization header; the API Key wins. To authenticate via the header, clear the API Key above."
     addCustom: "Add custom provider"
+    addMagpie: "Add Magpie"
+    magpieProtocol: "Magpie protocol"
     fetchFailed: "Failed to fetch models, please add manually"
     # Dialog shown after "Fetch models" to pick which of the provider's models to add (issue #86)
     pickModels:

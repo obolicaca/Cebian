@@ -14,6 +14,7 @@ import { setupMcpOriginRules } from './mcp/origin-rules';
 import { seedDevStorage } from './providers/dev-seed';
 import { registerBackupHandler } from './chat/backup-handler';
 import { setupPageActions } from '@/lib/page-actions/manager';
+import { trackTabOpeningOrder } from '@/lib/browser/tab-opening-order';
 import { runPageActionStream, materializeHandoff } from './page-actions/runner';
 import { SUPPRESS_KIND } from '@/lib/page-actions/types';
 import { isRecorderRuntimeMessage, RECORDER_MSG_KIND, type RecorderControlMessage } from '@/lib/recorder/protocol';
@@ -48,6 +49,7 @@ export default defineBackground(() => {
   // 扩展升级后记下新版本号，供侧边栏下次打开时弹出更新日志。
   setupUpdateNotice();
   setupDefaultSkills();
+  trackTabOpeningOrder();
 
   // 注册备份 IPC 响应器（会话采集 / 写回；Dexie 唯一写者经此转发）。
   registerBackupHandler();

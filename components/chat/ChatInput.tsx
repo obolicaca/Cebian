@@ -28,6 +28,7 @@ import { getSupportedThinkingLevels, clampThinkingLevel } from '@earendil-works/
 import { resolveModel } from '@/lib/providers/resolve-model';
 import { isUsableModel } from '@/lib/providers/usable-models';
 import { startElementPicker, cancelElementPicker } from '@/lib/browser/element-picker';
+import { listTabsNewestFirst } from '@/lib/browser/tab-opening-order';
 import { scanPrompts, scanSkillIndex, type PromptMeta, type SkillMeta } from '@/lib/ai-config/scanner';
 import { resolveSelectedSkills, type SelectedSkill } from '@/lib/ai-config/selected-skills';
 import { findPromptTokens, findSkillTokens, findSlashToken, stripSkillTokens, tokensToSkills, type SlashToken } from '@/lib/ai-config/skill-tokens';
@@ -162,9 +163,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   useEffect(() => {
     if (!tabMenuOpen) return;
     let current = true;
-    void Promise.all([chrome.windows.getCurrent(), chrome.windows.getAll({ populate: true, windowTypes: ['normal'] })])
-      .then(([active, windows]) => {
-        if (current) setBrowserTabs(windows.sort((a, b) => Number(b.id === active.id) - Number(a.id === active.id)).flatMap((window) => window.tabs ?? []).filter((tab) => !tab.incognito));
+    void listTabsNewestFirst()
+      .then((tabs) => {
+        if (current) setBrowserTabs(tabs);
       })
       .catch(() => { if (current) setBrowserTabs([]); });
     return () => { current = false; };

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useId, useState, useRef } from 'react';
 import { Plus, Trash2, Pencil } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/ui/password-input';
@@ -8,10 +8,15 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Accordion, AccordionItem, AccordionContent, AccordionTrigger } from '@/components/ui/accordion';
 import type { CustomProviderConfig, CustomModelDef } from '@/lib/persistence/storage';
+import type { RemoteModelEntry } from '@/lib/providers/model-capabilities';
 import { applyFetchedSelection, fetchRemoteModels } from '@/lib/providers/custom-models';
 import { ModelList } from '@/components/settings/provider/ModelList';
 import type { ModelFieldPatch } from '@/components/settings/provider/ModelListItem';
 import { HeadersEditor, headerRowsToRecord, recordToHeaderRows, type HeaderRow } from '@/components/settings/HeadersEditor';
+import {
+  DEFAULT_MAGPIE_PROTOCOL, MAGPIE_EXAMPLE_KEY, MAGPIE_PROTOCOLS, MAGPIE_RECOMMENDED_MODEL,
+  isMagpieDefaultUrl, isMagpieProvider, magpieBaseUrl, magpieCatalogBaseUrl, magpieProtocol, type MagpieProtocol,
+} from '@/lib/providers/magpie';
 import { t } from '@/lib/i18n';
 
 // ─── Shared form body (used by both create and edit) ───
@@ -19,6 +24,7 @@ import { t } from '@/lib/i18n';
 interface ProviderFormFields {
   name: string;
   baseUrl: string;
+  magpieProtocol?: MagpieProtocol;
   apiKey: string;
   models: CustomModelDef[];
   headers: HeaderRow[];
@@ -62,6 +68,7 @@ function ProviderFormBody({
 }) {
   // 同时填了 API Key 与鉴权类 header（authorization / cf-aig-authorization）时提示：
   // pi-ai 会优先用 API Key（getClientApiKey），此时 header 不生效
+  const protocolId = useId();
   const authConflict = fields.apiKey.trim() !== '' &&
     fields.headers.some(h => {
       const k = h.key.trim().toLowerCase();
@@ -78,6 +85,27 @@ function ProviderFormBody({
           className="h-8 text-sm"
         />
       </div>
+
+      {fields.magpieProtocol && (
+        <div className="space-y-2">
+          <Label htmlFor={protocolId} className="text-xs">{t('provider.form.magpieProtocol')}</Label>
+          <select
+            id={protocolId}
+            name="magpie-protocol"
+            className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            value={fields.magpieProtocol}
+            onChange={event => {
+              const protocol = magpieProtocol(event.target.value);
+              onFieldChange({
+                magpieProtocol: protocol,
+                ...(isMagpieDefaultUrl(fields.baseUrl) ? { baseUrl: magpieBaseUrl(protocol) } : {}),
+              });
+            }}
+          >
+            {Object.entries(MAGPIE_PROTOCOLS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+      )}
 
       <div className="space-y-2">
         <Label className="text-xs">{t('provider.form.baseUrl')}</Label>
@@ -160,9 +188,10 @@ function ProviderFormBody({
 
 // ─── Shared form logic hook ───
 
-function useProviderForm(initial?: { name: string; baseUrl: string; apiKey: string; models: CustomModelDef[]; headers?: Record<string, string> }) {
+function useProviderForm(initial?: { name: string; baseUrl: string; magpieProtocol?: MagpieProtocol; apiKey: string; models: CustomModelDef[]; headers?: Record<string, string> }) {
   const [name, setName] = useState(initial?.name ?? '');
   const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? '');
+  const [protocol, setProtocol] = useState(initial?.magpieProtocol);
   const [apiKey, setApiKey] = useState(initial?.apiKey ?? '');
   const [models, setModels] = useState<CustomModelDef[]>(initial?.models ?? []);
   const [headers, setHeaders] = useState<HeaderRow[]>(recordToHeaderRows(initial?.headers));
@@ -173,15 +202,25 @@ function useProviderForm(initial?: { name: string; baseUrl: string; apiKey: stri
   // 拉取代次：表单被重置 / 重新打开编辑、或端点参数变了，在途的拉取就作废——否则迟到的结果
   // 会在之后的表单里弹出上一个端点的模型勾选框（最长等 10 秒超时）。
   const fetchGenerationRef = useRef(0);
+  const remoteModelsRef = useRef<RemoteModelEntry[]>([]);
   const invalidateFetch = () => {
     fetchGenerationRef.current += 1;
     setFetching(false);
+    remoteModelsRef.current = [];
   };
 
-  const fields: ProviderFormFields = { name, baseUrl, apiKey, models, headers, manualModelId, fetching, fetchError, pickerRemoteIds };
+  const fields: ProviderFormFields = { name, baseUrl, magpieProtocol: protocol, apiKey, models, headers, manualModelId, fetching, fetchError, pickerRemoteIds };
 
   const onFieldChange = (patch: Partial<ProviderFormFields>) => {
-    if (patch.baseUrl !== undefined || patch.apiKey !== undefined || patch.headers !== undefined) invalidateFetch();
+    if (patch.baseUrl !== undefined || patch.apiKey !== undefined || patch.headers !== undefined || 'magpieProtocol' in patch) {
+      invalidateFetch();
+      setPickerRemoteIds(null);
+      setFetchError('');
+    }
+    if ('magpieProtocol' in patch) setProtocol(patch.magpieProtocol);
+    if (patch.baseUrl !== undefined && protocol && apiKey === MAGPIE_EXAMPLE_KEY && !isMagpieDefaultUrl(patch.baseUrl)) {
+      setApiKey('');
+    }
     if (patch.name !== undefined) setName(patch.name);
     if (patch.baseUrl !== undefined) setBaseUrl(patch.baseUrl);
     if (patch.apiKey !== undefined) setApiKey(patch.apiKey);
@@ -192,19 +231,31 @@ function useProviderForm(initial?: { name: string; baseUrl: string; apiKey: stri
   };
 
   const handleFetchModels = async () => {
-    if (!baseUrl.trim()) return;
+    if (!baseUrl.trim() || fetching) return;
     const generation = ++fetchGenerationRef.current;
     setFetching(true);
     setFetchError('');
     try {
-      const remote = await fetchRemoteModels(baseUrl, apiKey, headerRowsToRecord(headers));
+      const catalog = protocol ? magpieCatalogBaseUrl(baseUrl) : baseUrl;
+      const remote = await fetchRemoteModels(catalog, apiKey, headerRowsToRecord(headers));
       if (generation !== fetchGenerationRef.current) return;
       // 不直接改列表：先让用户在弹窗里勾选（issue #86），确定时再按勾选合并
-      setPickerRemoteIds([...new Set(remote.map(r => r.id))]);
+      const ids = [...new Set(remote.map(r => r.id))];
+      if (ids.length === 0) {
+        setFetchError(t('provider.apiKey.noModels'));
+        return;
+      }
+      if (protocol) {
+        const recommended = ids.indexOf(MAGPIE_RECOMMENDED_MODEL);
+        if (recommended > 0) ids.unshift(...ids.splice(recommended, 1));
+      }
+      remoteModelsRef.current = remote;
+      setPickerRemoteIds(ids);
       setFetchError('');
-    } catch {
+    } catch (error) {
       if (generation !== fetchGenerationRef.current) return;
-      setFetchError(t('provider.form.fetchFailed'));
+      setFetchError(protocol && error instanceof Error && error.name !== 'AbortError'
+        ? error.message : t('provider.form.fetchFailed'));
     } finally {
       if (generation === fetchGenerationRef.current) setFetching(false);
     }
@@ -215,7 +266,8 @@ function useProviderForm(initial?: { name: string; baseUrl: string; apiKey: stri
     setPickerRemoteIds(null);
     if (!remoteIds) return;
     // 按 modelId 合并：勾上的保留既有配置，不在这次获取结果里的（如手动添加的）不受影响
-    setModels(prev => applyFetchedSelection(prev, remoteIds, selected));
+    const entries = remoteModelsRef.current;
+    setModels(prev => applyFetchedSelection(prev, remoteIds, selected, entries, baseUrl));
   };
 
   const handleCancelPick = () => setPickerRemoteIds(null);
@@ -233,10 +285,10 @@ function useProviderForm(initial?: { name: string; baseUrl: string; apiKey: stri
   };
 
   const handleToggleReasoning = (modelId: string) =>
-    setModels(models.map(m => m.modelId === modelId ? { ...m, reasoning: !m.reasoning } : m));
+    setModels(models.map(m => m.modelId === modelId ? { ...m, reasoning: !m.reasoning, capabilityOverrides: { ...m.capabilityOverrides, reasoning: true } } : m));
 
   const handleToggleImage = (modelId: string) =>
-    setModels(models.map(m => m.modelId === modelId ? { ...m, image: !m.image } : m));
+    setModels(models.map(m => m.modelId === modelId ? { ...m, image: !m.image, capabilityOverrides: { ...m.capabilityOverrides, image: true } } : m));
 
   const handleModelFieldChange = (
     modelId: string,
@@ -246,6 +298,7 @@ function useProviderForm(initial?: { name: string; baseUrl: string; apiKey: stri
   const reset = () => {
     setName('');
     setBaseUrl('');
+    setProtocol(undefined);
     setApiKey('');
     setModels([]);
     setHeaders([]);
@@ -262,9 +315,10 @@ function useProviderForm(initial?: { name: string; baseUrl: string; apiKey: stri
 
 interface CustomProviderFormProps {
   onAdd: (config: CustomProviderConfig, apiKey?: string) => void;
+  showMagpiePreset: boolean;
 }
 
-export function CustomProviderForm({ onAdd }: CustomProviderFormProps) {
+export function CustomProviderForm({ onAdd, showMagpiePreset }: CustomProviderFormProps) {
   const [expanded, setExpanded] = useState(false);
   const form = useProviderForm();
 
@@ -274,7 +328,7 @@ export function CustomProviderForm({ onAdd }: CustomProviderFormProps) {
   };
 
   const handleSubmit = () => {
-    const { name, baseUrl, apiKey, models, headers } = form.fields;
+    const { name, baseUrl, magpieProtocol, apiKey, models, headers } = form.fields;
     if (!name.trim() || !baseUrl.trim() || models.length === 0) return;
 
     // id 仅作内部存储 key（custom:<id>），不展示，用 uuid 保证唯一，
@@ -288,6 +342,7 @@ export function CustomProviderForm({ onAdd }: CustomProviderFormProps) {
       baseUrl: baseUrl.trim().replace(/\/+$/, ''),
       models,
       ...(headerRecord ? { headers: headerRecord } : {}),
+      ...(magpieProtocol ? { magpieProtocol } : {}),
     }, apiKey.trim() || undefined);
 
     form.reset();
@@ -296,15 +351,27 @@ export function CustomProviderForm({ onAdd }: CustomProviderFormProps) {
 
   if (!expanded) {
     return (
-      <Button
-        variant="outline"
-        size="sm"
-        className="w-full"
-        onClick={() => setExpanded(true)}
-      >
-        <Plus className="size-3.5" />
-        {t('provider.form.addCustom')}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          className="flex-1"
+          onClick={() => setExpanded(true)}
+        >
+          <Plus className="size-3.5" />
+          {t('provider.form.addCustom')}
+        </Button>
+        {showMagpiePreset && (
+          <Button variant="outline" size="sm" className="flex-1" onClick={() => {
+            form.onFieldChange({ name: 'Magpie', baseUrl: magpieBaseUrl(DEFAULT_MAGPIE_PROTOCOL),
+              magpieProtocol: DEFAULT_MAGPIE_PROTOCOL, apiKey: MAGPIE_EXAMPLE_KEY });
+            setExpanded(true);
+          }}>
+            <Plus className="size-3.5" />
+            {t('provider.form.addMagpie')}
+          </Button>
+        )}
+      </div>
     );
   }
 
@@ -323,7 +390,7 @@ export function CustomProviderForm({ onAdd }: CustomProviderFormProps) {
       onSubmit={handleSubmit}
       onCancel={handleCancel}
       submitLabel={t('common.add')}
-      submitDisabled={!form.fields.name.trim() || !form.fields.baseUrl.trim() || form.fields.models.length === 0}
+      submitDisabled={form.fields.fetching || !form.fields.name.trim() || !form.fields.baseUrl.trim() || form.fields.models.length === 0}
     />
   );
 }
@@ -352,6 +419,7 @@ export function CustomProviderCard({ config, apiKey, onUpdate, onRemove }: Custo
     form.onFieldChange({
       name: config.name,
       baseUrl: config.baseUrl,
+      magpieProtocol: isMagpieProvider(config) ? magpieProtocol(config.magpieProtocol) : undefined,
       apiKey,
       models: config.models,
       headers: recordToHeaderRows(config.headers),
@@ -366,7 +434,7 @@ export function CustomProviderCard({ config, apiKey, onUpdate, onRemove }: Custo
   };
 
   const handleSave = () => {
-    const { name: newName, baseUrl, apiKey: newKey, models, headers } = form.fields;
+    const { name: newName, baseUrl, magpieProtocol: protocol, apiKey: newKey, models, headers } = form.fields;
     if (!newName.trim() || !baseUrl.trim() || models.length === 0) return;
 
     // Only pass apiKey if it was changed
@@ -378,6 +446,7 @@ export function CustomProviderCard({ config, apiKey, onUpdate, onRemove }: Custo
       baseUrl: baseUrl.trim().replace(/\/+$/, ''),
       models,
       headers: headerRowsToRecord(headers),
+      ...(protocol ? { magpieProtocol: protocol } : {}),
     }, keyChanged ? (newKey.trim() || undefined) : apiKey || undefined);
     setEditing(false);
   };
@@ -398,7 +467,7 @@ export function CustomProviderCard({ config, apiKey, onUpdate, onRemove }: Custo
         onSubmit={handleSave}
         onCancel={handleCancel}
         submitLabel={t('common.save')}
-        submitDisabled={!form.fields.name.trim() || !form.fields.baseUrl.trim() || form.fields.models.length === 0}
+        submitDisabled={form.fields.fetching || !form.fields.name.trim() || !form.fields.baseUrl.trim() || form.fields.models.length === 0}
       />
     );
   }
@@ -443,6 +512,9 @@ export function CustomProviderCard({ config, apiKey, onUpdate, onRemove }: Custo
       <p className="text-[0.6rem] text-muted-foreground font-mono truncate">
         {config.baseUrl}
       </p>
+      {isMagpieProvider(config) && (
+        <p className="text-xs text-muted-foreground">{MAGPIE_PROTOCOLS[magpieProtocol(config.magpieProtocol)]}</p>
+      )}
     </div>
   );
 }

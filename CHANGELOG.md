@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 划词工具条的「引用」可把选中文字添加到原生侧栏或分屏聊天的草稿。侧栏未能打开时，引用会送到聊天标签页
 - 支持把网页图片拖入对话，作为可点击预览的图片附件
 - 内置阿里云百炼供应商，保存 API Key 后自动发现可选的对话、推理和视觉模型
+- AI 提供商设置新增 Magpie 预设，支持加载本机模型并使用 Chat Completions、Responses、Anthropic Messages 和 Gemini 协议。
 - 网页划词对话可从最新一条已完成的回复继续到侧栏，保留原始选区和多轮记录，侧栏不可用时会打开聊天标签页
 - 网页和侧栏的划词搜索边生成边渲染 Markdown，复制时保留正文引用链接和来源列表
 - 图片预览打开时按原比例完整显示，支持滚轮缩放，放大超出预览范围后可拖动查看。草稿中的截图和粘贴图片可直接打开图片预览与编辑窗口。已发送图片的预览支持下载。图片预览和编辑窗口共用标题、图标及放大后显示的滚动条样式。
@@ -35,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 对话工具栏的上传菜单支持选择文件或文件夹。每个文件夹最多上传 500 个文件，总大小上限为 300 MB。文件可以在发送前逐项筛选，发送后保留子目录和相对路径。支持本地目录读取的浏览器会使用其目录选择器。
 - Chrome 和 Vivaldi 中，Agent 可用 run_code 运行 Python 或 JavaScript 单文件、聊天上传的文件夹和 ZIP 项目。项目保留目录结构，支持本地模块、相对路径资源及双向跨语言调用。已安装 Skill 的 run_skill 也支持多文件。
 - Agent 可直接用 run_code 运行在当前对话虚拟工作区创建的 Python 或 JavaScript 项目。
+- 自动获取模型时启用已声明的推理和图片输入能力，对话按模型声明显示思考档位。
 
 - Edit a webpage screenshot directly below the selection. Reopen any draft image to crop it, annotate it, apply mosaic or erase marks, and copy or download the flattened PNG.
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
@@ -51,6 +53,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The chat toolbar upload menu accepts files and folders. A folder can contain up to 500 files totaling 300 MB. Review and exclude individual files before sending a folder. Included files keep their relative paths. Cebian uses the browser’s local directory picker when available.
 - In Chrome and Vivaldi, run_code executes Python and JavaScript snippets, single files, and uploaded folder or ZIP projects. Projects retain their directory structure and support local modules, relative resources, and calls between languages. Installed Skills support multi-file execution through run_skill.
 - The agent can use run_code to run Python or JavaScript projects it creates in the current conversation's virtual workspace.
+- The Magpie preset discovers local models and supports Chat Completions, Responses, Anthropic Messages, and Gemini.
+- Discovered models inherit supported reasoning and image input, and the chat uses each model’s declared thinking levels.
 
 ### 变更 / Changed
 
@@ -63,6 +67,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 划词结果卡用带悬浮提示的图标呈现底部操作，并支持重新生成结果
 - 图片编辑器支持滚轮缩放和拖动查看，工具栏可以一键恢复适应窗口。
 - 聊天输入区的「@」引用菜单与「/」菜单使用统一的弹窗、选中行和滚动条样式。
+- 「@」引用菜单中的浏览器标签页按打开顺序倒序显示，最新打开的标签页排在最上方。
 - 截图、录制和上传菜单在各自图标上方居中显示，靠近侧栏边缘时会向内避让。
 - 截图和录制菜单的六个选项采用与聊天工具栏协调的圆角线框图标。
 - 网页划词对话与侧栏共用会话管理。切到侧栏时保留选区、历史和模型，网页弹窗只做文本问答。
@@ -79,6 +84,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Selection result cards use icon buttons with tooltips and let you retry a completed action
 - The image editor supports zooming with the mouse wheel and dragging to pan. A toolbar button restores the fit-to-window view.
 - The chat composer’s @ reference and slash menus share the same popup, selected-row, and scrollbar styling.
+- The @ reference menu lists browser tabs in reverse opening order, with the newest at the top.
 - Screenshot, recording, and upload menus open centered above their buttons and shift inward near sidebar edges.
 - The six screenshot and recording menu options use rounded outline icons that match the chat toolbar.
 - Page selection chat and the sidebar share session management. Continuing in the sidebar keeps the selection, history, and model. The page popup stays text-only.
