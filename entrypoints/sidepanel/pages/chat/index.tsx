@@ -38,6 +38,7 @@ import { getToolLabel } from '@/lib/tools/labels';
 import { TOOL_RUN_CODE, TOOL_RUN_PYTHON } from '@/lib/tools/names';
 import { uiToolRegistry } from '@/lib/tools/ui-registry';
 import { isCompactionSummary } from '@/lib/agent/compaction-summary';
+import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import { isPermissionRequest } from '@/lib/agent/tool-permissions';
 import { useBackgroundAgent } from '@/hooks/useBackgroundAgent';
 import { useStickToBottom } from '@/hooks/useStickToBottom';
@@ -206,6 +207,7 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
     unsubscribe: portUnsubscribe,
     resolveTool,
     resolvePermission,
+    setApprovalPolicy,
   } = useBackgroundAgent({
     onSessionCreated: useCallback((sessionId: string, title: string) => {
       onTitleChange?.(title);
@@ -234,6 +236,12 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
   });
 
   const { messages, branchInfo, isAgentRunning, isCompacting, sessionId: activeSessionId, sessionTitle, lastError, contextUsage, queue, queuePaused } = state;
+  const approvalSessionId = isNewChat ? null : routeSessionId ?? null;
+  const approvalSessionReady = approvalSessionId === activeSessionId;
+  const approvalPolicy = approvalSessionReady ? state.approvalPolicy : 'ask';
+  const handleApprovalPolicyChange = useCallback((policy: ApprovalPolicy) => {
+    setApprovalPolicy(policy, approvalSessionId);
+  }, [approvalSessionId, setApprovalPolicy]);
 
   // Mirror activeSessionId into a ref so the subscribe-effect can read the
   // latest value WITHOUT re-running when activeSessionId changes. Putting
@@ -244,12 +252,9 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
   const activeSessionIdRef = useRef<string | null>(null);
   activeSessionIdRef.current = activeSessionId;
 
-  // When an interactive tool (e.g. ask_user) OR a permission prompt is pending,
-  // the agent is blocked waiting for user input — treat as "not running" so the
-  // composer stays usable. For permissions this is deliberate: sending a message
-  // while a prompt is pending is the implicit "dismiss" (non-grant) path, handled
-  // by steer + bridge cancel in the background.
-  const effectiveRunning = isAgentRunning && pendingTools.size === 0 && pendingPermissions.size === 0;
+  // 交互卡片出现时暂停流式提示。审批待决期间输入框仍按运行态展示排队和停止。
+  const approvalPending = isAgentRunning && pendingPermissions.size > 0;
+  const effectiveRunning = isAgentRunning && pendingTools.size === 0 && !approvalPending;
 
   // Subscribe to existing session or unsubscribe for new chat.
   //
@@ -309,6 +314,7 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
       const result = await send(text, attachments, expectedSessionId, {
         model: turnModel ?? undefined,
         thinkingLevel: turnThinking,
+        approvalPolicy,
       }, slashPrompts, delivery, selectedSkills, composerDisplay);
       // 排队 / 插话的消息此刻还不在对话里，不必拉到底
       if (result.status === 'dispatched' && !delivery) {
@@ -316,14 +322,14 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
       }
       return result;
     },
-    [scrollToBottom, send, turnModel, turnThinking, isNewChat, routeSessionId, activeSessionId],
+    [scrollToBottom, send, turnModel, turnThinking, approvalPolicy, isNewChat, routeSessionId, activeSessionId],
   );
 
   // 重试同样携带本轮选中的模型 / 思考档，支持「换个模型再重试」。`entryId` 指定
   // 要重试的那一轮的 user 消息（历史任意轮）；缺省 = 最后一轮。
   const handleRetry = useCallback((entryId?: string) => {
-    retry({ model: turnModel ?? undefined, thinkingLevel: turnThinking }, entryId);
-  }, [retry, turnModel, turnThinking]);
+    retry({ model: turnModel ?? undefined, thinkingLevel: turnThinking, approvalPolicy }, entryId);
+  }, [retry, turnModel, turnThinking, approvalPolicy]);
 
   // 分支切换：目标是分支点上的兄弟 entry（由消息操作区传入）。
   const handleSwitchBranch = useCallback((targetEntryId: string) => {
@@ -338,9 +344,9 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
   // 编辑已发送的 user 消息（issue #44）：以新文案从该消息重新生成，同样携带本轮
   // 选中的模型 / 思考档。发送后强制回底，与 handleSend 一致。
   const handleEdit = useCallback((entryId: string, text: string) => {
-    editMessage(entryId, text, { model: turnModel ?? undefined, thinkingLevel: turnThinking });
+    editMessage(entryId, text, { model: turnModel ?? undefined, thinkingLevel: turnThinking, approvalPolicy });
     scrollToBottom({ force: true });
-  }, [editMessage, turnModel, turnThinking, scrollToBottom]);
+  }, [editMessage, turnModel, turnThinking, approvalPolicy, scrollToBottom]);
 
   const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
   // 压缩期间隐藏思考占位符，改由专门的压缩状态条提示，避免两个动效重叠。
@@ -385,17 +391,23 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
               const liveRequest = pendingPermissions.get(msg.toolCallId);
               const isLive = !!liveRequest && liveRequest.requestId === msg.requestId;
               return (
-                <PermissionRequestBlock
-                  key={`perm-${msg.requestId ?? msg.toolCallId}`}
-                  title={msg.title}
-                  permissions={msg.permissions}
-                  sourceCode={msg.sourceCode}
-                  allowAlways={msg.allowAlways}
-                  alwaysLabel={msg.toolName === TOOL_RUN_PYTHON || msg.toolName === TOOL_RUN_CODE ? t('chat.permission.allowPythonAlways') : undefined}
-                  decision={msg.decision}
-                  isLive={isLive}
-                  onResolve={isLive ? (decision) => resolvePermission(msg.toolCallId, decision, msg.requestId) : undefined}
-                />
+                <div key={`perm-${msg.requestId ?? msg.toolCallId}`}>
+                  <PermissionRequestBlock
+                    title={msg.title}
+                    permissions={msg.permissions}
+                    sourceCode={msg.sourceCode}
+                    allowAlways={msg.decision === 'always'}
+                    alwaysLabel={msg.toolName === TOOL_RUN_PYTHON || msg.toolName === TOOL_RUN_CODE ? t('chat.permission.allowPythonAlways') : undefined}
+                    decision={msg.decision}
+                    isLive={isLive}
+                    onResolve={isLive ? (decision) => resolvePermission(msg.toolCallId, decision, msg.requestId) : undefined}
+                  />
+                  {msg.decision === 'dismissed' && (
+                    <p className="px-3.5 pt-1 text-xs text-muted-foreground">
+                      {t('chat.permission.cancelled')}
+                    </p>
+                  )}
+                </div>
               );
             }
 
@@ -746,7 +758,8 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
         ref={inputRef}
         onSend={handleSend}
         onCancel={cancel}
-        isAgentRunning={effectiveRunning}
+        isAgentRunning={effectiveRunning || approvalPending}
+        approvalPending={approvalPending}
         onOpenSettings={onOpenSettings}
         userHistory={userHistory}
         sessionId={isNewChat ? activeSessionId : routeSessionId ?? null}
@@ -754,6 +767,9 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
         thinkingLevel={turnThinking}
         onModelChange={handleModelChange}
         onThinkingChange={handleThinkingChange}
+        approvalPolicy={approvalPolicy}
+        onApprovalPolicyChange={handleApprovalPolicyChange}
+        approvalPolicyDisabled={!approvalSessionReady || (!isNewChat && !state.connected)}
         contextUsage={contextUsage}
         agentBusy={isAgentRunning}
         onCompact={compact}
