@@ -1009,7 +1009,7 @@ chat:
     askDescription: "執行指令碼、使用連網工具或進行受控變更前先詢問。"
     assist: "幫我核准"
     assistDescription: "自動允許已確認的低風險操作，例如只讀取目前對話工作區的離線指令碼。"
-    full: "完整存取權限"
+    full: "完整存取"
     fullDescription: "允許符合條件的公開唯讀請求和工作區編輯。刪除、外部變更、對外傳送使用者檔案或敏感資料，以及影響不明的 MCP 呼叫仍須核准。"
 
   thinking:
