@@ -1,3 +1,4 @@
+import { consumeToolApproval } from './tool-approval';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_TAB } from '@/lib/tools/names';
@@ -33,6 +34,8 @@ export const tabTool: AgentTool<typeof TabParameters> = {
   parameters: TabParameters,
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
+    signal?.throwIfAborted();
+    await consumeToolApproval(_toolCallId, params);
     signal?.throwIfAborted();
 
     switch (params.action) {

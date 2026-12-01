@@ -51,10 +51,10 @@ export async function executeInTabWithArgs<TArgs extends any[], T>(
   func: (...args: TArgs) => T,
   args: TArgs,
   frameId?: number,
+  documentId?: string,
 ): Promise<T> {
-  const target = frameId != null
-    ? { tabId, frameIds: [frameId] }
-    : { tabId };
+  const target = documentId ? { tabId, documentIds: [documentId] }
+    : frameId != null ? { tabId, frameIds: [frameId] } : { tabId };
 
   const results = await chrome.scripting.executeScript({ target, func, args } as any);
   return results?.[0]?.result as T;

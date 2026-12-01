@@ -1,3 +1,4 @@
+import { consumeToolApproval } from './tool-approval';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_FS_CREATE_FILE } from '@/lib/tools/names';
@@ -24,10 +25,15 @@ export const fsCreateFileTool: AgentTool<typeof FsCreateFileParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
-    if (await vfs.exists(params.path)) {
-      throw new Error(`File already exists: ${params.path}. Use fs_edit_file to modify it, or fs_delete then fs_create_file to overwrite.`);
-    }
-    await vfs.writeFile(params.path, params.content, 'utf8');
+    const approval = await consumeToolApproval(_toolCallId, params);
+    signal?.throwIfAborted();
+    await vfs.writeFile(params.path, params.content, 'utf8', async () => {
+      await approval?.check?.();
+      if (await vfs.exists(params.path)) {
+        throw new Error(`File already exists: ${params.path}. Use fs_edit_file to modify it, or fs_delete then fs_create_file to overwrite.`);
+      }
+      signal?.throwIfAborted();
+    });
     const byteLen = new TextEncoder().encode(params.content).length;
     return {
       content: [{ type: 'text', text: `Created ${params.path} (${byteLen} bytes)` }],

@@ -1,4 +1,7 @@
 import 'fake-indexeddb/auto';
+import type { BeforeToolCallContext } from '@earendil-works/pi-agent-core';
+import { createPermissionGate, type RequestDecisionFn } from '@/lib/agent/tool-permissions';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { getSkillGrant } from '@/lib/ai-config/skill-grants';
@@ -170,4 +173,35 @@ describe('runSkillGate 快照绑定', () => {
     await session.tool.execute('shared-call', args);
     expect(runInSandbox).toHaveBeenCalledTimes(1);
   });
+});
+
+it('uses the active policy for both the Skill entry and a target discovered during execution', async () => {
+  const session = createSessionRunSkill('12345678-1234-1234-1234-123456789012');
+  const args = { skill: SKILL, script: SCRIPT, tabId: 7 };
+  const callId = 'nested-approval';
+  await writeSkill('bgFetch', 'module.exports = await bgFetch(args.url);');
+
+  const requests = vi.fn<RequestDecisionFn>()
+    .mockResolvedValueOnce('once')
+    .mockResolvedValueOnce('denied');
+  vi.mocked(executeCode).mockImplementationOnce(async ({ skill }) => {
+    await skill?.authorize?.({
+      kind: 'manual',
+      title: 'Skill GET https://actual.example',
+      permissions: ['bgFetch'],
+    });
+    return { entry: SCRIPT, language: 'javascript', result: 0, stdout: '', stderr: '' };
+  });
+  const gate = createPermissionGate([session.gate], requests, () => 'full');
+
+  expect(await gate({
+    toolCall: { type: 'toolCall', id: callId, name: 'run_skill', arguments: args },
+    args,
+    context: { messages: [] },
+  } as unknown as BeforeToolCallContext)).toBeUndefined();
+  await expect(session.tool.execute(callId, args)).rejects.toThrow(/denied/i);
+  const [entry, nested] = requests.mock.calls.map(([request]) => request);
+  expect(entry.title).toContain(`${SKILL}/${SCRIPT}`);
+  expect(nested).toMatchObject({ title: 'Skill GET https://actual.example', toolCallId: callId, allowAlways: false });
+  expect(nested.requestId).not.toBe(entry.requestId);
 });

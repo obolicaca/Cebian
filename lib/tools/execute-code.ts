@@ -1,3 +1,4 @@
+import type { AuthorizeAction } from '@/lib/agent/tool-permissions';
 import { ensureOffscreen, resetOffscreenIfMissing } from './offscreen';
 import {
   MAX_CODE_ARGS, type CodeReply, type CodeRunRequest, type ProjectFile,
@@ -12,7 +13,7 @@ interface CodeExecution {
   code?: string;
   files?: ProjectFile[];
   mixed?: boolean;
-  skill?: { name: string; sessionId: string; permissions: string[]; tabId?: number };
+  skill?: { name: string; sessionId: string; permissions: string[]; tabId?: number; authorize?: AuthorizeAction };
 }
 
 export async function executeCode(input: CodeExecution, signal?: AbortSignal) {
@@ -26,10 +27,13 @@ export async function executeCode(input: CodeExecution, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const id = crypto.randomUUID();
   const scope = skill && execution.language === 'javascript' && skill.permissions.length
-    ? openProjectSkillCapabilities(id, skill.name, skill.sessionId, skill.permissions, skill.tabId)
+    ? openProjectSkillCapabilities(id, skill.name, skill.sessionId, skill.permissions, skill.tabId, skill.authorize)
     : undefined;
   const request: CodeRunRequest = { type: 'code:run', id, ...execution, argsJson, skill: scope?.configuration };
-  const abort = () => { void chrome.runtime.sendMessage({ type: 'code:cancel', id: request.id }).catch(() => {}); };
+  const abort = () => {
+    scope?.dispose();
+    void chrome.runtime.sendMessage({ type: 'code:cancel', id: request.id }).catch(() => {});
+  };
   signal?.addEventListener('abort', abort, { once: true });
   try {
     const response: CodeReply | undefined = await chrome.runtime.sendMessage(request).catch(async (error: unknown) => {

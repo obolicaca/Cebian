@@ -1,3 +1,4 @@
+import { consumeToolApproval } from './tool-approval';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_FS_EDIT_FILE } from '@/lib/tools/names';
@@ -29,6 +30,8 @@ export const fsEditFileTool: AgentTool<typeof FsEditFileParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
+    const approval = await consumeToolApproval(_toolCallId, params);
+    signal?.throwIfAborted();
     if (!(await vfs.exists(params.path))) {
       throw new Error(`File not found: ${params.path}`);
     }
@@ -52,7 +55,14 @@ export const fsEditFileTool: AgentTool<typeof FsEditFileParameters> = {
     }
 
     const newContent = content.replace(params.old_string, () => params.new_string);
-    await vfs.writeFile(params.path, newContent, 'utf8');
+    await vfs.writeFile(params.path, newContent, 'utf8', approval && (async () => {
+      await approval.check?.();
+      const latest = await vfs.readFile(params.path, 'utf8');
+      if ((typeof latest === 'string' ? latest : new TextDecoder().decode(latest)) !== content) {
+        throw new Error('The target changed while preparing the edit. Review the current file and retry.');
+      }
+      signal?.throwIfAborted();
+    }));
 
     return {
       content: [{ type: 'text', text: `Edited ${params.path}` }],

@@ -1,7 +1,8 @@
 import { Type, type Static } from 'typebox';
 import type { AgentMessage, AgentTool } from '@earendil-works/pi-agent-core';
 import { extractUserAttachments } from '@/lib/agent/message-helpers';
-import type { ToolGate } from '@/lib/agent/tool-permissions';
+import { approvalLabel } from '@/lib/agent/approval-policy';
+import type { AuthorizeAction, ToolGate } from '@/lib/agent/tool-permissions';
 import { t } from '@/lib/i18n';
 import { pythonAlwaysAllow } from '@/lib/persistence/storage';
 import { TOOL_RUN_CODE } from './names';
@@ -9,6 +10,7 @@ import { executePythonSkill } from './run-python-skill';
 import { MAX_PYTHON_SOURCE_LENGTH } from './python-skill-protocol';
 import { executeCode } from './execute-code';
 import { inspectProject, projectLocation, skillProjectPermissions, snapshotProject, type ProjectSnapshot } from './code-project';
+import { scriptApprovalPermissions } from './tool-approval';
 import { codeLanguage, resolveProjectPath, type CodeLanguage } from './code-project-protocol';
 
 const parameters = Type.Object({
@@ -59,7 +61,8 @@ type PreparedRun =
 
 export function createSessionRunCode(sessionId = '') {
   const approvals = new Map<string, {
-    run: PreparedRun; signature: string; approved: boolean; removeAbortListener?: () => void;
+    run: PreparedRun; signature: string; approved: boolean;
+    authorize?: AuthorizeAction; removeAbortListener?: () => void;
   }>();
 
   async function prepare(input: RunCodeInput, messages: readonly AgentMessage[]): Promise<PreparedRun> {
@@ -130,7 +133,7 @@ export function createSessionRunCode(sessionId = '') {
           throw new Error('Project changed after permission approval. Request permission again.');
         }
         const skill = input.project?.type === 'skill' ? {
-          name: input.project.name, sessionId, permissions: run.permissions, tabId: input.tabId,
+          name: input.project.name, sessionId, permissions: run.permissions, tabId: input.tabId, authorize: approval.authorize,
         } : undefined;
         result = await executeCode({
           language: run.language, entry: run.entry, files: run.snapshot.files, mixed: run.mixed, args, skill,
@@ -140,13 +143,33 @@ export function createSessionRunCode(sessionId = '') {
     },
   };
 
+  async function prepareApproval(args: unknown, toolCallId: string, messages: readonly AgentMessage[]) {
+    discard(toolCallId);
+    const input = args as RunCodeInput;
+    const signature = JSON.stringify(input);
+    const run = await prepare(input, messages);
+    approvals.set(toolCallId, { run, signature, approved: false });
+    return { input, run };
+  }
+
   const gate = {
     toolName: TOOL_RUN_CODE,
+    sessionId,
+    async classify(args, toolCallId, messages) {
+      const { input, run } = await prepareApproval(args, toolCallId, messages);
+      if (run.kind === 'inspect') return { kind: 'ordinary', title: '', permissions: [] };
+      const language = run.language === 'python' ? 'Python' : 'JavaScript';
+      const capabilities = run.kind === 'project' ? run.permissions : [];
+      const target = run.kind === 'project' ? `${run.root}/${run.entry}` : input.attachment ?? 'inline code';
+      const permissions = scriptApprovalPermissions(language, capabilities, run.kind === 'project' && run.mixed);
+      return {
+        kind: capabilities.length ? 'manual' : 'offlineScript',
+        title: `Run ${language}: ${approvalLabel(target)}`,
+        permissions,
+      };
+    },
     async check(args, toolCallId, messages = []) {
-      discard(toolCallId);
-      const input = args as RunCodeInput;
-      const run = await prepare(input, messages);
-      approvals.set(toolCallId, { run, signature: JSON.stringify(input), approved: false });
+      const { input, run } = await prepareApproval(args, toolCallId, messages);
       if (run.kind === 'inspect') return { needsGrant: false };
       const remember = run.kind === 'source' && run.language === 'python';
       if (remember && await pythonAlwaysAllow.getValue() === true) return { needsGrant: false };
@@ -170,10 +193,11 @@ export function createSessionRunCode(sessionId = '') {
       const run = approvals.get(toolCallId)?.run;
       if (run?.kind === 'source' && run.language === 'python') await pythonAlwaysAllow.setValue(true);
     },
-    approveExecution(toolCallId, signal) {
+    approveExecution(toolCallId, signal, authorize?: AuthorizeAction) {
       const approval = approvals.get(toolCallId);
       if (!approval) throw new Error('Code approval expired.');
       approval.approved = true;
+      approval.authorize = authorize;
       if (signal) {
         const onAbort = () => discard(toolCallId);
         signal.addEventListener('abort', onAbort, { once: true });

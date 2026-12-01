@@ -1,3 +1,4 @@
+import { consumeToolApproval } from './tool-approval';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_READ_PAGE } from '@/lib/tools/names';
@@ -923,6 +924,8 @@ export const readPageTool: AgentTool<typeof ReadPageParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
+    const approval = await consumeToolApproval(_toolCallId, params);
+    signal?.throwIfAborted();
     const tabId = params.tabId;
     const mode = params.mode ?? 'markdown';
     const maxLength = params.maxLength ?? 20000;
@@ -1001,7 +1004,7 @@ export const readPageTool: AgentTool<typeof ReadPageParameters> = {
     // byte count + 1KB preview. maxLength is intentionally ignored — the
     // whole point of outputPath is to bypass the size limiter.
     if (params.outputPath) {
-      await vfs.writeFile(params.outputPath, content, 'utf8');
+      await vfs.writeFile(params.outputPath, content, 'utf8', approval?.check);
 
       const byteLen = new TextEncoder().encode(content).length;
       const preview = content.length > 1024
