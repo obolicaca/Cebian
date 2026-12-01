@@ -1,3 +1,4 @@
+import { consumeToolApproval } from './tool-approval';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_FS_MKDIR } from '@/lib/tools/names';
@@ -20,7 +21,9 @@ export const fsMkdirTool: AgentTool<typeof FsMkdirParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
-    await vfs.mkdir(params.path, { recursive: true });
+    const approval = await consumeToolApproval(_toolCallId, params);
+    signal?.throwIfAborted();
+    await vfs.mkdir(params.path, { recursive: true }, approval?.check);
     return {
       content: [{ type: 'text', text: `Created directory ${params.path}` }],
       details: {},

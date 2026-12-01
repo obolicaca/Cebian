@@ -1,3 +1,4 @@
+import { consumeToolApproval } from './tool-approval';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import type { MCPServerConfig } from '@/lib/persistence/storage';
 import type { MCPTool } from '@/lib/mcp/client';
@@ -123,6 +124,8 @@ export function createMCPAgentTool(
       structured?: unknown;
       mcpApp?: MCPAppDetails;
     }>> {
+      signal?.throwIfAborted();
+      if (params && typeof params === 'object') await consumeToolApproval(_toolCallId, params);
       signal?.throwIfAborted();
       const manager = getMCPManager();
       try {

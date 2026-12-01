@@ -60,3 +60,20 @@ describe('handleBgFetch redirects', () => {
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: 'manual' });
   });
 });
+
+it('stops redirects for an active approval even when the Skill can otherwise fetch any URL', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+  try {
+    await handleBgFetch(
+      'https://approved.example/start',
+      { redirect: 'follow' },
+      [parseMatchPattern('*://*/*')],
+      undefined,
+      undefined,
+      async () => {},
+    );
+    expect(fetch).toHaveBeenCalledWith('https://approved.example/start', expect.objectContaining({ redirect: 'error' }));
+  } finally {
+    fetch.mockRestore();
+  }
+});

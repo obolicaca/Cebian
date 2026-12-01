@@ -29,8 +29,8 @@ export type OffscreenRequest =
   | PythonSkillCancelRequest
   | { type: 'html-to-markdown'; html: string; readability?: { url: string } }
   | { type: 'crop-image'; imageData: string; crop: { x: number; y: number; width: number; height: number } }
-  | { type: 'pdf-info'; url: string }
-  | { type: 'pdf-text'; url: string; pageRange?: string; maxChars?: number }
+  | { type: 'pdf-info'; url: string; approvedTargetOnly?: boolean }
+  | { type: 'pdf-text'; url: string; approvedTargetOnly?: boolean; pageRange?: string; maxChars?: number }
   | {
       type: 'transform:run';
       /** 用户脚本原文（包装与校验在宿主侧做，见 transform-sandbox.ts）。 */
@@ -41,6 +41,7 @@ export type OffscreenRequest =
   | {
       type: 'pdf-search';
       url: string;
+      approvedTargetOnly?: boolean;
       query: string;
       pageRange?: string;
       regex?: boolean;
@@ -217,13 +218,13 @@ chrome.runtime.onMessage.addListener(
     // password-protected 等场景在 pdf.js 里抛 PasswordException，我们把它
     // 标识化一下让上层 UI 文案能识别。
     if (req.type === 'pdf-info') {
-      handlePdfInfo(req.url)
+      handlePdfInfo(req.url, req.approvedTargetOnly)
         .then(result => sendResponse({ result } satisfies OffscreenPdfInfoResponse))
         .catch(err => sendResponse({ error: formatPdfError(err) } satisfies OffscreenPdfInfoResponse));
       return true;
     }
     if (req.type === 'pdf-text') {
-      handlePdfText(req.url, req.pageRange, req.maxChars)
+      handlePdfText(req.url, req.pageRange, req.maxChars, req.approvedTargetOnly)
         .then(result => sendResponse({ result } satisfies OffscreenPdfTextResponse))
         .catch(err => sendResponse({ error: formatPdfError(err) } satisfies OffscreenPdfTextResponse));
       return true;
@@ -233,6 +234,7 @@ chrome.runtime.onMessage.addListener(
         regex: req.regex,
         caseInsensitive: req.caseInsensitive,
         maxHits: req.maxHits,
+        approvedTargetOnly: req.approvedTargetOnly,
       })
         .then(result => sendResponse({ result } satisfies OffscreenPdfSearchResponse))
         .catch(err => sendResponse({ error: formatPdfError(err) } satisfies OffscreenPdfSearchResponse));

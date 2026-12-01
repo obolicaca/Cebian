@@ -462,6 +462,16 @@ async function walkFiles(rootPath: string): Promise<VfsFileEntry[]> {
 
 // ─── Public API (fs/promises-like) ───
 
+// 检查与写入共享一条变更队列，跨扩展页面也不能在两步间替换目标。
+let pendingMutation: Promise<unknown> = Promise.resolve();
+
+async function serializeMutation<T>(mutate: () => Promise<T>): Promise<T> {
+  if (globalThis.navigator?.locks) return navigator.locks.request('cebian:vfs-mutation', mutate);
+  const result = pendingMutation.then(mutate);
+  pendingMutation = result.catch(() => undefined);
+  return result;
+}
+
 // Typed wrappers instead of .bind() to preserve overload signatures
 export const vfs = {
   async flush(): Promise<void> {
@@ -484,32 +494,42 @@ export const vfs = {
     await ensureDefaults();
     return pfs().lstat(normalizePath(path));
   },
-  async rename(oldPath: string, newPath: string) {
-    await ensureDefaults();
-    const oldNorm = normalizePath(oldPath);
-    const newNorm = normalizePath(newPath);
-    await pfs().rename(oldNorm, newNorm);
-    emitChange({ kind: 'rename', path: newNorm, oldPath: oldNorm });
+  async rename(oldPath: string, newPath: string, check?: () => Promise<void>) {
+    return serializeMutation(async () => {
+      await check?.();
+      await ensureDefaults();
+      const oldNorm = normalizePath(oldPath);
+      const newNorm = normalizePath(newPath);
+      await pfs().rename(oldNorm, newNorm);
+      emitChange({ kind: 'rename', path: newNorm, oldPath: oldNorm });
+    });
   },
   async symlink(target: string, path: string) {
-    await ensureDefaults();
-    return pfs().symlink(target, normalizePath(path));
+    return serializeMutation(async () => {
+      await ensureDefaults();
+      return pfs().symlink(target, normalizePath(path));
+    });
   },
   async readlink(path: string) {
     await ensureDefaults();
     return pfs().readlink(normalizePath(path));
   },
-  async unlink(path: string) {
-    await ensureDefaults();
-    const normalized = normalizePath(path);
-    await pfs().unlink(normalized);
-    emitChange({ kind: 'delete', path: normalized });
+  async unlink(path: string, check?: () => Promise<void>) {
+    return serializeMutation(async () => {
+      await check?.();
+      await ensureDefaults();
+      const normalized = normalizePath(path);
+      await pfs().unlink(normalized);
+      emitChange({ kind: 'delete', path: normalized });
+    });
   },
   async rmdir(path: string) {
-    await ensureDefaults();
-    const normalized = normalizePath(path);
-    await pfs().rmdir(normalized);
-    emitChange({ kind: 'delete', path: normalized });
+    return serializeMutation(async () => {
+      await ensureDefaults();
+      const normalized = normalizePath(path);
+      await pfs().rmdir(normalized);
+      emitChange({ kind: 'delete', path: normalized });
+    });
   },
   async du(path: string) {
     await ensureDefaults();
@@ -517,14 +537,29 @@ export const vfs = {
   },
 
   // Enhanced / polyfilled
-  mkdir,
-  writeFile,
-  rm,
+  mkdir(path: string, opts?: Parameters<typeof mkdir>[1], check?: () => Promise<void>) {
+    return serializeMutation(async () => {
+      await check?.();
+      return mkdir(path, opts);
+    });
+  },
+  writeFile(path: string, data: string | Uint8Array, opts?: WriteFileOpts, check?: () => Promise<void>) {
+    return serializeMutation(async () => {
+      await check?.();
+      return writeFile(path, data, opts);
+    });
+  },
+  rm(path: string, opts?: Parameters<typeof rm>[1], check?: () => Promise<void>) {
+    return serializeMutation(async () => {
+      await check?.();
+      return rm(path, opts);
+    });
+  },
   access,
   exists,
-  appendFile,
-  copyFile,
-  copyDir,
+  appendFile: (...args: Parameters<typeof appendFile>) => serializeMutation(() => appendFile(...args)),
+  copyFile: (...args: Parameters<typeof copyFile>) => serializeMutation(() => copyFile(...args)),
+  copyDir: (...args: Parameters<typeof copyDir>) => serializeMutation(() => copyDir(...args)),
   walkFiles,
   onChange,
 };

@@ -1,3 +1,4 @@
+import { consumeToolApproval } from './tool-approval';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_FS_DELETE } from '@/lib/tools/names';
@@ -22,10 +23,12 @@ export const fsDeleteTool: AgentTool<typeof FsDeleteParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
+    const approval = await consumeToolApproval(_toolCallId, params);
+    signal?.throwIfAborted();
     if (!(await vfs.exists(params.path))) {
       throw new Error(`Path not found: ${params.path}`);
     }
-    await vfs.rm(params.path, { recursive: params.recursive ?? false, force: false });
+    await vfs.rm(params.path, { recursive: params.recursive ?? false, force: false }, approval?.check);
     return {
       content: [{ type: 'text', text: `Deleted ${params.path}` }],
       details: {},

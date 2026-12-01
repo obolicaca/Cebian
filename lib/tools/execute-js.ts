@@ -1,3 +1,4 @@
+import { consumeToolApproval } from './tool-approval';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_EXECUTE_JS } from '@/lib/tools/names';
@@ -67,11 +68,12 @@ export const executeJsTool: AgentTool<typeof ExecuteJsParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
+    const approval = await consumeToolApproval(_toolCallId, params);
+    signal?.throwIfAborted();
     const tabId = params.tabId;
 
-    const target = params.frameId != null
-      ? { tabId, frameIds: [params.frameId] }
-      : { tabId };
+    const target = approval?.documentId ? { tabId, documentIds: [approval.documentId] }
+      : params.frameId != null ? { tabId, frameIds: [params.frameId] } : { tabId };
 
     // Try executing via chrome.scripting.executeScript (MAIN world).
     // If the page has a strict CSP that blocks eval/new Function, the injected
@@ -112,6 +114,11 @@ export const executeJsTool: AgentTool<typeof ExecuteJsParameters> = {
       if (!isDebuggerAvailable()) {
         throw new Error('The page\'s Content Security Policy blocks in-page script execution, and this browser has no debugger fallback.');
       }
+      if (approval && params.frameId) {
+        throw new Error('The approved frame blocks JavaScript execution via its Content Security Policy.');
+      }
+      await approval?.check?.();
+      signal?.throwIfAborted();
       text = await waitForScript(executeViaDebugger(tabId, params.code), signal);
       // CDP 走的 fallback 返回的是字符串（包含 sentinel）：
       //   "(no return value)" → 没有返回值
@@ -151,7 +158,7 @@ export const executeJsTool: AgentTool<typeof ExecuteJsParameters> = {
       if (!canWrite) {
         throw new Error(`Nothing written to ${params.outputPath} — script produced no usable return value: ${text}. Use 'return <value>' with a serializable, non-empty payload.`);
       }
-      await vfs.writeFile(params.outputPath, text, 'utf8');
+      await vfs.writeFile(params.outputPath, text, 'utf8', approval?.check);
 
       const byteLen = new TextEncoder().encode(text).length;
       const preview = text.length > 1024

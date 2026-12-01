@@ -1,4 +1,10 @@
+import 'fake-indexeddb/auto';
 import { describe, it, expect, vi } from 'vitest';
+import { fsSaveUrlTool } from '@/lib/tools/fs-save-url';
+import { fsCreateFileTool } from '@/lib/tools/fs-create-file';
+import { vfs } from '@/lib/persistence/vfs';
+import { createSessionRunCode } from '@/lib/tools/run-code';
+import { pythonAlwaysAllow } from '@/lib/persistence/storage';
 import {
   createPermissionGate,
   describePermission,
@@ -277,4 +283,142 @@ describe('describePermission — 权限 token → 人话路由', () => {
   it('完全未知 token → 原样回显', () => {
     expect(describePermission('totally.unknown')).toBe('totally.unknown');
   });
+});
+
+describe('turn approval policy', () => {
+  it.each(['ask', 'assist', 'full'] as const)('requires one-time approval for unknown operations in %s', async (policy) => {
+    const requestDecision = vi.fn<RequestDecisionFn>(async () => 'once');
+    const gate = createPermissionGate([], requestDecision, () => policy);
+
+    expect(await gate(ctx('unknown_tool', 'c1', { secret: 'private payload' }))).toBeUndefined();
+    expect(requestDecision).toHaveBeenCalledWith(expect.objectContaining({
+      toolCallId: 'c1',
+      toolName: 'unknown_tool',
+      requestId: expect.any(String),
+      allowAlways: false,
+    }), undefined);
+    expect(JSON.stringify(requestDecision.mock.calls)).not.toContain('private payload');
+  });
+});
+
+describe('approval boundaries', () => {
+  it.each(['ask', 'assist', 'full'] as const)('keeps business questions free and deletion manual in %s', async (policy) => {
+    const requestDecision = vi.fn<RequestDecisionFn>(async () => 'denied');
+    const gate = createPermissionGate([], requestDecision, () => policy);
+
+    expect(await gate(ctx('ask_user', 'question', { question: 'Choose an option' }))).toBeUndefined();
+    expect(await gate(ctx('fs_delete', 'delete', { path: '/tmp/obsolete.txt' }))).toMatchObject({ block: true });
+    expect(requestDecision.mock.calls.map(([request]) => request.title)).toEqual(['Delete /tmp/obsolete.txt']);
+  });
+
+  it('shows a download host and destination without exposing its credentials or payload', async () => {
+    const requestDecision = vi.fn<RequestDecisionFn>(async () => 'always');
+    const gate = createPermissionGate([], requestDecision, () => 'full');
+    expect(await gate(ctx('fs_save_url', 'download', {
+      url: 'https://alice:password@example.org/private/key?token=secret#fragment',
+      dest: '/tmp/report.json',
+      init: { method: 'POST', body: 'private content', headers: { Authorization: 'Bearer token' } },
+    }))).toMatchObject({ block: true });
+    expect(requestDecision.mock.calls[0][0]).toMatchObject({
+      title: expect.stringContaining('https://example.org'),
+      allowAlways: false,
+    });
+    expect(requestDecision.mock.calls[0][0].title).toContain('/tmp/report.json');
+    expect(JSON.stringify(requestDecision.mock.calls)).not.toMatch(/alice|password|private|secret|Bearer|fragment/);
+  });
+
+  it('blocks an unsupported Chrome operation before prompting', async () => {
+    const requestDecision = vi.fn<RequestDecisionFn>(async () => 'once');
+    const gate = createPermissionGate([], requestDecision, () => 'full');
+    expect(await gate(ctx('chrome_api', 'chrome', { namespace: 'debugger', method: 'attach' }))).toMatchObject({ block: true });
+    expect(requestDecision).not.toHaveBeenCalled();
+  });
+});
+
+describe('runtime script capabilities', () => {
+  it.each([
+    ['ask', 'python', true], ['ask', 'javascript', true],
+    ['assist', 'python', false], ['assist', 'javascript', false],
+    ['full', 'python', false], ['full', 'javascript', false],
+  ] as const)('uses %s for offline %s even with an existing grant', async (policy, language, prompts) => {
+    await pythonAlwaysAllow.setValue(true);
+    try {
+      const { gate: codeGate } = createSessionRunCode();
+      const requestDecision = vi.fn<RequestDecisionFn>(async () => 'denied');
+      const gate = createPermissionGate([codeGate], requestDecision, () => policy);
+      const result = await gate(ctx('run_code', 'script', { language, code: 'private_source = 42' }));
+      expect(result?.block === true).toBe(prompts);
+      expect(requestDecision).toHaveBeenCalledTimes(prompts ? 1 : 0);
+      expect(JSON.stringify(requestDecision.mock.calls)).not.toContain('private_source');
+    } finally {
+      await pythonAlwaysAllow.setValue(false);
+    }
+  });
+});
+
+describe('execution after approval', () => {
+  it('does not follow a download redirect to an unapproved target', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Redirect blocked'));
+    try {
+      const args = { url: 'https://approved.example/report', dest: '/tmp/report.json' };
+      const gate = createPermissionGate([], async () => 'once', () => 'full');
+      expect(await gate(ctx('fs_save_url', 'download', args))).toBeUndefined();
+      await expect(fsSaveUrlTool.execute('download', args)).rejects.toThrow();
+      expect(fetch).toHaveBeenCalledWith(args.url, expect.objectContaining({ redirect: 'error' }));
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it('only creates a workspace file once when two calls pass preflight concurrently', async () => {
+    const sessionId = '12345678-1234-1234-1234-123456789012';
+    const path = `/workspaces/${sessionId}/create-once.txt`;
+    const requestDecision = vi.fn<RequestDecisionFn>(async () => 'denied');
+    const gate = createPermissionGate([], requestDecision, () => 'ask', sessionId);
+    const first = { path, content: 'first' };
+    const second = { path, content: 'second' };
+    try {
+      expect(await gate(ctx('fs_create_file', 'first', first))).toBeUndefined();
+      expect(await gate(ctx('fs_create_file', 'second', second))).toBeUndefined();
+      const results = await Promise.allSettled([
+        fsCreateFileTool.execute('first', first),
+        fsCreateFileTool.execute('second', second),
+      ]);
+      expect(results.map(result => result.status)).toEqual(['fulfilled', 'rejected']);
+      expect(await vfs.readFile(path, 'utf8')).toBe('first');
+      expect(requestDecision).not.toHaveBeenCalled();
+    } finally {
+      await vfs.rm(path, { force: true });
+    }
+  });
+});
+
+it('invalidates approval if the deletion target appears while the card is pending', async () => {
+  const path = '/tmp/deletion-target-changed.txt';
+  const requestDecision = vi.fn<RequestDecisionFn>(async () => {
+    await vfs.writeFile(path, 'new contents');
+    return 'once';
+  });
+  const gate = createPermissionGate([], requestDecision, () => 'full');
+  try {
+    const result = await gate(ctx('fs_delete', 'delete-changed', { path }));
+    expect(result).toMatchObject({ block: true, reason: expect.stringMatching(/changed/i) });
+    expect(await vfs.readFile(path, 'utf8')).toBe('new contents');
+  } finally {
+    await vfs.rm(path, { force: true });
+  }
+});
+
+it('expires a one-time runtime approval as soon as execution starts', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Request failed'));
+  try {
+    const args = { url: 'https://approved.example/report', dest: '/tmp/report.json' };
+    const gate = createPermissionGate([], async () => 'once', () => 'ask');
+    expect(await gate(ctx('fs_save_url', 'download-once', args))).toBeUndefined();
+    await expect(fsSaveUrlTool.execute('download-once', args)).rejects.toThrow(/request failed/i);
+    await expect(fsSaveUrlTool.execute('download-once', args)).rejects.toThrow(/expired/i);
+    expect(fetch).toHaveBeenCalledOnce();
+  } finally {
+    fetch.mockRestore();
+  }
 });

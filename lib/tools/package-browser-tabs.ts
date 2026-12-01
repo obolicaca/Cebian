@@ -1,7 +1,9 @@
+import { approvalLabel } from '@/lib/agent/approval-policy';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { Type } from 'typebox';
 import { isInjectablePage } from '@/lib/browser/tab-actions';
 import { vfs } from '@/lib/persistence/vfs';
+import { consumeToolApproval, identifyVfsPath, manual } from './tool-approval';
 import { ensureOffscreen } from './offscreen';
 import { readPageTool } from './read-page';
 import { sessionSkillRoot } from './vfs-whitelist';
@@ -18,7 +20,9 @@ export function createPackageBrowserTabsTool(sessionId: string): AgentTool<typeo
     label: 'Package Browser Tabs',
     description: 'Create a searchable Skill ZIP in the session workspace from already open HTTP(S) tabs explicitly selected by the user. Requires the bundled experimental Chrome Python runtime.',
     parameters,
-    async execute(callId, { tabIds, name }, signal) {
+    async execute(callId, params, signal) {
+      const approval = await consumeToolApproval(callId, params);
+      const { tabIds, name } = params;
       if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64 || tabIds.length < 1 || tabIds.length > 8) {
         throw new Error('Invalid Skill name or tab count');
       }
@@ -43,7 +47,15 @@ export function createPackageBrowserTabsTool(sessionId: string): AgentTool<typeo
       const bytes = Uint8Array.from(result.bytes);
       if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('Python packager returned an invalid ZIP');
       const path = sessionSkillRoot(sessionId, 'browser-python-demo') + '/' + name + '-' + crypto.randomUUID().slice(0, 8) + '.zip';
-      await vfs.writeFile(path, bytes);
+      const destination = approval ? await identifyVfsPath(path) : undefined;
+      if (approval) {
+        if (destination?.stat) throw new Error('The workspace archive already exists.');
+        await approval.authorize(manual(`Save browser archive to ${approvalLabel(path)}`, 'vfs.write'), signal);
+      }
+      await vfs.writeFile(path, bytes, undefined, approval && (async () => {
+        await destination?.check();
+        signal?.throwIfAborted();
+      }));
       return { content: [{ type: 'text', text: `Packaged ${pages.length} pages. [Download ${name}.zip](#${path})` }], details: {} };
     },
   };

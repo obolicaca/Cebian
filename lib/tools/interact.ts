@@ -1,3 +1,4 @@
+import { consumeToolApproval } from './tool-approval';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_INTERACT } from '@/lib/tools/names';
@@ -567,6 +568,8 @@ export const interactTool: AgentTool<typeof InteractParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
+    const approval = await consumeToolApproval(_toolCallId, params);
+    signal?.throwIfAborted();
     const tabId = params.tabId;
 
     // wait_navigation runs in extension context (not in-page)
@@ -608,7 +611,9 @@ export const interactTool: AgentTool<typeof InteractParameters> = {
         const step = steps[i];
 
         try {
-          const result = await runInPageStep(tabId, step, frameId);
+          await approval?.check?.();
+          signal?.throwIfAborted();
+          const result = await runInPageStep(tabId, step, frameId, approval?.documentId);
           results.push(`[${i + 1}] ${result}`);
         } catch (err) {
           // 中途失败：把已经跑过的 step 结果连同失败原因一起抛出，让 agent 看到全貌
@@ -624,7 +629,7 @@ export const interactTool: AgentTool<typeof InteractParameters> = {
     }
 
     // All other actions run in-page
-    const result = await runInPageStep(tabId, params, params.frameId);
+    const result = await runInPageStep(tabId, params, params.frameId, approval?.documentId);
     return {
       content: [{ type: 'text', text: result }],
       details: {},
@@ -648,10 +653,11 @@ async function runInPageStep(
   tabId: number,
   step: unknown,
   frameId?: number,
+  documentId?: string,
 ): Promise<string> {
   // `performInteraction` 自身校验 step.action，并对未知 / 缺参情况返回
   // 带 "Error:" 前缀的字符串 sentinel；这里直接转交，下面统一处理。
-  const result = await executeInTabWithArgs(tabId, performInteraction, [step as Parameters<typeof performInteraction>[0]], frameId);
+  const result = await executeInTabWithArgs(tabId, performInteraction, [step as Parameters<typeof performInteraction>[0]], frameId, documentId);
   const action = (step as { action?: string })?.action ?? 'unknown';
   if (result === undefined) {
     throw new Error(`in-page execution of "${action}" returned no result (likely an uncaught exception in the page).`);
