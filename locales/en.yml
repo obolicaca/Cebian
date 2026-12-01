@@ -898,6 +898,8 @@ chat:
       # $1 = queue shortcut, $2 = steer shortcut.
       shortcutHint:
         queue: "$1 to queue · $2 to steer · Esc to stop"
+        # $1 = queue shortcut.
+        approvalPending: "$1 to queue · Esc to stop"
     queue:
       queued: "Queued"
       steering: "Steering"
@@ -978,6 +980,7 @@ chat:
     # Shown when the request can no longer be answered (e.g. the background
     # was restarted while it was pending).
     expired: "This permission request has expired"
+    cancelled: "Approval cancelled"
     perm:
       pythonOffline: "Run this Python script offline in an isolated browser worker"
       javascriptOffline: "Run this JavaScript in an isolated browser worker"
@@ -1006,6 +1009,14 @@ chat:
     searchPlaceholder: "Search models…"
     notFound: "No models found"
     addMore: "Open settings to add more providers"
+  approval:
+    ask: "Request approval"
+    askDescription: "Ask before running scripts, using network tools, or making controlled changes."
+    assist: "Approve for me"
+    assistDescription: "Automatically allow verified low-risk actions, such as offline scripts that only read this chat’s workspace."
+    full: "Full access"
+    fullDescription: "Allow eligible public read-only requests and workspace edits. Deletion, external changes, sending user files or sensitive data, and MCP calls with unclear effects still require approval."
+
   thinking:
     # $1 = current level label
     label: "Thinking: $1"
