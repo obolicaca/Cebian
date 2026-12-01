@@ -92,6 +92,33 @@ function toolNames(message: Message | undefined): string[] {
   return message?.role === 'system' ? (message.toolsAdded ?? []).map((tool) => tool.name) : [];
 }
 
+it('uses the popup preamble and text-only history for a selection turn on the same agent', async () => {
+  let selectionPrompt: string | undefined = 'Answer about the selection';
+  const agent = createCebianAgent({
+    model,
+    thinkingLevel: 'off',
+    preamble: { systemPrompt: 'Sidebar instructions', tools: [echoTool('sidebar_tool')] },
+    getSelectionPrompt: () => selectionPrompt,
+    messages: [
+      userMessage('<memories>private context</memories>\n<user-request>Earlier question</user-request>'),
+      assistant([{ type: 'thinking', thinking: 'private reasoning' }, { type: 'text', text: 'Earlier answer' }], 'stop'),
+    ],
+  });
+  const { requests, streamFn } = scriptedStream([]);
+  agent.streamFunction = streamFn;
+
+  await agent.prompt('Popup question');
+  expect(toolNames(requests[0][0])).toEqual([]);
+  expect(JSON.stringify(requests[0])).toContain('Answer about the selection');
+  expect(JSON.stringify(requests[0])).toContain('Earlier question');
+  expect(JSON.stringify(requests[0])).not.toMatch(/private context|private reasoning|Sidebar instructions/);
+
+  selectionPrompt = undefined;
+  await agent.prompt('Sidebar question');
+  expect(toolNames(requests[1][0])).toEqual(['sidebar_tool']);
+  expect(JSON.stringify(requests[1])).toContain('Sidebar instructions');
+});
+
 /** 经 pi-ai 真实的 streamSimple 发出一次请求：onPayload 抓请求体，fetch 处抓请求头后抛错保持离线。 */
 async function captureRequest(agent: Agent, text: string): Promise<{ payload: unknown; headers: Headers }> {
   const payloads: unknown[] = [];

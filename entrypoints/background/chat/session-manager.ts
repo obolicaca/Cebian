@@ -73,7 +73,9 @@ import type {
   TurnSettings,
 } from '@/lib/ipc/protocol';
 import { PromptQueue } from './prompt-queue';
-import { replaceUserText, truncateForRetry, sanitizeAgentMessages } from '@/lib/agent/message-helpers';
+import { extractUserText, getAssistantText, getRawUserText, replaceUserText, truncateForRetry, sanitizeAgentMessages } from '@/lib/agent/message-helpers';
+import { quoteToken } from '@/lib/agent/quote-tokens';
+import { wrapUserRequest } from '@/lib/agent/prompt-envelope';
 import { collectTitleSource, defaultSessionTitle } from '@/lib/agent/session-title';
 import { generateSessionTitle } from './title-generator';
 import { broadcastAll } from '../ipc/port-registry';
@@ -191,6 +193,7 @@ interface AgentSession {
    * 本会话的 transcript 不含 system 消息（见 agent/factory.ts）。
    */
   preamble: AgentPreamble;
+  toolsDeferred?: boolean;
   /** Unified interactive tool bridge manager for this session. */
   toolCtx: SessionToolContext;
   /**
@@ -231,8 +234,17 @@ interface AgentSession {
 
 // ─── Session Manager ───
 
+interface SelectionTurn {
+  instruction: string;
+  systemPrompt: string;
+  signal: AbortSignal;
+  onDelta: (delta: string) => void;
+  dispatched: boolean;
+}
+
 class SessionManager {
   private sessions = new Map<string, AgentSession>();
+  private selectionTurns = new Map<string, SelectionTurn>();
   /** Guards against concurrent getOrCreateAgent calls for the same session. */
   private creating = new Map<string, Promise<AgentSession>>();
   /**
@@ -538,6 +550,7 @@ class SessionManager {
     if (this.sessions.size === 0) return;
     await Promise.allSettled(
       Array.from(this.sessions.values()).map(async (agentSession) => {
+        if (agentSession.toolsDeferred) return;
         try {
           const tools = await buildSessionToolArray(agentSession.toolCtx);
           const browserTools = existingBrowserMcpTools(agentSession.preamble.tools);
@@ -547,6 +560,12 @@ class SessionManager {
         }
       }),
     );
+  }
+
+  private async loadDeferredTools(session: AgentSession): Promise<void> {
+    if (!session.toolsDeferred) return;
+    session.preamble.tools = await buildSessionToolArray(session.toolCtx);
+    session.toolsDeferred = false;
   }
 
   /**
@@ -814,7 +833,8 @@ class SessionManager {
     const thinkingLvl = existingSession?.thinkingLevel || (await lastSelectedThinkingLevel.getValue());
 
     // 每会话独立的工具 + bridge。
-    const { tools: sessionTools, ctx: toolCtx } = await createSessionTools(sessionId);
+    const selection = this.selectionTurns.get(sessionId);
+    const { tools: sessionTools, ctx: toolCtx } = await createSessionTools(sessionId, !selection);
 
     // 工具执行前授权门禁：每会话一个独立 bridge；用它构造绑定到本会话
     // `requestPermissionDecision` 的 beforeToolCall 闭包。requestDecision 在
@@ -830,7 +850,7 @@ class SessionManager {
     // systemPrompt 的单一来源，与切模型 / retry / 派发前刷新走同一条路径，保证四处
     // 产出逐字节一致。
     const preamble: AgentPreamble = {
-      systemPrompt: await composeSystemPrompt(sessionId),
+      systemPrompt: selection ? '' : await composeSystemPrompt(sessionId),
       tools: sessionTools,
     };
 
@@ -839,16 +859,18 @@ class SessionManager {
     const agent = createCebianAgent({
       model: resolved.model,
       preamble,
+      getSelectionPrompt: () => this.selectionTurns.get(sessionId)?.systemPrompt,
       thinkingLevel: clampThinkingLevel(resolved.model, (thinkingLvl || 'medium') as ThinkingLevel),
       messages,
       beforeToolCall,
       // 轮内上下文管理。两者都按 sessionId 反查 AgentSession（同 beforeToolCall 的
       // 做法）——agent 先于 AgentSession 构造，这里还拿不到它的引用。
       prepareNextTurnWithContext: (turn, signal) =>
-        this.compactMidTurn(sessionId, turn.context, signal),
+        this.selectionTurns.has(sessionId) ? undefined : this.compactMidTurn(sessionId, turn.context, signal),
       // error / aborted 的 turn 也会走到这里（返回值被忽略），而停轮判据会追加一条说明
       // 消息，所以只对正常结束的 turn 判。
       finishTurn: async (turn, signal) => {
+        if (this.selectionTurns.has(sessionId)) return { action: 'end' };
         const { stopReason } = turn.message;
         if (stopReason === 'error' || stopReason === 'aborted') return undefined;
         return (await this.shouldStopForContext(sessionId, signal)) ? { action: 'end' } : undefined;
@@ -862,6 +884,7 @@ class SessionManager {
       phase: 'idle',
       modelKey: `${resolved.provider}/${resolved.modelId}`,
       preamble,
+      ...(selection ? { toolsDeferred: true } : {}),
       ...(usedFallback ? { modelFallback: true } : {}),
       toolCtx,
       permissionBridge,
@@ -963,6 +986,10 @@ class SessionManager {
 
       case 'message_update':
         if (event.message.role === 'assistant') {
+          const selection = this.selectionTurns.get(sessionId);
+          if (selection?.dispatched && !selection.signal.aborted && event.assistantMessageEvent.type === 'text_delta') {
+            selection.onDelta(event.assistantMessageEvent.delta);
+          }
           // 压缩成 StreamOp 增量帧并按时间窗合并——逐条全量克隆整条消息的
           // 成本随回复长度二次增长，见 stream-broadcast.ts 头注释
           queueStreamEvent(sessionId, event.assistantMessageEvent);
@@ -1012,12 +1039,78 @@ class SessionManager {
         this.pushContextUsage(sessionId);
         // 首轮收尾后的自动标题：独立后台任务，不阻塞事件派发、失败不影响会话。
         // 方法内部已 try/catch；这里再兜一层是防 try 之前的同步段抛出变成 unhandled rejection。
-        void this.maybeGenerateTitle(agentSession, messages).catch((err) => {
-          console.warn('[auto-title] unexpected failure:', err);
-        });
+        if (!this.selectionTurns.has(sessionId)) {
+          void this.maybeGenerateTitle(agentSession, messages).catch((err) => {
+            console.warn('[auto-title] unexpected failure:', err);
+          });
+        }
         this.settleQueueAfterRun(agentSession);
         break;
       }
+    }
+  }
+
+  /** Run one popup turn on the shared agent and reserve the session until it settles. */
+  async runSelectionTurn(
+    sessionId: string,
+    selectedText: string,
+    instruction: string,
+    retry: boolean,
+    model: ModelIdentity | undefined,
+    systemPrompt: string,
+    signal: AbortSignal,
+    onDelta: (delta: string) => void,
+  ): Promise<void> {
+    signal.throwIfAborted();
+    if (this.isBusy(sessionId)) throw new Error('Selection chat is already running');
+    let streamed = false;
+    const selection: SelectionTurn = {
+      instruction, systemPrompt, signal, dispatched: false,
+      onDelta: (delta) => { streamed = true; onDelta(delta); },
+    };
+    this.selectionTurns.set(sessionId, selection);
+    const abort = () => {
+      if (selection.dispatched) this.sessions.get(sessionId)?.agent.abort();
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+      const messages = this.sessions.get(sessionId)?.agent.state.messages
+        ?? (await sessionStore.load(sessionId))?.messages ?? [];
+      signal.throwIfAborted();
+      const first = messages.find((message) => message.role === 'user');
+      const context = quoteToken(selectedText) + '\n\n';
+      const legacy = `Selected text:\n${JSON.stringify(selectedText)}\n\nInstruction:\n`;
+      const firstText = first ? extractUserText(first as Message) : '';
+      if (first && !firstText.startsWith(context) && !firstText.startsWith(legacy)) {
+        throw new Error('Invalid selection chat session');
+      }
+      const turn: TurnSettings = { model, thinkingLevel: 'off' };
+      if (retry && first) {
+        const lastUser = messages.findLast((message) => message.role === 'user');
+        const previous = lastUser ? getRawUserText(lastUser as Message).trim() : '';
+        const expected = lastUser === first ? (firstText.startsWith(context) ? context : legacy) + instruction : instruction;
+        if (!lastUser || (previous !== expected.trim() && previous !== wrapUserRequest(expected))) {
+          throw new Error('Selection chat changed before retry');
+        }
+        await this.rewindAndResume(sessionId, turn, null, undefined, selection);
+      } else {
+        const accepted = await this.startPrompt(sessionId, first ? instruction : context + instruction, [],
+          turn, undefined, undefined, undefined, undefined, undefined, undefined, selection);
+        if (!accepted) throw new Error('Selection chat message was not accepted');
+      }
+      signal.throwIfAborted();
+      const answer = this.sessions.get(sessionId)?.agent.state.messages.at(-1) as AssistantMessage | undefined;
+      if (answer?.role === 'assistant' && answer.stopReason === 'error') {
+        throw new Error(answer.errorMessage || 'Selection chat failed');
+      }
+      const text = answer?.role === 'assistant' ? getAssistantText(answer) : '';
+      if (!text.trim()) throw new Error('Empty selection chat reply');
+      if (!streamed) onDelta(text);
+    } finally {
+      signal.removeEventListener('abort', abort);
+      this.selectionTurns.delete(sessionId);
+      const live = this.sessions.get(sessionId);
+      if (live) void this.drainQueue(live);
     }
   }
 
@@ -1048,10 +1141,11 @@ class SessionManager {
   ): Promise<boolean> {
     // 不带 delivery 却撞上一轮正在准备（典型：自动出队刚取走最后一条，页面看着空闲）：
     // 普通发送此刻必然与它撞车，改为排队。
-    if ((delivery && this.isBusy(sessionId)) || (!delivery && this.pendingStarts.has(sessionId))) {
+    const selectionRunning = this.selectionTurns.has(sessionId);
+    if (selectionRunning || (delivery && this.isBusy(sessionId)) || (!delivery && this.pendingStarts.has(sessionId))) {
       if (selectedSkills?.length) await resolveSelectedSkills(selectedSkills);
       const prompt: QueuedPrompt = { id: crypto.randomUUID(), text, attachments, slashPrompts, selectedSkills, composerDisplay, webMcpPage, turn: turn ?? {} };
-      await this.acceptFollowUp(sessionId, prompt, delivery ?? 'queue');
+      await this.acceptFollowUp(sessionId, prompt, selectionRunning ? 'queue' : delivery ?? 'queue');
       onAccepted?.();
       return true;
     }
@@ -1091,7 +1185,9 @@ class SessionManager {
     onAccepted?: () => void,
     composerDisplay?: ComposerDisplay,
     webMcpPage?: PageTarget,
+    selection?: SelectionTurn,
   ): Promise<boolean> {
+    selection?.signal.throwIfAborted();
     // Persist + broadcast 'session_created' for brand-new sessions BEFORE any
     // agent setup work (model resolve, tool factory, MCP, createAgent — easily
     // several hundred ms). Without this the UI stays on /chat/new with an empty
@@ -1106,7 +1202,7 @@ class SessionManager {
       if (!existing) {
         const [globalModel, instructions, globalThinking] = await Promise.all([
           lastSelectedModel.getValue(),
-          userInstructionsStorage.getValue(),
+          selection ? '' : userInstructionsStorage.getValue(),
           lastSelectedThinkingLevel.getValue(),
         ]);
         // 建行用本轮携带的 turn；缺省回退全局种子。模型仍为空则拒绝建行
@@ -1116,7 +1212,8 @@ class SessionManager {
         if (!modelCfg) {
           throw new Error(t('errors.modelUnavailable'));
         }
-        const sessionTitle = defaultSessionTitle(text);
+        const sessionTitle = defaultSessionTitle(selection?.instruction ?? text);
+        selection?.signal.throwIfAborted();
         try {
           await sessionStore.create({
             id: sessionId,
@@ -1142,6 +1239,7 @@ class SessionManager {
 
     // 传本轮 turn 的模型：冷建 agent 时它压过会话行里可能已失效的旧模型（issue #62）。
     const agentSession = await this.getOrCreateAgent(sessionId, turn?.model);
+    selection?.signal.throwIfAborted();
 
     if (agentSession.phase === 'preparing' || agentSession.phase === 'compacting') {
       // A retry's preparation OR a compaction is already in flight for this
@@ -1236,8 +1334,9 @@ class SessionManager {
     try {
       // 本轮记忆开关的单一快照：同时喂给 user 消息注入与 system prompt 刷新，
       // 保证一轮内两处读同一个值（原子门控，避免读到两个快照而前后不一致）。
-      const memoryEnabled = (await memorySettings.getValue()).enabled;
-      const enriched = await composeUserMessage(text, sentAttachments, memoryEnabled, slashPrompts, selectedSkills, resolvedSkills, composerDisplay);
+      const memoryEnabled = !selection && (await memorySettings.getValue()).enabled;
+      const enriched = selection ? wrapUserRequest(text)
+        : await composeUserMessage(text, sentAttachments, memoryEnabled, slashPrompts, selectedSkills, resolvedSkills, composerDisplay);
 
       const images = extractImages(attachments);
 
@@ -1252,13 +1351,16 @@ class SessionManager {
       // turn — bail; `cancel()` already broadcast the authoritative end state.
       if (this.sessions.get(sessionId) !== agentSession) return false;
 
-      const [refreshedSystemPrompt, browserTools] = await Promise.all([
-        composeSystemPrompt(sessionId, memoryEnabled),
-        discoverBrowserMcpTools(webMcpPage),
-      ]);
-      if (this.sessions.get(sessionId) !== agentSession) return false;
-      agentSession.preamble.systemPrompt = refreshedSystemPrompt;
-      agentSession.preamble.tools = replaceBrowserMcpTools(agentSession.preamble.tools, browserTools);
+      if (!selection) {
+        const [refreshedSystemPrompt, browserTools] = await Promise.all([
+          composeSystemPrompt(sessionId, memoryEnabled),
+          discoverBrowserMcpTools(webMcpPage),
+          this.loadDeferredTools(agentSession),
+        ]);
+        if (this.sessions.get(sessionId) !== agentSession) return false;
+        agentSession.preamble.systemPrompt = refreshedSystemPrompt;
+        agentSession.preamble.tools = replaceBrowserMcpTools(agentSession.preamble.tools, browserTools);
+      }
 
       // If any interactive tool OR a permission prompt is pending, the agent is
       // paused waiting for the user — steer the new message into the loop and
@@ -1304,7 +1406,7 @@ class SessionManager {
         // phase='compacting'」之间一旦出现 await，两个并发 prompt 会各自通过 idle 门、
         // 先后进入压缩并互相覆盖 compactionController——取消只找得到后一个，而任一路的
         // finally 都会把它清掉，于是另一路变成不可取消的孤儿。
-        const compaction = resolveCompactionSettings(await compactionSettings.getValue());
+        const compaction = selection ? null : resolveCompactionSettings(await compactionSettings.getValue());
         if (this.sessions.get(sessionId) !== agentSession) return false;
 
         // Before a fresh turn, compact the transcript if the context is over
@@ -1314,7 +1416,7 @@ class SessionManager {
         // and clobber the phase machine — compaction is strictly a
         // start-of-turn step. 返回 true = 放弃本轮（压缩中被取消，或上下文已满且压不动，
         // 后者已把用户消息连同说明提交进转录），此时不再派发给模型。
-        if (agentSession.phase === 'idle') {
+        if (compaction && agentSession.phase === 'idle') {
           const cancelled = await this.maybeCompact(agentSession, pendingUserMessage, compaction, acknowledge);
           // 放弃本轮时用户消息通常已连同说明提交进转录（HAR 有消息指向，保留）；会话已被
           // 销毁时则没有提交，以消息是否真的在转录里为准
@@ -1327,6 +1429,8 @@ class SessionManager {
         // 进行中的一轮还没结束（过期的 IPC）时下面的 prompt 会同步抛错，消息不进转录。判断与
         // 调用之间不能有 await，否则那一轮可能恰好结束，这条消息就带着已删掉的 HAR 发出去
         handedOff = !agentSession.agent.state.isStreaming;
+        selection?.signal.throwIfAborted();
+        if (selection) selection.dispatched = true;
         const run = agentSession.agent.prompt(enriched, images.length > 0 ? images : undefined);
         acknowledge();
         await run;
@@ -1344,7 +1448,7 @@ class SessionManager {
    *  收掉刚结束的那一轮（agent_end 收尾窗口：phase 已回 idle，直接 prompt 会抛 already
    *  processing）。 */
   isBusy(sessionId: string): boolean {
-    if (this.pendingStarts.has(sessionId)) return true;
+    if (this.selectionTurns.has(sessionId) || this.pendingStarts.has(sessionId)) return true;
     const live = this.sessions.get(sessionId);
     return !!live && (live.phase !== 'idle' || live.agent.state.isStreaming);
   }
@@ -1353,6 +1457,7 @@ class SessionManager {
   private canSteer(agentSession: AgentSession): boolean {
     return (
       this.sessions.get(agentSession.sessionId) === agentSession &&
+      !this.selectionTurns.has(agentSession.sessionId) &&
       agentSession.phase === 'running' &&
       !agentSession.stopping
     );
@@ -1451,7 +1556,8 @@ class SessionManager {
     if (queue.hasSteering) this.settleSteering(agentSession, queue);
     const last = agent.state.messages.at(-1) as AssistantMessage | undefined;
     // 只置不清：清暂停是下一轮 agent_start 的事，免得覆盖收尾期间别处设的暂停
-    if (last?.role === 'assistant' && (last.stopReason === 'error' || last.stopReason === 'aborted')) {
+    if (last?.role === 'assistant' && (last.stopReason === 'error' || last.stopReason === 'aborted') &&
+      !this.selectionTurns.get(sessionId)?.signal.aborted) {
       queue.paused = true;
     }
     this.broadcastQueue(sessionId);
@@ -2246,7 +2352,10 @@ class SessionManager {
     turn: TurnSettings | undefined,
     target: { entryId: string; text?: string } | null,
     webMcpPage?: PageTarget,
+    selection?: SelectionTurn,
   ): Promise<void> {
+    if (!selection && (this.selectionTurns.has(sessionId) || this.pendingStarts.has(sessionId))) return;
+    selection?.signal.throwIfAborted();
     // Cold-load if needed. If multiple retry() calls land concurrently for
     // a session not yet in the map, they all await the same in-flight
     // createAgent promise via the `creating` map, then race for the
@@ -2257,7 +2366,9 @@ class SessionManager {
     // 与 prompt 一致地传本轮 turn 的模型：冷建时压过会话行的失效旧模型（issue #62）。
     const agentSession = await this.getOrCreateAgent(sessionId, turn?.model);
 
-    if (agentSession.phase !== 'idle') {
+    selection?.signal.throwIfAborted();
+    if (agentSession.phase !== 'idle' || agentSession.agent.state.isStreaming ||
+      (!selection && (this.selectionTurns.has(sessionId) || this.pendingStarts.has(sessionId)))) {
       // Concurrent retry already in flight (`preparing`) or agent currently
       // streaming (`running`). Silent no-op so the duplicate window doesn't
       // see a misleading toast — the in-flight run's broadcasts reconcile
@@ -2381,13 +2492,20 @@ class SessionManager {
       // 此处不动。model 与 thinking 各自可选、分别判断、分别落库。
       // 模型的解析已在本 try 顶部完成（见那里的注释），此处只负责应用与落库。
 
-      const browserTools = await discoverBrowserMcpTools(webMcpPage);
-      agentSession.preamble.tools = replaceBrowserMcpTools(agentSession.preamble.tools, browserTools);
+      if (!selection) {
+        const [browserTools, systemPrompt] = await Promise.all([
+          discoverBrowserMcpTools(webMcpPage),
+          agentSession.toolsDeferred ? composeSystemPrompt(sessionId) : agentSession.preamble.systemPrompt,
+          this.loadDeferredTools(agentSession),
+        ]);
+        agentSession.preamble.systemPrompt = systemPrompt;
+        agentSession.preamble.tools = replaceBrowserMcpTools(agentSession.preamble.tools, browserTools);
+      }
 
       // Single abort checkpoint — cancel landed during the DB flush or the
       // async settings load, both BEFORE we mutate the agent. Commit an
       // aborted marker and bail; the live agent is left untouched.
-      if (signal.aborted) {
+      if (signal.aborted || selection?.signal.aborted) {
         await this.commitRetryCancel(agentSession, truncated);
         return;
       }
@@ -2443,6 +2561,11 @@ class SessionManager {
       // Resume the agent loop against the truncated transcript (last message
       // is user). Fires `agent_start` which flips phase to 'running';
       // subsequent `agent_end` flips it back to 'idle'.
+      if (selection?.signal.aborted) {
+        await this.commitRetryCancel(agentSession, truncated);
+        return;
+      }
+      if (selection) selection.dispatched = true;
       await agentSession.agent.continue();
     } catch (err) {
       // In-place refresh never tears down the agent, so the `AgentSession` entry

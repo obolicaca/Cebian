@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Copy, Files, MessageSquare, Quote, Search } from 'lucide-react';
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
@@ -18,8 +18,7 @@ interface SelectedReply {
   range: Range;
   block: Element;
   center: number;
-  top: number;
-  above: boolean;
+  rect: DOMRect;
 }
 
 function selectionToMarkdown({ range, block }: SelectedReply): string {
@@ -48,6 +47,7 @@ export function ReplySelectionToolbar({ root, onQuote, model }: {
   model: ModelIdentity | null;
 }) {
   const [selected, setSelected] = useState<SelectedReply | null>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState<{ text: string; lines: SelectionLines } | null>(null);
   const [chat, setChat] = useState<{ text: string; lines: SelectionLines } | null>(null);
   const [storedActions] = useStorageItem(pageActionsConfig, undefined);
@@ -70,8 +70,7 @@ export function ReplySelectionToolbar({ root, onQuote, model }: {
         return;
       }
       const rect = range.getBoundingClientRect();
-      const above = rect.top >= 72;
-      setSelected({ text, block, range: range.cloneRange(), center: (rect.left + rect.right) / 2, top: above ? rect.top - 6 : rect.bottom + 6, above });
+      setSelected({ text, block, range: range.cloneRange(), center: (rect.left + rect.right) / 2, rect });
     };
     const dismiss = () => setSelected(null);
     const dismissOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') { dismiss(); setSearch(null); setChat(null); } };
@@ -90,29 +89,41 @@ export function ReplySelectionToolbar({ root, onQuote, model }: {
     };
   }, [root]);
 
+  useLayoutEffect(() => {
+    const toolbar = toolbarRef.current;
+    if (!toolbar || !selected) return;
+    const position = () => {
+      const edge = 8;
+      const gap = 6;
+      const { offsetWidth: width, offsetHeight: height } = toolbar;
+      const above = selected.rect.top - height - gap;
+      const top = above >= edge ? above : selected.rect.bottom + gap;
+      toolbar.style.left = `${Math.max(edge, Math.min(selected.center - width / 2, window.innerWidth - width - edge))}px`;
+      toolbar.style.top = `${Math.max(edge, Math.min(top, window.innerHeight - height - edge))}px`;
+    };
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(toolbar);
+    return () => observer.disconnect();
+  }, [selected]);
+
   if (chat && chatEnabled) return <SelectionChatCard {...chat} model={model} onClose={() => setChat(null)} copyText={copyText} inSidebar />;
   if (search) return <ResultCard actionId="search" title={t('pageActions.toolbar.search')} text={search.text}
     vars={SEARCH_VARS} lines={search.lines} onClose={() => setSearch(null)} copyText={(value) => copyText(value)} inSidebar />;
   if (!selected) return null;
-  const { text, center, top, above } = selected;
+  const { text } = selected;
   const dismiss = () => {
     setSelected(null);
     window.getSelection()?.removeAllRanges();
   };
-  const classes = 'inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-1.5 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring';
+  const classes = 'cebian-toolbar-button';
   return (
-    <div role="toolbar" aria-label={t('chat.selectionActions')} className="fixed z-40 flex w-max max-w-[calc(100vw-16px)] flex-wrap items-center gap-1 rounded-lg border bg-popover p-1 text-xs shadow-md"
-      ref={(element) => {
-        if (!element) return;
-        const width = element.offsetWidth;
-        element.style.left = Math.max(8, Math.min(center - width / 2, window.innerWidth - width - 8)) + 'px';
-      }}
-      style={{ top, transform: above ? 'translateY(-100%)' : undefined }}
+    <div ref={toolbarRef} role="toolbar" aria-label={t('chat.selectionActions')} className="cebian-selection-toolbar z-40"
       onPointerUp={(event) => event.stopPropagation()} onMouseDown={(event) => event.preventDefault()}>
       <button type="button" className={classes} onClick={() => {
         dismiss();
         void copyText(text);
-      }}><Copy className="size-3.5" />{t('chat.copyPlainText')}</button>
+      }}><Copy />{t('chat.copyPlainText')}</button>
       <button type="button" className={classes} onClick={() => {
         try {
           const markdown = selectionToMarkdown(selected);
@@ -121,10 +132,10 @@ export function ReplySelectionToolbar({ root, onQuote, model }: {
         } catch {
           toast.error(t('common.copyFailed'));
         }
-      }}><Files className="size-3.5" />{t('chat.copySelectionMarkdown')}</button>
+      }}><Files />{t('chat.copySelectionMarkdown')}</button>
       <button type="button" className={classes} onClick={() => {
         if (onQuote(selectionToMarkdown(selected) || text)) dismiss();
-      }}><Quote className="size-3.5" />{t('chat.quoteSelection')}</button>
+      }}><Quote />{t('chat.quoteSelection')}</button>
       <button type="button" className={classes} onClick={async (event) => {
         if (!event.nativeEvent.isTrusted) return;
         const rects = selected.range.getClientRects();
@@ -142,13 +153,13 @@ export function ReplySelectionToolbar({ root, onQuote, model }: {
         } catch {
           toast.error(t('errors.openTabFailed'));
         }
-      }}><Search className="size-3.5" />{t('common.search')}</button>
+      }}><Search />{t('common.search')}</button>
       {chatEnabled && <button type="button" className={classes} onClick={(event) => {
         if (!event.nativeEvent.isTrusted) return;
         const rect = selected.range.getBoundingClientRect();
         setChat({ text, lines: { first: rect, last: rect } });
         dismiss();
-      }}><MessageSquare className="size-3.5" />{t('pageActions.toolbar.chat')}</button>}
+      }}><MessageSquare />{t('pageActions.toolbar.chat')}</button>}
     </div>
   );
 }

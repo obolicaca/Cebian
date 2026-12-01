@@ -160,26 +160,6 @@ class SessionStore {
     }
   }
 
-  async appendMessage(id: string, message: AgentMessage): Promise<void> {
-    const tree = await this.repo.open({ id } as SessionTreeMeta);
-    await appendSessionMessage(tree, message);
-  }
-
-  async regenerateSelectionReply(session: LoadedSession, message: AgentMessage): Promise<void> {
-    const { tree, entryIds } = session;
-    const previous = entryIds.at(-1);
-    const parent = entryIds.at(-2);
-    const entries = await tree.findEntriesOnBranch({ order: 'newestFirst' });
-    if (!previous || !parent || entries[0]?.id !== previous) throw new Error('Selection chat changed during retry');
-    await tree.moveLane('main', parent);
-    try {
-      await appendSessionMessage(tree, message);
-    } catch (error) {
-      await tree.moveLane('main', previous);
-      throw error;
-    }
-  }
-
   async list(): Promise<Omit<SessionRecord, 'messages'>[]> {
     const all = await listSessions();
     return all.map(({ messages: _messages, ...rest }) => rest);

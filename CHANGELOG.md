@@ -56,7 +56,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - 截图工具框跟随对话字体和字号设置，并使用方形色块、带进度的滑杆和居中的方形数值框。
 - 截图工具的子选项、滑杆和调色板合并到同一行，子工具图标支持悬停和键盘聚焦提示。
-- 网页划词与截图工具栏共用尺寸和样式，随对话字体和字号变化，并采用黑底白字提示。
+- 网页和侧栏的划词工具条使用相同的高度、圆角和图标规格。两处的文字随「外观」里的对话字体和字号设置变化。
 - 截图主栏和子工具使用统一对齐的图标，编号图标显示圆圈里的 1，橡皮擦使用实线。
 - 聊天工具栏只保留一个录制按钮，可选择页面操作、网络请求或同时录制，也可用同一按钮停止。录制菜单和截图菜单同宽，字体与字号和 Prompt／Skill 菜单一致，将鼠标停在录制方式上可查看范围说明，点击选项立即开始录制。
 - 截图与图片编辑工具会记住本次编辑中最近一次调整的尺寸。新标注可在确认前拖动，确认后位置锁定。
@@ -65,13 +65,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 聊天输入区的「@」引用菜单与「/」菜单使用统一的弹窗、选中行和滚动条样式。
 - 截图、录制和上传菜单在各自图标上方居中显示，靠近侧栏边缘时会向内避让。
 - 截图和录制菜单的六个选项采用与聊天工具栏协调的圆角线框图标。
+- 网页划词对话与侧栏共用会话管理。切到侧栏时保留选区、历史和模型，网页弹窗只做文本问答。
 - 输入框的 Prompt、Skill、引用、截图、录制和上传菜单支持方向键选择和 Enter 确认。鼠标悬停和键盘选择用深浅不同的底色区分。通过工具栏打开 Prompt／Skill 或引用菜单时自动聚焦搜索框，方向键可在结果和搜索框之间循环。确认引用后可继续编辑草稿或按 Enter 发送。
 - 下载截图、图片、文件、文件夹、录制、本地备份和更新包时，会打开「另存为」以选择位置和文件名。
 - Chrome 构建可以运行已导入 Skill 根目录或任意子目录里的 Python 脚本。导入预览会提示包内任意目录的 Python 和 JavaScript 脚本。
 
 - Screenshot editor controls follow the chat font and font size settings and use square swatches, filled sliders, and compact number fields.
 - Screenshot tool variants, sliders, and the palette share one row. Icon-only variants show tooltips on hover and keyboard focus.
-- The page selection and screenshot toolbars share styling and dimensions, follow chat typography, and show white-on-black tooltips.
+- The page and sidebar selection toolbars share their height, corner radius, and icon sizes. Their text follows the chat font and size in Appearance settings.
 - Screenshot tool icons share a centerline, with a circled 1 for numbering and solid outlines for erasers.
 - One chat toolbar button starts page interaction recording, network recording, or both, and stops the active recording. The recording and screenshot menus share a width and follow the Prompt and Skill menu typography. Hover over a recording mode to see its scope, or click it to start recording immediately.
 - Image editing tools reuse their last adjusted sizes during the edit. New annotations can be dragged before confirmation, then their positions are locked.
@@ -80,6 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The chat composer’s @ reference and slash menus share the same popup, selected-row, and scrollbar styling.
 - Screenshot, recording, and upload menus open centered above their buttons and shift inward near sidebar edges.
 - The six screenshot and recording menu options use rounded outline icons that match the chat toolbar.
+- Page selection chat and the sidebar share session management. Continuing in the sidebar keeps the selection, history, and model. The page popup stays text-only.
 - Use the arrow keys and Enter in the composer’s Prompt, Skill, reference, screenshot, recording, and upload menus. Pointer hover and keyboard selection use distinct background shades. Opening the Prompt and Skill or reference menu from the toolbar focuses search. The arrow keys cycle through the results and search field. After inserting a reference, keep editing the draft or press Enter to send it.
 - Downloading screenshots, images, files, folders, recordings, local backups, and update packages opens a Save As dialog to choose the location and filename.
 - Chrome builds can run Python scripts from the root or any subdirectory of an imported Skill. The import preview flags Python and JavaScript scripts throughout the package.

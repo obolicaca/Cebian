@@ -33,12 +33,13 @@ import {
  */
 export type PageActionStreamRunner = (
   request: PageActionRequest,
-  handlers: { onDelta: (delta: string) => void; onSources: (sources: PageSearchSource[]) => void; signal: AbortSignal },
+  handlers: { onDelta: (delta: string) => void; onSources?: (sources: PageSearchSource[]) => void; signal: AbortSignal; sender?: Browser.runtime.MessageSender },
 ) => Promise<PageActionOutcome>;
 
 /** setupPageActions 需要的 background 侧回调（均由 background 注入）。 */
 export interface PageActionHandlers {
   runStream: PageActionStreamRunner;
+  isChatBusy: (sessionId: string) => boolean;
   /** 把一次划词交互固化成会话，返回会话 ID。 */
   materializeHandoff: (
     req: { actionId: PageActionId; text: string; result: string },
@@ -51,6 +52,37 @@ export interface PageActionHandlers {
 const openPanelWindows = new Set<number>();
 const deliveredQuotes = new Set<string>();
 const pendingQuotes = new Map<string, Promise<boolean>>();
+const pendingSelectionOwners = new Set<string>();
+
+function selectionOwner(sender?: Browser.runtime.MessageSender): string | undefined {
+  if (sender?.id !== browser.runtime.id) return undefined;
+  const url = sender.url ?? '';
+  const fromSidebar = url.split(/[?#]/, 1)[0] === browser.runtime.getURL('/sidepanel.html');
+  if (!fromSidebar && (sender.tab?.id === undefined || !/^(https?|file):/i.test(url))) return undefined;
+  return sender.documentId ?? JSON.stringify([sender.tab?.id, sender.frameId, url]);
+}
+
+const selectionOwnerKey = (sessionId: string) => `cebian.selectionOwner.${sessionId}`;
+
+/** Bind a popup session to its originating extension document across worker restarts. */
+export async function claimSelectionSession(
+  sessionId: string,
+  sender: Browser.runtime.MessageSender | undefined,
+  canCreate: () => Promise<boolean>,
+): Promise<void> {
+  const owner = selectionOwner(sender);
+  if (!owner || pendingSelectionOwners.has(sessionId)) throw new Error('Invalid selection chat source');
+  const key = selectionOwnerKey(sessionId);
+  pendingSelectionOwners.add(sessionId);
+  try {
+    const stored = (await browser.storage.session.get(key))[key];
+    if (stored === owner) return;
+    if (stored !== undefined || !await canCreate()) throw new Error('Invalid selection chat session');
+    await browser.storage.session.set({ [key]: owner });
+  } finally {
+    pendingSelectionOwners.delete(sessionId);
+  }
+}
 
 async function openPageTab(url: string, windowId?: number): Promise<number> {
   // Vivaldi 的 tabs.create 可能忽略网址，显式导航到目标页。
@@ -195,6 +227,7 @@ function handlePageActionPort(
     started = true;
     runStream(msg, {
       signal: controller.signal,
+      sender: port.sender,
       onDelta: (delta) => post({ type: 'chunk', delta }),
       onSources: (sources) => post({ type: 'sources', sources }),
     })
@@ -249,9 +282,21 @@ export function setupPageActions(handlers: PageActionHandlers): void {
         }).catch(() => 'failed');
       case 'continue_selection_chat':
       case 'continue_in_sidepanel': {
-        if (!sender.tab || sender.tab.windowId < 0) return Promise.resolve(false);
-        return openHandoff(sender.tab.windowId, () =>
-          msg.type === 'continue_selection_chat' ? msg.sessionId : handlers.materializeHandoff(msg));
+        const owner = selectionOwner(sender);
+        if (!owner || !sender.tab || sender.tab.windowId < 0) return Promise.resolve(false);
+        if (msg.type === 'continue_selection_chat' && handlers.isChatBusy(msg.sessionId)) return Promise.resolve(false);
+        return openHandoff(sender.tab.windowId, async () => {
+          if (msg.type === 'continue_selection_chat') {
+            const key = selectionOwnerKey(msg.sessionId);
+            if ((await browser.storage.session.get(key))[key] !== owner || handlers.isChatBusy(msg.sessionId)) {
+              throw new Error('Invalid selection chat session');
+            }
+            return msg.sessionId;
+          }
+          const sessionId = await handlers.materializeHandoff(msg);
+          await claimSelectionSession(sessionId, sender, async () => true);
+          return sessionId;
+        });
       }
       case 'quote_selection': {
         if (!sender.tab || sender.tab.windowId < 0) return Promise.resolve(false);

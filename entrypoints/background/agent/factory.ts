@@ -35,7 +35,7 @@ import {
   renderSummaryForLlm,
   type CompactionSummaryMessage,
 } from '@/lib/agent/compaction-summary';
-import { sanitizeAgentMessages, stripComposerDisplayFromMessage } from '@/lib/agent/message-helpers';
+import { extractUserText, sanitizeAgentMessages, stripComposerDisplayFromMessage } from '@/lib/agent/message-helpers';
 import { supportsToolCalling } from '@/lib/providers/custom-models';
 import { toPlainChat } from './plain-chat';
 import { NO_TOOLS_NOTE, RUN_CODE_NOTE } from './system-prompt';
@@ -135,6 +135,7 @@ interface CreateAgentOptions {
   model: Model<Api>;
   /** 系统提示词与工具集，见 {@link AgentPreamble}。工厂只读不写。 */
   preamble: AgentPreamble;
+  getSelectionPrompt?: () => string | undefined;
   thinkingLevel: ThinkingLevel;
   messages?: AgentMessage[];
   /**
@@ -164,6 +165,7 @@ function createCebianAgent(options: CreateAgentOptions): Agent {
   const {
     model,
     preamble,
+    getSelectionPrompt,
     thinkingLevel,
     messages = [],
     beforeToolCall,
@@ -193,7 +195,11 @@ function createCebianAgent(options: CreateAgentOptions): Agent {
     // 之后请求所用的 context，所以 run 中途改写的 preamble 在下一个 turn 生效。
     prepareRequest: ({ context, model: requestModel }) => {
       plainChat = !supportsToolCalling(requestModel);
-      return { context: withPreamble(context, preamble, requestModel) };
+      const selectionPrompt = getSelectionPrompt?.();
+      const activePreamble = selectionPrompt === undefined
+        ? preamble
+        : { systemPrompt: selectionPrompt, tools: [] };
+      return { context: withPreamble(context, activePreamble, requestModel) };
     },
 
     // 把 AgentMessage 转换为发给 LLM 的 Message。compactionSummary 降级成一条 user
@@ -202,10 +208,24 @@ function createCebianAgent(options: CreateAgentOptions): Agent {
     // 再改写成不含工具协议的纯对话。
     convertToLlm: (msgs: AgentMessage[]): Message[] => {
       const out: Message[] = [];
+      const selection = getSelectionPrompt?.() !== undefined;
       // 送入 pi 前把消息整形回类型契约（null text/thinking/name → ''）。否则 pi 的 token
       // 估算器（clampMaxTokensToContext）对 assistant 块无保护地取 .length，一旦历史里有
       // 这类坏消息就会整轮抛「reading 'length'」（issue #43）
       for (const m of sanitizeAgentMessages(msgs)) {
+        if (selection) {
+          const message = m as Message;
+          if (message.role === 'system') out.push(message);
+          if (message.role === 'user') {
+            const content = extractUserText(message);
+            if (content) out.push({ ...message, content });
+          }
+          if (message.role === 'assistant') {
+            const content = message.content.filter((block) => block.type === 'text');
+            if (content.length) out.push({ ...message, content, stopReason: 'stop' });
+          }
+          continue;
+        }
         if (isCompactionSummary(m)) {
           // 摘要 / 丢弃标记的文本形态统一由 renderSummaryForLlm 决定（纯函数，有单测守着
           // 「空摘要不能发成 <summary></summary>」这条静默不变式）。
@@ -216,7 +236,7 @@ function createCebianAgent(options: CreateAgentOptions): Agent {
           out.push(stripComposerDisplayFromMessage(m as Message));
         }
       }
-      return plainChat ? toPlainChat(out) : out;
+      return plainChat && !selection ? toPlainChat(out) : out;
     },
 
     // 上下文窗口管理：若存在压缩摘要，LLM 视图 = 最后一条摘要 + 其保留区副本
@@ -229,6 +249,7 @@ function createCebianAgent(options: CreateAgentOptions): Agent {
     // state.messages 仍保留完整历史（无损），此处只是 LLM 边界的视图变换，不写回 state。
     // system 头不属于被折叠的历史，始终留在最前。
     transformContext: async (msgs: AgentMessage[]): Promise<AgentMessage[]> => {
+      if (getSelectionPrompt?.() !== undefined) return msgs;
       let lastSummaryIdx = -1;
       for (let i = msgs.length - 1; i >= 0; i--) {
         if (isCompactionSummary(msgs[i])) {
@@ -259,7 +280,9 @@ function createCebianAgent(options: CreateAgentOptions): Agent {
     // 工具执行前授权门禁（可选）。permissionRequest 自定义消息无需在
     // convertToLlm 里特判——上面的角色白名单已把它连同其它自定义类型一并过滤，
     // 不会发给 provider。
-    beforeToolCall,
+    beforeToolCall: async (call, signal) => getSelectionPrompt?.() !== undefined
+      ? { block: true, reason: 'Tools are unavailable in selection chat' }
+      : beforeToolCall?.(call, signal),
 
     // 轮内的上下文管理：先判停轮、再做压缩（pi 的 loop 顺序就是
     // `finishTurn → turn_end → prepareNextTurn → prepareRequest → 下一次请求`）。

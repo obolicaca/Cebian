@@ -19,6 +19,7 @@ import {
   pageInteractionSettings,
   resolvePageActionsConfig,
   resolvePageInteractionSettings,
+  themePreference,
 } from '@/lib/persistence/storage';
 import { visibleToolbarActions } from '@/lib/page-actions/actions';
 import type { PageActionId } from '@/lib/page-actions/types';
@@ -249,9 +250,9 @@ const BUILTIN_ICONS: Record<string, typeof Sparkles> = {
   chat: MessageSquare,
 };
 
-function actionIcon(id: string, size: number) {
+function actionIcon(id: string) {
   const Icon = Object.hasOwn(BUILTIN_ICONS, id) ? BUILTIN_ICONS[id] : Wand2;
-  return <Icon size={size} />;
+  return <Icon />;
 }
 
 /**
@@ -263,6 +264,7 @@ function actionIcon(id: string, size: number) {
 export function SelectionToolbar() {
   const [stored] = useStorageItem(pageInteractionSettings, undefined);
   const [storedActions] = useStorageItem(pageActionsConfig, undefined);
+  const [theme] = useStorageItem(themePreference, 'system');
   const settings = resolvePageInteractionSettings(stored);
   const url = useCurrentUrl();
   const appearance = useChatAppearance();
@@ -467,33 +469,31 @@ export function SelectionToolbar() {
   const pos = dragPos ?? computed;
   const style: CSSProperties = {
     ...(appearance && chatAppearanceStyle(appearance)),
-    position: 'fixed',
     zIndex: 2147483647,
     pointerEvents: 'auto',
-    overflowX: 'auto',
-    maxWidth: 'calc(100vw - 16px)',
     left: pos?.left ?? 0,
     top: pos?.top ?? 0,
     // 首帧尚未测量出位置时先隐藏，避免闪到 (0,0)。
     visibility: pos ? 'visible' : 'hidden',
   };
 
-  const iconSize = 15;
-
   return (
     <div
       ref={barRef}
-      className="cebian-toolbar-type cebian-toolbar-surface cebian-toolbar-row"
+      role="toolbar"
+      aria-label={t('chat.selectionActions')}
+      className="cebian-selection-toolbar"
+      data-theme={theme}
       lang={getDisplayLanguage()}
       style={style}
       // 按下工具条不清空页面选区（保住已选文本给解释 / 翻译用）。
       onMouseDown={(e) => e.preventDefault()}
     >
       <div style={gripStyle} onPointerDown={startDrag} title="">
-        <GripVertical size={15} />
+        <GripVertical size={14} />
       </div>
       <ToolButton
-        icon={copied ? <Check size={iconSize} /> : <Copy size={iconSize} />}
+        icon={copied ? <Check /> : <Copy />}
         label={copied ? t('common.copied') : t('common.copy')}
         onClick={handleCopy}
       />
@@ -501,7 +501,7 @@ export function SelectionToolbar() {
       {actions.map((a) => (
         <ToolButton
           key={a.id}
-          icon={actionIcon(a.id, iconSize)}
+          icon={actionIcon(a.id)}
           label={a.label}
           onClick={(event) => { if (event.nativeEvent.isTrusted) startAction(a.id, a.label); }}
         />

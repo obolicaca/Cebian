@@ -99,7 +99,7 @@ export async function buildSessionToolArray(
  * Async because MCP tool discovery may need to fetch from remote servers
  * (cached by the manager so subsequent sessions are fast).
  */
-export async function createSessionTools(sessionId: string): Promise<{
+export async function createSessionTools(sessionId: string, loadTools = true): Promise<{
   tools: AgentTool<any>[];
   ctx: SessionToolContext;
 }> {
@@ -109,7 +109,7 @@ export async function createSessionTools(sessionId: string): Promise<{
   const { tool: askUserTool, bridge: askUserBridge } = createSessionAskUserTool();
   ctx.register(TOOL_ASK_USER, askUserBridge, askUserTool);
 
-  const tools = await buildSessionToolArray(ctx);
+  const tools = loadTools ? await buildSessionToolArray(ctx) : [];
 
   return { tools, ctx };
 }

@@ -55,6 +55,7 @@ export default defineBackground(() => {
   // 注册页面交互（悬浮球 / 划词工具条）的 runtime 消息处理器。
   setupPageActions({
     runStream: runPageActionStream,
+    isChatBusy: (sessionId) => sessionManager.isBusy(sessionId),
     materializeHandoff,
     onContentPresent: handleContentPresent,
   });

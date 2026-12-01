@@ -106,7 +106,7 @@ function matchUserRequest(raw: string): UserRequestBlock | null {
 }
 
 /** Extract the raw text string from a user message (handles string and block-array formats). */
-function getRawUserText(msg: Message): string {
+export function getRawUserText(msg: Message): string {
   if (typeof msg.content === 'string') return msg.content;
   if (Array.isArray(msg.content)) {
     return msg.content
