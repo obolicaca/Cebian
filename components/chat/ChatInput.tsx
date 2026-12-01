@@ -11,6 +11,7 @@ import { attachmentToken, copiedAttachmentLabel, describeAttachmentTokens, findA
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ComposerToolTooltip } from './ComposerToolTooltip';
+import { ApprovalPolicySelector } from '@/components/chat/ApprovalPolicySelector';
 import { ModelSelector } from '@/components/chat/ModelSelector';
 import { ThinkingLevelSelector } from '@/components/chat/ThinkingLevelSelector';
 import { RecordButton } from '@/components/chat/RecordButton';
@@ -53,6 +54,7 @@ import { formatCompactCount, isApplePlatform } from '@/lib/utils';
 import { saveDownload } from '@/lib/browser/downloads';
 import { t } from '@/lib/i18n';
 import { findTabReferences, isReferenceableTab, splitTabReferenceContext, tabLink, tabReferenceToken } from '@/lib/agent/tab-references';
+import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { PromptDispatchResult, QueueTakeResult } from '@/hooks/useBackgroundAgent';
 
 interface ChatInputProps {
@@ -68,6 +70,7 @@ interface ChatInputProps {
   ) => Promise<PromptDispatchResult>;
   onOpenSettings?: (section?: string) => void;
   isAgentRunning?: boolean;
+  approvalPending?: boolean;
   onCancel?: () => void;
   /** User-message texts already sent in this session, oldest first. */
   userHistory?: string[];
@@ -79,6 +82,9 @@ interface ChatInputProps {
   thinkingLevel: ThinkingLevel;
   onModelChange: (model: ModelIdentity) => void;
   onThinkingChange: (level: ThinkingLevel) => void;
+  approvalPolicy: ApprovalPolicy;
+  onApprovalPolicyChange: (policy: ApprovalPolicy) => void;
+  approvalPolicyDisabled?: boolean;
   /** 当前上下文占用；`null`（还没收到后台快照）时不渲染占用环。 */
   contextUsage: ContextUsage | null;
   /** 后台会话是否非空闲（回复 / 压缩中，含等待工具或授权裁决——`isAgentRunning` 在那时
@@ -126,7 +132,7 @@ function stepPickerChoice(current: number | null, count: number, forward: boolea
 }
 
 export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput(
-  { onSend, onOpenSettings, isAgentRunning, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel, onModelChange, onThinkingChange, contextUsage, agentBusy, onCompact, onDispatchingChange, queue = [], queuePaused = false, onRemoveQueued, onTakeQueued, onSendQueuedNow },
+  { onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel, onModelChange, onThinkingChange, approvalPolicy, onApprovalPolicyChange, approvalPolicyDisabled, contextUsage, agentBusy, onCompact, onDispatchingChange, queue = [], queuePaused = false, onRemoveQueued, onTakeQueued, onSendQueuedNow },
   ref,
 ) {
   const [value, setValue] = useState('');
@@ -293,6 +299,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   const [customProviderList] = useStorageItem(customProvidersStorage, []);
   // 任务运行中发送按钮使用设置项，键盘回车固定排队。
   const [defaultDelivery] = useStorageItem(followUpDelivery, 'queue');
+  const buttonDelivery = approvalPending ? 'queue' : defaultDelivery;
   const applePlatform = isApplePlatform();
   const steerShortcut = applePlatform ? '⌘+Shift+Enter' : 'Ctrl+Shift+Enter';
 
@@ -693,7 +700,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       const displayText = [outgoingText, ...missingTokens].filter(Boolean).join(missingTokens.length ? ' ' : '');
       const composerDisplay = references.length || displayAttachments.length || findQuoteTokens(displayText).some(({ title }) => title !== undefined)
         ? { text: displayText, references, attachments: displayAttachments } : undefined;
-      const result = await onSend(text, outgoing.length > 0 ? outgoing : undefined, dispatchSessionId, promptsToSend.length ? promptsToSend : undefined, delivery, skillsToSend.length ? skillsToSend : undefined, composerDisplay);
+      const result = await onSend(text, outgoing.length > 0 ? outgoing : undefined, dispatchSessionId, promptsToSend.length ? promptsToSend : undefined, approvalPending ? 'queue' : delivery, skillsToSend.length ? skillsToSend : undefined, composerDisplay);
       if (result.status !== 'dispatched') {
         const failure = result.tabFailure;
         if (failure && sessionIdRef.current === dispatchSessionId) {
@@ -1378,7 +1385,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       />
       {isAgentRunning && canSend && (
         <p className="mb-1.5 px-1 text-[0.85em] text-muted-foreground">
-          {t('chat.composer.followUp.shortcutHint.queue', ['Enter', steerShortcut])}
+          {approvalPending
+            ? t('chat.composer.followUp.shortcutHint.approvalPending', ['Enter'])
+            : t('chat.composer.followUp.shortcutHint.queue', ['Enter', steerShortcut])}
         </p>
       )}
 
@@ -1657,15 +1666,22 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         />
 
         {/* Bottom row: actions */}
-        <div className="flex items-center justify-between px-2 pb-1.5">
-          <div className={`flex items-center gap-0.5 ${isDispatching ? 'pointer-events-none opacity-60' : ''}`}>
-            <ModelSelector
-              activeModel={currentModel}
-              configuredProviders={providers}
-              customProviders={customProviderList}
-              onSelect={handleModelSelect}
-              showAddModels
+        <div className="@container/composer flex items-center justify-between gap-1 px-2 pb-1.5">
+          <div className={`flex min-w-0 items-center gap-0.5 ${isDispatching ? 'pointer-events-none opacity-60' : ''}`}>
+            <ApprovalPolicySelector
+              policy={approvalPolicy}
+              onSelect={onApprovalPolicyChange}
+              disabled={isDispatching || approvalPolicyDisabled}
             />
+            <div className="flex min-w-0 [&>button]:min-w-0">
+              <ModelSelector
+                activeModel={currentModel}
+                configuredProviders={providers}
+                customProviders={customProviderList}
+                onSelect={handleModelSelect}
+                showAddModels
+              />
+            </div>
             {thinkingLevels.length > 1 && (
               <ThinkingLevelSelector
                 level={displayThinkingLevel}
@@ -1675,7 +1691,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             )}
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <ContextUsageIndicator usage={contextUsage} onCompact={onCompact} busy={agentBusy || isDispatching} />
             {speech.supported && (
               <MicButton
@@ -1700,13 +1716,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               <Button
                 variant="ghost"
                 size="icon-xs"
-                onClick={() => void handleSend(defaultDelivery)}
+                onClick={() => void handleSend(buttonDelivery)}
                 disabled={isDispatching}
-                title={t(defaultDelivery === 'queue' ? 'chat.composer.followUp.queue' : 'chat.composer.followUp.steer')}
-                aria-label={t(defaultDelivery === 'queue' ? 'chat.composer.followUp.queue' : 'chat.composer.followUp.steer')}
+                title={t(buttonDelivery === 'queue' ? 'chat.composer.followUp.queue' : 'chat.composer.followUp.steer')}
+                aria-label={t(buttonDelivery === 'queue' ? 'chat.composer.followUp.queue' : 'chat.composer.followUp.steer')}
                 className="size-7 bg-foreground text-background hover:bg-primary hover:text-primary-foreground hover:shadow-xs disabled:opacity-30 disabled:cursor-not-allowed"
               >
-                {defaultDelivery === 'queue' ? <ListPlus className="size-3.5" /> : <CornerDownRight className="size-3.5" />}
+                {buttonDelivery === 'queue' ? <ListPlus className="size-3.5" /> : <CornerDownRight className="size-3.5" />}
               </Button>
             ) : (
               <Button

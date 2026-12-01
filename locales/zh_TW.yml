@@ -893,6 +893,8 @@ chat:
       # $1 = 排隊快捷鍵，$2 = 插話快捷鍵。
       shortcutHint:
         queue: "$1 排隊 · $2 插話 · Esc 停止"
+        # $1 = queue shortcut.
+        approvalPending: "$1 排隊 · Esc 停止"
     queue:
       queued: "排隊中"
       steering: "插話中"
@@ -972,6 +974,7 @@ chat:
     allowAlways: "永遠允許此技能"
     # 該請求已無法再被回應時顯示（例如待決期間背景被重新啟動）。
     expired: "此授權請求已失效"
+    cancelled: "核准已取消"
     perm:
       pythonOffline: "在隔離的瀏覽器 Worker 中離線執行此 Python 腳本"
       javascriptOffline: "在隔離的瀏覽器 Worker 中執行此 JavaScript 指令稿"
@@ -1000,6 +1003,14 @@ chat:
     searchPlaceholder: "搜尋模型…"
     notFound: "找不到模型"
     addMore: "前往設定新增更多供應商"
+  approval:
+    ask: "請求核准"
+    askDescription: "執行指令碼、使用連網工具或進行受控變更前先詢問。"
+    assist: "幫我核准"
+    assistDescription: "自動允許已確認的低風險操作，例如只讀取目前對話工作區的離線指令碼。"
+    full: "完整存取權限"
+    fullDescription: "允許符合條件的公開唯讀請求和工作區編輯。刪除、外部變更、對外傳送使用者檔案或敏感資料，以及影響不明的 MCP 呼叫仍須核准。"
+
   thinking:
     # $1 = 當前等級 label
     label: "思考：$1"
