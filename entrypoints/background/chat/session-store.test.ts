@@ -11,7 +11,8 @@ import {
   type SessionTreeMeta,
 } from '@/lib/persistence/session-tree';
 import { projectEntries } from '@/lib/agent/session-projection';
-import { appendSessionMessage } from './session-store';
+import { appendSessionMessage, sessionStore } from './session-store';
+import { toSessionRecord } from '@/lib/persistence/db';
 
 const asMessage = (value: unknown) => value as AgentMessage;
 
@@ -96,5 +97,35 @@ describe('appendSessionMessage · durable payload 兜底（issue #74）', () => 
       content: [{ type: 'text', text: 'ok' }], details, isError: false, timestamp: 1,
     });
     await expect(appendSessionMessage(tree, message)).rejects.toMatchObject({ code: 'invalid_payload' });
+  });
+});
+
+
+describe('conversation approval policy', () => {
+  it('persists a policy per session without reordering history or carrying it through import', async () => {
+    const fields = {
+      title: 'Approval policy',
+      model: 'test-model',
+      provider: 'test-provider',
+      userInstructions: '',
+      thinkingLevel: 'off',
+    };
+    const existingId = crypto.randomUUID();
+    const anotherId = crypto.randomUUID();
+    await sessionStore.create({ ...fields, id: existingId });
+    await sessionStore.create({ ...fields, id: anotherId });
+    try {
+      const original = await sessionStore.loadMeta(existingId);
+      expect(original?.approvalPolicy).toBe('ask');
+      await expect(sessionStore.setApprovalPolicy(existingId, 'full')).resolves.toBe(true);
+      const loaded = await sessionStore.load(existingId);
+      expect(loaded).toMatchObject({ approvalPolicy: 'full', updatedAt: original?.updatedAt });
+      expect((await sessionStore.loadMeta(anotherId))?.approvalPolicy).toBe('ask');
+      if (!loaded) throw new Error('Expected the saved session to load');
+      expect(toSessionRecord(loaded).approvalPolicy).toBe('ask');
+    } finally {
+      await sessionStore.delete(existingId);
+      await sessionStore.delete(anotherId);
+    }
   });
 });
