@@ -2,7 +2,7 @@ import { consumeToolApproval } from './tool-approval';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_READ_PAGE } from '@/lib/tools/names';
-import { executeInTabWithArgs } from '@/lib/browser/tab-actions';
+import { executeInTabWithArgs, requireDocumentId } from '@/lib/browser/tab-actions';
 import { ensureOffscreen } from './offscreen';
 import { isLikelyPdfUrl, pdfRedirectHint } from './pdf';
 import { assertFileAccess } from '@/lib/browser/file-access';
@@ -924,9 +924,10 @@ export const readPageTool: AgentTool<typeof ReadPageParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
-    const approval = await consumeToolApproval(_toolCallId, params);
+    const approval = await consumeToolApproval(_toolCallId, params, signal);
     signal?.throwIfAborted();
     const tabId = params.tabId;
+    const documentId = approval && params.outputPath ? requireDocumentId(approval.documentId) : undefined;
     const mode = params.mode ?? 'markdown';
     const maxLength = params.maxLength ?? 20000;
     const selector = params.selector != null ? sanitizeSelector(params.selector) : null;
@@ -961,34 +962,34 @@ export const readPageTool: AgentTool<typeof ReadPageParameters> = {
 
     switch (mode) {
       case 'text': {
-        content = await executeInTabWithArgs(tabId, extractText, [selector], params.frameId);
+        content = await executeInTabWithArgs(tabId, extractText, [selector], params.frameId, documentId);
         break;
       }
       case 'html': {
-        content = await executeInTabWithArgs(tabId, extractHtml, [selector], params.frameId);
+        content = await executeInTabWithArgs(tabId, extractHtml, [selector], params.frameId, documentId);
         break;
       }
       case 'markdown': {
         // Full-page cleaned HTML → markdown via offscreen document
-        const html = await executeInTabWithArgs(tabId, extractCleanHtml, [selector], params.frameId);
+        const html = await executeInTabWithArgs(tabId, extractCleanHtml, [selector], params.frameId, documentId);
         content = await convertHtmlToMarkdown(html);
         break;
       }
       case 'outline': {
-        content = await executeInTabWithArgs(tabId, extractOutline, [selector], params.frameId);
+        content = await executeInTabWithArgs(tabId, extractOutline, [selector], params.frameId, documentId);
         break;
       }
       case 'article': {
         if (selector) {
-          const html = await executeInTabWithArgs(tabId, extractCleanHtml, [selector], params.frameId);
+          const html = await executeInTabWithArgs(tabId, extractCleanHtml, [selector], params.frameId, documentId);
           content = await convertHtmlToMarkdown(html);
           break;
         }
 
-        const { html, url } = await executeInTabWithArgs(tabId, getDocumentHtml, [null], params.frameId);
+        const { html, url } = await executeInTabWithArgs(tabId, getDocumentHtml, [null], params.frameId, documentId);
         const articleMd = await convertArticleToMarkdown(html, url);
         if (!articleMd) {
-          const fallback = await executeInTabWithArgs(tabId, extractText, [null], params.frameId);
+          const fallback = await executeInTabWithArgs(tabId, extractText, [null], params.frameId, documentId);
           content = '(Readability extraction failed, falling back to plain text)\n\n' + fallback;
           break;
         }
@@ -996,7 +997,7 @@ export const readPageTool: AgentTool<typeof ReadPageParameters> = {
         break;
       }
       default:
-        content = await executeInTabWithArgs(tabId, extractText, [selector], params.frameId);
+        content = await executeInTabWithArgs(tabId, extractText, [selector], params.frameId, documentId);
     }
 
     // ── outputPath branch ──
@@ -1004,6 +1005,7 @@ export const readPageTool: AgentTool<typeof ReadPageParameters> = {
     // byte count + 1KB preview. maxLength is intentionally ignored — the
     // whole point of outputPath is to bypass the size limiter.
     if (params.outputPath) {
+      signal?.throwIfAborted();
       await vfs.writeFile(params.outputPath, content, 'utf8', approval?.check);
 
       const byteLen = new TextEncoder().encode(content).length;

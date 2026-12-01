@@ -8,6 +8,7 @@ import { checkVfsPath, chromeAction, httpMethod, identifyTab, identifyVfsPath, m
  */
 
 import { ensureOffscreen } from './offscreen';
+import { isInjectablePage, PAGE_EVAL_BLOCKED, requireDocumentId, runPageCode } from '@/lib/browser/tab-actions';
 import { executeViaDebugger, isDebuggerAvailable } from '@/lib/browser/debugger-session';
 import { isChromeCallAllowed } from './chrome-api-whitelist';
 import { vfs } from '@/lib/persistence/vfs';
@@ -160,16 +161,33 @@ async function handlePageExec(msg: {
     if (pending.tabId == null) {
       throw new Error('executeInPage requires a tabId. Re-invoke run_skill with an explicit tabId parameter (read it from the [Active Tab] block in the context).');
     }
-    if (!isDebuggerAvailable()) {
-      throw new Error('executeInPage needs the debugger API, which this browser does not provide.');
-    }
-    if (pending.authorize) {
-      const tab = await identifyTab(pending.tabId);
-      await pending.authorize(manual(`Run JavaScript on ${tab.label}`, 'page.executeJs'), pending.abortCtrl.signal);
+    const { tabId, authorize } = pending;
+    const signal = pending.abortCtrl.signal;
+    if (authorize) {
+      const tab = await identifyTab(tabId);
+      if (!isInjectablePage(tab.url)) throw new Error('The selected page is outside the browser tool boundary.');
+      const documentId = requireDocumentId(tab.documentId);
+      await authorize(manual(`Run JavaScript on ${tab.label}`, 'page.executeJs'), signal);
       await tab.check();
+      signal.throwIfAborted();
+      const [injection] = await chrome.scripting.executeScript({
+        target: { tabId, documentIds: [documentId] },
+        world: 'MAIN',
+        func: runPageCode,
+        args: [msg.code, PAGE_EVAL_BLOCKED],
+      });
+      signal.throwIfAborted();
+      if (!injection) throw new Error('The approved document is no longer available.');
+      const { result } = injection;
+      if (result === PAGE_EVAL_BLOCKED) throw new Error('The approved document blocks JavaScript evaluation via its Content Security Policy.');
+      resultText = result === undefined ? '(no return value)'
+        : typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+    } else {
+      if (!isDebuggerAvailable()) {
+        throw new Error('executeInPage needs the debugger API, which this browser does not provide.');
+      }
+      resultText = await executeViaDebugger(tabId, msg.code, signal);
     }
-    pending.abortCtrl.signal.throwIfAborted();
-    resultText = await executeViaDebugger(pending.tabId, msg.code, pending.abortCtrl.signal);
   } catch (err) {
     error = (err as Error).message;
   }

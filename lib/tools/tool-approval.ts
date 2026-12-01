@@ -1,5 +1,6 @@
 import type { AuthorizeAction } from '@/lib/agent/tool-permissions';
 import type { AgentTool, BeforeToolCallContext } from '@earendil-works/pi-agent-core';
+import { getRawUserText } from '@/lib/agent/message-helpers';
 import { approvalLabel, approvalOrigin, type ApprovalAction } from '@/lib/agent/approval-policy';
 import { isProtectedVfsRoot, normalizePath, vfs } from '@/lib/persistence/vfs';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
@@ -26,6 +27,7 @@ interface BoundToolApproval {
   signature: string;
   check?: () => Promise<void>;
   documentId?: string;
+  publicRequest?: boolean;
   authorize: AuthorizeAction;
   signal?: AbortSignal;
 }
@@ -34,25 +36,32 @@ const approved = new WeakMap<object, BoundToolApproval | 'used'>();
 
 function bindToolApproval(
   callId: string, args: unknown, authorize: AuthorizeAction,
-  { revalidate, documentId }: ToolApproval, signal?: AbortSignal,
+  { action, revalidate, documentId }: ToolApproval, signal?: AbortSignal,
 ): void {
   if (args && typeof args === 'object') {
-    approved.set(args, { callId, signature: JSON.stringify(args), check: revalidate, documentId, authorize, signal });
+    approved.set(args, { callId, signature: JSON.stringify(args), check: revalidate, documentId, publicRequest: action.kind === 'publicRequest', authorize, signal });
   }
 }
 
-async function consumeToolApproval(callId: string, args: object) {
+async function consumeToolApproval(callId: string, args: object, signal?: AbortSignal) {
   const approval = approved.get(args);
   if (!approval) return undefined;
   if (approval === 'used') throw new Error('This tool approval has expired.');
   approved.set(args, 'used');
-  approval.signal?.throwIfAborted();
-  if (approval.callId !== callId || approval.signature !== JSON.stringify(args)) {
-    throw new Error('The tool arguments changed after approval. Request permission again.');
-  }
-  await approval.check?.();
-  approval.signal?.throwIfAborted();
-  return approval;
+  const assertCurrent = () => {
+    approval.signal?.throwIfAborted();
+    signal?.throwIfAborted();
+    if (approval.callId !== callId || approval.signature !== JSON.stringify(args)) {
+      throw new Error('The tool arguments changed after approval. Request permission again.');
+    }
+  };
+  const check = async () => {
+    assertCurrent();
+    await approval.check?.();
+    assertCurrent();
+  };
+  await check();
+  return { ...approval, check };
 }
 
 const searchDestinations = new WeakMap<AgentTool<any>, (args: unknown) => string[]>();
@@ -170,6 +179,19 @@ function scriptApprovalPermissions(language: 'Python' | 'JavaScript', capabiliti
   return [...new Set(permissions)];
 }
 
+/** 仅使用侧栏最近一条独立文本请求。带附件、模板、引用等混合来源的信封不参与自动放行。 */
+function isExplicitPublicDownload(context: BeforeToolCallContext, url: string): boolean {
+  const user = context.context.messages.findLast(message => message.role === 'user');
+  if (user?.role !== 'user' || (Array.isArray(user.content) &&
+    (user.content.length !== 1 || user.content[0]?.type !== 'text'))) return false;
+  const envelope = getRawUserText(user);
+  const match = /^<reminder-instructions>\n<\/reminder-instructions>\n\n<context>\n(?:(?!<\/?(?:context|user-request)\b)[\s\S])*<\/context>\n\n<user-request>\n(?:download|\u4e0b\u8f7d)[ \t]+(https:\/\/[^\s<>]+)\n<\/user-request>$/iu.exec(envelope);
+  if (match?.[1] !== url) return false;
+
+  // 只接受公开文档端点的规范 URL。任意域名、查询串和用户信息都需要人工确认。
+  return /^https:\/\/www\.rfc-editor\.org\/rfc\/rfc[1-9][0-9]*\.(?:txt|html|pdf)$/u.test(url);
+}
+
 async function classifyToolCall(context: BeforeToolCallContext, sessionId?: string): Promise<ToolApproval> {
   const { name } = context.toolCall;
   const tool = context.context.tools?.find(tool => tool.name === name);
@@ -221,6 +243,22 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
           if (!isHttpUrl(args.url)) return { action: blocked('Downloads require an HTTP(S) URL.') };
           const write = targetPath.stat?.isFile() ? 'overwrite' : 'save to';
           const init = fields(args.init);
+          const publicRequest = workspace && !targetPath.stat && !target.endsWith('/') &&
+            fields(args.save).overwrite !== true &&
+            Object.keys(init).every(key => ['method', 'credentials', 'redirect', 'referrerPolicy'].includes(key)) &&
+            (init.method === undefined || init.method === 'GET') &&
+            (init.credentials === undefined || init.credentials === 'omit') &&
+            (init.redirect === undefined || init.redirect === 'error') &&
+            (init.referrerPolicy === undefined || init.referrerPolicy === 'no-referrer') &&
+            isExplicitPublicDownload(context, args.url);
+          if (publicRequest) {
+            action = {
+              kind: 'publicRequest',
+              title: `Download from ${approvalOrigin(args.url)} to ${pathTarget(path)}`,
+              permissions: ['bgFetch', 'vfs.write'],
+            };
+            break;
+          }
           action = manual(`${httpMethod(init.method ?? 'GET')} ${approvalOrigin(args.url)} and ${write} ${pathTarget(path)}`,
             'bgFetch', 'vfs.write',
             ...(init.body !== undefined ? ['Request body'] : []),
@@ -260,7 +298,8 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
       return { action: chromeAction(String(args.namespace), String(args.method), args.args) };
     case tools.TOOL_WEB_SEARCH: {
       const origins = tool && searchDestinations.get(tool)?.(context.args);
-      return { action: manual(`Send search terms to ${origins?.length ? origins.join(', ') : 'the configured search engines'}`, 'bgFetch') };
+      if (!origins?.length) return { action: blocked('No enabled search engine supports redirect-constrained search.') };
+      return { action: manual(`Send search terms to ${origins.join(', ')}`, 'bgFetch') };
     }
     case 'package_browser_tabs': {
       const tabs = await Promise.all((Array.isArray(args.tabIds) ? args.tabIds : []).map(id => identifyTab(id)));
@@ -280,6 +319,10 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
   const tab = await identifyTab(args.tabId, args.frameId);
   if ([tools.TOOL_INTERACT, tools.TOOL_EXECUTE_JS].some(tool => tool === name) && !isInjectablePage(tab.url)) {
     return { action: blocked('The selected page is outside the browser tool boundary.') };
+  }
+  if ((name === tools.TOOL_EXECUTE_JS || name === tools.TOOL_READ_PAGE ||
+    (name === tools.TOOL_INTERACT && args.action !== 'wait_navigation')) && !tab.documentId) {
+    return { action: blocked('The browser cannot bind this operation to the selected document.') };
   }
   if (name === tools.TOOL_PDF) {
     if (!tab.url) return { action: blocked('The PDF tab has no accessible URL.') };
