@@ -1,0 +1,55 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('policy-managed executeInPage RPC', () => {
+  it.each(['same document', 'navigation during approval', 'missing document ID'] as const)(
+    'enforces document binding with %s', async (scenario) => {
+      let documentId = scenario === 'missing document ID' ? undefined : 'approved-document';
+      const url = 'https://example.com/page';
+      const executeScript = vi.fn(async () => [{ result: 'approved page' }]);
+      const attach = vi.fn();
+      const addListener = vi.fn<(listener: (message: unknown, sender: chrome.runtime.MessageSender) => boolean) => void>();
+      const response = Promise.withResolvers<{ result?: string; error?: string }>();
+      const runtime = {
+        id: 'test-extension',
+        getURL: (path: string) => 'chrome-extension://test-extension/' + path,
+        onMessage: { addListener },
+        sendMessage: vi.fn(async (msg: { result?: string; error?: string }) => response.resolve(msg)),
+      };
+      vi.stubGlobal('chrome', {
+        runtime,
+        scripting: { executeScript },
+        debugger: { attach },
+        tabs: { get: async () => ({ url }) },
+        webNavigation: { getFrame: async () => ({ url, documentId }) },
+      });
+      vi.resetModules();
+      const { openProjectSkillCapabilities } = await import('./sandbox-rpc');
+      const authorize = vi.fn(async () => {
+        if (scenario === 'navigation during approval') documentId = 'replacement-document';
+      });
+      const run = openProjectSkillCapabilities(
+        'run', 'test-skill', '12345678-1234-1234-1234-123456789012', ['page.executeJs'], 7, authorize,
+      );
+      try {
+        const message = { type: 'sandbox:page_exec', id: 'run', callId: 'page', code: 'return document.title', tabId: 99 };
+        const sender = { id: runtime.id, url: runtime.getURL('offscreen.html') };
+        for (const [listener] of addListener.mock.calls) listener(message, sender);
+        const reply = await response.promise;
+        if (scenario === 'same document') {
+          expect(reply.result).toBe('approved page');
+          expect(executeScript).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+            target: { tabId: 7, documentIds: ['approved-document'] },
+          }));
+        } else {
+          expect(reply.error).toMatch(/changed|cannot be bound/);
+          expect(executeScript).not.toHaveBeenCalled();
+        }
+        expect(attach).not.toHaveBeenCalled();
+      } finally {
+        run.dispose();
+      }
+    },
+  );
+});

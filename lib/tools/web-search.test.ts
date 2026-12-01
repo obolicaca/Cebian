@@ -1,6 +1,11 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { createServer } from 'node:http';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { createWebSearchTool, formatAllFailed, formatSearchResults, type EngineAttempt } from '@/lib/tools/web-search';
+import { createPermissionGate, type RequestDecisionFn } from '@/lib/agent/tool-permissions';
+import type { BeforeToolCallContext } from '@earendil-works/pi-agent-core';
+import { bindToolApproval, manual } from './tool-approval';
+import { getBuiltinSearchEngine } from '@/lib/search/defaults';
 import type { ResolvedSearchEngine } from '@/lib/search/engines';
 
 function engine(id: string, over: Partial<ResolvedSearchEngine> = {}): ResolvedSearchEngine {
@@ -104,6 +109,107 @@ describe('createWebSearchTool', () => {
     await expect(tool.execute('c2', { query: 'x', engine: 'kagi' }, undefined)).rejects.toThrow(
       'Unknown search engine "kagi". Enabled engines: bing, brave',
     );
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('policy-managed search', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('blocks redirects at fetch, then tries the next approved engine without navigating a tab', async () => {
+    const bing = getBuiltinSearchEngine('bing')!;
+    const brave = getBuiltinSearchEngine('brave')!;
+    const html = '<div id="results">Results</div>';
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new TypeError('Redirect disallowed'))
+      .mockResolvedValueOnce(new Response(html));
+    const sendMessage = vi.fn(async () => ({ result: JSON.stringify({
+      status: 'ok', results: [{ title: 'Cebian', url: 'https://cebian.app/' }],
+    }) }));
+    const create = vi.fn();
+    const update = vi.fn();
+    vi.stubGlobal('chrome', {
+      tabs: { create, update },
+      offscreen: { hasDocument: async () => true },
+      runtime: { sendMessage },
+    });
+    const tool = createWebSearchTool([engine('bing', bing), engine('brave', brave)]);
+    const args = { query: 'Cebian' };
+    const approve = vi.fn<RequestDecisionFn>(async () => 'once');
+    const gate = createPermissionGate([], approve, () => 'full');
+    const call = {
+      toolCall: { type: 'toolCall', id: 'search', name: tool.name, arguments: args },
+      args,
+      context: { systemPrompt: '', messages: [], tools: [tool] },
+    } as unknown as BeforeToolCallContext;
+    expect(await gate(call)).toBeUndefined();
+    expect(approve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      title: 'Send search terms to https://www.bing.com, https://search.brave.com',
+    }), undefined);
+
+    const result = await tool.execute('search', args);
+    const request = expect.objectContaining({ redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' });
+    expect(fetch).toHaveBeenNthCalledWith(1, 'https://www.bing.com/search?q=Cebian', request);
+    expect(fetch).toHaveBeenNthCalledWith(2, 'https://search.brave.com/search?q=Cebian', request);
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      type: 'transform:run', args: { text: html, vars: { url: 'https://search.brave.com/search?q=Cebian', query: 'Cebian' } },
+    }));
+    expect(result.details).toMatchObject({ engine: 'brave', tabId: null, attempts: [
+      { id: 'bing', status: 'failed' }, { id: 'brave', status: 'ok' },
+    ] });
+    expect(create).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('never sends the redirected HTTP request', async () => {
+    const approvedOrigin = vi.fn();
+    const offOrigin = vi.fn();
+    const target = createServer((_request, response) => {
+      offOrigin();
+      response.end();
+    });
+
+    const source = createServer((_request, response) => {
+      approvedOrigin();
+      const address = target.address();
+      if (!address || typeof address === 'string') throw new Error('Missing test server address');
+      response.writeHead(302, { Location: `http://127.0.0.1:${address.port}/redirected` }).end();
+    });
+    try {
+      await Promise.all([source, target].map(server => new Promise<void>(resolve => {
+        server.listen(0, '127.0.0.1', resolve);
+      })));
+      const address = source.address();
+      if (!address || typeof address === 'string') throw new Error('Missing test server address');
+      const bing = getBuiltinSearchEngine('bing')!;
+      const tool = createWebSearchTool([
+        engine('bing', { ...bing, urlTemplate: `http://127.0.0.1:${address.port}/?q={query}` }),
+      ]);
+      const args = { query: 'redirect check' };
+      bindToolApproval('search', args, async () => {}, { action: manual('Search') });
+
+      const result = await tool.execute('search', args);
+      expect(result.details.attempts).toMatchObject([{ status: 'failed' }]);
+      expect(approvedOrigin).toHaveBeenCalledOnce();
+      expect(offOrigin).not.toHaveBeenCalled();
+    } finally {
+      source.close();
+      target.close();
+    }
+  });
+
+  it('does not fetch or navigate for a configured custom script', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const create = vi.spyOn(fakeBrowser.tabs, 'create');
+    const tool = createWebSearchTool([engine('custom', { kind: 'custom' })]);
+    const args = { query: 'sensitive query' };
+    bindToolApproval('search', args, async () => {}, { action: manual('Search') });
+    const result = await tool.execute('search', args);
+    expect(result.details.attempts).toMatchObject([{ status: 'skipped' }]);
+    expect(fetch).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
   });
 });
