@@ -1,0 +1,72 @@
+.cebian-selection-toolbar {
+  --font-sans: var(--cebian-sans);
+  --font-mono: var(--cebian-mono);
+  color-scheme: light;
+  position: fixed;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  overflow-x: auto;
+  padding: 4px;
+  border: 1px solid light-dark(#d6d3d1, #363c4a);
+  border-radius: 10px;
+  background: light-dark(#fff, #1d2129);
+  color: light-dark(#1c1917, #e8e8ec);
+  box-shadow: 0 4px 6px -1px #0000001a, 0 2px 4px -2px #0000001a;
+  font-family: var(--chat-font-family, var(--font-sans));
+  font-size: calc(12px * var(--chat-text-scale, 1));
+  font-weight: 400;
+  line-height: calc(16px * var(--chat-text-scale, 1));
+  user-select: none;
+}
+
+:root[data-theme='dark'] .cebian-selection-toolbar,
+.cebian-selection-toolbar[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+.cebian-selection-toolbar[data-theme='system'] {
+  color-scheme: light dark;
+}
+
+.cebian-selection-toolbar > .cebian-toolbar-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cebian-selection-toolbar > .cebian-toolbar-button:hover {
+  background: light-dark(#e7e5e4, #2c333e);
+}
+
+.cebian-selection-toolbar > .cebian-toolbar-button:focus-visible {
+  outline: 2px solid light-dark(#ea580c, #fdba74);
+  outline-offset: -2px;
+}
+
+.cebian-selection-toolbar > .cebian-toolbar-button svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+}
+
+.cebian-selection-toolbar > .cebian-toolbar-separator {
+  border-inline-start-color: light-dark(#d6d3d1, #363c4a);
+}

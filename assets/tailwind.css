@@ -4,6 +4,7 @@
 @import "./math.css";
 @import "./ui-fonts.css";
 @import "./image-dialog.css";
+@import "./selection-toolbar.css";
 
 /* @tailwindcss/typography — the `prose` utility, used by VFS markdown
  *  preview for GitHub-style document rendering. */

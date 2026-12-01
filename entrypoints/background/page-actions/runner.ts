@@ -1,4 +1,4 @@
-// 划词动作（翻译 / 解释）的 background 侧流式执行器。
+// 划词动作的后台流式入口。多轮对话转交给共享的 SessionManager。
 //
 // 住在 entrypoints/background/page-actions/ 而非 lib/page-actions/：它要用
 // resolveProviderApiKey（同级 providers/credentials.ts）解析凭证 + OAuth 刷新，且要经
@@ -8,8 +8,7 @@
 //
 // 「短暂调用」：直接调 pi-ai 流式，不走 session-manager、不建 session、不落库。
 
-import { complete, stream, streamSimple } from '@earendil-works/pi-ai/compat';
-import { clampThinkingLevel } from '@earendil-works/pi-ai';
+import { complete, stream } from '@earendil-works/pi-ai/compat';
 import { getAssistantText } from '@/lib/agent/message-helpers';
 import type { Api, Model, UserMessage, AssistantMessage } from '@earendil-works/pi-ai';
 import { resolveModel } from '@/lib/providers/resolve-model';
@@ -38,10 +37,10 @@ import type {
   PageActionId,
   PageActionOutcome,
   PageActionRequest,
-  PageSearchSource,
 } from '@/lib/page-actions/types';
 import { SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS } from '@/lib/page-actions/types';
-import { quoteToken } from '@/lib/agent/quote-tokens';
+import { claimSelectionSession, type PageActionStreamRunner } from '@/lib/page-actions/manager';
+import { sessionManager } from '../chat/session-manager';
 import { enabledSearchEngines } from '@/lib/search/engines';
 import { selectionSearchEngines } from '@/lib/search/selection-engines';
 import { createWebSearchTool } from '@/lib/tools/web-search';
@@ -79,21 +78,18 @@ async function loadAction(actionId: PageActionId): Promise<ResolvedPageAction> {
 async function resolveActionModel(
   settings: PageInteractionSettings,
   preferredModel?: ModelIdentity,
-): Promise<{ model: Model<Api>; apiKey: string | undefined }> {
+): Promise<{ model: Model<Api>; identity: ModelIdentity }> {
   const [creds, customProvs, globalModel] = await Promise.all([
     providerCredentials.getValue(),
     customProviders.getValue(),
     lastSelectedModel.getValue(),
   ]);
-  const model =
-    (settings.toolbarModel && resolveModel(settings.toolbarModel, creds, customProvs ?? [])) ||
-    (preferredModel && resolveModel(preferredModel, creds, customProvs ?? [])) ||
-    (globalModel && resolveModel(globalModel, creds, customProvs ?? []));
-  if (!model) {
-    throw new Error('No usable model for page actions (configure a model in settings)');
+  for (const identity of [settings.toolbarModel, preferredModel, globalModel]) {
+    if (!identity) continue;
+    const model = resolveModel(identity, creds, customProvs ?? []);
+    if (model) return { model, identity };
   }
-  const apiKey = await resolveProviderApiKey(model.provider);
-  return { model, apiKey };
+  throw new Error('No usable model for page actions (configure a model in settings)');
 }
 
 async function selectionSearchQuery(
@@ -120,72 +116,6 @@ async function selectionSearchQuery(
   return text.slice(0, 500);
 }
 
-const activeSelectionChats = new Set<string>();
-
-async function runSelectionChat(
-  request: PageActionRequest, systemPrompt: string, model: Model<Api>, apiKey: string | undefined,
-  { signal, onDelta }: { signal: AbortSignal; onDelta: (delta: string) => void },
-): Promise<PageActionOutcome> {
-  const { sessionId, instruction } = request.params;
-  if (typeof sessionId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(sessionId) ||
-      typeof instruction !== 'string' || !instruction.trim() || instruction.length > 20_000 ||
-      !request.text.trim() || request.text.length > 20_000) throw new Error('Invalid selection chat');
-  if (activeSelectionChats.has(sessionId)) throw new Error('Selection chat is already running');
-  activeSelectionChats.add(sessionId);
-  try {
-    const legacyContext = `Selected text:\n${JSON.stringify(request.text)}\n\nInstruction:\n`;
-    const retrySession = request.params.retry === true ? await sessionStore.open(sessionId) : undefined;
-    const existing = request.params.retry === true ? retrySession?.record : await sessionStore.load(sessionId);
-    const first = existing?.messages[0];
-    const context = first?.role === 'user' && typeof first.content === 'string' && first.content.startsWith(legacyContext)
-      ? legacyContext : quoteToken(request.text) + '\n\n';
-    if (existing && (first?.role !== 'user' || typeof first.content !== 'string' ||
-        !first.content.startsWith(context))) throw new Error('Invalid selection chat session');
-    const user: UserMessage = { role: 'user', content: existing ? instruction : context + instruction, timestamp: Date.now() };
-    const level = clampThinkingLevel(model, 'off');
-    signal.throwIfAborted();
-    const messages = (existing?.messages ?? []).filter((message) => message.role === 'user' || message.role === 'assistant');
-    const replaceReply = Boolean(retrySession && messages.at(-1)?.role === 'assistant');
-    if (retrySession) {
-      if (replaceReply) messages.pop();
-      const previousUser = messages.at(-1);
-      const expected = messages.length === 1 ? context + instruction : instruction;
-      if (previousUser?.role !== 'user' || previousUser.content !== expected) throw new Error('Selection chat changed before retry');
-    } else if (existing) {
-      await sessionStore.appendMessage(sessionId, user);
-      messages.push(user);
-    } else {
-      await sessionStore.createWithMessages({
-      id: sessionId, title: defaultSessionTitle(instruction), model: model.id, provider: model.provider,
-      userInstructions: '', thinkingLevel: level,
-      }, [user]);
-      messages.push(user);
-    }
-    const events = streamSimple(model, { systemPrompt, messages },
-      { apiKey, signal, reasoning: level === 'off' ? undefined : level });
-    for await (const event of events) {
-      if (event.type === 'text_delta') onDelta(event.delta);
-    }
-    const answer = await events.result();
-    if (replaceReply && retrySession) {
-      if (answer.stopReason === 'error') throw new Error(answer.errorMessage || 'Stream error');
-      if (answer.stopReason === 'aborted') return {};
-      if (!getAssistantText(answer).trim()) throw new Error('Empty selection chat reply');
-      await sessionStore.regenerateSelectionReply(retrySession, answer);
-      return {};
-    }
-    if (getAssistantText(answer).trim()) {
-      await sessionStore.appendMessage(sessionId, answer.stopReason === 'aborted' || answer.stopReason === 'error'
-        ? { ...answer, stopReason: 'stop', errorMessage: undefined } : answer);
-    }
-    if (answer.stopReason === 'error') throw new Error(answer.errorMessage || 'Stream error');
-    if (answer.stopReason !== 'aborted' && !getAssistantText(answer).trim()) throw new Error('Empty selection chat reply');
-    return {};
-  } finally {
-    activeSelectionChats.delete(sessionId);
-  }
-}
-
 /**
  * 执行一次划词动作的流式调用，逐 delta 回调；成功 resolve 出收尾信息，失败 throw。
  *
@@ -193,10 +123,7 @@ async function runSelectionChat(
  * 结果随 done 回传给内容脚本替换展示。脚本失败只降级成提示——它是锦上添花，不该
  * 把一次已经成功的生成变成失败。
  */
-export async function runPageActionStream(
-  request: PageActionRequest,
-  handlers: { onDelta: (delta: string) => void; onSources?: (sources: PageSearchSource[]) => void; signal: AbortSignal },
-): Promise<PageActionOutcome> {
+export const runPageActionStream: PageActionStreamRunner = async (request, handlers) => {
   // SW 冷启动时先等界面语言字典就位：内置动作的提示词 / 标签都来自 t()
   await initI18n();
   const action = await loadAction(request.actionId);
@@ -205,15 +132,25 @@ export async function runPageActionStream(
   // 环境变量一次动作只取一份快照：提示词渲染与后处理脚本共用它，免得两处各算一次
   // （`date` 在跨午夜那一刻会不一致）。
   const vars = envVars(request);
-  const { modelId, provider } = request.params;
-  const preferredModel = action.id === 'chat' && typeof modelId === 'string' && typeof provider === 'string'
-    ? { modelId, provider } as ModelIdentity : undefined;
-  const { model, apiKey } = await resolveActionModel(settings, preferredModel);
   let systemPrompt = action.renderSystemPrompt(vars);
   if (action.id === 'chat') {
     if (!action.enabled) throw new Error('Selection chat is disabled');
-    return runSelectionChat(request, systemPrompt, model, apiKey, handlers);
+    const { sessionId, instruction, retry, modelId, provider } = request.params;
+    if (typeof sessionId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(sessionId) ||
+        typeof instruction !== 'string' || !instruction.trim() || instruction.length > 20_000 ||
+        !request.text.trim() || request.text.length > 20_000) throw new Error('Invalid selection chat');
+    const existing = await sessionStore.loadMeta(sessionId);
+    await claimSelectionSession(sessionId, handlers.sender, async () => !retry && !existing);
+    const fromSidebar = handlers.sender?.url?.split(/[?#]/, 1)[0] === chrome.runtime.getURL('/sidepanel.html');
+    const preferred = fromSidebar && typeof modelId === 'string' && typeof provider === 'string'
+      ? { modelId, provider } : undefined;
+    const identity = existing ? undefined : (await resolveActionModel(settings, preferred)).identity;
+    await sessionManager.runSelectionTurn(sessionId, request.text, instruction, retry === true,
+      identity, systemPrompt, handlers.signal, handlers.onDelta);
+    return {};
   }
+  const { model } = await resolveActionModel(settings);
+  const apiKey = await resolveProviderApiKey(model.provider);
   if (action.id === 'search') {
     const configured = enabledSearchEngines(resolveSearchEnginesConfig(await searchEnginesConfig.getValue()));
     const engines = selectionSearchEngines(configured, request.text);
@@ -271,8 +208,7 @@ export async function runPageActionStream(
     console.warn('[page-actions] transform failed:', err);
     return { transformError: (err as Error).message };
   }
-}
-
+};
 
 // 空 usage（固化的历史 assistant 消息无真实计量；字段仅元数据）。
 const EMPTY_USAGE = {

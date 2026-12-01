@@ -90,7 +90,9 @@ function onPortDisconnect(listener: DisconnectListener): () => void {
 function setupPortRegistry(): void {
   chrome.runtime.onConnect.addListener((port) => {
     // 只受理 UI 实例的长连接；其它端口（划词流式）由各自的 handler 处理。
-    if (port.name !== CLIENT_PORT) return;
+    if (port.name !== CLIENT_PORT || port.sender?.id !== chrome.runtime.id) return;
+    const path = port.sender.url?.split(/[?#]/, 1)[0];
+    if (path !== chrome.runtime.getURL('/sidepanel.html') && path !== chrome.runtime.getURL('/settings.html')) return;
 
     ports.set(port, { instanceId: null });
     // 传输层握手：告诉对端「已登记」。域相关的首帧由订阅者各自发送。
