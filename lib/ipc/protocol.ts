@@ -27,6 +27,7 @@ import type { SelectedSkill } from '@/lib/ai-config/selected-skills';
 import type { RecordedSession, RecorderOptions } from '@/lib/recorder/types';
 import type { NetworkCaptureState } from '@/lib/recorder/network-types';
 import type { MCPResourceContents } from '@/lib/mcp/client';
+import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { PermissionRequest } from '@/lib/agent/tool-permissions';
 import type { ContextUsage } from '@/lib/agent/compaction';
 import type { BranchEntryInfo } from '@/lib/agent/session-projection';
@@ -54,6 +55,7 @@ export const CLIENT_PORT = 'cebian-client';
 export interface TurnSettings {
   model?: ModelIdentity;
   thinkingLevel?: ThinkingLevel;
+  approvalPolicy?: ApprovalPolicy;
 }
 
 /**
@@ -107,6 +109,7 @@ export type ClientMessage =
       delivery?: FollowUpDelivery;
     } & TurnSettings)
   | { type: 'cancel'; sessionId: string }
+  | { type: 'set_approval_policy'; sessionId: string; approvalPolicy: ApprovalPolicy }
   /** 删除一条排队 / 插话中的消息。 */
   | { type: 'queue_remove'; sessionId: string; id: string }
   /** 取回一条排队消息去编辑：后台把它移出队列，只给发起端口回 `queue_taken`（取不到也回）。 */
@@ -196,6 +199,7 @@ export const CLIENT_MESSAGE_TYPES = [
   'unsubscribe',
   'prompt',
   'cancel',
+  'set_approval_policy',
   'queue_remove',
   'queue_take',
   'queue_send_now',
@@ -277,6 +281,7 @@ export type SessionMeta = Omit<SessionRecord, 'messages'> & {
 
 export type ServerMessage =
   | { type: 'connected' }
+  | { type: 'approval_policy_updated'; sessionId: string; approvalPolicy: ApprovalPolicy }
   | { type: 'prompt_ack'; requestId: string; accepted: boolean; error?: string; tabFailure?: { ids: string[]; reason: string } }
   | {
       type: 'session_state';
@@ -288,6 +293,7 @@ export type ServerMessage =
       provider?: string;
       model?: string;
       thinkingLevel?: string;
+      approvalPolicy?: ApprovalPolicy;
       messages: BroadcastMessage[];
       isRunning: boolean;
       /** 是否正处于发送前的上下文压缩步骤（状态层正在生成并插入摘要）。

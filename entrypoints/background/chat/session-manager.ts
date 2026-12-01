@@ -1,3 +1,4 @@
+import { normalizeApprovalPolicy, type ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { PageTarget } from '@/lib/mcp/browser-sources';
 import { watchBrowserMcpConfig } from '@/lib/mcp/browser-source-store';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
@@ -145,6 +146,7 @@ interface AgentSession {
   agent: Agent;
   sessionId: string;
   sessionCreated: boolean;
+  approvalPolicy?: ApprovalPolicy;
   phase: AgentPhase;
   /**
    * Set while `phase === 'preparing'`. `cancel()` aborts this signal to
@@ -844,6 +846,7 @@ class SessionManager {
     const beforeToolCall = createPermissionGate(
       toolCtx.runCode ? [toolCtx.runSkill.gate, toolCtx.runCode.gate] : [toolCtx.runSkill.gate],
       (request, signal) => this.requestPermissionDecision(sessionId, request, signal),
+      () => normalizeApprovalPolicy(this.sessions.get(sessionId)?.approvalPolicy),
     );
 
     // systemPrompt 一次成形（含 skills 索引 + 用户指令）。composeSystemPrompt 是
@@ -1127,6 +1130,11 @@ class SessionManager {
    *  空闲了（页面视图过期）则当普通发送。
    *
    *  返回这条消息是否已交出去（交给 agent、提交进转录，或收进队列）。 */
+  private async captureApprovalPolicy(sessionId: string, turn?: TurnSettings): Promise<ApprovalPolicy> {
+    if (turn?.approvalPolicy !== undefined) return normalizeApprovalPolicy(turn.approvalPolicy);
+    return normalizeApprovalPolicy((await sessionStore.loadMeta(sessionId))?.approvalPolicy);
+  }
+
   async prompt(
     sessionId: string,
     text: string,
@@ -1142,10 +1150,12 @@ class SessionManager {
     // 不带 delivery 却撞上一轮正在准备（典型：自动出队刚取走最后一条，页面看着空闲）：
     // 普通发送此刻必然与它撞车，改为排队。
     const selectionRunning = this.selectionTurns.has(sessionId);
-    if (selectionRunning || (delivery && this.isBusy(sessionId)) || (!delivery && this.pendingStarts.has(sessionId))) {
+    const awaitingApproval = Boolean(this.sessions.get(sessionId)?.permissionBridge.getPending());
+    if (selectionRunning || awaitingApproval || (delivery && this.isBusy(sessionId)) || (!delivery && this.pendingStarts.has(sessionId))) {
+      const approvalPolicy = await this.captureApprovalPolicy(sessionId, turn);
       if (selectedSkills?.length) await resolveSelectedSkills(selectedSkills);
-      const prompt: QueuedPrompt = { id: crypto.randomUUID(), text, attachments, slashPrompts, selectedSkills, composerDisplay, webMcpPage, turn: turn ?? {} };
-      await this.acceptFollowUp(sessionId, prompt, selectionRunning ? 'queue' : delivery ?? 'queue');
+      const prompt: QueuedPrompt = { id: crypto.randomUUID(), text, attachments, slashPrompts, selectedSkills, composerDisplay, webMcpPage, turn: { ...turn, approvalPolicy } };
+      await this.acceptFollowUp(sessionId, prompt, selectionRunning || awaitingApproval ? 'queue' : delivery ?? 'queue');
       onAccepted?.();
       return true;
     }
@@ -1157,8 +1167,9 @@ class SessionManager {
     try {
       // Validate after the synchronous gate, but before creating a session.
       // Reuse this snapshot in the current dispatch to keep acceptance atomic.
+      const approvalPolicy = await this.captureApprovalPolicy(sessionId, turn);
       const resolvedSkills = selectedSkills?.length ? await resolveSelectedSkills(selectedSkills) : [];
-      return await this.startPrompt(sessionId, text, attachments, turn, slashPrompts, selectedSkills, resolvedSkills, onAccepted, composerDisplay, webMcpPage);
+      return await this.startPrompt(sessionId, text, attachments, { ...turn, approvalPolicy }, slashPrompts, selectedSkills, resolvedSkills, onAccepted, composerDisplay, webMcpPage);
     } finally {
       // 令牌还在 = 这次没跑起来（被取消、上下文到顶、撞上进行中的一轮、抛错）。会话就此
       // 空闲的话，队列里的消息没有收尾会来发，暂停交给用户处理。
@@ -1222,6 +1233,7 @@ class SessionManager {
             provider: modelCfg.provider,
             userInstructions: instructions || '',
             thinkingLevel: thinkingLvl || 'medium',
+            approvalPolicy: normalizeApprovalPolicy(turn?.approvalPolicy),
           });
           broadcastToViewers(sessionId, {
             type: 'session_created',
@@ -1362,12 +1374,20 @@ class SessionManager {
         agentSession.preamble.tools = replaceBrowserMcpTools(agentSession.preamble.tools, browserTools);
       }
 
-      // If any interactive tool OR a permission prompt is pending, the agent is
-      // paused waiting for the user — steer the new message into the loop and
-      // cancel the pending prompt instead of starting a fresh turn. A cancelled
-      // permission prompt surfaces as `dismissed` (implicit non-grant), which
-      // blocks the gated tool; the steered message then drives the next turn.
-      if (agentSession.toolCtx.hasPending() || agentSession.permissionBridge.getPending()) {
+      // A permission card can appear during prompt preparation. Keep it pending
+      // and queue the new message. A same-policy business question can still be steered.
+      const approvalPolicy = normalizeApprovalPolicy(turn?.approvalPolicy);
+      if (agentSession.permissionBridge.getPending() ||
+          (agentSession.toolCtx.hasPending() && normalizeApprovalPolicy(agentSession.approvalPolicy) !== approvalPolicy)) {
+        this.enqueueFollowUp(sessionId, {
+          id: crypto.randomUUID(), text, attachments, slashPrompts, selectedSkills,
+          composerDisplay, webMcpPage, turn: { ...turn, approvalPolicy },
+        });
+        acknowledge();
+        // The queue owns the uploads; discard only the staged paths for this attempt.
+        return true;
+      }
+      if (agentSession.toolCtx.hasPending()) {
         const content: any[] = [{ type: 'text', text: enriched }];
         if (images.length > 0) content.push(...images);
         const userMessage: AgentMessage = {
@@ -1388,7 +1408,6 @@ class SessionManager {
         }
         acknowledge();
         agentSession.toolCtx.cancelAll();
-        agentSession.permissionBridge.cancel();
       } else {
         // 构造本轮「待投递」的用户消息，形状对齐 steering 分支。压缩成功路径不会
         // 用它（由 agent.prompt() 自行 append 真实用户消息），它只用于压缩期间的
@@ -1431,6 +1450,7 @@ class SessionManager {
         handedOff = !agentSession.agent.state.isStreaming;
         selection?.signal.throwIfAborted();
         if (selection) selection.dispatched = true;
+        if (handedOff) agentSession.approvalPolicy = normalizeApprovalPolicy(turn?.approvalPolicy);
         const run = agentSession.agent.prompt(enriched, images.length > 0 ? images : undefined);
         acknowledge();
         await run;
@@ -1524,12 +1544,16 @@ class SessionManager {
    */
   private async steerPrompt(agentSession: AgentSession, prompt: QueuedPrompt): Promise<boolean> {
     const { sessionId } = agentSession;
+    const canAccept = () => this.canSteer(agentSession) &&
+      !agentSession.permissionBridge.getPending() &&
+      normalizeApprovalPolicy(prompt.turn.approvalPolicy) === normalizeApprovalPolicy(agentSession.approvalPolicy);
+    if (!canAccept()) return false;
     const { attachments: sentAttachments, written } = await saveTurnAttachments(sessionId, prompt.attachments);
     let steered = false;
     try {
       const memoryEnabled = (await memorySettings.getValue()).enabled;
       const enriched = await composeUserMessage(prompt.text, sentAttachments, memoryEnabled, prompt.slashPrompts, prompt.selectedSkills, undefined, prompt.composerDisplay);
-      if (!this.canSteer(agentSession)) return false;
+      if (!canAccept()) return false;
       const content: any[] = [{ type: 'text', text: enriched }];
       content.push(...extractImages(prompt.attachments));
       const message = { role: 'user', content, timestamp: Date.now() } as AgentMessage;
@@ -1658,7 +1682,8 @@ class SessionManager {
     const queue = this.queues.get(sessionId);
     if (!queue) return;
     const live = this.sessions.get(sessionId);
-    const waitingForUser = !!live && (live.toolCtx.hasPending() || !!live.permissionBridge.getPending());
+    if (live?.permissionBridge.getPending()) return;
+    const waitingForUser = !!live && live.toolCtx.hasPending();
     if (this.isBusy(sessionId) && !waitingForUser) {
       if (!live || !this.canSteer(live)) return;
       const prompt = queue.takeQueued(id);
@@ -2356,6 +2381,7 @@ class SessionManager {
   ): Promise<void> {
     if (!selection && (this.selectionTurns.has(sessionId) || this.pendingStarts.has(sessionId))) return;
     selection?.signal.throwIfAborted();
+    const approvalPolicy = selection ? 'ask' : await this.captureApprovalPolicy(sessionId, turn);
     // Cold-load if needed. If multiple retry() calls land concurrently for
     // a session not yet in the map, they all await the same in-flight
     // createAgent promise via the `creating` map, then race for the
@@ -2566,6 +2592,7 @@ class SessionManager {
         return;
       }
       if (selection) selection.dispatched = true;
+      agentSession.approvalPolicy = approvalPolicy;
       await agentSession.agent.continue();
     } catch (err) {
       // In-place refresh never tears down the agent, so the `AgentSession` entry

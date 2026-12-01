@@ -3,6 +3,7 @@
 // transcript 的真相在 mutation 日志（会话树）里；`sessions` 行只承载列表元数据
 // （v1 遗留的 `messages` 影子字段仅作迁移保险，不再更新）。
 
+import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { uuidv7 } from '@earendil-works/pi-ai';
 import type { Session } from '@/lib/shims/pi-harness/session/session';
@@ -15,6 +16,7 @@ import {
   sessionTreeDb,
   updateSessionPlacement,
   updateSessionSettings,
+  updateSessionApprovalPolicy,
   updateSessionTitle,
   updateSessionTitleIf,
   type SessionBackupRecord,
@@ -54,6 +56,7 @@ interface CreateSessionFields {
   provider: string;
   userInstructions: string;
   thinkingLevel: string;
+  approvalPolicy?: ApprovalPolicy;
 }
 
 /**
@@ -200,6 +203,10 @@ class SessionStore {
   }
 
   /** 把会话的模型 / 思考档落库（background 是唯一写者，故经由此处）。 */
+  async setApprovalPolicy(id: string, policy: ApprovalPolicy): Promise<boolean> {
+    return updateSessionApprovalPolicy(id, policy);
+  }
+
   async updateSettings(
     id: string,
     settings: { provider?: string; model?: string; thinkingLevel?: string },

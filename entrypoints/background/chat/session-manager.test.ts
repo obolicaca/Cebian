@@ -3,6 +3,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { RecordingAttachment } from '@/lib/agent/attachments';
 import { vfs } from '@/lib/persistence/vfs';
 import { sessionManager } from './session-manager';
@@ -33,6 +34,7 @@ function fakeSession(phase: 'idle' | 'running' | 'preparing', isStreaming = fals
   const session = {
     sessionId: SID,
     sessionCreated: true,
+    approvalPolicy: 'ask' as ApprovalPolicy,
     phase: phase as string,
     modelKey: 'p/m',
     preamble: { systemPrompt: '', tools: [] },
@@ -46,7 +48,7 @@ function fakeSession(phase: 'idle' | 'running' | 'preparing', isStreaming = fals
       steer: vi.fn(),
     },
     toolCtx: { hasPending: () => false, cancelAll: vi.fn() },
-    permissionBridge: { getPending: () => null, cancel: vi.fn() },
+    permissionBridge: { getPending: vi.fn<() => object | null>(() => null), cancel: vi.fn() },
   };
   return session;
 }
@@ -73,6 +75,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  for (const item of sessionManager.getQueueState(SID).queue) sessionManager.removeQueued(SID, item.id);
   internals.sessions.delete(SID);
   vi.restoreAllMocks();
 });
@@ -163,5 +166,38 @@ describe('prompt() 与录制 HAR', () => {
     });
     await sessionManager.prompt(SID, 'hi', [recording()]);
     expect(await vfs.exists(`/workspaces/${SID}`)).toBe(false);
+  });
+});
+
+
+describe('approval policy on public prompt operations', () => {
+  it('keeps a follow-up with a different policy queued and applies its snapshot when sent', async () => {
+    const session = fakeSession('running', true);
+    install(session);
+    await expect(sessionManager.prompt(SID, 'later', [], { approvalPolicy: 'full' }, undefined, 'steer')).resolves.toBe(true);
+    const [queued] = sessionManager.getQueueState(SID).queue;
+    expect(queued.status).toBe('queued');
+    expect(session.agent.steer).not.toHaveBeenCalled();
+    await sessionManager.sendQueuedNow(SID, queued.id);
+    expect(sessionManager.getQueueState(SID).queue).toHaveLength(1);
+    expect(session.approvalPolicy).toBe('ask');
+
+    session.phase = 'idle';
+    session.agent.state.isStreaming = false;
+    await sessionManager.sendQueuedNow(SID, queued.id);
+    expect(session.agent.prompt).toHaveBeenCalledOnce();
+    expect(session.approvalPolicy).toBe('full');
+  });
+
+  it('keeps a pending approval active when another message arrives', async () => {
+    const session = fakeSession('running', true);
+    session.permissionBridge.getPending.mockReturnValue({});
+    install(session);
+    await expect(sessionManager.prompt(SID, 'follow-up', [], { approvalPolicy: 'ask' }, undefined, 'steer')).resolves.toBe(true);
+    const [queued] = sessionManager.getQueueState(SID).queue;
+    await sessionManager.sendQueuedNow(SID, queued.id);
+    expect(sessionManager.getQueueState(SID).queue).toHaveLength(1);
+    expect(session.permissionBridge.cancel).not.toHaveBeenCalled();
+    expect(session.agent.steer).not.toHaveBeenCalled();
   });
 });

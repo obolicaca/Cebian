@@ -9,11 +9,12 @@ import { findTabReferences } from '@/lib/agent/tab-references';
 // `sessionManager.cancel()` 会与 session-manager 成运行时环（session-manager 广播要经
 // viewers）。handler 层没有这个问题 —— session-manager 不 import 本文件。
 
+import { normalizeApprovalPolicy } from '@/lib/agent/approval-policy';
 import { sessionManager } from './session-manager';
 import { sessionStore, type LoadedSession } from './session-store';
 import { isExtensionPageSender } from '@/lib/ipc/sender';
 import type { SessionSnapshot } from '@/lib/ipc/protocol';
-import { setViewing, stopViewing, isViewing, hasViewer } from './viewers';
+import { setViewing, stopViewing, isViewing, hasViewer, broadcastToViewers } from './viewers';
 import { flushStreamOps } from './stream-broadcast';
 import { registerClientHandlers, type ClientHandlerMap } from '../ipc/client-router';
 import { onPortDisconnect, post, broadcastAll } from '../ipc/port-registry';
@@ -128,6 +129,7 @@ const chatClientHandlers: ClientHandlerMap = {
           provider: loaded?.record.provider ?? '',
           model: loaded?.record.model ?? '',
           thinkingLevel: loaded?.record.thinkingLevel ?? '',
+          approvalPolicy: normalizeApprovalPolicy(loaded?.record.approvalPolicy),
           messages: fresh.messages,
           isRunning: fresh.isRunning,
           isCompacting: fresh.isCompacting,
@@ -168,6 +170,24 @@ const chatClientHandlers: ClientHandlerMap = {
     stopViewing(port);
   },
 
+  async set_approval_policy(port, msg) {
+    if (!port.sender || !isExtensionPageSender(port.sender) || !isViewing(port, msg.sessionId)) return;
+    const approvalPolicy = normalizeApprovalPolicy(msg.approvalPolicy);
+    try {
+      if (await sessionStore.setApprovalPolicy(msg.sessionId, approvalPolicy)) {
+        broadcastToViewers(msg.sessionId, { type: 'approval_policy_updated', sessionId: msg.sessionId, approvalPolicy });
+      }
+    } catch (error) {
+      console.warn('[approval] Could not save session policy', error);
+      try {
+        const record = await sessionStore.loadMeta(msg.sessionId);
+        post(port, { type: 'approval_policy_updated', sessionId: msg.sessionId, approvalPolicy: normalizeApprovalPolicy(record?.approvalPolicy) });
+      } catch (readError) {
+        console.warn('[approval] Could not reload session policy', readError);
+      }
+    }
+  },
+
   prompt(port, msg) {
     const sessionId = msg.sessionId ?? crypto.randomUUID();
     setViewing(port, sessionId);
@@ -196,6 +216,7 @@ const chatClientHandlers: ClientHandlerMap = {
       return sessionManager.prompt(sessionId, text, retained, {
         model: msg.model,
         thinkingLevel: msg.thinkingLevel,
+        approvalPolicy: msg.approvalPolicy,
       }, msg.slashPrompts, msg.delivery, msg.selectedSkills, accept, msg.composerDisplay, page);
     }).then((accepted) => {
       if (!accepted && !acknowledged && retained) void releaseFolderUploads(retained);
@@ -242,6 +263,7 @@ const chatClientHandlers: ClientHandlerMap = {
     void captureWebMcpPage(port.sender?.tab?.windowId).then(page => sessionManager.retry(msg.sessionId, {
       model: msg.model,
       thinkingLevel: msg.thinkingLevel,
+      approvalPolicy: msg.approvalPolicy,
     }, msg.entryId, page)).catch((err) => {
       post(port, {
         type: 'error',
@@ -258,6 +280,7 @@ const chatClientHandlers: ClientHandlerMap = {
     void captureWebMcpPage(port.sender?.tab?.windowId).then(page => sessionManager.editMessage(msg.sessionId, msg.entryId, msg.text, {
       model: msg.model,
       thinkingLevel: msg.thinkingLevel,
+      approvalPolicy: msg.approvalPolicy,
     }, page)).catch((err) => {
       post(port, {
         type: 'error',

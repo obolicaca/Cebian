@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Chrome 和 Vivaldi 中，Agent 可用 run_code 运行 Python 或 JavaScript 单文件、聊天上传的文件夹和 ZIP 项目。项目保留目录结构，支持本地模块、相对路径资源及双向跨语言调用。已安装 Skill 的 run_skill 也支持多文件。
 - Agent 可直接用 run_code 运行在当前对话虚拟工作区创建的 Python 或 JavaScript 项目。
 - 自动获取模型时启用已声明的推理和图片输入能力，对话按模型声明显示思考档位。
+- 对话输入框底栏可以选择执行审批策略。每个会话记住各自的档位，必须人工确认的操作仍会显示审批卡。
 
 - Edit a webpage screenshot directly below the selection. Reopen any draft image to crop it, annotate it, apply mosaic or erase marks, and copy or download the flattened PNG.
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
@@ -55,6 +56,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The agent can use run_code to run Python or JavaScript projects it creates in the current conversation's virtual workspace.
 - The Magpie preset discovers local models and supports Chat Completions, Responses, Anthropic Messages, and Gemini.
 - Discovered models inherit supported reasoning and image input, and the chat uses each model’s declared thinking levels.
+- Choose an execution approval policy from the chat composer. Each conversation remembers its policy, and operations that require user approval still show a confirmation card.
 
 ### 变更 / Changed
 
