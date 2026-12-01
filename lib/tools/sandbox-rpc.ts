@@ -1,3 +1,6 @@
+import { approvalLabel, approvalOrigin } from '@/lib/agent/approval-policy';
+import type { AuthorizeAction } from '@/lib/agent/tool-permissions';
+import { checkVfsPath, chromeAction, httpMethod, identifyTab, identifyVfsPath, manual } from './tool-approval';
 /**
  * Background-side RPC layer for communicating with the sandbox page.
  * Path: background → chrome.runtime.sendMessage → offscreen → postMessage → sandbox
@@ -8,7 +11,7 @@ import { ensureOffscreen } from './offscreen';
 import { executeViaDebugger, isDebuggerAvailable } from '@/lib/browser/debugger-session';
 import { isChromeCallAllowed } from './chrome-api-whitelist';
 import { vfs } from '@/lib/persistence/vfs';
-import { isVfsCallAllowed, resolveScopedPath, sessionSkillRoot } from './vfs-whitelist';
+import { isVfsCallAllowed, resolveScopedPath, sessionSkillRoot, VFS_WRITE_METHODS } from './vfs-whitelist';
 import { decodeBinaryArgs, decodeBinary, encodeBinary } from '@/lib/ipc/sandbox-binary';
 import type { MatchPattern } from './url-pattern';
 import { parseBgFetchPatterns } from './url-pattern';
@@ -36,6 +39,7 @@ interface PendingRun {
    *  sandbox 消息自带的 tabId（可伪造） */
   tabId: number | undefined;
   project?: boolean;
+  authorize?: AuthorizeAction;
 }
 
 const pendingRuns = new Map<string, PendingRun>();
@@ -117,6 +121,10 @@ async function handleChromeCall(msg: {
       throw new Error(`Not a function: chrome.${msg.namespace}.${msg.method}`);
     }
 
+    if (pending.authorize) {
+      await pending.authorize(chromeAction(msg.namespace, msg.method, msg.args), pending.abortCtrl.signal);
+    }
+    pending.abortCtrl.signal.throwIfAborted();
     result = await ns[msg.method](...msg.args);
   } catch (err) {
     error = (err as Error).message;
@@ -155,6 +163,12 @@ async function handlePageExec(msg: {
     if (!isDebuggerAvailable()) {
       throw new Error('executeInPage needs the debugger API, which this browser does not provide.');
     }
+    if (pending.authorize) {
+      const tab = await identifyTab(pending.tabId);
+      await pending.authorize(manual(`Run JavaScript on ${tab.label}`, 'page.executeJs'), pending.abortCtrl.signal);
+      await tab.check();
+    }
+    pending.abortCtrl.signal.throwIfAborted();
     resultText = await executeViaDebugger(pending.tabId, msg.code, pending.abortCtrl.signal);
   } catch (err) {
     error = (err as Error).message;
@@ -209,6 +223,18 @@ async function handleVfsCall(msg: {
     const rel = callArgs[0];
     const absPath = resolveScopedPath(rel, pending.vfsRoot);
 
+    const mutatesVfs = VFS_WRITE_METHODS.has(msg.method);
+    const file = pending.authorize && mutatesVfs ? await identifyVfsPath(absPath) : undefined;
+    const guard = pending.authorize && (async () => {
+      if (file) await file.check();
+      else await checkVfsPath(absPath);
+      pending.abortCtrl.signal.throwIfAborted();
+    });
+    if (pending.authorize && mutatesVfs) {
+      await pending.authorize(manual(`Skill ${msg.method}: ${approvalLabel(absPath)}`, 'vfs.write'), pending.abortCtrl.signal);
+    }
+    await guard?.();
+
     switch (msg.method) {
       case 'readFile': {
         if (pending.project && (await vfs.stat(absPath)).size > MAX_PROJECT_CAPABILITY_BYTES) {
@@ -234,7 +260,7 @@ async function handleVfsCall(msg: {
         } else {
           throw new Error('vfs.writeFile data must be a string, Uint8Array, or ArrayBuffer');
         }
-        await vfs.writeFile(absPath, normalized, callArgs[2] as 'utf8' | { encoding?: 'utf8'; mode?: number } | undefined);
+        await vfs.writeFile(absPath, normalized, callArgs[2] as 'utf8' | { encoding?: 'utf8'; mode?: number } | undefined, guard);
         result = undefined;
         break;
       }
@@ -243,7 +269,7 @@ async function handleVfsCall(msg: {
         // 跟项目其他 fs 工具（fs_mkdir / writeFile 自动建父目录）体验一致；
         // 显式传 `{ recursive: false }` 能被用来探测目录存在。
         const mkdirOpts = (callArgs[1] as { recursive?: boolean; mode?: number } | undefined) ?? { recursive: true };
-        await vfs.mkdir(absPath, mkdirOpts);
+        await vfs.mkdir(absPath, mkdirOpts, guard);
         result = undefined;
         break;
       }
@@ -267,7 +293,7 @@ async function handleVfsCall(msg: {
         break;
       }
       case 'unlink': {
-        await vfs.unlink(absPath);
+        await vfs.unlink(absPath, guard);
         result = undefined;
         break;
       }
@@ -322,12 +348,19 @@ async function handleBgFetchCall(msg: {
       }
     }
 
+    const authorize = pending.authorize;
     const raw = await handleBgFetch(
       msg.url,
       normalizedInit,
       pending.bgFetchPatterns,
       pending.abortCtrl.signal,
       pending.project ? MAX_PROJECT_CAPABILITY_BYTES : undefined,
+      authorize && ((url, init, signal) => authorize(manual(
+        `Skill ${httpMethod(init.method ?? 'GET')} ${approvalOrigin(url.href)}`, 'bgFetch',
+        ...(init.body !== undefined && init.body !== null ? ['Request body'] : []),
+        ...(init.headers !== undefined ? ['Request headers'] : []),
+        ...(init.credentials === 'include' ? ['Browser credentials'] : []),
+      ), signal)),
     );
 
     // body 反向再走 binary envelope 才能过 chrome.runtime.sendMessage 这一跳。
@@ -359,6 +392,7 @@ const SANDBOX_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 /** 为项目的根 JavaScript 运行接入现有 Skill 权限桥。 */
 export function openProjectSkillCapabilities(
   id: string, skill: string, sessionId: string, permissions: string[], tabId?: number,
+  authorize?: AuthorizeAction,
 ) {
   const wantsVfs = permissions.some(permission => {
     const kind = parsePermission(permission)?.kind;
@@ -374,7 +408,7 @@ export function openProjectSkillCapabilities(
   };
   const timeoutId = setTimeout(dispose, SANDBOX_TIMEOUT_MS);
   pendingRuns.set(id, {
-    resolve() {}, reject() {}, vfsRoot, permissions, bgFetchPatterns, abortCtrl, tabId, timeoutId, project: true,
+    resolve() {}, reject() {}, vfsRoot, permissions, bgFetchPatterns, abortCtrl, tabId, timeoutId, project: true, authorize,
   });
   return { configuration: { permissions, vfsRoot, tabId }, dispose };
 }

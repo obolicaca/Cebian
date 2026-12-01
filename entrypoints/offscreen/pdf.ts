@@ -114,17 +114,18 @@ function touchCache(url: string, promise: Promise<PDFDocumentProxy>): void {
   }
 }
 
-async function getOrLoadDocument(url: string): Promise<PDFDocumentProxy> {
-  const cached = documentCache.get(url);
+async function getOrLoadDocument(url: string, approvedTargetOnly = false): Promise<PDFDocumentProxy> {
+  const key = JSON.stringify([url, approvedTargetOnly]);
+  const cached = documentCache.get(key);
   if (cached) {
     // Move to MRU position on hit.
-    touchCache(url, cached);
+    touchCache(key, cached);
     return cached;
   }
 
   const loadingPromise = (async () => {
     const pdfjs = await loadPdfJs();
-    const bytes = await fetchPdf(url);
+    const bytes = await fetchPdf(url, approvedTargetOnly);
     const task = pdfjs.getDocument({
       data: bytes,
       // Disable pdf.js's built-in font fetching attempts (no network access
@@ -136,13 +137,13 @@ async function getOrLoadDocument(url: string): Promise<PDFDocumentProxy> {
     return task.promise;
   })();
 
-  touchCache(url, loadingPromise);
+  touchCache(key, loadingPromise);
 
   // If the load fails, evict so subsequent calls can retry from scratch
   // instead of replaying the cached rejection.
   loadingPromise.catch(() => {
-    if (documentCache.get(url) === loadingPromise) {
-      documentCache.delete(url);
+    if (documentCache.get(key) === loadingPromise) {
+      documentCache.delete(key);
     }
   });
 
@@ -157,7 +158,7 @@ async function getOrLoadDocument(url: string): Promise<PDFDocumentProxy> {
  *  better than the page silently going OOM. */
 const PDF_MAX_BYTES = 100 * 1024 * 1024;
 
-async function fetchPdf(url: string): Promise<ArrayBuffer> {
+async function fetchPdf(url: string, approvedTargetOnly: boolean): Promise<ArrayBuffer> {
   // URL 仅做可 parse 校验。不再做协议白名单 —— Chrome 沙箱对 file://、blob: 等
   // 协议本来就有它自己的策略，让 fetch 直接说话比工具层去猜更诚实。
   try {
@@ -172,7 +173,7 @@ async function fetchPdf(url: string): Promise<ArrayBuffer> {
   // for Cebian at chrome://extensions; otherwise fetch throws naturally and
   // we surface that. For blob: URLs scoped to a page, fetch also fails
   // naturally because the blob is not in this context's URL store.
-  const response = await fetch(url, { credentials: 'include' });
+  const response = await fetch(url, { credentials: 'include', ...(approvedTargetOnly ? { redirect: 'error' } : {}) });
   if (!response.ok) {
     throw new Error(`Failed to fetch PDF: HTTP ${response.status} ${response.statusText}`);
   }
@@ -360,8 +361,8 @@ async function resolveOutlineDestination(
 
 // ─── Handlers (invoked from main.ts dispatcher) ───
 
-export async function handlePdfInfo(url: string): Promise<PdfInfo> {
-  const doc = await getOrLoadDocument(url);
+export async function handlePdfInfo(url: string, approvedTargetOnly?: boolean): Promise<PdfInfo> {
+  const doc = await getOrLoadDocument(url, approvedTargetOnly);
   const meta = await doc.getMetadata().catch(() => null);
   const info = (meta?.info ?? {}) as Record<string, string | undefined>;
   const { entries, truncated } = await extractOutline(doc);
@@ -382,8 +383,9 @@ export async function handlePdfText(
   url: string,
   pageRangeSpec: string | undefined,
   maxChars: number | undefined,
+  approvedTargetOnly?: boolean,
 ): Promise<PdfTextResult> {
-  const doc = await getOrLoadDocument(url);
+  const doc = await getOrLoadDocument(url, approvedTargetOnly);
   const pages = parsePageRange(pageRangeSpec, doc.numPages);
   if (pages.length === 0) {
     throw new Error(
@@ -439,12 +441,12 @@ export async function handlePdfSearch(
   url: string,
   query: string,
   pageRangeSpec: string | undefined,
-  options: { regex?: boolean; caseInsensitive?: boolean; maxHits?: number } = {},
+  options: { regex?: boolean; caseInsensitive?: boolean; maxHits?: number; approvedTargetOnly?: boolean } = {},
 ): Promise<PdfSearchResult> {
   if (!query || !query.trim()) {
     throw new Error('Search query is empty.');
   }
-  const doc = await getOrLoadDocument(url);
+  const doc = await getOrLoadDocument(url, options.approvedTargetOnly);
   const pages = parsePageRange(pageRangeSpec, doc.numPages);
   if (pages.length === 0) {
     throw new Error(

@@ -1,18 +1,4 @@
-// 工具权限门禁（tool permission gate）领域模块：集中存放「某些工具在执行前
-// 需要用户显式授权」这一横切特性。
-//
-// 一个自包含的 agent 横切域模块，被 `agent/factory.ts`（注入 beforeToolCall + 过滤
-// permissionRequest 消息）和 `chat/session-manager.ts`（bridge / 广播 / 落库编排）共用。
-//
-// 关键设计：本模块**完全不认识** skill / grant / bridge / 广播等具体机制。
-// - 「某个工具是否需要授权、要展示什么、如何持久化授权」由 `ToolGate` 抽象，
-//   具体实现（如 run_skill 的 policy）留在各自的工具文件里。
-// - 「如何向用户征求决策」由注入的 `RequestDecisionFn` 抽象，真正的
-//   插入消息 / 弹卡片 / 等待 / 回写 / 广播在 session-manager 一侧实现。
-// 这样未来要给 chrome_api / execute_js 等加执行前授权，只需新增一个 ToolGate
-// 注册进数组，本模块零改动。
-//
-// 公共 API 统一放在文件末尾（见底部「Public API」块）。
+// 工具执行前门禁和审批卡的共享契约。
 
 import type {
   BeforeToolCallContext,
@@ -21,6 +7,8 @@ import type {
 import { t } from '@/lib/i18n';
 import { assertNever } from '@/lib/utils';
 import { parsePermission } from '@/lib/tools/permissions';
+import { normalizeApprovalPolicy, requiresApproval, type ApprovalAction, type ApprovalPolicy } from './approval-policy';
+import { bindToolApproval, classifyToolCall } from '@/lib/tools/tool-approval';
 import { CHROME_API_WHITELIST } from '@/lib/tools/chrome-api-whitelist';
 
 // ─── 决策与请求载荷 ───
@@ -216,6 +204,8 @@ const PERMISSION_DISMISSED_REASON =
 interface ToolGate {
   /** 该 gate 拦截的工具名，对齐 `AgentTool.name` / `toolCall.name`。 */
   toolName: string;
+  /** 会话绑定的工具可提供工作区身份。 */
+  sessionId?: string;
   /**
    * 执行前检查。`needsGrant=false` 直接放行（无需授权或已授权）；
    * `needsGrant=true` 时必须附带要展示给用户的 `request`（仅含 title /
@@ -227,10 +217,16 @@ interface ToolGate {
     toolCallId: string,
     messages?: BeforeToolCallContext['context']['messages'],
   ): Promise<{ needsGrant: boolean; request?: PermissionRequestDetails }>;
+  /** 使用实际运行快照分类。此路径不能读取旧的持久化授权。 */
+  classify?(
+    args: unknown,
+    toolCallId: string,
+    messages: BeforeToolCallContext['context']['messages'],
+  ): Promise<ApprovalAction>;
   /** 用户选「始终允许」时持久化授权。`once` / `denied` / `dismissed` 不调用。 */
   persistGrant?(args: unknown, toolCallId: string): Promise<void>;
   /** 将已获授权的调用与本次执行绑定，包括复用已有授权的调用。 */
-  approveExecution?(toolCallId: string, signal?: AbortSignal): void;
+  approveExecution?(toolCallId: string, signal?: AbortSignal, authorize?: AuthorizeAction): void;
   /** 授权未放行时清理由 check 为该次调用保留的临时状态。 */
   discard?(toolCallId: string): void;
 }
@@ -246,6 +242,9 @@ type RequestDecisionFn = (
   signal?: AbortSignal,
 ) => Promise<PermissionDecision>;
 
+/** 已绑定到当前轮和工具调用的审批入口，用于执行中发现的受控动作。 */
+type AuthorizeAction = (action: ApprovalAction, signal?: AbortSignal) => Promise<void>;
+
 /** `beforeToolCall` 钩子签名（pi-agent-core 约定）。 */
 type BeforeToolCallHook = (
   context: BeforeToolCallContext,
@@ -257,25 +256,80 @@ type BeforeToolCallHook = (
  * execute() 之前」调用它；返回 `{ block: true, reason }` 阻止执行并向 LLM
  * 回一条 error tool result，返回 `undefined` 放行。
  *
- * 流程：按 `toolCall.name` 找 gate → 无则放行 → 有则 `check` →
- * 不需授权则放行 → 需授权则 `requestDecision` 等用户 →
- * deny/dismiss 阻断（各自 reason）/ once 放行 / always 持久化后放行。
- *
- * preflight 在 agent loop 里是顺序执行的（即使 parallel 工具批次），所以
- * 任意时刻最多一个授权请求在途——这是 UI 单待决模型成立的前提。
+ * 当前策略覆盖全部工具；省略策略回调时保留旧工具 gate 行为。
+ * 所有审批请求串行化，包含并行工具执行时发现的动作。
  */
 function createPermissionGate(
   gates: ToolGate[],
   requestDecision: RequestDecisionFn,
+  getPolicy?: () => ApprovalPolicy,
+  sessionId?: string,
 ): BeforeToolCallHook {
   const byName = new Map(gates.map((g) => [g.toolName, g]));
+  const workspaceSessionId = sessionId ?? gates.find(gate => gate.sessionId)?.sessionId;
+
+  let pending: Promise<unknown> = Promise.resolve();
 
   return async (context, signal) => {
+    const { id: toolCallId, name: toolName } = context.toolCall;
     const gate = byName.get(context.toolCall.name);
-    // 无 gate → 放行
+    if (getPolicy) {
+      const policy = normalizeApprovalPolicy(getPolicy());
+      const decide = async (action: ApprovalAction, requestSignal?: AbortSignal) => {
+        requestSignal?.throwIfAborted();
+        if (action.kind === 'blocked') return action.reason;
+        if (!requiresApproval(action, policy)) return undefined;
+
+        const decision = pending.then(() => {
+          requestSignal?.throwIfAborted();
+          return requestDecision({
+            toolCallId,
+            toolName,
+            title: action.title,
+            permissions: action.permissions,
+            requestId: crypto.randomUUID(),
+            allowAlways: false,
+          }, requestSignal);
+        });
+        pending = decision.catch(() => undefined);
+        const response = await decision;
+        requestSignal?.throwIfAborted();
+        if (response === 'once') return undefined;
+        return response === 'dismissed' ? PERMISSION_DISMISSED_REASON : PERMISSION_DENIED_REASON;
+      };
+
+      try {
+        signal?.throwIfAborted();
+        const signature = JSON.stringify(context.args);
+        const approval = gate?.classify
+          ? { action: await gate.classify(context.args, toolCallId, context.context.messages), revalidate: undefined }
+          : await classifyToolCall(context, workspaceSessionId);
+        const reason = await decide(approval.action, signal);
+        if (reason !== undefined) {
+          gate?.discard?.(toolCallId);
+          return { block: true, reason };
+        }
+        await approval.revalidate?.();
+        if (signature !== JSON.stringify(context.args)) {
+          throw new Error('Tool arguments changed during approval. Request permission again.');
+        }
+        signal?.throwIfAborted();
+        const authorize: AuthorizeAction = async (nestedAction, nestedSignal = signal) => {
+          const reason = await decide(nestedAction, nestedSignal);
+          if (reason !== undefined) throw new Error(reason);
+        };
+        gate?.approveExecution?.(toolCallId, signal, authorize);
+        bindToolApproval(toolCallId, context.args, authorize, approval, signal);
+        return undefined;
+      } catch (err) {
+        gate?.discard?.(toolCallId);
+        if (signal?.aborted) throw err;
+        return { block: true, reason: err instanceof Error ? err.message : 'Tool approval preflight failed.' };
+      }
+    }
+
     if (!gate) return undefined;
 
-    const toolCallId = context.toolCall.id;
     try {
       const { needsGrant, request: details } = await gate.check(context.args, toolCallId, context.context.messages);
       let decision: PermissionDecision = 'once';
@@ -325,6 +379,7 @@ export type {
   RequestDecisionFn,
   BeforeToolCallHook,
   ToolGate,
+  AuthorizeAction,
 };
 
 export {

@@ -1,3 +1,5 @@
+import { approvalOrigin } from '@/lib/agent/approval-policy';
+import { consumeToolApproval, registerSearchDestinations } from './tool-approval';
 // web_search 工具：按用户配置的顺序在真实标签页里跑搜索引擎，把结构化结果交给模型。
 //
 // 为什么用标签页而不是 fetch：Bing / Google 对扩展源的裸请求会拦、拿不到用户的登录态与
@@ -8,7 +10,7 @@
 // **return** 一段逐引擎结局的文本（模型能据此改 query 或问用户），只有「没有启用的
 // 引擎」「query 为空」「点名了未知引擎」这类模型无法自行推进的情况才 throw。
 
-import { Type } from 'typebox';
+import { Type, type Static } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_WEB_SEARCH } from '@/lib/tools/names';
 import { executeViaDebugger, isDebuggerAvailable } from '@/lib/browser/debugger-session';
@@ -458,13 +460,15 @@ function describeTool(engines: ResolvedSearchEngine[]): string {
  * 静态引用 `web_search`，调用时抛出可操作的错误。
  */
 function createWebSearchTool(engines: ResolvedSearchEngine[], engineBudget = ENGINE_BUDGET_MS): AgentTool<typeof WebSearchParameters, WebSearchDetails> {
-  return {
+  const tool: AgentTool<typeof WebSearchParameters, WebSearchDetails> = {
     name: TOOL_WEB_SEARCH,
     label: 'Web Search',
     description: describeTool(engines),
     parameters: WebSearchParameters,
 
     async execute(_toolCallId, params, signal): Promise<AgentToolResult<WebSearchDetails>> {
+      signal?.throwIfAborted();
+      await consumeToolApproval(_toolCallId, params);
       signal?.throwIfAborted();
       const query = params.query.trim();
       if (!query) throw new Error('"query" must not be empty.');
@@ -496,6 +500,12 @@ function createWebSearchTool(engines: ResolvedSearchEngine[], engineBudget = ENG
       }, signal);
     },
   };
+  registerSearchDestinations(tool, (input) => {
+    const { query, engine } = input as Static<typeof WebSearchParameters>;
+    return [...new Set(preferSearchEngine(engines, engine?.trim() || undefined)
+      .map(item => approvalOrigin(buildSearchUrl(item.urlTemplate, query.trim()))))];
+  });
+  return tool;
 }
 
 export { createWebSearchTool };

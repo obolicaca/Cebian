@@ -1,3 +1,4 @@
+import { consumeToolApproval } from './tool-approval';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_CHROME_API } from '@/lib/tools/names';
@@ -414,6 +415,8 @@ export const chromeApiTool: AgentTool<typeof ChromeApiParameters> = {
   parameters: ChromeApiParameters,
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
+    signal?.throwIfAborted();
+    await consumeToolApproval(_toolCallId, params);
     signal?.throwIfAborted();
     const { namespace, method, args = [] } = params;
 

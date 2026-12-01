@@ -1,3 +1,4 @@
+import { consumeToolApproval } from './tool-approval';
 import { Type, type Static } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_PDF } from '@/lib/tools/names';
@@ -163,6 +164,8 @@ export const pdfTool: AgentTool<typeof PdfParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
+    const approval = await consumeToolApproval(_toolCallId, params);
+    signal?.throwIfAborted();
     // ── Resolve tab → URL ──
     const tab = await chrome.tabs.get(params.tabId);
     const url = tab.url;
@@ -186,15 +189,16 @@ export const pdfTool: AgentTool<typeof PdfParameters> = {
     await assertFileAccess(url);
 
     await ensureOffscreen();
+    await approval?.check?.();
     signal?.throwIfAborted();
 
     switch (params.action) {
       case 'info':
-        return await runInfo(url);
+        return await runInfo(url, Boolean(approval));
       case 'read':
-        return await runRead(url, params, signal);
+        return await runRead(url, params, signal, approval);
       case 'search':
-        return await runSearch(url, params, signal);
+        return await runSearch(url, params, signal, Boolean(approval));
       default:
         throw new Error(`Unknown action: ${(params as { action?: string }).action}`);
     }
@@ -203,8 +207,8 @@ export const pdfTool: AgentTool<typeof PdfParameters> = {
 
 // ─── Action handlers ───
 
-async function runInfo(url: string): Promise<AgentToolResult<{}>> {
-  const req: OffscreenRequest = { type: 'pdf-info', url };
+async function runInfo(url: string, approvedTargetOnly: boolean): Promise<AgentToolResult<{}>> {
+  const req: OffscreenRequest = { type: 'pdf-info', url, approvedTargetOnly };
   const resp = await sendOffscreenWithTimeout<OffscreenPdfInfoResponse>(req);
   if (resp.error) throw new Error(resp.error);
   if (!resp.result) throw new Error('PDF info handler returned no result.');
@@ -218,6 +222,7 @@ async function runRead(
   url: string,
   params: PdfToolParams,
   signal: AbortSignal | undefined,
+  approval: Awaited<ReturnType<typeof consumeToolApproval>>,
 ): Promise<AgentToolResult<{}>> {
   const usingOutputPath = !!params.outputPath;
   const maxLength = params.maxLength ?? DEFAULT_MAX_LENGTH;
@@ -231,6 +236,7 @@ async function runRead(
   const req: OffscreenRequest = {
     type: 'pdf-text',
     url,
+    approvedTargetOnly: Boolean(approval),
     pageRange: params.pageRange,
     maxChars: offscreenMaxChars,
   };
@@ -243,7 +249,7 @@ async function runRead(
 
   // ── outputPath branch ──
   if (params.outputPath) {
-    await vfs.writeFile(params.outputPath, text, 'utf8');
+    await vfs.writeFile(params.outputPath, text, 'utf8', approval?.check);
     const byteLen = new TextEncoder().encode(text).length;
     const preview = text.length > 1024
       ? text.slice(0, 1024) + '\n…(preview truncated; full content is on disk)'
@@ -274,6 +280,7 @@ async function runSearch(
   url: string,
   params: PdfToolParams,
   signal: AbortSignal | undefined,
+  approvedTargetOnly: boolean,
 ): Promise<AgentToolResult<{}>> {
   if (!params.query || !params.query.trim()) {
     throw new Error('Search requires a non-empty `query`.');
@@ -281,6 +288,7 @@ async function runSearch(
   const req: OffscreenRequest = {
     type: 'pdf-search',
     url,
+    approvedTargetOnly,
     query: params.query,
     pageRange: params.pageRange,
     regex: params.regex,
