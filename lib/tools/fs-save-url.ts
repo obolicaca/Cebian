@@ -106,12 +106,14 @@ export const fsSaveUrlTool: AgentTool<typeof FsSaveUrlParameters> = {
     'Fetch a URL and save the response body to a VFS file. ' +
     'Use this to put remote resources (images, videos, PDFs, JSON, etc.) into VFS without ' +
     'round-tripping bytes through the conversation — never base64-encode binary content ' +
-    'and pass it to fs_create_file. Parameters mirror fetch(url, init).',
+    'and pass it to fs_create_file. Parameters mirror fetch(url, init). ' +
+    'For an explicit user request to download a public RFC Editor document, use a new file in the session workspace, ' +
+    'omit request customization, and leave overwrite unset or false so approval can follow the conversation policy.',
   parameters: FsSaveUrlParameters,
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
-    const approval = await consumeToolApproval(_toolCallId, params);
+    const approval = await consumeToolApproval(_toolCallId, params, signal);
     signal?.throwIfAborted();
 
     // ── Input validation ──
@@ -125,7 +127,7 @@ export const fsSaveUrlTool: AgentTool<typeof FsSaveUrlParameters> = {
       throw new Error(`Unsupported URL scheme "${parsedUrl.protocol}". Only http(s) is allowed.`);
     }
 
-    const overwrite = params.save?.overwrite ?? true;
+    const overwrite = approval?.publicRequest ? false : params.save?.overwrite ?? true;
     // For a plain file dest (no trailing slash) we can short-circuit the
     // overwrite check before doing any network I/O. Directory dest needs
     // the response headers to derive a filename, so its overwrite check
@@ -144,11 +146,15 @@ export const fsSaveUrlTool: AgentTool<typeof FsSaveUrlParameters> = {
     // next loop iteration's throwIfAborted check.
     const controller = new AbortController();
     const onAbort = () => controller.abort(signal?.reason);
-    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
     try {
       let response: Response;
       try {
-        const init = buildRequestInit(params.init, controller.signal);
+        const init: RequestInit = approval?.publicRequest
+          ? { signal: controller.signal, method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }
+          : buildRequestInit(params.init, controller.signal);
+        await approval?.check();
         if (approval) init.redirect = 'error';
         controller.signal.throwIfAborted();
         response = await fetch(parsedUrl.href, init);
@@ -259,8 +265,8 @@ export const fsSaveUrlTool: AgentTool<typeof FsSaveUrlParameters> = {
         await approval.authorize(manual(`${verb} ${approvalLabel(finalDest)}`, 'vfs.write'), controller.signal);
       }
       await vfs.writeFile(finalDest, buf, undefined, approval && (async () => {
-        if (destination) await destination.check();
-        else await approval.check?.();
+        await approval.check();
+        await destination?.check();
         if (!overwrite && await vfs.exists(finalDest)) throw new Error('The download destination already exists.');
         controller.signal.throwIfAborted();
       }));

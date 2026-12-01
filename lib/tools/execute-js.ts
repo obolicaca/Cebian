@@ -3,10 +3,8 @@ import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_EXECUTE_JS } from '@/lib/tools/names';
 import { executeViaDebugger, isDebuggerAvailable } from '@/lib/browser/debugger-session';
+import { PAGE_EVAL_BLOCKED, requireDocumentId, runPageCode } from '@/lib/browser/tab-actions';
 import { vfs } from '@/lib/persistence/vfs';
-
-/** Sentinel value returned by the injected func when CSP blocks new Function(). */
-const CSP_BLOCKED = '__cebian_csp_blocked__';
 
 // Chromium may keep running an injected script after the agent is cancelled.
 // Stop waiting for its result so it cannot hold the chat or trigger an output write.
@@ -68,33 +66,23 @@ export const executeJsTool: AgentTool<typeof ExecuteJsParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
-    const approval = await consumeToolApproval(_toolCallId, params);
+    const approval = await consumeToolApproval(_toolCallId, params, signal);
     signal?.throwIfAborted();
     const tabId = params.tabId;
 
-    const target = approval?.documentId ? { tabId, documentIds: [approval.documentId] }
+    const target = approval ? { tabId, documentIds: [requireDocumentId(approval.documentId)] }
       : params.frameId != null ? { tabId, frameIds: [params.frameId] } : { tabId };
 
-    // Try executing via chrome.scripting.executeScript (MAIN world).
-    // If the page has a strict CSP that blocks eval/new Function, the injected
-    // func catches the error and returns a sentinel so we can fall back to CDP.
+    // 受审批的执行绑定 documentId；只有旧调用允许使用按 tab 附加的 CDP 兜底。
     const results = await waitForScript(chrome.scripting.executeScript({
       target,
-      func: async (code: string, cspSentinel: string) => {
-        try {
-          return await new Function(`return (async () => { ${code} })()`)();
-        } catch (e: any) {
-          if (e.message && /unsafe-eval|Content Security Policy/i.test(e.message)) {
-            return cspSentinel;
-          }
-          throw e;
-        }
-      },
-      args: [params.code, CSP_BLOCKED],
-      ...({ world: 'MAIN' } as any),
+      func: runPageCode,
+      args: [params.code, PAGE_EVAL_BLOCKED],
+      world: 'MAIN',
     }), signal);
 
     const result = results?.[0];
+    if (approval && !result) throw new Error('The approved document is no longer available.');
 
     // Compute a single display-formatted `text` for both execution paths and
     // both output sinks (inline return / outputPath write):
@@ -110,16 +98,15 @@ export const executeJsTool: AgentTool<typeof ExecuteJsParameters> = {
     // strings all flip it false so the outputPath branch refuses to write.
     let text: string;
     let canWrite: boolean;
-    if (result?.result === CSP_BLOCKED) {
+    if (result?.result === PAGE_EVAL_BLOCKED) {
+      if (approval) {
+        throw new Error('The approved document blocks JavaScript evaluation via its Content Security Policy.');
+      }
       if (!isDebuggerAvailable()) {
         throw new Error('The page\'s Content Security Policy blocks in-page script execution, and this browser has no debugger fallback.');
       }
-      if (approval && params.frameId) {
-        throw new Error('The approved frame blocks JavaScript execution via its Content Security Policy.');
-      }
-      await approval?.check?.();
       signal?.throwIfAborted();
-      text = await waitForScript(executeViaDebugger(tabId, params.code), signal);
+      text = await waitForScript(executeViaDebugger(tabId, params.code, signal), signal);
       // CDP 走的 fallback 返回的是字符串（包含 sentinel）：
       //   "(no return value)" → 没有返回值
       //   "Error: <msg>"      → 页面里抛了异常

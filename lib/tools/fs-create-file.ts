@@ -25,7 +25,7 @@ export const fsCreateFileTool: AgentTool<typeof FsCreateFileParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
-    const approval = await consumeToolApproval(_toolCallId, params);
+    const approval = await consumeToolApproval(_toolCallId, params, signal);
     signal?.throwIfAborted();
     await vfs.writeFile(params.path, params.content, 'utf8', async () => {
       await approval?.check?.();

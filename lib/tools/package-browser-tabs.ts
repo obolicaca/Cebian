@@ -21,7 +21,7 @@ export function createPackageBrowserTabsTool(sessionId: string): AgentTool<typeo
     description: 'Create a searchable Skill ZIP in the session workspace from already open HTTP(S) tabs explicitly selected by the user. Requires the bundled experimental Chrome Python runtime.',
     parameters,
     async execute(callId, params, signal) {
-      const approval = await consumeToolApproval(callId, params);
+      const approval = await consumeToolApproval(callId, params, signal);
       const { tabIds, name } = params;
       if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64 || tabIds.length < 1 || tabIds.length > 8) {
         throw new Error('Invalid Skill name or tab count');
@@ -53,6 +53,7 @@ export function createPackageBrowserTabsTool(sessionId: string): AgentTool<typeo
         await approval.authorize(manual(`Save browser archive to ${approvalLabel(path)}`, 'vfs.write'), signal);
       }
       await vfs.writeFile(path, bytes, undefined, approval && (async () => {
+        await approval.check();
         await destination?.check();
         signal?.throwIfAborted();
       }));

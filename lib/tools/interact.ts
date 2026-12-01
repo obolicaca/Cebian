@@ -2,7 +2,7 @@ import { consumeToolApproval } from './tool-approval';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_INTERACT } from '@/lib/tools/names';
-import { executeInTabWithArgs, waitForNavigation } from '@/lib/browser/tab-actions';
+import { executeInTabWithArgs, requireDocumentId, waitForNavigation } from '@/lib/browser/tab-actions';
 
 // ─── Shared field schemas (reused by top-level params and sequence steps) ───
 
@@ -568,7 +568,7 @@ export const interactTool: AgentTool<typeof InteractParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
-    const approval = await consumeToolApproval(_toolCallId, params);
+    const approval = await consumeToolApproval(_toolCallId, params, signal);
     signal?.throwIfAborted();
     const tabId = params.tabId;
 
@@ -580,6 +580,8 @@ export const interactTool: AgentTool<typeof InteractParameters> = {
         details: {},
       };
     }
+
+    const documentId = approval ? requireDocumentId(approval.documentId) : undefined;
 
     // sequence: run multiple steps in order, in-page
     if (params.action === 'sequence') {
@@ -613,7 +615,7 @@ export const interactTool: AgentTool<typeof InteractParameters> = {
         try {
           await approval?.check?.();
           signal?.throwIfAborted();
-          const result = await runInPageStep(tabId, step, frameId, approval?.documentId);
+          const result = await runInPageStep(tabId, step, frameId, documentId);
           results.push(`[${i + 1}] ${result}`);
         } catch (err) {
           // 中途失败：把已经跑过的 step 结果连同失败原因一起抛出，让 agent 看到全貌
@@ -629,7 +631,7 @@ export const interactTool: AgentTool<typeof InteractParameters> = {
     }
 
     // All other actions run in-page
-    const result = await runInPageStep(tabId, params, params.frameId, approval?.documentId);
+    const result = await runInPageStep(tabId, params, params.frameId, documentId);
     return {
       content: [{ type: 'text', text: result }],
       details: {},

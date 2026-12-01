@@ -57,7 +57,29 @@ export async function executeInTabWithArgs<TArgs extends any[], T>(
     : frameId != null ? { tabId, frameIds: [frameId] } : { tabId };
 
   const results = await chrome.scripting.executeScript({ target, func, args } as any);
+  if (documentId && !results?.length) throw new Error('The approved document is no longer available.');
   return results?.[0]?.result as T;
+}
+
+/** 审批后的注入必须使用 browser 提供的 documentId。 */
+export function requireDocumentId(documentId?: string): string {
+  if (!documentId) throw new Error('The approved document cannot be bound on this browser.');
+  return documentId;
+}
+
+export const PAGE_EVAL_BLOCKED = '__cebian_csp_blocked__';
+
+export function runPageCode(code: string, cspSentinel: string) {
+  let run: () => Promise<unknown>;
+  try {
+    run = new Function(`return (async () => { ${code} })()`) as typeof run;
+  } catch (error) {
+    if (error instanceof Error && /unsafe-eval|Content Security Policy|TrustedScript|blocked by CSP/i.test(error.message)) {
+      return cspSentinel;
+    }
+    throw error;
+  }
+  return run();
 }
 
 // ─── Navigation waiting ───
