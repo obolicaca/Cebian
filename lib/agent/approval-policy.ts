@@ -7,9 +7,11 @@ function normalizeApprovalPolicy(value: unknown): ApprovalPolicy {
 type ApprovalAction =
   | { kind: 'blocked'; reason: string }
   | {
-      kind: 'ordinary' | 'offlineScript' | 'workspaceEdit' | 'publicRequest' | 'manual';
+      kind: 'ordinary' | 'offlineScript' | 'workspaceEdit' | 'publicRequest' | 'browserNetwork' | 'manual';
       title: string;
       permissions: string[];
+      /** 稳定的执行身份，包含展示文案无法完整表达的目标或版本。 */
+      grantScope?: readonly unknown[];
     };
 
 function requiresApproval(action: Exclude<ApprovalAction, { kind: 'blocked' }>, policy: ApprovalPolicy): boolean {
@@ -17,7 +19,8 @@ function requiresApproval(action: Exclude<ApprovalAction, { kind: 'blocked' }>, 
     case 'ordinary': return false;
     case 'offlineScript':
     case 'publicRequest': return policy === 'ask';
-    case 'workspaceEdit': return policy !== 'full';
+    case 'workspaceEdit':
+    case 'browserNetwork': return policy !== 'full';
     case 'manual': return true;
   }
 }

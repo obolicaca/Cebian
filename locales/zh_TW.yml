@@ -972,6 +972,8 @@ chat:
     runCode: "使用 $2 執行 $1？"
     allowPythonAlways: "總是允許"
     allowAlways: "永遠允許此技能"
+    allowConversationAlways: "總是允許"
+    allowConversationAlwaysDescription: "在目前對話中自動通過與本次授權範圍相同的操作"
     # 該請求已無法再被回應時顯示（例如待決期間背景被重新啟動）。
     expired: "此授權請求已失效"
     cancelled: "核准已取消"
@@ -1006,11 +1008,11 @@ chat:
   approval:
     saveFailed: "無法儲存審批策略。"
     ask: "請求核准"
-    askDescription: "執行指令碼、使用連網工具或進行受控變更前先詢問。"
+    askDescription: "內建網路搜尋、在背景開啟網頁和在分頁執行 JavaScript 可直接進行。其他指令碼、受控變更和其他連網操作會先詢問。"
     assist: "幫我核准"
-    assistDescription: "自動允許已確認的低風險操作，例如只讀取目前對話工作區的離線指令碼。"
+    assistDescription: "在分頁執行 JavaScript 可直接進行。唯讀離線指令碼等低風險操作也會自動通過。"
     full: "完整存取"
-    fullDescription: "允許符合條件的公開唯讀請求和工作區編輯。刪除、外部變更、對外傳送使用者檔案或敏感資料，以及影響不明的 MCP 呼叫仍須核准。"
+    fullDescription: "一般瀏覽器操作、工作區整理和符合條件的下載可直接執行。刪除檔案、敏感權限和模型提問仍須你確認或回答。"
 
   thinking:
     # $1 = 當前等級 label
@@ -1420,8 +1422,9 @@ errors:
     networkUnavailableFirefox: "目前無法在此瀏覽器中錄製網路請求。"
   skillPackage:
     invalid: "無效的技能包。"
-    tooLarge: "技能 ZIP 檔案、解壓縮後的檔案總大小和匯入的資料夾大小均不得超過 300 MB。"
+    tooLarge: "技能封存檔、解封後的檔案總大小和匯入的資料夾大小均不得超過 300 MB。"
     tooManyFiles: "技能包包含過多檔案。"
+    unsupportedArchive: "請選擇未加密的單卷技能包。固實壓縮的 RAR4 檔案無法匯入。"
     missingEntry: "技能包缺少 SKILL.md。"
     # $1 = 路徑
     unsafePath: "技能包中存在不安全的路徑：$1"

@@ -185,11 +185,17 @@ class MCPManager {
     serverId: string,
     name: string,
     args: Record<string, unknown>,
+    expectedConfig?: MCPServerConfig,
   ): Promise<MCPToolResult> {
     await this.init();
     const entry = this.entries.get(serverId);
     if (!entry) throw new Error(`MCP server not registered: ${serverId}`);
     if (!entry.config.enabled) throw new Error(`MCP server disabled: ${entry.config.name}`);
+    if (expectedConfig && (entry.config.updatedAt !== expectedConfig.updatedAt ||
+      JSON.stringify(entry.config.transport) !== JSON.stringify(expectedConfig.transport) ||
+      JSON.stringify(entry.config.auth) !== JSON.stringify(expectedConfig.auth))) {
+      throw new Error('The MCP connection changed after approval. Request permission again.');
+    }
 
     const { client, throttle } = await this.connectedRefs(entry);
 

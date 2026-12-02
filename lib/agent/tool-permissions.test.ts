@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, it, expect, vi } from 'vitest';
 import { fsSaveUrlTool } from '@/lib/tools/fs-save-url';
 import { fsCreateFileTool } from '@/lib/tools/fs-create-file';
+import { fsRenameTool } from '@/lib/tools/fs-rename';
 import { vfs } from '@/lib/persistence/vfs';
 import { createSessionRunCode } from '@/lib/tools/run-code';
 import { pythonAlwaysAllow } from '@/lib/persistence/storage';
@@ -295,9 +296,30 @@ describe('turn approval policy', () => {
       toolCallId: 'c1',
       toolName: 'unknown_tool',
       requestId: expect.any(String),
-      allowAlways: false,
+      allowAlways: true,
+      alwaysInConversation: true,
     }), undefined);
     expect(JSON.stringify(requestDecision.mock.calls)).not.toContain('private payload');
+  });
+
+  it.each(['ask', 'assist', 'full'] as const)('remembers matching approvals only in the current chat in %s', async policy => {
+    const decide = vi.fn<RequestDecisionFn>().mockResolvedValueOnce('always').mockResolvedValue('once');
+    const gate = createPermissionGate([], decide, () => policy);
+    const tool = (id: string, name: string, scope: string) => ctx(name, id, { scope });
+    const parallel = [
+      gate(tool('first', 'unknown_tool', 'approved')),
+      gate(tool('parallel', 'unknown_tool', 'approved')),
+    ];
+    expect(await Promise.all(parallel)).toEqual([undefined, undefined]);
+    expect(decide).toHaveBeenCalledTimes(1);
+    await gate(tool('different-target', 'unknown_tool', 'different'));
+    await gate(tool('once-again', 'unknown_tool', 'different'));
+    await gate(tool('different-tool', 'another_tool', 'approved'));
+    const anotherChat = createPermissionGate([], decide, () => policy);
+    await anotherChat(tool('other-chat', 'unknown_tool', 'approved'));
+    expect(decide.mock.calls.map(([request]) => request.toolCallId)).toEqual([
+      'first', 'different-target', 'once-again', 'different-tool', 'other-chat',
+    ]);
   });
 });
 
@@ -318,10 +340,10 @@ describe('approval boundaries', () => {
       url: 'https://alice:password@example.org/private/key?token=secret#fragment',
       dest: '/tmp/report.json',
       init: { method: 'POST', body: 'private content', headers: { Authorization: 'Bearer token' } },
-    }))).toMatchObject({ block: true });
+    }))).toBeUndefined();
     expect(requestDecision.mock.calls[0][0]).toMatchObject({
       title: expect.stringContaining('https://example.org'),
-      allowAlways: false,
+      allowAlways: true,
     });
     expect(requestDecision.mock.calls[0][0].title).toContain('/tmp/report.json');
     expect(JSON.stringify(requestDecision.mock.calls)).not.toMatch(/alice|password|private|secret|Bearer|fragment/);
@@ -461,7 +483,7 @@ describe('explicit public downloads', () => {
     ['credentials', [user(envelope(`Download ${url}`))], { init: { credentials: 'include' } }],
     ['custom headers', [user(envelope(`Download ${url}`))], { init: { headers: { Authorization: 'Bearer token' } } }],
     ['an overwrite', [user(envelope(`Download ${url}`))], { save: { overwrite: true } }],
-    ['a directory destination', [user(envelope(`Download ${url}`))], { dest: dest + '.dir/' }],
+    ['an out-of-workspace directory destination', [user(envelope(`Download ${url}`))], { dest: '/tmp/downloads/' }],
   ] as const)('prompts in full access for %s', async (_case, messages, overrides) => {
     const approve = vi.fn<RequestDecisionFn>(async () => 'denied');
     const gate = createPermissionGate([], approve, () => 'full', sessionId);
@@ -470,4 +492,65 @@ describe('explicit public downloads', () => {
     expect(await gate(call)).toMatchObject({ block: true });
     expect(approve).toHaveBeenCalledOnce();
   });
+
+  it('downloads an explicitly requested HTTPS file into a workspace directory in full access', async () => {
+    const approve = vi.fn<RequestDecisionFn>(async () => 'denied');
+    const gate = createPermissionGate([], approve, () => 'full', sessionId);
+    const url = 'https://example.com/sample.txt';
+    const directory = `/workspaces/${sessionId}/full-download/`;
+    const args = { url, dest: directory };
+    const call = ctx('fs_save_url', 'full-download', args);
+    call.context.messages.push(user(envelope(`Download ${url}`)));
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('sample'));
+    try {
+      expect(await gate(call)).toBeUndefined();
+      await fsSaveUrlTool.execute('full-download', args);
+      expect(approve).not.toHaveBeenCalled();
+      expect(fetch).toHaveBeenCalledWith(url, expect.objectContaining({
+        method: 'GET', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+      }));
+      expect(await vfs.readFile(directory + 'sample.txt', 'utf8')).toBe('sample');
+    } finally {
+      fetch.mockRestore();
+      await vfs.rm(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+it('allows routine workspace organization and confirms deletion, overwrite moves, and sensitive APIs in full access', async () => {
+  const sessionId = '12345678-1234-1234-1234-123456789012';
+  const dir = `/workspaces/${sessionId}/full-approval-test`;
+  const source = dir + '/source.txt';
+  const existing = dir + '/existing.txt';
+  await vfs.writeFile(source, 'source');
+  await vfs.writeFile(existing, 'keep');
+  const approve = vi.fn<RequestDecisionFn>(async () => 'denied');
+  const gate = createPermissionGate([], approve, () => 'full', sessionId);
+  vi.stubGlobal('chrome', {
+    tabs: {
+      query: async () => [{ id: 1 }],
+      get: async () => ({ url: 'https://example.com/' }),
+    },
+  });
+  try {
+    expect(await gate(ctx('fs_mkdir', 'create-dir', { path: dir + '/new' }))).toBeUndefined();
+    expect(await gate(ctx('fs_rename', 'move-safe', { old_path: source, new_path: dir + '/vacant.txt' }))).toBeUndefined();
+    const invalidMove = { old_path: dir, new_path: dir + '/nested/renamed' };
+    expect(await gate(ctx('fs_rename', 'move-into-self', invalidMove))).toMatchObject({ block: true, reason: expect.stringContaining('descendants') });
+    await expect(fsRenameTool.execute('move-into-self', invalidMove)).rejects.toThrow('descendants');
+    expect(await vfs.readFile(source, 'utf8')).toBe('source');
+    expect(await vfs.exists(dir + '/nested')).toBe(false);
+    expect(approve).not.toHaveBeenCalled();
+    expect(await gate(ctx('fs_delete', 'delete-source', { path: source }))).toMatchObject({ block: true });
+    expect(await gate(ctx('fs_rename', 'move-overwrite', { old_path: source, new_path: existing }))).toMatchObject({ block: true });
+    expect(await gate(ctx('chrome_api', 'read-cookie', { namespace: 'cookies', method: 'getAll', args: [{}] }))).toMatchObject({ block: true });
+    expect(await gate(ctx('chrome_api', 'close-many', { namespace: 'tabs', method: 'remove', args: [[1, 2]] }))).toMatchObject({ block: true });
+    expect(await gate(ctx('chrome_api', 'capture-active', { namespace: 'tabs', method: 'captureVisibleTab', args: [] }))).toMatchObject({ block: true });
+    expect(await gate(ctx('chrome_api', 'reload-active', { namespace: 'tabs', method: 'reload', args: [] }))).toMatchObject({ block: true });
+    expect(await gate(ctx('mcp__tool', 'external-tool', {}))).toMatchObject({ block: true });
+    expect(approve).toHaveBeenCalledTimes(7);
+  } finally {
+    vi.unstubAllGlobals();
+    await vfs.rm(dir, { recursive: true, force: true });
+  }
 });

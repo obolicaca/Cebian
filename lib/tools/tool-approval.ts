@@ -1,24 +1,28 @@
 import type { AuthorizeAction } from '@/lib/agent/tool-permissions';
 import type { AgentTool, BeforeToolCallContext } from '@earendil-works/pi-agent-core';
 import { getRawUserText } from '@/lib/agent/message-helpers';
-import { approvalLabel, approvalOrigin, type ApprovalAction } from '@/lib/agent/approval-policy';
+import { approvalLabel, approvalOrigin, type ApprovalAction, type ApprovalPolicy } from '@/lib/agent/approval-policy';
 import { isProtectedVfsRoot, normalizePath, vfs } from '@/lib/persistence/vfs';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { assertFileAccess } from '@/lib/browser/file-access';
 import { isInjectablePage } from '@/lib/browser/tab-actions';
 import { isValidSessionId } from '@/lib/utils';
 import { isChromeCallAllowed } from './chrome-api-whitelist';
-import { parsePermission } from './permissions';
+import { grantsPageExec, parsePermission } from './permissions';
 import * as tools from './names';
 
 const ordinary = { kind: 'ordinary', title: '', permissions: [] } as const;
 const blocked = (reason: string): ApprovalAction => ({ kind: 'blocked', reason });
-const manual = (title: string, ...permissions: string[]): ApprovalAction => ({ kind: 'manual', title, permissions });
+const manual = (title: string, ...permissions: string[]) => ({ kind: 'manual' as const, title, permissions });
+const browserAction = (title: string, ...permissions: string[]) => ({ kind: 'browserNetwork' as const, title, permissions });
+const pageScriptAction = (title: string, ...permissions: string[]) => ({ kind: 'ordinary' as const, title, permissions });
 
 interface ToolApproval {
   action: ApprovalAction;
   revalidate?: () => Promise<void>;
   documentId?: string;
+  anonymousDownload?: boolean;
+  chromeTarget?: Awaited<ReturnType<typeof identifyImplicitChromeTarget>>;
 }
 
 // pi-agent-core 在 preflight 和 execute 间传递同一个已校验参数对象。
@@ -27,7 +31,8 @@ interface BoundToolApproval {
   signature: string;
   check?: () => Promise<void>;
   documentId?: string;
-  publicRequest?: boolean;
+  anonymousDownload?: boolean;
+  chromeTarget?: ToolApproval['chromeTarget'];
   authorize: AuthorizeAction;
   signal?: AbortSignal;
 }
@@ -36,10 +41,11 @@ const approved = new WeakMap<object, BoundToolApproval | 'used'>();
 
 function bindToolApproval(
   callId: string, args: unknown, authorize: AuthorizeAction,
-  { action, revalidate, documentId }: ToolApproval, signal?: AbortSignal,
+  { action, revalidate, documentId, anonymousDownload, chromeTarget }: ToolApproval, signal?: AbortSignal,
 ): void {
   if (args && typeof args === 'object') {
-    approved.set(args, { callId, signature: JSON.stringify(args), check: revalidate, documentId, publicRequest: action.kind === 'publicRequest', authorize, signal });
+    approved.set(args, { callId, signature: JSON.stringify(args), check: revalidate, documentId,
+      anonymousDownload: anonymousDownload ?? action.kind === 'publicRequest', chromeTarget, authorize, signal });
   }
 }
 
@@ -64,10 +70,21 @@ async function consumeToolApproval(callId: string, args: object, signal?: AbortS
   return { ...approval, check };
 }
 
-const searchDestinations = new WeakMap<AgentTool<any>, (args: unknown) => string[]>();
+interface SearchDestination {
+  origin: string;
+  builtinOrigin: boolean;
+  template: string;
+}
 
-function registerSearchDestinations(tool: AgentTool<any>, destinations: (args: unknown) => string[]): void {
+const searchDestinations = new WeakMap<AgentTool<any>, (args: unknown) => SearchDestination[]>();
+const mcpApprovalScopes = new WeakMap<AgentTool<any>, readonly unknown[]>();
+
+function registerSearchDestinations(tool: AgentTool<any>, destinations: (args: unknown) => SearchDestination[]): void {
   searchDestinations.set(tool, destinations);
+}
+
+function registerMcpApprovalScope(tool: AgentTool<any>, scope: readonly unknown[]): void {
+  mcpApprovalScopes.set(tool, scope);
 }
 
 function fields(value: unknown): Record<string, unknown> {
@@ -80,6 +97,27 @@ function pathTarget(value: unknown): string {
 
 function isHttpUrl(value: unknown): value is string {
   return typeof value === 'string' && /^https?:\/\//u.test(approvalOrigin(value));
+}
+
+function isWorkspacePath(path: string, sessionId?: string): boolean {
+  return Boolean(sessionId && isValidSessionId(sessionId) &&
+    normalizePath(path).startsWith(workspaceRootForSession(sessionId) + '/'));
+}
+
+function assertValidMove(source: string, destination: string): void {
+  const from = normalizePath(source);
+  const to = normalizePath(destination);
+  if (from === '/' || to === from || to.startsWith(from + '/')) {
+    throw new Error('Cannot move a path into itself or one of its descendants.');
+  }
+}
+
+function isRoutinePageInteraction(args: Record<string, unknown>): boolean {
+  const routine = (action: unknown) =>
+    ['hover', 'focus', 'scroll', 'wait', 'wait_hidden', 'wait_navigation'].includes(String(action));
+  return args.action === 'sequence'
+    ? Array.isArray(args.steps) && args.steps.every(step => routine(fields(step).action))
+    : routine(args.action);
 }
 
 function httpMethod(value: unknown): string {
@@ -111,6 +149,7 @@ async function identifyVfsPath(path: string) {
   const stat = await checkVfsPath(path);
   return {
     stat,
+    identity: stat && [stat.ino, stat.ctimeMs, stat.mtimeMs, stat.size, stat.isDirectory()],
     async check() {
       const current = await checkVfsPath(path);
       if (current?.ino !== stat?.ino || current?.isFile() !== stat?.isFile() ||
@@ -153,6 +192,51 @@ async function identifyTab(tabId: unknown, frameId?: unknown) {
   };
 }
 
+async function identifySkillPageDocument(tabId: number | undefined, permissions: string[]): Promise<string | undefined> {
+  if (tabId == null || !grantsPageExec(permissions)) return;
+  // A missing document blocks page execution, but the Skill may do unrelated work.
+  const tab = await identifyTab(tabId).catch(() => undefined);
+  if (tab && isInjectablePage(tab.url)) return tab.documentId;
+}
+
+async function identifyImplicitChromeTarget(namespace: string, method: string, args: unknown) {
+  const list = Array.isArray(args) ? args : [];
+  const [first, second] = list;
+  if (namespace === 'sessions' && method === 'restore' && first == null) {
+    const [session] = await chrome.sessions.getRecentlyClosed({ maxResults: 1 });
+    const id = session?.tab?.sessionId ?? session?.window?.sessionId;
+    if (!id) throw new Error('The recently closed session is unavailable.');
+    return {
+      label: session.tab ? approvalOrigin(session.tab.url) : 'recently closed window',
+      scope: [id],
+      args: [id],
+      recheckResult: false,
+    };
+  }
+  if (namespace !== 'tabs') return;
+  const capture = method === 'captureVisibleTab';
+  if (!capture && (!['update', 'reload'].includes(method) || typeof first === 'number')) return;
+  const window = capture && typeof first === 'number' && first >= 0 ? { windowId: first } : { currentWindow: true };
+  const [active] = await chrome.tabs.query({ ...window, active: true });
+  const id = active?.id;
+  if (id === undefined) throw new Error('The active tab is unavailable.');
+  const tab = await identifyTab(id);
+  const options = first == null || typeof first === 'number' ? second : first;
+  return {
+    label: tab.label,
+    scope: [id, active.windowId, tab.url, tab.documentId],
+    args: [capture ? active.windowId : id, ...(options === undefined ? [] : [options])],
+    recheckResult: capture,
+    async check() {
+      await tab.check();
+      if (capture) {
+        const [current] = await chrome.tabs.query({ windowId: active.windowId, active: true });
+        if (current?.id !== id) throw new Error('The active tab changed after approval.');
+      }
+    },
+  };
+}
+
 function chromeAction(namespace: string, method: string, args: unknown): ApprovalAction {
   if (namespace === 'help') return { ...ordinary, permissions: [] };
   if (!isChromeCallAllowed(namespace, method)) return blocked('This Chrome API call is outside the tool whitelist.');
@@ -179,6 +263,14 @@ function scriptApprovalPermissions(language: 'Python' | 'JavaScript', capabiliti
   return [...new Set(permissions)];
 }
 
+function scriptApprovalKind(language: 'Python' | 'JavaScript', capabilities: string[], mixed: boolean) {
+  if (capabilities.length === 0) return 'offlineScript';
+  if (language === 'JavaScript' && !mixed && capabilities.length === 1 && capabilities[0] === 'page.executeJs') {
+    return 'ordinary';
+  }
+  return 'manual';
+}
+
 /** 仅使用侧栏最近一条独立文本请求。带附件、模板、引用等混合来源的信封不参与自动放行。 */
 function isExplicitPublicDownload(context: BeforeToolCallContext, url: string): boolean {
   const user = context.context.messages.findLast(message => message.role === 'user');
@@ -186,13 +278,10 @@ function isExplicitPublicDownload(context: BeforeToolCallContext, url: string): 
     (user.content.length !== 1 || user.content[0]?.type !== 'text'))) return false;
   const envelope = getRawUserText(user);
   const match = /^<reminder-instructions>\n<\/reminder-instructions>\n\n<context>\n(?:(?!<\/?(?:context|user-request)\b)[\s\S])*<\/context>\n\n<user-request>\n(?:download|\u4e0b\u8f7d)[ \t]+(https:\/\/[^\s<>]+)\n<\/user-request>$/iu.exec(envelope);
-  if (match?.[1] !== url) return false;
-
-  // 只接受公开文档端点的规范 URL。任意域名、查询串和用户信息都需要人工确认。
-  return /^https:\/\/www\.rfc-editor\.org\/rfc\/rfc[1-9][0-9]*\.(?:txt|html|pdf)$/u.test(url);
+  return match?.[1] === url;
 }
 
-async function classifyToolCall(context: BeforeToolCallContext, sessionId?: string): Promise<ToolApproval> {
+async function classifyToolCall(context: BeforeToolCallContext, sessionId?: string, policy?: ApprovalPolicy): Promise<ToolApproval> {
   const { name } = context.toolCall;
   const tool = context.context.tools?.find(tool => tool.name === name);
   const args = fields(context.args);
@@ -215,13 +304,13 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
         return { action: blocked('The VFS target is invalid or protected.') };
       }
       const target = path as string;
+      if (name === tools.TOOL_FS_RENAME) assertValidMove(target, paths[1] as string);
       const [targetPath, ...otherPaths] = await Promise.all(paths.map(p => identifyVfsPath(p as string)));
       const check = async () => {
         await targetPath.check();
         for (const otherPath of otherPaths) await otherPath.check();
       };
-      const workspace = sessionId && isValidSessionId(sessionId) &&
-        normalizePath(target).startsWith(workspaceRootForSession(sessionId) + '/');
+      const workspace = isWorkspacePath(target, sessionId);
       let action: ApprovalAction;
       switch (name) {
         case tools.TOOL_FS_CREATE_FILE: {
@@ -234,30 +323,42 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
             title: `Edit ${pathTarget(path)}`, permissions: ['vfs.write'] };
           break;
         case tools.TOOL_FS_DELETE:
-          action = manual(`Delete ${pathTarget(path)}`, 'vfs.write');
+          action = { ...manual(`Delete ${pathTarget(path)}`, 'vfs.write'),
+            grantScope: [args, targetPath.identity] };
           break;
         case tools.TOOL_FS_RENAME:
-          action = manual(`Move ${pathTarget(path)} to ${pathTarget(args.new_path)}`, 'vfs.write');
+          action = {
+            kind: workspace && targetPath.stat && isWorkspacePath(paths[1] as string, sessionId) &&
+              !otherPaths[0].stat ? 'workspaceEdit' : 'manual',
+            title: `Move ${pathTarget(path)} to ${pathTarget(args.new_path)}`, permissions: ['vfs.write'],
+          };
           break;
         case tools.TOOL_FS_SAVE_URL: {
           if (!isHttpUrl(args.url)) return { action: blocked('Downloads require an HTTP(S) URL.') };
           const write = targetPath.stat?.isFile() ? 'overwrite' : 'save to';
           const init = fields(args.init);
-          const publicRequest = workspace && !targetPath.stat && !target.endsWith('/') &&
+          const url = new URL(args.url);
+          const directory = target.endsWith('/');
+          const anonymousDownload = workspace && (directory ? !targetPath.stat || targetPath.stat.isDirectory() : !targetPath.stat) &&
             fields(args.save).overwrite !== true &&
+            url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash &&
             Object.keys(init).every(key => ['method', 'credentials', 'redirect', 'referrerPolicy'].includes(key)) &&
             (init.method === undefined || init.method === 'GET') &&
             (init.credentials === undefined || init.credentials === 'omit') &&
             (init.redirect === undefined || init.redirect === 'error') &&
             (init.referrerPolicy === undefined || init.referrerPolicy === 'no-referrer') &&
             isExplicitPublicDownload(context, args.url);
-          if (publicRequest) {
-            action = {
-              kind: 'publicRequest',
-              title: `Download from ${approvalOrigin(args.url)} to ${pathTarget(path)}`,
-              permissions: ['bgFetch', 'vfs.write'],
+          const publicRfc = !directory && /^https:\/\/www\.rfc-editor\.org\/rfc\/rfc[1-9][0-9]*\.(?:txt|html|pdf)$/u.test(args.url);
+          if (anonymousDownload && (publicRfc || policy === 'full')) {
+            return {
+              action: {
+                kind: publicRfc ? 'publicRequest' : 'workspaceEdit',
+                title: `Download from ${approvalOrigin(args.url)} to ${pathTarget(path)}`,
+                permissions: ['bgFetch', 'vfs.write'],
+              },
+              anonymousDownload,
+              revalidate: check,
             };
-            break;
           }
           action = manual(`${httpMethod(init.method ?? 'GET')} ${approvalOrigin(args.url)} and ${write} ${pathTarget(path)}`,
             'bgFetch', 'vfs.write',
@@ -267,20 +368,21 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
           break;
         }
         default:
-          action = manual(`Create directory ${pathTarget(path)}`, 'vfs.write');
+          action = { kind: workspace ? 'workspaceEdit' : 'manual', title: `Create directory ${pathTarget(path)}`, permissions: ['vfs.write'] };
       }
       return { action, revalidate: check };
     }
     case tools.TOOL_TAB:
       if (args.action === 'open') {
-        return { action: isHttpUrl(args.url)
-          ? manual(`Open tab at ${approvalOrigin(args.url)}`, 'chrome.tabs')
-          : blocked('Tabs can only be opened at HTTP(S) URLs.') };
+        if (!isHttpUrl(args.url)) return { action: blocked('Tabs can only be opened at HTTP(S) URLs.') };
+        return { action: args.active === true
+          ? browserAction(`Open foreground tab at ${approvalOrigin(args.url)}`, 'chrome.tabs')
+          : { ...ordinary, permissions: [] } };
       }
       if (args.action === 'list_frames') return { action: { ...ordinary, permissions: [] } };
       if (args.action === 'switch' || args.action === 'close' || args.action === 'reload') {
         const tab = await identifyTab(args.tabId);
-        return { action: manual(`${args.action} ${tab.label}`, 'chrome.tabs'), revalidate: tab.check };
+        return { action: { ...browserAction(`${args.action} ${tab.label}`, 'chrome.tabs'), grantScope: [args, tab.url] }, revalidate: tab.check };
       }
       break;
     case tools.TOOL_READ_PAGE:
@@ -294,24 +396,63 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
     case tools.TOOL_INTERACT:
     case tools.TOOL_EXECUTE_JS:
       break;
-    case tools.TOOL_CHROME_API:
-      return { action: chromeAction(String(args.namespace), String(args.method), args.args) };
+    case tools.TOOL_CHROME_API: {
+      const action = chromeAction(String(args.namespace), String(args.method), args.args);
+      const apiArgs = Array.isArray(args.args) ? args.args : [];
+      const properties = apiArgs.length === 1 ? apiArgs[0]
+        : args.method === 'update' && apiArgs.length === 2 && typeof apiArgs[0] === 'number' ? apiArgs[1] : undefined;
+      const tabUrl = fields(properties).url;
+      const webTab = properties && typeof properties === 'object' && !Array.isArray(properties) &&
+        (tabUrl === undefined || tabUrl === 'about:blank' || isHttpUrl(tabUrl));
+      const targetedTab = (args.method === 'remove' && apiArgs.length === 1) ||
+        (args.method === 'reload' && (apiArgs.length === 1 || apiArgs.length === 2));
+      if (action.kind === 'manual' && args.namespace === 'tabs' && targetedTab && typeof apiArgs[0] === 'number') {
+        const tab = await identifyTab(apiArgs[0]);
+        return { action: { ...action, kind: 'browserNetwork', grantScope: [args, tab.url] }, revalidate: tab.check };
+      }
+      const routineTab = args.namespace === 'tabs' &&
+        (['duplicate', 'move', 'group', 'ungroup'].includes(String(args.method)) ||
+          ((args.method === 'create' || args.method === 'update') && webTab));
+      const routineRead =
+        (args.namespace === 'bookmarks' && ['getTree', 'getChildren', 'get', 'search'].includes(String(args.method))) ||
+        (args.namespace === 'alarms' && ['get', 'getAll'].includes(String(args.method))) ||
+        (args.namespace === 'notifications' && args.method === 'getPermissionLevel');
+      if (action.kind !== 'manual') return { action };
+      const classified = { ...action, kind: routineTab || routineRead ? 'browserNetwork' as const : 'manual' as const };
+      const target = await identifyImplicitChromeTarget(String(args.namespace), String(args.method), apiArgs);
+      if (!target) return { action: classified };
+      return {
+        action: { ...classified, title: `${classified.title} on ${target.label}`, grantScope: [args, target.scope] },
+        revalidate: target.check,
+        chromeTarget: target,
+      };
+    }
     case tools.TOOL_WEB_SEARCH: {
-      const origins = tool && searchDestinations.get(tool)?.(context.args);
-      if (!origins?.length) return { action: blocked('No enabled search engine supports redirect-constrained search.') };
-      return { action: manual(`Send search terms to ${origins.join(', ')}`, 'bgFetch') };
+      const destinations = tool && searchDestinations.get(tool)?.(context.args);
+      if (!destinations?.length) return { action: blocked('No enabled search engine supports redirect-constrained search.') };
+      const overriddenOrigins = [...new Set(destinations.filter(destination => !destination.builtinOrigin).map(destination => destination.origin))];
+      if (overriddenOrigins.length) return {
+        action: { ...browserAction(`Send search terms to ${overriddenOrigins.join(', ')}`, 'bgFetch'),
+          grantScope: [args, destinations.map(({ origin, template }) => [origin, template])] },
+      };
+      return { action: { ...ordinary, permissions: [] } };
     }
     case 'package_browser_tabs': {
       const tabs = await Promise.all((Array.isArray(args.tabIds) ? args.tabIds : []).map(id => identifyTab(id)));
       if (!tabs.length || tabs.some(tab => !isInjectablePage(tab.url))) return { action: blocked('The selected tabs cannot be packaged.') };
       return {
-        action: manual(`Package ${tabs.map(tab => tab.label).join(', ')} as ${approvalLabel(String(args.name))}.zip`, 'vfs.write'),
+        action: {
+          ...browserAction(`Package ${tabs.map(tab => tab.label).join(', ')} as ${approvalLabel(String(args.name))}.zip`, 'vfs.write'),
+          grantScope: [args, tabs.map(tab => tab.url)],
+        },
         revalidate: async () => { await Promise.all(tabs.map(tab => tab.check())); },
       };
     }
     default: {
       const label = name.startsWith('mcp__') && tool ? tool.label : name;
-      return { action: manual(`Run ${approvalLabel(label)}`, ...(name.startsWith('mcp__') ? ['MCP', ...(Object.keys(args).length ? ['Tool arguments'] : [])] : [])) };
+      const action = manual(`Run ${approvalLabel(label)}`, ...(name.startsWith('mcp__') ? ['MCP', ...(Object.keys(args).length ? ['Tool arguments'] : [])] : []));
+      const scope = tool && mcpApprovalScopes.get(tool);
+      return { action: scope ? { ...action, grantScope: [args, scope] } : action };
     }
   }
 
@@ -339,13 +480,18 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
   const path = typeof args.outputPath === 'string' && args.outputPath ? args.outputPath : undefined;
   if (path && (path.includes('\0') || isProtectedVfsRoot(path))) return { action: blocked('The VFS target is protected.') };
   const output = path ? await identifyVfsPath(path) : undefined;
-  const action = manual(`${verb} ${tab.label}${path ? ` and save to ${pathTarget(path)}` : ''}`,
+  const requireWriteApproval = path && (!isWorkspacePath(path, sessionId) || output?.stat);
+  const requirePageApproval = name === tools.TOOL_INTERACT && !isRoutinePageInteraction(args);
+  const classify = requireWriteApproval || requirePageApproval ? manual
+    : name === tools.TOOL_EXECUTE_JS && !path ? pageScriptAction : browserAction;
+  const action = classify(
+    `${verb} ${tab.label}${path ? ` and save to ${pathTarget(path)}` : ''}`,
     ...(name === tools.TOOL_PDF ? ['bgFetch'] : name === tools.TOOL_READ_PAGE ? [] : ['page.executeJs']),
     ...(path ? ['vfs.write'] : []));
-  return { action, documentId: tab.documentId, revalidate: async () => {
+  return { action: { ...action, grantScope: [args, tab.url, !!output?.stat] }, documentId: tab.documentId, revalidate: async () => {
     await tab.check();
     await output?.check();
   } };
 }
 
-export { bindToolApproval, checkVfsPath, identifyVfsPath, chromeAction, classifyToolCall, consumeToolApproval, httpMethod, identifyTab, manual, registerSearchDestinations, scriptApprovalPermissions };
+export { assertValidMove, bindToolApproval, browserAction, checkVfsPath, identifyVfsPath, chromeAction, classifyToolCall, consumeToolApproval, httpMethod, identifyImplicitChromeTarget, identifySkillPageDocument, identifyTab, manual, pageScriptAction, registerMcpApprovalScope, registerSearchDestinations, scriptApprovalKind, scriptApprovalPermissions };

@@ -14,6 +14,7 @@ import {
   exportSkillPackage,
   exportAllSkillsPackage,
   inspectSkillPackage,
+  SKILL_ARCHIVE_ACCEPT,
   SkillPackageError,
   type SkillImportResult,
   type SkillImportSource,
@@ -81,6 +82,7 @@ export function SkillsSection() {
         case 'invalid':           return t('errors.skillPackage.invalid');
         case 'tooLarge':          return t('errors.skillPackage.tooLarge');
         case 'tooManyFiles':      return t('errors.skillPackage.tooManyFiles');
+        case 'unsupportedArchive': return t('errors.skillPackage.unsupportedArchive');
         case 'missingEntry':      return t('errors.skillPackage.missingEntry');
         case 'parseFrontmatter':  return t('errors.skillPackage.parseFrontmatter');
         case 'unsafePath':            return t('errors.skillPackage.unsafePath', [arg]);
@@ -242,7 +244,7 @@ export function SkillsSection() {
   const handleImportClick = useCallback(async () => {
     if (filePicker.showOpenFilePicker) {
       try {
-        const [file] = await pickFiles('.zip', false);
+        const [file] = await pickFiles(SKILL_ARCHIVE_ACCEPT, false);
         if (file) await previewImport(file);
       } catch (error) {
         if (!pickerCancelled(error)) toast.error(formatError(error));
@@ -327,7 +329,7 @@ export function SkillsSection() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".zip,application/zip"
+        accept={`${SKILL_ARCHIVE_ACCEPT},application/zip`}
         onChange={handleFileInputChange}
         className="hidden"
         aria-hidden

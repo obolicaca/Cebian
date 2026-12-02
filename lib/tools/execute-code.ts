@@ -13,7 +13,7 @@ interface CodeExecution {
   code?: string;
   files?: ProjectFile[];
   mixed?: boolean;
-  skill?: { name: string; sessionId: string; permissions: string[]; tabId?: number; authorize?: AuthorizeAction };
+  skill?: { name: string; sessionId: string; permissions: string[]; tabId?: number; authorize?: AuthorizeAction; pageDocumentId?: string };
 }
 
 export async function executeCode(input: CodeExecution, signal?: AbortSignal) {
@@ -27,7 +27,7 @@ export async function executeCode(input: CodeExecution, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const id = crypto.randomUUID();
   const scope = skill && execution.language === 'javascript' && skill.permissions.length
-    ? openProjectSkillCapabilities(id, skill.name, skill.sessionId, skill.permissions, skill.tabId, skill.authorize)
+    ? openProjectSkillCapabilities(id, skill.name, skill.sessionId, skill.permissions, skill.tabId, skill.authorize, skill.pageDocumentId)
     : undefined;
   const request: CodeRunRequest = { type: 'code:run', id, ...execution, argsJson, skill: scope?.configuration };
   const abort = () => {

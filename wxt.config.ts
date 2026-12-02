@@ -17,6 +17,20 @@ export default defineConfig({
   modules: ['@wxt-dev/module-react', '@wxt-dev/i18n/module'],
   hooks: {
     'build:publicAssets': (wxt, files) => {
+      for (const asset of ['dist/worker-bundle.js', 'dist/libarchive.wasm', 'LICENSE']) {
+        files.push({
+          absoluteSrc: require.resolve(`libarchive.js/${asset}`),
+          relativeDest: `libarchive/${path.basename(asset)}`,
+        });
+      }
+      files.push({
+        absoluteSrc: path.resolve(wxt.config.root, 'licenses/libarchive-COPYING.txt'),
+        relativeDest: 'libarchive/libarchive-COPYING.txt',
+      });
+      files.push({
+        absoluteSrc: path.resolve(wxt.config.root, 'licenses/libarchive-wasm-LICENSE.txt'),
+        relativeDest: 'libarchive/libarchive-wasm-LICENSE.txt',
+      });
       if (wxt.config.browser !== 'chrome') return;
       files.push({ absoluteSrc: require.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'), relativeDest: 'quickjs/runtime.wasm' });
       files.push({
@@ -131,8 +145,9 @@ export default defineConfig({
     // 直接享有这里放宽后的脚本 / 网络能力。这是有意为之——「预览 HTML」的前提就是让它
     // 像一个普通网页那样跑起来；隔离仍靠不透明 origin（无 chrome.* / 无扩展存储）保证。
     content_security_policy: manifestVersion === 2
-      ? "script-src 'self'; object-src 'self';"
+      ? "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
       : {
+          extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
           sandbox:
             "sandbox allow-scripts allow-forms allow-popups allow-modals; " +
             "script-src 'self' 'unsafe-inline' 'unsafe-eval' https: data: blob:; " +
@@ -146,6 +161,9 @@ export default defineConfig({
         },
   }),
   vite: () => ({
+    // The sandbox has an opaque origin. Its inline worker must be classic
+    // and self-contained so Chromium can load it from a blob URL.
+    worker: { format: 'iife', rolldownOptions: { output: { codeSplitting: false } } },
     plugins: [
       tailwindcss(),
     ],

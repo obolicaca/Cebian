@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('policy-managed executeInPage RPC', () => {
-  it.each(['same document', 'navigation during approval', 'missing document ID'] as const)(
+  it.each(['same document', 'navigation during approval', 'navigation before injection', 'missing document ID', 'document appears later'] as const)(
     'enforces document binding with %s', async (scenario) => {
-      let documentId = scenario === 'missing document ID' ? undefined : 'approved-document';
+      let documentId = scenario === 'missing document ID' || scenario === 'document appears later' ? undefined : 'approved-document';
       const url = 'https://example.com/page';
       const executeScript = vi.fn(async () => [{ result: 'approved page' }]);
       const attach = vi.fn();
@@ -29,9 +29,12 @@ describe('policy-managed executeInPage RPC', () => {
       const authorize = vi.fn(async () => {
         if (scenario === 'navigation during approval') documentId = 'replacement-document';
       });
+      const { identifySkillPageDocument } = await import('./tool-approval');
+      const pageDocumentId = await identifySkillPageDocument(7, ['page.executeJs']);
       const run = openProjectSkillCapabilities(
-        'run', 'test-skill', '12345678-1234-1234-1234-123456789012', ['page.executeJs'], 7, authorize,
+        'run', 'test-skill', '12345678-1234-1234-1234-123456789012', ['page.executeJs'], 7, authorize, pageDocumentId,
       );
+      if (scenario === 'navigation before injection' || scenario === 'document appears later') documentId = 'replacement-document';
       try {
         const message = { type: 'sandbox:page_exec', id: 'run', callId: 'page', code: 'return document.title', tabId: 99 };
         const sender = { id: runtime.id, url: runtime.getURL('offscreen.html') };
@@ -39,6 +42,7 @@ describe('policy-managed executeInPage RPC', () => {
         const reply = await response.promise;
         if (scenario === 'same document') {
           expect(reply.result).toBe('approved page');
+          expect(authorize).toHaveBeenCalledWith(expect.objectContaining({ kind: 'ordinary', permissions: ['page.executeJs'] }), expect.any(AbortSignal));
           expect(executeScript).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
             target: { tabId: 7, documentIds: ['approved-document'] },
           }));

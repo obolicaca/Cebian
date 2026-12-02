@@ -202,6 +202,40 @@ it('uses the active policy for both the Skill entry and a target discovered duri
   await expect(session.tool.execute(callId, args)).rejects.toThrow(/denied/i);
   const [entry, nested] = requests.mock.calls.map(([request]) => request);
   expect(entry.title).toContain(`${SKILL}/${SCRIPT}`);
-  expect(nested).toMatchObject({ title: 'Skill GET https://actual.example', toolCallId: callId, allowAlways: false });
+  expect(nested).toMatchObject({ title: 'Skill GET https://actual.example', toolCallId: callId, alwaysInConversation: true });
   expect(nested.requestId).not.toBe(entry.requestId);
+});
+
+it.each(['ask', 'assist', 'full'] as const)('starts a webpage JavaScript Skill without prompting in %s', async policy => {
+  const session = createSessionRunSkill('12345678-1234-1234-1234-123456789012');
+  const decide = vi.fn<RequestDecisionFn>().mockResolvedValueOnce('denied');
+  const gate = createPermissionGate([session.gate], decide, () => policy);
+  const id = 'page-skill';
+  const args = { skill: SKILL, script: SCRIPT, tabId: 7 };
+  await writeSkill('page.executeJs', 'module.exports = await executeInPage("return document.title");');
+  vi.mocked(executeCode).mockImplementationOnce(async ({ skill }) => {
+    expect(skill?.permissions).toEqual(['page.executeJs']);
+    expect(skill?.authorize).toBeTypeOf('function');
+    return { entry: SCRIPT, language: 'javascript', result: 0, stdout: '', stderr: '' };
+  });
+
+  expect(await gate({
+    toolCall: { type: 'toolCall', id, name: 'run_skill', arguments: args },
+    args,
+    context: { messages: [] },
+  } as unknown as BeforeToolCallContext)).toBeUndefined();
+  expect(await session.tool.execute(id, args)).toMatchObject({
+    content: [{ text: expect.stringContaining('"result": 0') }],
+  });
+  expect(decide).not.toHaveBeenCalled();
+  await writeSkill('page.executeJs\n    - vfs.write', 'module.exports = await executeInPage("return document.title");');
+  const nextId = 'page-skill-with-workspace-access';
+  expect(await gate({
+    toolCall: { type: 'toolCall', id: nextId, name: 'run_skill', arguments: args },
+    args,
+    context: { messages: [] },
+  } as unknown as BeforeToolCallContext)).toMatchObject({ block: true });
+  expect(decide).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ permissions: ['page.executeJs', 'vfs.write'] }), undefined,
+  );
 });

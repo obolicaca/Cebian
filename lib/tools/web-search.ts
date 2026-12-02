@@ -296,7 +296,7 @@ function approvedSearchRequest(engine: ResolvedSearchEngine, query: string) {
   if (!builtin || builtin.extract !== engine.extract) return undefined;
   const url = new URL(buildSearchUrl(engine.urlTemplate, query));
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return undefined;
-  return { url, extract: builtin.extract };
+  return { url, extract: builtin.extract, builtinOrigin: url.origin === approvalOrigin(buildSearchUrl(builtin.urlTemplate, query)) };
 }
 
 async function fetchSearchResults(url: URL, extract: string, query: string, signal: AbortSignal): Promise<unknown> {
@@ -582,11 +582,10 @@ function createWebSearchTool(configuredEngines: ResolvedSearchEngine[], engineBu
   };
   registerSearchDestinations(tool, (input) => {
     const { query, engine } = input as Static<typeof WebSearchParameters>;
-    return [...new Set(preferSearchEngine(engines, engine?.trim() || undefined)
-      .flatMap(item => {
-        const request = approvedSearchRequest(item, query.trim());
-        return request ? [approvalOrigin(request.url.href)] : [];
-      }))];
+    return preferSearchEngine(engines, engine?.trim() || undefined).flatMap(item => {
+      const request = approvedSearchRequest(item, query.trim());
+      return request ? [{ origin: request.url.origin, builtinOrigin: request.builtinOrigin, template: item.urlTemplate }] : [];
+    });
   });
   return tool;
 }

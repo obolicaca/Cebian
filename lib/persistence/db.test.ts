@@ -5,8 +5,12 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import type { Entry } from '@/lib/shims/pi-harness/session/types';
 import {
+  addConversationApprovalGrant,
   applySessionsTransactional,
+  getSession,
   getSessionMutations,
+  hasConversationApprovalGrant,
+  listSessions,
   toSessionRecord,
   updateSessionPlacement,
   updateSessionTitle,
@@ -291,6 +295,26 @@ describe('applySessionsTransactional', () => {
     await sessionTreeDb.open();
     await sessionTreeDb.table('sessions').clear();
     await sessionTreeDb.table('sessionMutations').clear();
+  });
+
+  it('keeps grants local to the stored conversation and drops them when a backup replaces it', async () => {
+    const record = backupRecord(SID);
+    const other = backupRecord(base.id);
+    await applySessionsTransactional(() => ({ clearAll: false, toPut: [record, other] }));
+    await Promise.all([
+      addConversationApprovalGrant(SID, 'first-key'),
+      addConversationApprovalGrant(SID, 'second-key'),
+    ]);
+    expect(await hasConversationApprovalGrant(SID, 'first-key')).toBe(true);
+    expect(await hasConversationApprovalGrant(SID, 'second-key')).toBe(true);
+    await addConversationApprovalGrant(SID, 'first-key');
+    expect(await hasConversationApprovalGrant(other.id, 'first-key')).toBe(false);
+    expect(await getSession(SID)).not.toHaveProperty('conversationApprovalGrants');
+    expect(await listSessions()).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ conversationApprovalGrants: expect.anything() }),
+    ]));
+    await applySessionsTransactional(() => ({ clearAll: false, toPut: [record] }));
+    expect(await hasConversationApprovalGrant(SID, 'first-key')).toBe(false);
   });
 
   it('带合法 mutations 的记录直写日志：分支保留、行不存 mutations 字段、messageCount 按日志重算', async () => {

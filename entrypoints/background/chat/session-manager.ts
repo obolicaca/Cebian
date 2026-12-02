@@ -27,7 +27,7 @@ import { discardTurnAttachmentPaths, saveTurnAttachments } from './turn-attachme
 import { releaseFolderUploads } from '@/lib/persistence/folder-uploads';
 import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import { resolveProviderApiKey } from '../providers/credentials';
-import type { SessionRecord } from '@/lib/persistence/db';
+import { addConversationApprovalGrant, hasConversationApprovalGrant, type SessionRecord } from '@/lib/persistence/db';
 import {
   measureContextUsage,
   planCompaction,
@@ -482,6 +482,7 @@ class SessionManager {
     sessionId: string,
     request: PermissionRequest,
     signal?: AbortSignal,
+    saveGrant?: () => Promise<void>,
   ): Promise<PermissionDecision> {
     const agentSession = this.sessions.get(sessionId);
     // No live session (shouldn't happen — gate fires only for a live agent),
@@ -505,11 +506,24 @@ class SessionManager {
 
     // ③ 等用户在卡片上点击（或被取消 / abort）。
     const result = await decisionPromise;
-    const decision: PermissionDecision =
+    let decision: PermissionDecision =
       result === INTERACTIVE_CANCELLED ? 'dismissed' : result;
 
     // 会话在等待期间被销毁 / 替换：放弃回写与广播，避免复活已删会话行。
     if (this.sessions.get(sessionId) !== agentSession) return decision;
+    if (decision === 'always' && saveGrant) {
+      if (signal?.aborted) {
+        decision = 'dismissed';
+      } else {
+        try {
+          await saveGrant();
+        } catch (error) {
+          console.warn('[permission] Failed to save conversation approval:', error);
+          decision = 'once';
+        }
+      }
+      if (this.sessions.get(sessionId) !== agentSession) return 'dismissed';
+    }
 
     // ④ 决策回写。内存态按 toolCallId 就地更新卡片（UI 真相）；树是 append-only，
     // 不改历史 entry——追加一条 permissionDecision CustomEntry，投影层折叠后与
@@ -845,8 +859,13 @@ class SessionManager {
     const permissionBridge = createInteractiveBridge<PermissionRequest, PermissionDecision>();
     const beforeToolCall = createPermissionGate(
       toolCtx.runCode ? [toolCtx.runSkill.gate, toolCtx.runCode.gate] : [toolCtx.runSkill.gate],
-      (request, signal) => this.requestPermissionDecision(sessionId, request, signal),
+      (request, signal, saveGrant) => this.requestPermissionDecision(sessionId, request, signal, saveGrant),
       () => normalizeApprovalPolicy(this.sessions.get(sessionId)?.approvalPolicy),
+      sessionId,
+      selection ? undefined : {
+        has: key => hasConversationApprovalGrant(sessionId, key),
+        add: key => addConversationApprovalGrant(sessionId, key),
+      },
     );
 
     // systemPrompt 一次成形（含 skills 索引 + 用户指令）。composeSystemPrompt 是

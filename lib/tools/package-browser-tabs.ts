@@ -3,7 +3,7 @@ import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { Type } from 'typebox';
 import { isInjectablePage } from '@/lib/browser/tab-actions';
 import { vfs } from '@/lib/persistence/vfs';
-import { consumeToolApproval, identifyVfsPath, manual } from './tool-approval';
+import { browserAction, consumeToolApproval, identifyVfsPath } from './tool-approval';
 import { ensureOffscreen } from './offscreen';
 import { readPageTool } from './read-page';
 import { sessionSkillRoot } from './vfs-whitelist';
@@ -46,11 +46,13 @@ export function createPackageBrowserTabsTool(sessionId: string): AgentTool<typeo
       if (!result || 'error' in result) throw new Error(result?.error ?? 'Python packager did not respond');
       const bytes = Uint8Array.from(result.bytes);
       if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('Python packager returned an invalid ZIP');
-      const path = sessionSkillRoot(sessionId, 'browser-python-demo') + '/' + name + '-' + crypto.randomUUID().slice(0, 8) + '.zip';
+      const archiveDir = sessionSkillRoot(sessionId, 'browser-python-demo');
+      const path = `${archiveDir}/${name}-${crypto.randomUUID().slice(0, 8)}.zip`;
       const destination = approval ? await identifyVfsPath(path) : undefined;
       if (approval) {
         if (destination?.stat) throw new Error('The workspace archive already exists.');
-        await approval.authorize(manual(`Save browser archive to ${approvalLabel(path)}`, 'vfs.write'), signal);
+        await approval.authorize(browserAction(`Save browser archive to ${approvalLabel(`${archiveDir}/${name}-*.zip`)}`, 'vfs.write'), signal,
+          ['archive-write', archiveDir, name]);
       }
       await vfs.writeFile(path, bytes, undefined, approval && (async () => {
         await approval.check();

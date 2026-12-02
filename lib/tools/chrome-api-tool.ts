@@ -416,7 +416,7 @@ export const chromeApiTool: AgentTool<typeof ChromeApiParameters> = {
 
   async execute(_toolCallId, params, signal): Promise<AgentToolResult<{}>> {
     signal?.throwIfAborted();
-    await consumeToolApproval(_toolCallId, params);
+    const approval = await consumeToolApproval(_toolCallId, params, signal);
     signal?.throwIfAborted();
     const { namespace, method, args = [] } = params;
 
@@ -454,7 +454,8 @@ export const chromeApiTool: AgentTool<typeof ChromeApiParameters> = {
       throw new Error(`chrome.${namespace}.${method} is not a function.`);
     }
 
-    const result = await target[finalMethod](...args);
+    const result = await target[finalMethod](...(approval?.chromeTarget?.args ?? args));
+    if (approval?.chromeTarget?.recheckResult) await approval.check();
 
     let text: string;
     try {

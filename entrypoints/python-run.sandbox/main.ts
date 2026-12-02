@@ -20,7 +20,7 @@ window.addEventListener('message', (event) => {
     if (data?.type === 'code:invoke' || data?.type === 'code:capability') parent.postMessage(data, origin);
     else finish(data);
   };
-  worker.onerror = () => finish({ error: 'Python worker failed to start or execute' });
+  worker.onerror = () => finish({ error: `${javascript ? 'JavaScript' : 'Python'} worker failed to start or execute` });
   if (projectRun) window.addEventListener('message', response => {
     if (response.source === parent && response.origin === origin &&
       (response.data?.type === 'code:invoke-result' || response.data?.type === 'code:capability-result')) {
