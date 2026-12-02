@@ -10,12 +10,16 @@
  * to the host page origin there, not the extension origin.
  */
 import FS from '@isomorphic-git/lightning-fs';
+import { VfsFileStore } from './vfs-file-store';
 import { CEBIAN_HOME, WORKSPACES_ROOT } from './vfs-paths';
 
 // Lazy-initialized singleton — defers IndexedDB connection until first use.
 let _pfs: FS.PromisifiedFS | null = null;
 function pfs(): FS.PromisifiedFS {
-  if (!_pfs) _pfs = new FS('cebian-vfs').promises;
+  if (!_pfs) {
+    const name = 'cebian-vfs';
+    _pfs = new FS(name, { db: new VfsFileStore(name) }).promises;
+  }
   return _pfs;
 }
 

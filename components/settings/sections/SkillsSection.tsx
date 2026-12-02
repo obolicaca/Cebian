@@ -14,9 +14,9 @@ import {
   exportSkillPackage,
   exportAllSkillsPackage,
   inspectSkillPackage,
-  packSkillFolder,
   SkillPackageError,
   type SkillImportResult,
+  type SkillImportSource,
 } from '@/lib/ai-config/skill-transfer';
 import { showConfirm, showDialog } from '@/lib/ui/dialog';
 import { filePicker, pickFiles, pickFolderFiles, pickerCancelled } from '@/lib/browser/file-picker';
@@ -225,11 +225,11 @@ export function SkillsSection() {
     }
   }, []);
 
-  const handleImportFile = useCallback(async (file: Blob) => {
+  const previewImport = useCallback(async (source: SkillImportSource) => {
     try {
-      const preview = await inspectSkillPackage(file);
+      const preview = await inspectSkillPackage(source);
       showDialog('skill-import-preview', {
-        blob: file,
+        source,
         preview,
         onImported: handleImported,
         onError: (err) => toast.error(formatError(err)),
@@ -243,7 +243,7 @@ export function SkillsSection() {
     if (filePicker.showOpenFilePicker) {
       try {
         const [file] = await pickFiles('.zip', false);
-        if (file) await handleImportFile(file);
+        if (file) await previewImport(file);
       } catch (error) {
         if (!pickerCancelled(error)) toast.error(formatError(error));
       }
@@ -254,20 +254,20 @@ export function SkillsSection() {
       fileInputRef.current.value = '';
       fileInputRef.current.click();
     }
-  }, [formatError, handleImportFile]);
+  }, [formatError, previewImport]);
 
   const handleImportFolder = useCallback(async () => {
     try {
-      await handleImportFile(await packSkillFolder(await pickFolderFiles()));
+      await previewImport(await pickFolderFiles());
     } catch (error) {
       if (!pickerCancelled(error)) toast.error(formatError(error));
     }
-  }, [formatError, handleImportFile]);
+  }, [formatError, previewImport]);
 
   const handleFileInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) void handleImportFile(file);
-  }, [handleImportFile]);
+    if (file) void previewImport(file);
+  }, [previewImport]);
 
   const toolbarActions = useMemo<FileWorkspaceAction[]>(() => [
     {

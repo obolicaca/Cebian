@@ -1435,7 +1435,7 @@ errors:
     networkUnavailableFirefox: "Network requests can't be recorded in this browser right now."
   skillPackage:
     invalid: "Invalid skill package."
-    tooLarge: "Skill package is too large."
+    tooLarge: "The skill ZIP, its extracted contents, and any imported folder are each limited to 300 MB."
     tooManyFiles: "Skill package contains too many files."
     missingEntry: "Skill package is missing SKILL.md."
     # $1 = path
