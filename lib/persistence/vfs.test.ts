@@ -49,6 +49,28 @@ async function readText(path: string): Promise<string> {
   return typeof raw === 'string' ? raw : decoder.decode(raw as Uint8Array);
 }
 
+describe('VFS large files', () => {
+  it('reads data across storage chunks and supports replacing it with a small file', async () => {
+    const path = '/workspaces/chunked-file.bin';
+    const boundary = 16 * 1024 * 1024;
+    const data = new Uint8Array(boundary + 2);
+    data.set([1, 2, 3], boundary - 1);
+
+    await vfs.writeFile(path, data);
+    await vfs.flush();
+    const file = await vfs.readFile(path);
+    expect(file).toBeInstanceOf(Uint8Array);
+    if (!(file instanceof Uint8Array)) throw new Error('Expected file bytes');
+    expect(file.byteLength).toBe(data.byteLength);
+    expect([...file.subarray(boundary - 1)]).toEqual([1, 2, 3]);
+
+    await vfs.writeFile(path, 'replacement');
+    expect(await readText(path)).toBe('replacement');
+    await vfs.rm(path);
+    expect(await vfs.exists(path)).toBe(false);
+  });
+});
+
 describe('vfs.copyDir', () => {
   it('递归复制常规文件并保留相对路径；同名文件覆盖、其它已有文件保留', async () => {
     await vfs.writeFile('/workspaces/src-a/top.txt', 'top');

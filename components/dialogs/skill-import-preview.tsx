@@ -13,14 +13,14 @@ import {
   type SkillImportPreview,
   type SkillImportPreviewItem,
   type SkillImportResult,
+  type SkillImportSource,
 } from '@/lib/ai-config/skill-transfer';
 
 /** Props passed via the dialog registry. */
 interface SkillImportPreviewDialogProps {
-  /** The blob the user selected — re-sent to `importSkillPackage` after the
-   *  user picks a conflict strategy (we don't trust the preview's data). */
-  blob: Blob;
-  /** Result of `inspectSkillPackage(blob)` — purely for display. */
+  /** The selected ZIP or folder files, validated again on import. */
+  source: SkillImportSource;
+  /** Result of `inspectSkillPackage(source)`, used for display. */
   preview: SkillImportPreview;
   /** Called once the import succeeds, with the install result. The caller
    *  is responsible for refreshing the file tree and showing a success
@@ -96,7 +96,7 @@ function PreviewItem({ item }: { item: SkillImportPreviewItem }) {
 }
 
 export function SkillImportPreviewDialog({
-  blob,
+  source,
   preview,
   onImported,
   onError,
@@ -126,7 +126,7 @@ export function SkillImportPreviewDialog({
     if (busy) return;
     setBusy(true);
     try {
-      const result = await importSkillPackage(blob, { conflictStrategy: strategy });
+      const result = await importSkillPackage(source, { conflictStrategy: strategy });
       if (mountedRef.current) {
         onImported(result);
         closeDialog();

@@ -1421,7 +1421,7 @@ errors:
     networkUnavailableFirefox: "当前无法在此浏览器中录制网络请求。"
   skillPackage:
     invalid: "无效的技能包。"
-    tooLarge: "技能包过大。"
+    tooLarge: "技能 ZIP 文件、解压后的文件总大小和导入的文件夹大小均不得超过 300 MB。"
     tooManyFiles: "技能包包含过多文件。"
     missingEntry: "技能包缺少 SKILL.md。"
     # $1 = 路径

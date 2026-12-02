@@ -29,9 +29,8 @@
  * Safety
  * ======
  *
- * `inspectSkillPackage` rejects packages that violate any size/path/permission
- * rule before we touch the VFS. Limits are intentionally small — Skills are
- * meant to be lightweight prompt+script bundles, not asset dumps.
+ * `inspectSkillPackage` validates size, paths and declared permissions
+ * before we touch the VFS.
  *
  * Conflict resolution
  * ===================
@@ -43,7 +42,7 @@
  * can run with elevated permissions.
  */
 
-import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
+import { Unzip, UnzipInflate, zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 import { vfs, normalizePath, isJunkPath, isSafeRelPath } from '@/lib/persistence/vfs';
 import { CEBIAN_SKILLS_DIR, SKILL_ENTRY_FILE } from '@/lib/persistence/vfs-paths';
 import { parseFrontmatter } from '@/lib/content/frontmatter';
@@ -52,10 +51,10 @@ import { clearSkillGrant } from './skill-grants';
 
 // ─── Limits ───
 
-/** Maximum unzipped total size of a package, in bytes. */
-const MAX_TOTAL_BYTES = 10 * 1024 * 1024;
-/** Maximum unzipped size of a single file inside a package, in bytes. */
-const MAX_FILE_BYTES = 2 * 1024 * 1024;
+/** Maximum ZIP upload size and total size of imported files, in bytes. */
+const MAX_IMPORT_BYTES = 300 * 1024 * 1024;
+/** Bound the amount an inflater can emit before we check its output. */
+const ZIP_CHUNK_BYTES = 32 * 1024;
 /** Maximum number of files inside a package. */
 const MAX_FILES = 200;
 /** Skill directory name pattern — same rules as builtin-skill-creator:
@@ -95,6 +94,9 @@ export type ConflictStrategy = 'rename' | 'overwrite';
 export interface SkillImportOptions {
   conflictStrategy: ConflictStrategy;
 }
+
+/** A ZIP archive or the files selected from a local folder. */
+export type SkillImportSource = Blob | readonly { path: string; file: File }[];
 
 export interface SkillImportResult {
   installed: Array<{ targetDirName: string; overwritten: boolean }>;
@@ -204,20 +206,6 @@ export async function exportSkillPackage(skillAbsDir: string): Promise<Blob> {
   return new Blob([zipSync(zipMap) as BlobPart], { type: 'application/zip' });
 }
 
-export async function packSkillFolder(files: { path: string; file: File }[]): Promise<Blob> {
-  const entries = files.filter(({ path }) => !isJunkPath(path));
-  if (entries.length > MAX_FILES) throw new SkillPackageError('tooManyFiles');
-  let total = 0;
-  const zipMap: Record<string, Uint8Array> = Object.create(null);
-  for (const { path, file } of entries) {
-    assertSafeRelPath(path);
-    total += file.size;
-    if (file.size > MAX_FILE_BYTES || total > MAX_TOTAL_BYTES) throw new SkillPackageError('tooLarge');
-    zipMap[path] = new Uint8Array(await file.arrayBuffer());
-  }
-  return new Blob([zipSync(zipMap) as BlobPart], { type: 'application/zip' });
-}
-
 /**
  * Export every Skill currently present under `~/.cebian/skills/` into a
  * single backup zip. Each skill becomes a top-level subdirectory inside
@@ -273,81 +261,134 @@ export async function exportAllSkillsPackage(selected?: readonly string[]): Prom
 
 // ─── Import: shared parsing ───
 
+type ImportFile = Uint8Array | File;
+
+function fileSize(file: ImportFile): number {
+  return file instanceof Uint8Array ? file.byteLength : file.size;
+}
+
+async function readImportFile(file: ImportFile): Promise<Uint8Array> {
+  return file instanceof Uint8Array ? file : new Uint8Array(await file.arrayBuffer());
+}
+
 interface ParsedPackage {
   packageType: 'cebian.skill' | 'cebian.skills.backup';
   /** Map of `<dirName>` → list of files keyed by their path RELATIVE to the
    *  skill root. For single-skill packages there is exactly one entry whose
    *  key is the empty string (the caller picks a name from frontmatter). */
-  perSkill: Map<string, Map<string, Uint8Array>>;
+  perSkill: Map<string, Map<string, ImportFile>>;
   warnings: string[];
 }
 
-/**
- * Decode the zip, reject junk, enforce size/count limits, and split files
- * by destination skill. Permission/name validation happens later in
- * `inspectSkillPackage` so the caller gets a richer error report.
- *
- * Type detection rule: a file named exactly `SKILL.md` at the zip root
- * marks the package as a single-skill package; otherwise every file must
- * live under a `<skill-name>/...` subdirectory and the package is treated
- * as a backup.
- */
-function parsePackage(blob: ArrayBuffer): ParsedPackage {
-  let entries: ReturnType<typeof unzipSync>;
+function trackEntrySizes(sizes: Map<string, number>) {
+  let totalBytes = 0;
+  return (path: string, size: number) => {
+    assertSafeRelPath(path);
+    if (sizes.has(path)) throw new SkillPackageError('invalid');
+    if (sizes.size >= MAX_FILES) throw new SkillPackageError('tooManyFiles');
+    totalBytes += size;
+    if (totalBytes > MAX_IMPORT_BYTES) throw new SkillPackageError('tooLarge');
+    sizes.set(path, size);
+  };
+}
+
+async function readZipEntries(blob: Blob): Promise<[string, Uint8Array][]> {
+  if (blob.size > MAX_IMPORT_BYTES) throw new SkillPackageError('tooLarge');
+  const archive = new Uint8Array(await blob.arrayBuffer());
+  if (archive.byteLength < 22) throw new SkillPackageError('invalid');
+  const sizes = new Map<string, number>();
+  const trackSize = trackEntrySizes(sizes);
+  const files = new Map<string, Uint8Array>();
   try {
-    entries = unzipSync(new Uint8Array(blob));
-  } catch {
+    // Read the central directory without inflating. It contains sizes even
+    // for ZIPs whose local headers defer that information to data descriptors.
+    unzipSync(archive, {
+      filter({ name, size, originalSize, compression }) {
+        if (name.endsWith('/') || isJunkPath(name)) return false;
+        if (compression === 0 && size !== originalSize) throw new SkillPackageError('invalid');
+        trackSize(name, originalSize);
+        return false;
+      },
+    });
+
+    const unzip = new Unzip((entry) => {
+      const size = sizes.get(entry.name);
+      if (size === undefined) {
+        if (entry.name.endsWith('/') || isJunkPath(entry.name)) return;
+        throw new SkillPackageError('invalid');
+      }
+      if (files.has(entry.name)) throw new SkillPackageError('invalid');
+
+      const bytes = new Uint8Array(size);
+      let written = 0;
+      entry.ondata = (error, chunk, final) => {
+        if (error) throw error;
+        if (written + chunk.byteLength > size) throw new SkillPackageError('invalid');
+        bytes.set(chunk, written);
+        written += chunk.byteLength;
+        if (final) {
+          if (written !== size) throw new SkillPackageError('invalid');
+          files.set(entry.name, bytes);
+        }
+      };
+      entry.start();
+    });
+    unzip.register(UnzipInflate);
+    for (let offset = 0; offset < archive.byteLength; offset += ZIP_CHUNK_BYTES) {
+      const end = Math.min(offset + ZIP_CHUNK_BYTES, archive.byteLength);
+      unzip.push(archive.subarray(offset, end), end === archive.byteLength);
+    }
+  } catch (error) {
+    if (error instanceof SkillPackageError) throw error;
     throw new SkillPackageError('invalid');
   }
+  if (files.size !== sizes.size) throw new SkillPackageError('invalid');
+  return [...files];
+}
 
-  // Pre-pass: drop junk, enforce limits, collect raw entries. Order matters:
-  // path safety is validated before any size accounting so a malformed entry
-  // doesn't first get counted against the totals it would never reach.
-  const allFiles: Array<{ zipPath: string; bytes: Uint8Array }> = [];
-  let totalBytes = 0;
-  for (const [zipPath, bytes] of Object.entries(entries)) {
-    if (zipPath.endsWith('/')) continue; // directory entries
-    if (isJunkPath(zipPath)) continue;
-    assertSafeRelPath(zipPath);
-    if (bytes.byteLength > MAX_FILE_BYTES) throw new SkillPackageError('tooLarge');
-    if (allFiles.length >= MAX_FILES) throw new SkillPackageError('tooManyFiles');
-    totalBytes += bytes.byteLength;
-    if (totalBytes > MAX_TOTAL_BYTES) throw new SkillPackageError('tooLarge');
-    allFiles.push({ zipPath, bytes });
+function readFolderEntries(files: readonly { path: string; file: File }[]): [string, File][] {
+  const entries: [string, File][] = [];
+  const trackSize = trackEntrySizes(new Map());
+  for (const { path, file } of files) {
+    if (isJunkPath(path)) continue;
+    trackSize(path, file.size);
+    entries.push([path, file]);
   }
+  return entries;
+}
 
+/** A root SKILL.md marks a single skill. Otherwise, each top-level
+ * directory must contain its own SKILL.md and is treated as a backup item. */
+async function parsePackage(source: SkillImportSource): Promise<ParsedPackage> {
+  const allFiles = source instanceof Blob ? await readZipEntries(source) : readFolderEntries(source);
   if (allFiles.length === 0) throw new SkillPackageError('invalid');
 
-  const isSingle = allFiles.some((f) => f.zipPath === SKILL_ENTRY_FILE);
-  const perSkill = new Map<string, Map<string, Uint8Array>>();
+  const isSingle = allFiles.some(([path]) => path === SKILL_ENTRY_FILE);
+  const perSkill = new Map<string, Map<string, ImportFile>>();
 
   if (isSingle) {
     // Single-skill package: pack every entry as-is under the implicit root
     // skill. Subdirectories like `scripts/` and `references/` are preserved
     // verbatim because the zip is meant to mirror the on-disk layout.
-    const bucket = new Map<string, Uint8Array>();
-    for (const f of allFiles) {
-      bucket.set(f.zipPath, f.bytes);
-    }
-    perSkill.set('', bucket);
+    perSkill.set('', new Map<string, ImportFile>(allFiles));
     return { packageType: 'cebian.skill', perSkill, warnings: [] };
   }
 
   // Backup package: every file must live under `<dirName>/<rest>` where
   // `<dirName>` has no leading dot and is itself a valid relative segment.
   // Reject any stray top-level file (it would have nowhere to belong).
-  for (const f of allFiles) {
-    const slash = f.zipPath.indexOf('/');
+  for (const [path, file] of allFiles) {
+    const slash = path.indexOf('/');
     if (slash <= 0) throw new SkillPackageError('invalid');
-    const dirName = f.zipPath.slice(0, slash);
-    const rel = f.zipPath.slice(slash + 1);
-    if (!rel) throw new SkillPackageError('unsafePath', f.zipPath);
+    const dirName = path.slice(0, slash);
+    const rel = path.slice(slash + 1);
+    if (!rel) throw new SkillPackageError('unsafePath', path);
     let bucket = perSkill.get(dirName);
     if (!bucket) {
       bucket = new Map<string, Uint8Array>();
       perSkill.set(dirName, bucket);
     }
-    bucket.set(rel, f.bytes);
+    bucket.set(rel, file);
   }
   // Invariant: empty zips are rejected above and any non-empty path in the
   // backup branch adds a bucket, so `perSkill.size > 0` here by construction.
@@ -361,16 +402,16 @@ function parsePackage(blob: ArrayBuffer): ParsedPackage {
  * Supports both single-skill packages and full backups — the UI uses
  * `packageType` and the items list to decide what to render.
  */
-export async function inspectSkillPackage(blob: Blob): Promise<SkillImportPreview> {
-  const parsed = parsePackage(await blob.arrayBuffer());
+export async function inspectSkillPackage(source: SkillImportSource): Promise<SkillImportPreview> {
+  const parsed = await parsePackage(source);
   const skillsRoot = normalizePath(CEBIAN_SKILLS_DIR);
   const items: SkillImportPreviewItem[] = [];
 
   for (const [zipDirName, fileMap] of parsed.perSkill) {
-    const skillMdBytes = fileMap.get(SKILL_ENTRY_FILE);
-    if (!skillMdBytes) throw new SkillPackageError('missingEntry');
+    const skillMd = fileMap.get(SKILL_ENTRY_FILE);
+    if (!skillMd) throw new SkillPackageError('missingEntry');
 
-    const fm = readSkillFrontmatter(strFromU8(skillMdBytes));
+    const fm = readSkillFrontmatter(strFromU8(await readImportFile(skillMd)));
     assertPermissionsAllowed(fm.permissions);
 
     // For single-skill packages the zip does not carry a directory name,
@@ -394,7 +435,7 @@ export async function inspectSkillPackage(blob: Blob): Promise<SkillImportPrevie
       permissions: fm.permissions,
       hasScripts: fileEntries.some(([rel]) => rel.startsWith('scripts/') || rel.endsWith('.py') || rel.endsWith('.js')),
       fileCount: fileEntries.length,
-      totalBytes: fileEntries.reduce((sum, [, bytes]) => sum + bytes.byteLength, 0),
+      totalBytes: fileEntries.reduce((sum, [, file]) => sum + fileSize(file), 0),
     });
   }
 
@@ -402,7 +443,7 @@ export async function inspectSkillPackage(blob: Blob): Promise<SkillImportPrevie
 }
 
 /**
- * Apply an import. Re-parses + re-validates the blob (so the same package
+ * Apply an import. Re-parses + re-validates the source (so the same package
  * the user reviewed in the preview is the same one written to disk — we
  * never trust a stale `SkillImportPreview` object), then writes files.
  *
@@ -411,10 +452,10 @@ export async function inspectSkillPackage(blob: Blob): Promise<SkillImportPrevie
  * re-confirm before any new script can run with elevated permissions.
  */
 export async function importSkillPackage(
-  blob: Blob,
+  source: SkillImportSource,
   options: SkillImportOptions,
 ): Promise<SkillImportResult> {
-  const parsed = parsePackage(await blob.arrayBuffer());
+  const parsed = await parsePackage(source);
   const skillsRoot = normalizePath(CEBIAN_SKILLS_DIR);
   const installed: SkillImportResult['installed'] = [];
 
@@ -425,21 +466,27 @@ export async function importSkillPackage(
   // most for backups; for a single-skill package this is just a cheap
   // re-check of what `inspectSkillPackage` already did.
   const validated: Array<{
-    zipDirName: string;
-    fileMap: Map<string, Uint8Array>;
+    files: [string, Uint8Array][];
     sourceDirName: string;
   }> = [];
   for (const [zipDirName, fileMap] of parsed.perSkill) {
-    const skillMdBytes = fileMap.get(SKILL_ENTRY_FILE);
-    if (!skillMdBytes) throw new SkillPackageError('missingEntry');
+    const skillMd = fileMap.get(SKILL_ENTRY_FILE);
+    if (!skillMd) throw new SkillPackageError('missingEntry');
+    const skillMdBytes = await readImportFile(skillMd);
     const fm = readSkillFrontmatter(strFromU8(skillMdBytes));
     assertPermissionsAllowed(fm.permissions);
     const sourceDirName = zipDirName || fm.name || 'imported-skill';
     assertSkillName(sourceDirName);
-    validated.push({ zipDirName, fileMap, sourceDirName });
+    // Read every selected file before modifying any installed skill. A local
+    // file can become unreadable between preview and confirmation.
+    const files: [string, Uint8Array][] = [];
+    for (const [path, file] of fileMap) {
+      files.push([path, path === SKILL_ENTRY_FILE ? skillMdBytes : await readImportFile(file)]);
+    }
+    validated.push({ files, sourceDirName });
   }
 
-  for (const { fileMap, sourceDirName } of validated) {
+  for (const { files, sourceDirName } of validated) {
     let targetDirName = sourceDirName;
     let overwritten = false;
     const sourceExists = await vfs.exists(`${skillsRoot}/${sourceDirName}`);
@@ -455,7 +502,7 @@ export async function importSkillPackage(
 
     const targetAbs = `${skillsRoot}/${targetDirName}`;
     await vfs.mkdir(targetAbs, { recursive: true });
-    for (const [rel, bytes] of fileMap) {
+    for (const [rel, bytes] of files) {
       await vfs.writeFile(`${targetAbs}/${rel}`, bytes);
     }
     installed.push({ targetDirName, overwritten });

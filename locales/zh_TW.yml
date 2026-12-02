@@ -1420,7 +1420,7 @@ errors:
     networkUnavailableFirefox: "目前無法在此瀏覽器中錄製網路請求。"
   skillPackage:
     invalid: "無效的技能包。"
-    tooLarge: "技能包過大。"
+    tooLarge: "技能 ZIP 檔案、解壓縮後的檔案總大小和匯入的資料夾大小均不得超過 300 MB。"
     tooManyFiles: "技能包包含過多檔案。"
     missingEntry: "技能包缺少 SKILL.md。"
     # $1 = 路徑
