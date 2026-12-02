@@ -1,6 +1,6 @@
 /**
- * Skill package import/export — pack a Skill directory into a plain zip
- * and restore it back into the VFS.
+ * Skill package transfer — export a Skill directory to ZIP and import
+ * ZIP, TAR, gzip-compressed TAR, RAR, 7z, or local folder files into the VFS.
  *
  * Format
  * ======
@@ -22,8 +22,8 @@
  *     <skill-a>/scripts/...
  *     <skill-b>/SKILL.md
  *
- * Type detection: if `SKILL.md` is at the zip root → single-skill package;
- * otherwise the zip is treated as a backup (one subdirectory per skill,
+ * Type detection: if `SKILL.md` is at the archive root → single-skill package;
+ * otherwise the archive is treated as a backup (one subdirectory per skill,
  * each containing its own `SKILL.md`).
  *
  * Safety
@@ -48,10 +48,12 @@ import { CEBIAN_SKILLS_DIR, SKILL_ENTRY_FILE } from '@/lib/persistence/vfs-paths
 import { parseFrontmatter } from '@/lib/content/frontmatter';
 import { isPermissionAllowed } from '@/lib/tools/permissions';
 import { clearSkillGrant } from './skill-grants';
+import { isTarHeader, readTarEntries } from './skill-tar';
+import { readPackedSkillEntries } from './skill-packed-archive';
 
 // ─── Limits ───
 
-/** Maximum ZIP upload size and total size of imported files, in bytes. */
+/** Maximum archive upload size and total size of imported files, in bytes. */
 const MAX_IMPORT_BYTES = 300 * 1024 * 1024;
 /** Bound the amount an inflater can emit before we check its output. */
 const ZIP_CHUNK_BYTES = 32 * 1024;
@@ -67,7 +69,7 @@ const RESERVED_PREFIX = 'builtin-';
 // ─── Public types ───
 
 export interface SkillImportPreviewItem {
-  /** Directory name as found inside the zip. */
+  /** Directory name as found inside the package. */
   sourceDirName: string;
   /** Final directory name after applying the conflict strategy. */
   targetDirName: string;
@@ -95,8 +97,11 @@ export interface SkillImportOptions {
   conflictStrategy: ConflictStrategy;
 }
 
-/** A ZIP archive or the files selected from a local folder. */
+/** A supported archive or the files selected from a local folder. */
 export type SkillImportSource = Blob | readonly { path: string; file: File }[];
+
+/** Shared by the native and HTML file pickers. */
+export const SKILL_ARCHIVE_ACCEPT = '.zip,.tar,.tar.gz,.tgz,.rar,.7z';
 
 export interface SkillImportResult {
   installed: Array<{ targetDirName: string; overwritten: boolean }>;
@@ -110,6 +115,7 @@ export class SkillPackageError extends Error {
       | 'invalid'
       | 'tooLarge'
       | 'tooManyFiles'
+      | 'unsupportedArchive'
       | 'missingEntry'
       | 'unsafePath'
       | 'unsupportedPermission'
@@ -293,7 +299,6 @@ function trackEntrySizes(sizes: Map<string, number>) {
 }
 
 async function readZipEntries(blob: Blob): Promise<[string, Uint8Array][]> {
-  if (blob.size > MAX_IMPORT_BYTES) throw new SkillPackageError('tooLarge');
   const archive = new Uint8Array(await blob.arrayBuffer());
   if (archive.byteLength < 22) throw new SkillPackageError('invalid');
   const sizes = new Map<string, number>();
@@ -346,6 +351,60 @@ async function readZipEntries(blob: Blob): Promise<[string, Uint8Array][]> {
   return [...files];
 }
 
+async function readArchiveEntries(blob: Blob): Promise<[string, Uint8Array][]> {
+  if (blob.size > MAX_IMPORT_BYTES) throw new SkillPackageError('tooLarge');
+  const header = new Uint8Array(await blob.slice(0, 512).arrayBuffer());
+  const matches = (signature: number[]) => signature.every((byte, offset) => header[offset] === byte);
+  const packed = matches([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c])
+    || matches([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00])
+    || matches([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0x00]);
+  const gzip = header[0] === 0x1f && header[1] === 0x8b;
+  if (!packed && !gzip && !isTarHeader(header)) return readZipEntries(blob);
+
+  const trackSize = trackEntrySizes(new Map());
+  function importPath(path: string, directory: boolean): string | undefined {
+    const relative = path.replace(/^(?:\.\/)+/, '');
+    if (directory) {
+      if (relative === '.' || (relative === '' && path.startsWith('./'))) return;
+      assertSafeRelPath(relative.replace(/\/$/, ''));
+      return;
+    }
+    assertSafeRelPath(relative);
+    if (!isJunkPath(relative)) return relative;
+  }
+
+  try {
+    if (packed) {
+      let total = 0;
+      return await readPackedSkillEntries(blob, (path, size, directory) => {
+        total += size;
+        if (total > MAX_IMPORT_BYTES) throw new SkillPackageError('tooLarge');
+        const relative = importPath(path, directory);
+        if (relative !== undefined) trackSize(relative, size);
+        return relative;
+      }, (unsupported) => new SkillPackageError(unsupported ? 'unsupportedArchive' : 'invalid'));
+    }
+    return await readTarEntries(blob, {
+      gzip,
+      maxBytes: MAX_IMPORT_BYTES,
+      tooLarge() { throw new SkillPackageError('tooLarge'); },
+      include(path, size, directory, prefix) {
+        const relative = importPath(path, directory);
+        if (relative === undefined) return;
+        const name = relative.slice(relative.lastIndexOf('/') + 1);
+        const appleDouble = name.startsWith('._')
+          && prefix[0] === 0 && prefix[1] === 5 && prefix[2] === 22 && prefix[3] === 7;
+        if (appleDouble) return;
+        trackSize(relative, size);
+        return relative;
+      },
+    });
+  } catch (error) {
+    if (error instanceof SkillPackageError) throw error;
+    throw new SkillPackageError('invalid');
+  }
+}
+
 function readFolderEntries(files: readonly { path: string; file: File }[]): [string, File][] {
   const entries: [string, File][] = [];
   const trackSize = trackEntrySizes(new Map());
@@ -360,7 +419,7 @@ function readFolderEntries(files: readonly { path: string; file: File }[]): [str
 /** A root SKILL.md marks a single skill. Otherwise, each top-level
  * directory must contain its own SKILL.md and is treated as a backup item. */
 async function parsePackage(source: SkillImportSource): Promise<ParsedPackage> {
-  const allFiles = source instanceof Blob ? await readZipEntries(source) : readFolderEntries(source);
+  const allFiles = source instanceof Blob ? await readArchiveEntries(source) : readFolderEntries(source);
   if (allFiles.length === 0) throw new SkillPackageError('invalid');
 
   const isSingle = allFiles.some(([path]) => path === SKILL_ENTRY_FILE);

@@ -1,6 +1,6 @@
 import { approvalLabel, approvalOrigin } from '@/lib/agent/approval-policy';
 import type { AuthorizeAction } from '@/lib/agent/tool-permissions';
-import { checkVfsPath, chromeAction, httpMethod, identifyTab, identifyVfsPath, manual } from './tool-approval';
+import { checkVfsPath, chromeAction, httpMethod, identifyImplicitChromeTarget, identifyTab, identifyVfsPath, manual, pageScriptAction } from './tool-approval';
 /**
  * Background-side RPC layer for communicating with the sandbox page.
  * Path: background → chrome.runtime.sendMessage → offscreen → postMessage → sandbox
@@ -39,6 +39,7 @@ interface PendingRun {
   /** 权威 tabId：run_skill 启动时后台记录。executeInPage 只用它，不信任
    *  sandbox 消息自带的 tabId（可伪造） */
   tabId: number | undefined;
+  pageDocumentId?: string;
   project?: boolean;
   authorize?: AuthorizeAction;
 }
@@ -122,11 +123,19 @@ async function handleChromeCall(msg: {
       throw new Error(`Not a function: chrome.${msg.namespace}.${msg.method}`);
     }
 
+    const action = chromeAction(msg.namespace, msg.method, msg.args);
+    const target = pending.authorize && action.kind === 'manual'
+      ? await identifyImplicitChromeTarget(msg.namespace, msg.method, msg.args)
+      : undefined;
     if (pending.authorize) {
-      await pending.authorize(chromeAction(msg.namespace, msg.method, msg.args), pending.abortCtrl.signal);
+      await pending.authorize(target && action.kind === 'manual' ? { ...action, title: `${action.title} on ${target.label}` } : action,
+        pending.abortCtrl.signal, ['chrome', msg.namespace, msg.method, msg.args, target?.scope]);
+      await target?.check?.();
     }
     pending.abortCtrl.signal.throwIfAborted();
-    result = await ns[msg.method](...msg.args);
+    const value = await ns[msg.method](...(target?.args ?? msg.args));
+    if (target?.recheckResult) await target.check?.();
+    result = value;
   } catch (err) {
     error = (err as Error).message;
   }
@@ -167,7 +176,10 @@ async function handlePageExec(msg: {
       const tab = await identifyTab(tabId);
       if (!isInjectablePage(tab.url)) throw new Error('The selected page is outside the browser tool boundary.');
       const documentId = requireDocumentId(tab.documentId);
-      await authorize(manual(`Run JavaScript on ${tab.label}`, 'page.executeJs'), signal);
+      if (documentId !== pending.pageDocumentId) {
+        throw new Error('The Skill’s target page changed before the script ran.');
+      }
+      await authorize(pageScriptAction(`Run JavaScript on ${tab.label}`, 'page.executeJs'), signal);
       await tab.check();
       signal.throwIfAborted();
       const [injection] = await chrome.scripting.executeScript({
@@ -249,7 +261,8 @@ async function handleVfsCall(msg: {
       pending.abortCtrl.signal.throwIfAborted();
     });
     if (pending.authorize && mutatesVfs) {
-      await pending.authorize(manual(`Skill ${msg.method}: ${approvalLabel(absPath)}`, 'vfs.write'), pending.abortCtrl.signal);
+      await pending.authorize(manual(`Skill ${msg.method}: ${approvalLabel(absPath)}`, 'vfs.write'),
+        pending.abortCtrl.signal, ['vfs', msg.method, absPath, msg.args.slice(1), file?.identity]);
     }
     await guard?.();
 
@@ -378,7 +391,7 @@ async function handleBgFetchCall(msg: {
         ...(init.body !== undefined && init.body !== null ? ['Request body'] : []),
         ...(init.headers !== undefined ? ['Request headers'] : []),
         ...(init.credentials === 'include' ? ['Browser credentials'] : []),
-      ), signal)),
+      ), signal, ['fetch', url.href, msg.init])),
     );
 
     // body 反向再走 binary envelope 才能过 chrome.runtime.sendMessage 这一跳。
@@ -411,6 +424,7 @@ const SANDBOX_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 export function openProjectSkillCapabilities(
   id: string, skill: string, sessionId: string, permissions: string[], tabId?: number,
   authorize?: AuthorizeAction,
+  pageDocumentId?: string,
 ) {
   const wantsVfs = permissions.some(permission => {
     const kind = parsePermission(permission)?.kind;
@@ -426,7 +440,7 @@ export function openProjectSkillCapabilities(
   };
   const timeoutId = setTimeout(dispose, SANDBOX_TIMEOUT_MS);
   pendingRuns.set(id, {
-    resolve() {}, reject() {}, vfsRoot, permissions, bgFetchPatterns, abortCtrl, tabId, timeoutId, project: true, authorize,
+    resolve() {}, reject() {}, vfsRoot, permissions, bgFetchPatterns, abortCtrl, tabId, pageDocumentId, timeoutId, project: true, authorize,
   });
   return { configuration: { permissions, vfsRoot, tabId }, dispose };
 }

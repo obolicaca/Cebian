@@ -37,7 +37,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Chrome 和 Vivaldi 中，Agent 可用 run_code 运行 Python 或 JavaScript 单文件、聊天上传的文件夹和 ZIP 项目。项目保留目录结构，支持本地模块、相对路径资源及双向跨语言调用。已安装 Skill 的 run_skill 也支持多文件。
 - Agent 可直接用 run_code 运行在当前对话虚拟工作区创建的 Python 或 JavaScript 项目。
 - 自动获取模型时启用已声明的推理和图片输入能力，对话按模型声明显示思考档位。
+- 技能页可以导入 `.tar`、`.tar.gz`、`.tgz`、`.rar` 和 `.7z` 技能包。RAR 和 7z 导入支持未加密的单卷归档，固实压缩的 RAR4 除外。
 - 审批入口位于对话底栏右侧的用量指示器前，菜单在空间允许时居中显示在按钮上方。三档采用统一盾牌图标，菜单与模型菜单使用相同的单行文字样式和图标尺寸。底栏图标随档位切换，「完全访问」以红色标示，悬停或聚焦可查看各档说明。每个会话记住各自的档位，必须人工确认的操作仍会显示审批卡。
+- 三档审批卡均可选择「总是允许」，让当前对话自动通过与本次授权范围相同的操作。
 
 - Edit a webpage screenshot directly below the selection. Reopen any draft image to crop it, annotate it, apply mosaic or erase marks, and copy or download the flattened PNG.
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
@@ -56,7 +58,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The agent can use run_code to run Python or JavaScript projects it creates in the current conversation's virtual workspace.
 - The Magpie preset discovers local models and supports Chat Completions, Responses, Anthropic Messages, and Gemini.
 - Discovered models inherit supported reasoning and image input, and the chat uses each model’s declared thinking levels.
+- The Skills page can import `.tar`, `.tar.gz`, `.tgz`, `.rar`, and `.7z` skill packages. RAR and 7z imports accept unencrypted, single-volume archives, excluding solid RAR4 archives.
 - The approval control sits before the context usage indicator on the right side of the chat composer, with a menu centered above the control where space allows. The control shows the selected policy’s shield icon and highlights Full access in red. The menu uses the model menu’s typography and icon sizing, with single-line labels and explanations on hover or keyboard focus. Each conversation remembers its policy, and operations that require user approval still show a confirmation card.
+- Approval cards in all three modes offer Always allow to automatically approve matching operations in the current conversation.
 
 ### 变更 / Changed
 
@@ -77,6 +81,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 下载截图、图片、文件、文件夹、录制、本地备份和更新包时，会打开「另存为」以选择位置和文件名。
 - Chrome 构建可以运行已导入 Skill 根目录或任意子目录里的 Python 脚本。导入预览会提示包内任意目录的 Python 和 JavaScript 脚本。
 - 技能页的 ZIP 导入和文件夹导入上限提高到 300 MB，ZIP 解压后的文件总大小也可达 300 MB。
+- 内置联网搜索和在后台打开 HTTP(S) 网页在三种审批策略下都直接执行。
+- 「完全访问」下，改搜索源、常规标签页操作、网页滚动与等待、截图、PDF 工具、在工作区保存新网页文件和打包标签页可直接执行。工作区建目录、移动到空闲路径和明确请求的匿名 HTTPS 下载也可直接执行。删除文件和点击、输入等独立网页交互仍需确认。
+- 三档策略都可直接在标签页执行 JavaScript，包括技能发起的网页脚本。覆盖文件、写入对话工作区以外的位置等独立操作仍按各自规则审批。
 
 - Screenshot editor controls follow the chat font and font size settings and use square swatches, filled sliders, and compact number fields.
 - Screenshot tool variants, sliders, and the palette share one row. Icon-only variants show tooltips on hover and keyboard focus.
@@ -95,6 +102,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Downloading screenshots, images, files, folders, recordings, local backups, and update packages opens a Save As dialog to choose the location and filename.
 - Chrome builds can run Python scripts from the root or any subdirectory of an imported Skill. The import preview flags Python and JavaScript scripts throughout the package.
 - The Skills page accepts ZIP files and folders up to 300 MB. Extracted ZIP contents can also total up to 300 MB.
+- Built-in web search and opening HTTP(S) pages in background tabs run without prompts under all three approval policies.
+- Full access skips prompts for overridden search origins, routine tab actions, scrolling and waiting, screenshots, PDF tools, saving new page files in the workspace, and packaging tabs. Creating workspace directories, moving to vacant workspace paths, and explicitly requested anonymous HTTPS downloads also run directly. File deletion and separate browser interactions such as clicking and typing still require confirmation.
+- All three policies can run JavaScript on browser tabs directly, including page scripts invoked by a Skill. Separate operations such as overwriting a file or writing outside the conversation workspace follow their own approval rules.
 
 ### 修复 / Fixed
 

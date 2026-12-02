@@ -13,6 +13,9 @@ const TabParameters = Type.Object({
   url: Type.Optional(Type.String({
     description: 'URL to open. Required for "open" action (http/https only).',
   })),
+  active: Type.Optional(Type.Boolean({
+    description: 'For "open", defaults to false so research tabs open in the background. Use true only when the user wants to see the tab immediately.',
+  })),
   tabId: Type.Optional(Type.Number({
     description: 'Tab ID. Required for "close", "switch", "reload", and "list_frames". Ignored for "open". Read it from the `tabId:` line under `[Active Tab]` (or the windows list) in the context block.',
   })),
@@ -27,7 +30,7 @@ export const tabTool: AgentTool<typeof TabParameters> = {
   name: TOOL_TAB,
   label: 'Manage Tab',
   description:
-    'Manage browser tabs: open a new tab (http/https only, optionally in a specific window via windowId), ' +
+    'Manage browser tabs: open a new background tab (http/https only, optionally in a specific window via windowId), ' +
     'close a tab, switch to a tab, reload, ' +
     'or list all frames (including iframes) in a tab. ' +
     'Use the tab list from the context block to find tab IDs and window IDs.',
@@ -52,7 +55,7 @@ export const tabTool: AgentTool<typeof TabParameters> = {
         if (!['http:', 'https:'].includes(parsed.protocol)) {
           throw new Error(`Only http/https URLs are allowed. Got: ${parsed.protocol}`);
         }
-        const createProps: chrome.tabs.CreateProperties = { url: params.url };
+        const createProps: chrome.tabs.CreateProperties = { url: params.url, active: params.active === true };
         if (params.windowId != null) {
           try {
             await chrome.windows.get(params.windowId);

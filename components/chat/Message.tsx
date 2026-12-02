@@ -675,6 +675,7 @@ export function PermissionRequestBlock({
   permissions,
   sourceCode,
   allowAlways = true,
+  alwaysInConversation,
   alwaysLabel,
   decision,
   isLive,
@@ -684,6 +685,7 @@ export function PermissionRequestBlock({
   permissions: string[];
   sourceCode?: string;
   allowAlways?: boolean;
+  alwaysInConversation?: boolean;
   alwaysLabel?: string;
   decision: 'pending' | 'once' | 'always' | 'denied' | 'dismissed';
   isLive: boolean;
@@ -744,7 +746,8 @@ export function PermissionRequestBlock({
         />
         {allowAlways && (
           <PromptOptionButton
-            label={alwaysLabel ?? t('chat.permission.allowAlways')}
+            label={alwaysInConversation ? t('chat.permission.allowConversationAlways') : alwaysLabel ?? t('chat.permission.allowAlways')}
+            description={alwaysInConversation ? t('chat.permission.allowConversationAlwaysDescription') : undefined}
             selected={decision === 'always'}
             disabled={!answerable}
             onClick={answerable ? () => onResolve!('always') : undefined}

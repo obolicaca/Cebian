@@ -977,6 +977,8 @@ chat:
     runCode: "Run $1 with $2?"
     allowPythonAlways: "Always allow"
     allowAlways: "Always allow this skill"
+    allowConversationAlways: "Always allow"
+    allowConversationAlwaysDescription: "Automatically approve matching operations in this conversation"
     # Shown when the request can no longer be answered (e.g. the background
     # was restarted while it was pending).
     expired: "This permission request has expired"
@@ -1012,11 +1014,11 @@ chat:
   approval:
     saveFailed: "Could not save the approval policy."
     ask: "Request approval"
-    askDescription: "Ask before running scripts, using network tools, or making controlled changes."
+    askDescription: "Built-in search, opening background tabs, and running JavaScript on a tab run directly. Other scripts, controlled changes, and other network actions ask first."
     assist: "Approve for me"
-    assistDescription: "Automatically allow verified low-risk actions, such as offline scripts that only read this chat’s workspace."
+    assistDescription: "Run JavaScript on tabs directly. Automatically allow low-risk actions such as read-only offline scripts."
     full: "Full access"
-    fullDescription: "Allow eligible public read-only requests and workspace edits. Deletion, external changes, sending user files or sensitive data, and MCP calls with unclear effects still require approval."
+    fullDescription: "Run routine browser actions, workspace organization, and eligible downloads directly. File deletion, sensitive actions, and model questions still need your input."
 
   thinking:
     # $1 = current level label
@@ -1435,8 +1437,9 @@ errors:
     networkUnavailableFirefox: "Network requests can't be recorded in this browser right now."
   skillPackage:
     invalid: "Invalid skill package."
-    tooLarge: "The skill ZIP, its extracted contents, and any imported folder are each limited to 300 MB."
+    tooLarge: "The skill archive, its extracted contents, and any imported folder are each limited to 300 MB."
     tooManyFiles: "Skill package contains too many files."
+    unsupportedArchive: "Choose an unencrypted, single-volume skill archive. Solid RAR4 archives are unsupported."
     missingEntry: "Skill package is missing SKILL.md."
     # $1 = path
     unsafePath: "Unsafe path in skill package: $1"

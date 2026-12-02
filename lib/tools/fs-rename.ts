@@ -1,4 +1,4 @@
-import { consumeToolApproval } from './tool-approval';
+import { assertValidMove, consumeToolApproval } from './tool-approval';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_FS_RENAME } from '@/lib/tools/names';
@@ -24,6 +24,7 @@ export const fsRenameTool: AgentTool<typeof FsRenameParameters> = {
     signal?.throwIfAborted();
     const approval = await consumeToolApproval(_toolCallId, params, signal);
     signal?.throwIfAborted();
+    assertValidMove(params.old_path, params.new_path);
     if (!(await vfs.exists(params.old_path))) {
       throw new Error(`Path not found: ${params.old_path}`);
     }

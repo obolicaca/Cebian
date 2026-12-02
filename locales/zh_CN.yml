@@ -972,6 +972,8 @@ chat:
     runCode: "使用 $2 运行 $1？"
     allowPythonAlways: "总是允许"
     allowAlways: "始终允许此技能"
+    allowConversationAlways: "总是允许"
+    allowConversationAlwaysDescription: "在当前对话中自动通过与本次授权范围相同的操作"
     # 该请求已无法再被响应时显示（例如待决期间后台被重启）。
     expired: "此授权请求已失效"
     cancelled: "审批已取消"
@@ -1006,11 +1008,11 @@ chat:
   approval:
     saveFailed: "无法保存审批策略。"
     ask: "请求批准"
-    askDescription: "运行脚本、使用联网工具或进行受控变更前先询问。"
+    askDescription: "内置联网搜索、后台打开网页和在标签页运行 JavaScript 可直接执行。其他脚本、受控变更和其他联网操作会先询问。"
     assist: "帮我批准"
-    assistDescription: "自动允许已确认的低风险操作，例如只读取当前对话工作区的离线脚本。"
+    assistDescription: "在标签页运行 JavaScript 可直接执行。只读离线脚本等低风险操作也会自动通过。"
     full: "完全访问"
-    fullDescription: "允许符合条件的公开只读请求和工作区编辑。删除、外部变更、外发用户文件或敏感资料，以及影响不明的 MCP 调用仍需批准。"
+    fullDescription: "常规浏览器操作、工作区整理和符合条件的下载可直接执行。删除文件、敏感权限和模型提问仍需你确认或回答。"
 
   thinking:
     # $1 = 当前等级 label
@@ -1421,8 +1423,9 @@ errors:
     networkUnavailableFirefox: "当前无法在此浏览器中录制网络请求。"
   skillPackage:
     invalid: "无效的技能包。"
-    tooLarge: "技能 ZIP 文件、解压后的文件总大小和导入的文件夹大小均不得超过 300 MB。"
+    tooLarge: "技能归档文件、解包后的文件总大小和导入的文件夹大小均不得超过 300 MB。"
     tooManyFiles: "技能包包含过多文件。"
+    unsupportedArchive: "请选择未加密的单卷技能包。固实压缩的 RAR4 文件无法导入。"
     missingEntry: "技能包缺少 SKILL.md。"
     # $1 = 路径
     unsafePath: "技能包中存在不安全的路径：$1"

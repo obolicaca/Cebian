@@ -1,4 +1,4 @@
-import { consumeToolApproval } from './tool-approval';
+import { consumeToolApproval, registerMcpApprovalScope } from './tool-approval';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import type { MCPServerConfig } from '@/lib/persistence/storage';
 import type { MCPTool } from '@/lib/mcp/client';
@@ -113,7 +113,7 @@ export function createMCPAgentTool(
     console.warn(`[mcp] tool "${mcpTool.name}" on "${server.name}" has non-ui:// resourceUri "${uiResourceUri}" — SEP-1865 requires "ui://" scheme`);
   }
 
-  return {
+  const tool: AgentTool<MCPTool['inputSchema']> = {
     name,
     label,
     description,
@@ -129,7 +129,7 @@ export function createMCPAgentTool(
       signal?.throwIfAborted();
       const manager = getMCPManager();
       try {
-        const result = await manager.callTool(server.id, mcpTool.name, params as Record<string, unknown>);
+        const result = await manager.callTool(server.id, mcpTool.name, params as Record<string, unknown>, server);
         if (result.isError) {
           // v1 limitation: an errored MCP-App tool call is reported to
           // the LLM via the thrown error but does NOT push a `tool-result`
@@ -167,6 +167,8 @@ export function createMCPAgentTool(
       }
     },
   };
+  registerMcpApprovalScope(tool, [server.id, server.updatedAt, server.transport, server.auth, mcpTool.name, parameters]);
+  return tool;
 }
 
 interface RawContentBlock { type: string; [k: string]: unknown }

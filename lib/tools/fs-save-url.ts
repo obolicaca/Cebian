@@ -127,7 +127,7 @@ export const fsSaveUrlTool: AgentTool<typeof FsSaveUrlParameters> = {
       throw new Error(`Unsupported URL scheme "${parsedUrl.protocol}". Only http(s) is allowed.`);
     }
 
-    const overwrite = approval?.publicRequest ? false : params.save?.overwrite ?? true;
+    const overwrite = approval?.anonymousDownload ? false : params.save?.overwrite ?? true;
     // For a plain file dest (no trailing slash) we can short-circuit the
     // overwrite check before doing any network I/O. Directory dest needs
     // the response headers to derive a filename, so its overwrite check
@@ -151,7 +151,7 @@ export const fsSaveUrlTool: AgentTool<typeof FsSaveUrlParameters> = {
     try {
       let response: Response;
       try {
-        const init: RequestInit = approval?.publicRequest
+        const init: RequestInit = approval?.anonymousDownload
           ? { signal: controller.signal, method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }
           : buildRequestInit(params.init, controller.signal);
         await approval?.check();
@@ -262,7 +262,11 @@ export const fsSaveUrlTool: AgentTool<typeof FsSaveUrlParameters> = {
       const destination = approval && destIsDirectory ? await identifyVfsPath(finalDest) : undefined;
       if (approval && destination) {
         const verb = destination.stat ? 'Overwrite' : 'Save download to';
-        await approval.authorize(manual(`${verb} ${approvalLabel(finalDest)}`, 'vfs.write'), controller.signal);
+        const title = `${verb} ${approvalLabel(finalDest)}`;
+        const action = approval.anonymousDownload
+          ? { kind: 'workspaceEdit' as const, title, permissions: ['vfs.write'] }
+          : manual(title, 'vfs.write');
+        await approval.authorize(action, controller.signal, ['download-write', finalDest, !!destination.stat]);
       }
       await vfs.writeFile(finalDest, buf, undefined, approval && (async () => {
         await approval.check();

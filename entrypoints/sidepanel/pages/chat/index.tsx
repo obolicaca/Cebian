@@ -396,7 +396,8 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
                     title={msg.title}
                     permissions={msg.permissions}
                     sourceCode={msg.sourceCode}
-                    allowAlways={msg.decision === 'always'}
+                    allowAlways={msg.decision === 'always' || msg.alwaysInConversation === true || (isLive && liveRequest.allowAlways === true)}
+                    alwaysInConversation={msg.alwaysInConversation}
                     alwaysLabel={msg.toolName === TOOL_RUN_PYTHON || msg.toolName === TOOL_RUN_CODE ? t('chat.permission.allowPythonAlways') : undefined}
                     decision={msg.decision}
                     isLive={isLive}

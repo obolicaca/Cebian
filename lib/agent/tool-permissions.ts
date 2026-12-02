@@ -39,6 +39,7 @@ interface PermissionRequest {
   requestId?: string;
   sourceCode?: string;
   allowAlways?: boolean;
+  alwaysInConversation?: boolean;
 }
 
 /**
@@ -240,10 +241,22 @@ interface ToolGate {
 type RequestDecisionFn = (
   request: PermissionRequest,
   signal?: AbortSignal,
+  saveGrant?: () => Promise<void>,
 ) => Promise<PermissionDecision>;
 
 /** 已绑定到当前轮和工具调用的审批入口，用于执行中发现的受控动作。 */
-type AuthorizeAction = (action: ApprovalAction, signal?: AbortSignal) => Promise<void>;
+type AuthorizeAction = (action: ApprovalAction, signal?: AbortSignal, scope?: readonly unknown[]) => Promise<void>;
+
+interface ConversationApprovalGrants {
+  has(key: string): Promise<boolean>;
+  add(key: string): Promise<void>;
+}
+
+async function conversationGrantKey(identity: readonly unknown[]): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(identity));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
 
 /** `beforeToolCall` 钩子签名（pi-agent-core 约定）。 */
 type BeforeToolCallHook = (
@@ -264,37 +277,52 @@ function createPermissionGate(
   requestDecision: RequestDecisionFn,
   getPolicy?: () => ApprovalPolicy,
   sessionId?: string,
+  conversationGrants?: ConversationApprovalGrants,
 ): BeforeToolCallHook {
   const byName = new Map(gates.map((g) => [g.toolName, g]));
   const workspaceSessionId = sessionId ?? gates.find(gate => gate.sessionId)?.sessionId;
 
   let pending: Promise<unknown> = Promise.resolve();
+  const ephemeralGrants = new Set<string>();
 
   return async (context, signal) => {
     const { id: toolCallId, name: toolName } = context.toolCall;
     const gate = byName.get(context.toolCall.name);
     if (getPolicy) {
       const policy = normalizeApprovalPolicy(getPolicy());
-      const decide = async (action: ApprovalAction, requestSignal?: AbortSignal) => {
+      const decide = async (action: ApprovalAction, scope: readonly unknown[], requestSignal?: AbortSignal) => {
         requestSignal?.throwIfAborted();
         if (action.kind === 'blocked') return action.reason;
         if (!requiresApproval(action, policy)) return undefined;
 
-        const decision = pending.then(() => {
+        const decision = pending.then(async () => {
           requestSignal?.throwIfAborted();
-          return requestDecision({
+          const key = await conversationGrantKey([
+            toolName, action.kind, action.title, action.permissions, scope,
+          ]);
+          if (conversationGrants ? await conversationGrants.has(key) : ephemeralGrants.has(key)) return 'once';
+          requestSignal?.throwIfAborted();
+          const request: PermissionRequest = {
             toolCallId,
             toolName,
             title: action.title,
             permissions: action.permissions,
             requestId: crypto.randomUUID(),
-            allowAlways: false,
-          }, requestSignal);
+            allowAlways: true,
+            alwaysInConversation: true,
+          };
+          if (conversationGrants) {
+            return requestDecision(request, requestSignal, () => conversationGrants.add(key));
+          }
+          const response = await requestDecision(request, requestSignal);
+          requestSignal?.throwIfAborted();
+          if (response === 'always') ephemeralGrants.add(key);
+          return response;
         });
         pending = decision.catch(() => undefined);
         const response = await decision;
         requestSignal?.throwIfAborted();
-        if (response === 'once') return undefined;
+        if (response === 'once' || response === 'always') return undefined;
         return response === 'dismissed' ? PERMISSION_DISMISSED_REASON : PERMISSION_DENIED_REASON;
       };
 
@@ -303,8 +331,11 @@ function createPermissionGate(
         const signature = JSON.stringify(context.args);
         const approval = gate?.classify
           ? { action: await gate.classify(context.args, toolCallId, context.context.messages), revalidate: undefined }
-          : await classifyToolCall(context, workspaceSessionId);
-        const reason = await decide(approval.action, signal);
+          : await classifyToolCall(context, workspaceSessionId, policy);
+        const invocation = approval.action.kind === 'blocked'
+          ? [signature]
+          : approval.action.grantScope ?? [signature];
+        const reason = await decide(approval.action, ['tool', invocation], signal);
         if (reason !== undefined) {
           gate?.discard?.(toolCallId);
           return { block: true, reason };
@@ -314,8 +345,8 @@ function createPermissionGate(
           throw new Error('Tool arguments changed during approval. Request permission again.');
         }
         signal?.throwIfAborted();
-        const authorize: AuthorizeAction = async (nestedAction, nestedSignal = signal) => {
-          const reason = await decide(nestedAction, nestedSignal);
+        const authorize: AuthorizeAction = async (nestedAction, nestedSignal = signal, scope) => {
+          const reason = await decide(nestedAction, ['nested', invocation, scope ?? [toolCallId]], nestedSignal);
           if (reason !== undefined) throw new Error(reason);
         };
         gate?.approveExecution?.(toolCallId, signal, authorize);

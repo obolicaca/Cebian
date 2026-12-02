@@ -18,7 +18,7 @@ import {
 
 /** Props passed via the dialog registry. */
 interface SkillImportPreviewDialogProps {
-  /** The selected ZIP or folder files, validated again on import. */
+  /** The selected archive or folder files, validated again on import. */
   source: SkillImportSource;
   /** Result of `inspectSkillPackage(source)`, used for display. */
   preview: SkillImportPreview;

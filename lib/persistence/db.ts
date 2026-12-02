@@ -150,8 +150,10 @@ export function isValidSessionLike(r: unknown): r is SessionRecordLike {
 
 // ─── Database ───
 
+type SessionRow = SessionRecord & { conversationApprovalGrants?: string[] };
+
 const db = new Dexie('cebian') as Dexie & {
-  sessions: EntityTable<SessionRecord, 'id'>;
+  sessions: EntityTable<SessionRow, 'id'>;
   sessionMutations: Table<SessionMutationRow, [string, number]>;
 };
 
@@ -261,7 +263,8 @@ export const sessionTreeDb = db as unknown as SessionTreeDb;
 // ─── Session CRUD ───
 
 export async function getSession(id: string): Promise<SessionRecord | undefined> {
-  return db.sessions.get(id);
+  const row = await db.sessions.get(id);
+  return row && publicSessionRecord(row);
 }
 
 /** 按 seq 序读取一个会话的完整 mutation 日志（复合主键序即 seq 序，无需内存排序）。
@@ -274,7 +277,23 @@ export async function getSessionMutations(id: string): Promise<SessionMutationRo
 }
 
 export async function listSessions(): Promise<SessionRecord[]> {
-  return db.sessions.orderBy('updatedAt').reverse().toArray();
+  return (await db.sessions.orderBy('updatedAt').reverse().toArray()).map(publicSessionRecord);
+}
+
+function publicSessionRecord({ conversationApprovalGrants: _grants, ...record }: SessionRow): SessionRecord {
+  return record;
+}
+
+export async function hasConversationApprovalGrant(id: string, key: string): Promise<boolean> {
+  return (await db.sessions.get(id))?.conversationApprovalGrants?.includes(key) ?? false;
+}
+
+export async function addConversationApprovalGrant(id: string, key: string): Promise<void> {
+  const matched = await db.sessions.where('id').equals(id).modify(row => {
+    const grants = row.conversationApprovalGrants ?? [];
+    if (!grants.includes(key)) row.conversationApprovalGrants = [...grants, key];
+  });
+  if (matched === 0) throw new Error('Conversation no longer exists.');
 }
 
 /** {@link getSessionLabels} 返回的轻量投影：只含把工作区 UUID 翻译成人类标签所需的

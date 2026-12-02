@@ -13,7 +13,7 @@ import { executePythonSkill } from './run-python-skill';
 import { SkillSnapshotRegistry, createSkillSnapshot } from './skill-snapshot';
 import { parseSkillPermissions, snapshotProject, type ProjectSnapshot } from './code-project';
 import { codeLanguage } from './code-project-protocol';
-import { scriptApprovalPermissions } from './tool-approval';
+import { identifySkillPageDocument, scriptApprovalKind, scriptApprovalPermissions } from './tool-approval';
 import { executeCode } from './execute-code';
 import { parse } from 'es-module-lexer/js';
 
@@ -78,7 +78,9 @@ export const runSkillTool: AgentTool<typeof RunSkillParameters> = {
  */
 export function createSessionRunSkill(sessionId: string) {
   const snapshots = new SkillSnapshotRegistry();
-  const active = new Map<string, { signature: string; authorize?: AuthorizeAction; removeListener?: () => void }>();
+  const active = new Map<string, {
+    signature: string; pageDocumentId?: string; authorize?: AuthorizeAction; removeListener?: () => void;
+  }>();
   const discardActive = (id: string) => {
     active.get(id)?.removeListener?.();
     active.delete(id);
@@ -92,7 +94,7 @@ export function createSessionRunSkill(sessionId: string) {
         if (approval && (!approval.authorize || approval.signature !== JSON.stringify(params))) {
           throw new Error('The Skill arguments changed or approval expired. Request permission again.');
         }
-        return await executeRunSkill(snapshots, toolCallId, sessionId, params, signal, approval?.authorize);
+        return await executeRunSkill(snapshots, toolCallId, sessionId, params, signal, approval?.authorize, approval?.pageDocumentId);
       } finally {
         snapshots.delete(toolCallId);
       }
@@ -103,17 +105,20 @@ export function createSessionRunSkill(sessionId: string) {
     ...legacyGate,
     sessionId,
     async classify(args, toolCallId) {
-      const { skill, script } = args as Static<typeof RunSkillParameters>;
+      const { skill, script, tabId } = args as Static<typeof RunSkillParameters>;
       const signature = JSON.stringify(args);
       const resolved = await resolveSkillRun(skill, script, true);
-      snapshots.set(toolCallId, await createSkillSnapshot(resolved));
-      active.set(toolCallId, { signature });
+      const snapshot = await createSkillSnapshot(resolved);
+      snapshots.set(toolCallId, snapshot);
       const capabilities = resolved.capabilities;
       const language = resolved.language === 'python' ? 'Python' : 'JavaScript';
+      const pageDocumentId = await identifySkillPageDocument(tabId, capabilities);
+      active.set(toolCallId, { signature, pageDocumentId });
       return {
-        kind: capabilities.length ? 'manual' : 'offlineScript',
+        kind: scriptApprovalKind(language, capabilities, resolved.mixed),
         title: `Run ${language} Skill ${approvalLabel(skill + '/' + resolved.entry)}`,
         permissions: scriptApprovalPermissions(language, capabilities, resolved.mixed),
+        grantScope: [skill, resolved.entry, snapshot.digest, tabId],
       };
     },
     approveExecution(id, signal, authorize) {
@@ -142,6 +147,7 @@ async function executeRunSkill(
   params: Static<typeof RunSkillParameters>,
   signal?: AbortSignal,
   authorize?: AuthorizeAction,
+  pageDocumentId?: string,
 ): Promise<AgentToolResult<{}>> {
   signal?.throwIfAborted();
 
@@ -163,7 +169,7 @@ async function executeRunSkill(
       files: resolved.project.files,
       mixed: resolved.mixed,
       args,
-      skill: { name: skill, sessionId, permissions: authorize ? resolved.capabilities : permissions, tabId, authorize },
+      skill: { name: skill, sessionId, permissions: authorize ? resolved.capabilities : permissions, tabId, authorize, pageDocumentId },
     }, signal)
     : resolved.language === 'python'
       ? await executePythonSkill(code, args, signal)

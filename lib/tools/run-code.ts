@@ -10,7 +10,7 @@ import { executePythonSkill } from './run-python-skill';
 import { MAX_PYTHON_SOURCE_LENGTH } from './python-skill-protocol';
 import { executeCode } from './execute-code';
 import { inspectProject, projectLocation, skillProjectPermissions, snapshotProject, type ProjectSnapshot } from './code-project';
-import { scriptApprovalPermissions } from './tool-approval';
+import { identifySkillPageDocument, scriptApprovalKind, scriptApprovalPermissions } from './tool-approval';
 import { codeLanguage, resolveProjectPath, type CodeLanguage } from './code-project-protocol';
 
 const parameters = Type.Object({
@@ -62,7 +62,7 @@ type PreparedRun =
 export function createSessionRunCode(sessionId = '') {
   const approvals = new Map<string, {
     run: PreparedRun; signature: string; approved: boolean;
-    authorize?: AuthorizeAction; removeAbortListener?: () => void;
+    authorize?: AuthorizeAction; pageDocumentId?: string; removeAbortListener?: () => void;
   }>();
 
   async function prepare(input: RunCodeInput, messages: readonly AgentMessage[]): Promise<PreparedRun> {
@@ -133,7 +133,8 @@ export function createSessionRunCode(sessionId = '') {
           throw new Error('Project changed after permission approval. Request permission again.');
         }
         const skill = input.project?.type === 'skill' ? {
-          name: input.project.name, sessionId, permissions: run.permissions, tabId: input.tabId, authorize: approval.authorize,
+          name: input.project.name, sessionId, permissions: run.permissions, tabId: input.tabId,
+          authorize: approval.authorize, pageDocumentId: approval.pageDocumentId,
         } : undefined;
         result = await executeCode({
           language: run.language, entry: run.entry, files: run.snapshot.files, mixed: run.mixed, args, skill,
@@ -143,12 +144,15 @@ export function createSessionRunCode(sessionId = '') {
     },
   };
 
-  async function prepareApproval(args: unknown, toolCallId: string, messages: readonly AgentMessage[]) {
+  async function prepareApproval(args: unknown, toolCallId: string, messages: readonly AgentMessage[], managed = false) {
     discard(toolCallId);
     const input = args as RunCodeInput;
     const signature = JSON.stringify(input);
     const run = await prepare(input, messages);
-    approvals.set(toolCallId, { run, signature, approved: false });
+    const pageDocumentId = managed && run.kind === 'project'
+      ? await identifySkillPageDocument(input.tabId, run.permissions)
+      : undefined;
+    approvals.set(toolCallId, { run, signature, approved: false, pageDocumentId });
     return { input, run };
   }
 
@@ -156,16 +160,20 @@ export function createSessionRunCode(sessionId = '') {
     toolName: TOOL_RUN_CODE,
     sessionId,
     async classify(args, toolCallId, messages) {
-      const { input, run } = await prepareApproval(args, toolCallId, messages);
+      const { input, run } = await prepareApproval(args, toolCallId, messages, true);
       if (run.kind === 'inspect') return { kind: 'ordinary', title: '', permissions: [] };
       const language = run.language === 'python' ? 'Python' : 'JavaScript';
       const capabilities = run.kind === 'project' ? run.permissions : [];
       const target = run.kind === 'project' ? `${run.root}/${run.entry}` : input.attachment ?? 'inline code';
-      const permissions = scriptApprovalPermissions(language, capabilities, run.kind === 'project' && run.mixed);
+      const mixed = run.kind === 'project' && run.mixed;
+      const permissions = scriptApprovalPermissions(language, capabilities, mixed);
       return {
-        kind: capabilities.length ? 'manual' : 'offlineScript',
+        kind: scriptApprovalKind(language, capabilities, mixed),
         title: `Run ${language}: ${approvalLabel(target)}`,
         permissions,
+        grantScope: run.kind === 'project'
+          ? [run.root, run.entry, run.snapshot.digest, input.tabId]
+          : [run.language, run.source],
       };
     },
     async check(args, toolCallId, messages = []) {

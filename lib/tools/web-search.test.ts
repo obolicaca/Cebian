@@ -119,7 +119,7 @@ describe('policy-managed search', () => {
     vi.unstubAllGlobals();
   });
 
-  it('blocks redirects at fetch, then tries the next approved engine without navigating a tab', async () => {
+  it.each(['ask', 'assist', 'full'] as const)('%s searches without asking and falls back without following redirects', async (policy) => {
     const bing = getBuiltinSearchEngine('bing')!;
     const brave = getBuiltinSearchEngine('brave')!;
     const html = '<div id="results">Results</div>';
@@ -139,16 +139,14 @@ describe('policy-managed search', () => {
     const tool = createWebSearchTool([engine('bing', bing), engine('brave', brave)]);
     const args = { query: 'Cebian' };
     const approve = vi.fn<RequestDecisionFn>(async () => 'once');
-    const gate = createPermissionGate([], approve, () => 'full');
+    const gate = createPermissionGate([], approve, () => policy);
     const call = {
       toolCall: { type: 'toolCall', id: 'search', name: tool.name, arguments: args },
       args,
       context: { systemPrompt: '', messages: [], tools: [tool] },
     } as unknown as BeforeToolCallContext;
     expect(await gate(call)).toBeUndefined();
-    expect(approve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      title: 'Send search terms to https://www.bing.com, https://search.brave.com',
-    }), undefined);
+    expect(approve).not.toHaveBeenCalled();
 
     const result = await tool.execute('search', args);
     const request = expect.objectContaining({ redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' });
@@ -198,6 +196,32 @@ describe('policy-managed search', () => {
     } finally {
       source.close();
       target.close();
+    }
+  });
+
+  it.each(['ask', 'assist', 'full'] as const)('%s applies its policy to an overridden engine origin', async (policy) => {
+    const bing = getBuiltinSearchEngine('bing')!;
+    const tool = createWebSearchTool([
+      engine('bing', { ...bing, urlTemplate: 'https://search.example.com/?q={query}' }),
+    ]);
+    const args = { query: 'Cebian' };
+    const approve = vi.fn<RequestDecisionFn>(async () => 'denied');
+    const gate = createPermissionGate([], approve, () => policy);
+    const call = {
+      toolCall: { type: 'toolCall', id: 'custom-origin-search', name: tool.name, arguments: args },
+      args,
+      context: { systemPrompt: '', messages: [], tools: [tool] },
+    } as unknown as BeforeToolCallContext;
+
+    const result = await gate(call);
+    if (policy === 'full') {
+      expect(result).toBeUndefined();
+      expect(approve).not.toHaveBeenCalled();
+    } else {
+      expect(result).toMatchObject({ block: true });
+      expect(approve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        title: 'Send search terms to https://search.example.com',
+      }), undefined);
     }
   });
 
