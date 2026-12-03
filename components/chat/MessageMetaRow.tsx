@@ -1,5 +1,5 @@
 import { Activity, Files, GitFork, Quote, RotateCcw, type LucideIcon } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Popover as PopoverPrimitive } from 'radix-ui';
 import { Button } from '@/components/ui/button';
@@ -60,13 +60,16 @@ function formatTokens(n: number): string {
   return String(n);
 }
 
-function UsageDetails({ rows }: { rows: [string, string][] }) {
+type UsageKey = `chat.message.usage${'Model' | 'Input' | 'Cache' | 'Write' | 'Output' | 'Duration' | 'Rate'}`;
+type UsageRow = [UsageKey, string];
+
+function UsageDetails({ rows }: { rows: UsageRow[] }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const label = t('chat.message.usageDetails');
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     let timer: number | undefined;
     const close = () => setOpen(false);
@@ -116,9 +119,9 @@ function UsageDetails({ rows }: { rows: [string, string][] }) {
         onCloseAutoFocus={event => event.preventDefault()}
         className="w-fit max-w-[calc(100vw-12px)] select-text rounded-md border-0 bg-foreground px-3 py-1.5 text-xs text-background shadow-none">
         <dl className="space-y-0.5">
-          {rows.map(([name, value]) => (
-            <div key={name} className={name === t('chat.message.usageDuration') ? 'mt-1 flex justify-between gap-5 border-t border-background/20 pt-1' : 'flex justify-between gap-5'}>
-              <dt className="shrink-0">{name}</dt>
+          {rows.map(([key, value]) => (
+            <div key={key} className={key === 'chat.message.usageDuration' ? 'mt-1 flex justify-between gap-5 border-t border-background/20 pt-1' : 'flex justify-between gap-5'}>
+              <dt className="shrink-0">{t(key)}</dt>
               <dd className="min-w-0 text-right wrap-anywhere">{value}</dd>
             </div>
           ))}
@@ -133,21 +136,21 @@ export function MessageMetaRow({
   modelLabel, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, durationMs, text, getPlainText, getSpeakText, onRetry,
   onQuote, onFork, branchSwitcher,
 }: MessageMetaProps) {
-  const rows: [string, string][] = [];
+  const rows: UsageRow[] = [];
   const uncached = inputTokens ?? 0;
   const cached = cacheReadTokens ?? 0;
   const written = cacheWriteTokens ?? 0;
   const realInput = uncached + cached + written;
-  if (modelLabel) rows.push([t('chat.message.usageModel'), modelLabel]);
+  if (modelLabel) rows.push(['chat.message.usageModel', modelLabel]);
   if (modelLabel || outputTokens !== undefined || inputTokens !== undefined) {
-    rows.push([t('chat.message.usageInput'), inputTokens !== undefined ? formatTokens(realInput) : '—']);
-    if (cached || written) rows.push([t('chat.message.usageCache'), `${formatTokens(uncached)} / ${formatTokens(cached)}`]);
-    if (written) rows.push([t('chat.message.usageWrite'), formatTokens(written)]);
-    rows.push([t('chat.message.usageOutput'), outputTokens !== undefined ? formatTokens(outputTokens) : '—']);
+    rows.push(['chat.message.usageInput', inputTokens !== undefined ? formatTokens(realInput) : '—']);
+    if (cached || written) rows.push(['chat.message.usageCache', `${formatTokens(uncached)} / ${formatTokens(cached)}`]);
+    if (written) rows.push(['chat.message.usageWrite', formatTokens(written)]);
+    rows.push(['chat.message.usageOutput', outputTokens !== undefined ? formatTokens(outputTokens) : '—']);
   }
   if (rows.length) {
-    rows.push([t('chat.message.usageDuration'), durationMs !== undefined ? `${(durationMs / 1000).toFixed(1)} s` : '—']);
-    rows.push([t('chat.message.usageRate'), durationMs && outputTokens !== undefined ? `${(outputTokens * 1000 / durationMs).toFixed(1)} t/s` : '—']);
+    rows.push(['chat.message.usageDuration', durationMs !== undefined ? `${(durationMs / 1000).toFixed(1)} s` : '—']);
+    rows.push(['chat.message.usageRate', durationMs && outputTokens !== undefined ? `${(outputTokens * 1000 / durationMs).toFixed(1)} t/s` : '—']);
   }
   if (!rows.length && !text && !onRetry && !onQuote && !onFork && !branchSwitcher) return null;
   return (

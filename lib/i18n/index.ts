@@ -23,7 +23,7 @@ import { i18n } from '#i18n';
 import { browser } from 'wxt/browser';
 import { languagePreference } from '@/lib/persistence/storage';
 import { formatMessage, type Messages, type TranslateArg } from './format';
-import { isLanguagePreference, toLanguageTag, type LanguagePreference, type UiLocale } from './locales';
+import { UI_LOCALES, isLanguagePreference, toLanguageTag, type LanguagePreference, type UiLocale } from './locales';
 
 // ─── 运行时状态（每个执行上下文一份） ───
 
@@ -31,6 +31,7 @@ import { isLanguagePreference, toLanguageTag, type LanguagePreference, type UiLo
 let activeLocale: UiLocale | null = null;
 /** 覆盖字典；`null` = 走原生路径。 */
 let overrideMessages: Messages | null = null;
+let nativeFallback: Messages | null = null;
 let initPromise: Promise<void> | null = null;
 let following = false;
 /** 发起页选择的序号：连续切换时只让最后一次选择落盘并生效（按选择顺序，而非字典加载完成顺序）。 */
@@ -204,7 +205,8 @@ const t = ((key: string, ...args: TranslateArg[]): string => {
     if (message !== null) return message;
   }
   try {
-    return (i18n.t as (key: string, ...args: TranslateArg[]) => string)(key, ...args);
+    const native = (i18n.t as (key: string, ...args: TranslateArg[]) => string)(key, ...args);
+    return native || (nativeFallback && formatMessage(nativeFallback, key, args)) || '';
   } catch (error) {
     // 旧内容脚本可能在清理前还有一次 React 渲染，此时原生 i18n 已不可用。
     if (!browser.runtime?.id) return '';
@@ -212,8 +214,22 @@ const t = ((key: string, ...args: TranslateArg[]): string => {
   }
 }) as typeof i18n.t;
 
+// Reloading an unpacked extension page can load new JS before Chromium refreshes
+// its native message catalog. Recover from the dictionary shipped with that JS.
+async function loadNativeFallback(): Promise<void> {
+  const nativeTag = i18n.t('common.languageTag');
+  const locale = UI_LOCALES.find(candidate => toLanguageTag(candidate) === nativeTag);
+  if (!locale) return;
+  try {
+    nativeFallback = await loadDictionary(locale);
+  } catch (error) {
+    console.warn('[i18n] Could not load fallback messages', error);
+  }
+}
+
 export {
   t,
+  loadNativeFallback,
   initI18n,
   followLanguagePreference,
   setLanguagePreference,
