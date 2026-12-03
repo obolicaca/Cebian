@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## 1.10.0 - 2026-12-04
+
 ### 新增 / Added
 
 - 回复操作栏新增用量图标。悬停可查看和复制模型、Token 用量、模型耗时和平均输出速率。
