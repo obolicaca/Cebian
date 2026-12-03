@@ -262,7 +262,7 @@ async function runRead(
           `Wrote ${params.outputPath} (${byteLen} bytes, ${pageSummary}).\n` +
           `Preview:\n---\n${preview}\n---`,
       }],
-      details: {},
+      details: { writtenPath: params.outputPath },
     };
   }
 

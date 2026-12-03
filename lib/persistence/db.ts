@@ -291,11 +291,11 @@ function publicSessionRecord({
   return record;
 }
 
-export async function getTurnBookmarks(id: string): Promise<string[]> {
+async function getTurnBookmarks(id: string): Promise<string[]> {
   return (await db.sessions.get(id))?.bookmarkedEntryIds ?? [];
 }
 
-export async function setTurnBookmarked(id: string, entryId: string, value: boolean): Promise<void> {
+async function setTurnBookmarked(id: string, entryId: string, value: boolean): Promise<void> {
   await db.transaction('rw', db.sessions, async () => {
     const row = await db.sessions.get(id);
     if (!row) throw new Error('Conversation no longer exists.');
@@ -477,3 +477,5 @@ export async function applySessionsTransactional(
     }
   });
 }
+
+export { getTurnBookmarks, setTurnBookmarked };

@@ -1,13 +1,17 @@
 // fake-indexeddb 必须先于任何 Dexie 使用注入全局 indexedDB（本文件的事务测试直连
 // db.ts 的 cebian 库；vitest 每个测试文件独立 worker，全局互不串扰）
 import 'fake-indexeddb/auto';
-import { describe, it, expect, beforeEach } from 'vitest';
+import Dexie, { liveQuery } from 'dexie';
+import { DexieSessionRepo } from '@/lib/persistence/session-tree';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import type { Entry } from '@/lib/shims/pi-harness/session/types';
 import {
   addConversationApprovalGrant,
   applySessionsTransactional,
   getSession,
+  getTurnBookmarks,
+  setTurnBookmarked,
   getSessionMutations,
   hasConversationApprovalGrant,
   listSessions,
@@ -480,4 +484,46 @@ describe('projectMutationLog / sanitizeMutationLog', () => {
     if (entry.kind !== 'entry' || entry.entry.type !== 'message') throw new Error('unexpected');
     expect((entry.entry.message as { content: { text: string }[] }).content[0].text).toBe('');
   });
+});
+
+it('persists concurrent and repeated choices per session, including after reopening', async () => {
+  const record = toSessionRecord({ id: 'one', createdAt: 1, updatedAt: 1, messages: [] });
+  await sessionTreeDb.sessions.bulkAdd([record, { ...record, id: 'two' }]);
+  expect(await getTurnBookmarks('one')).toEqual([]);
+  await Promise.all([
+    setTurnBookmarked('one', 'a', true),
+    setTurnBookmarked('one', 'b', true),
+    setTurnBookmarked('one', 'a', true),
+    setTurnBookmarked('two', 'a', true),
+  ]);
+  sessionTreeDb.close();
+  await sessionTreeDb.open();
+  expect((await getTurnBookmarks('one')).sort()).toEqual(['a', 'b']);
+  await setTurnBookmarked('one', 'a', false);
+  await setTurnBookmarked('one', 'a', false);
+  expect(await getTurnBookmarks('one')).toEqual(['b']);
+  await new DexieSessionRepo(sessionTreeDb).delete(record);
+  await expect(setTurnBookmarked('one', 'b', true)).rejects.toThrow();
+  expect(await getTurnBookmarks('one')).toEqual([]);
+  expect(await getTurnBookmarks('two')).toEqual(['a']);
+});
+
+it('publishes bookmark changes and deletion to an open reader on another connection', async () => {
+  const id = 'shared';
+  const record = toSessionRecord({ id, createdAt: 1, updatedAt: 1, messages: [] });
+  await sessionTreeDb.sessions.add(record);
+  const peer = new Dexie(sessionTreeDb.name);
+  await peer.open();
+  let observed: string[] | undefined;
+  const subscription = liveQuery(() => getTurnBookmarks(id)).subscribe(entries => { observed = entries; });
+  try {
+    await vi.waitFor(() => expect(observed).toEqual([]));
+    await peer.table('sessions').update(id, { bookmarkedEntryIds: ['turn'] });
+    await vi.waitFor(() => expect(observed).toEqual(['turn']));
+    await peer.table('sessions').delete(id);
+    await vi.waitFor(() => expect(observed).toEqual([]));
+  } finally {
+    subscription.unsubscribe();
+    peer.close();
+  }
 });

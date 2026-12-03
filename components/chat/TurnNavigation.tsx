@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Bookmark } from 'lucide-react';
-import { useVisibleTurns } from './useVisibleTurns';
-import './TurnNavigation.css';
+import { useVisibleTurns } from '@/components/chat/useVisibleTurns';
+import '@/components/chat/TurnNavigation.css';
 import { t } from '@/lib/i18n';
 
 import type { ConversationTurn } from '@/lib/agent/conversation-turns';
@@ -11,15 +11,13 @@ interface TurnNavigationProps {
   viewport: HTMLElement | null;
   bookmarks: ReadonlySet<string>;
   setBookmarked: (entryId: string, value: boolean) => Promise<void>;
-  onNavigate: () => void;
+  onNavigate: (top: number) => void;
 }
 
-function outputKind(kind: string) {
+function outputKind(kind: ConversationTurn['outputs'][number]['kind']): string {
   switch (kind) {
     case 'file': return t('chat.turnNavigation.file');
     case 'image': return t('chat.turnNavigation.image');
-    case 'commit': return t('chat.turnNavigation.commit');
-    default: return kind;
   }
 }
 
@@ -97,9 +95,7 @@ function Rail({ turns, viewport, bookmarks, setBookmarked, onNavigate }: TurnNav
     const anchor = viewport?.querySelector<HTMLElement>(`[data-turn-start="${start}"]`);
     if (!anchor || !viewport) return;
     const top = viewport.scrollTop + anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top - viewport.clientTop;
-    const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
-    onNavigate();
-    viewport.scrollTo({ top, behavior });
+    onNavigate(top);
   }
 
   async function toggleBookmark() {
@@ -158,6 +154,8 @@ function Rail({ turns, viewport, bookmarks, setBookmarked, onNavigate }: TurnNav
   </nav>;
 }
 
-export function TurnNavigation(props: TurnNavigationProps) {
+function TurnNavigation(props: TurnNavigationProps) {
   return props.turns.length >= 4 ? <Rail {...props} /> : null;
 }
+
+export { TurnNavigation };

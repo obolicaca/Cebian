@@ -715,7 +715,6 @@ chat:
     waiting: "等待回覆…"
     file: "檔案"
     image: "圖片"
-    commit: "提交"
     failed: "無法更新書籤。"
   imageEditor:
     select: "選取"

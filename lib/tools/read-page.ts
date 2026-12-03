@@ -1014,7 +1014,7 @@ export const readPageTool: AgentTool<typeof ReadPageParameters> = {
         : content;
       return {
         content: [{ type: 'text', text: `Wrote ${params.outputPath} (${byteLen} bytes, mode=${mode})\nPreview:\n---\n${preview}\n---` }],
-        details: {},
+        details: { writtenPath: params.outputPath },
       };
     }
 

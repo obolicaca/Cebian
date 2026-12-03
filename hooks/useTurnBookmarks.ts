@@ -5,7 +5,7 @@ import { SET_TURN_BOOKMARK } from '@/lib/ipc/turn-bookmark';
 
 const EMPTY: ReadonlySet<string> = new Set();
 
-export function useTurnBookmarks(sessionId: string | null | undefined) {
+function useTurnBookmarks(sessionId: string | null | undefined) {
   const [snapshot, setSnapshot] = useState<{ sessionId: string; bookmarks: ReadonlySet<string> }>();
 
   useEffect(() => {
@@ -25,3 +25,5 @@ export function useTurnBookmarks(sessionId: string | null | undefined) {
 
   return { bookmarks: snapshot && snapshot.sessionId === sessionId ? snapshot.bookmarks : EMPTY, setBookmarked };
 }
+
+export { useTurnBookmarks };

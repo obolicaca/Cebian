@@ -21,13 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### 新增 / Added
 
 - 聊天达到四轮后，左侧可预览和跳转到历史提问、查看本轮产物并保存轮次书签。
-
 - 网页截图可以直接在选区下方编辑。草稿图片支持再次编辑、裁剪、标注、马赛克和橡皮擦，并可复制或下载合成 PNG。
 - 网页和侧栏划词支持切换 AI 搜索与直接打开搜索引擎。两种模式均支持 Vivaldi 和 Chrome。AI 搜索默认开启，优化中文检索，支持点击正文中的来源编号
 - 划词工具条的「引用」可把选中文字添加到原生侧栏或分屏聊天的草稿。侧栏未能打开时，引用会送到聊天标签页
 - 支持把网页图片拖入对话，作为可点击预览的图片附件
 - 内置阿里云百炼供应商，保存 API Key 后自动发现可选的对话、推理和视觉模型
-- Chats with four or more turns have a left-hand navigator for previewing and revisiting questions, viewing outputs, and bookmarking turns.
 - AI 提供商设置新增 Magpie 预设，支持加载本机模型并使用 Chat Completions、Responses、Anthropic Messages 和 Gemini 协议。
 - 网页划词对话可从最新一条已完成的回复继续到侧栏，保留原始选区和多轮记录，侧栏不可用时会打开聊天标签页
 - 网页和侧栏的划词搜索边生成边渲染 Markdown，复制时保留正文引用链接和来源列表
@@ -44,11 +42,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 审批入口位于对话底栏右侧的用量指示器前，菜单在空间允许时居中显示在按钮上方。三档采用统一盾牌图标，菜单与模型菜单使用相同的单行文字样式和图标尺寸。底栏图标随档位切换，「完全访问」以红色标示，悬停或聚焦可查看各档说明。每个会话记住各自的档位，必须人工确认的操作仍会显示审批卡。
 - 「请求批准」和「帮我批准」的审批卡可选择「总是允许」。同一对话内，网页交互、前台打开网页和刷新可跨标签页、网站和页面框架沿用授权。截图授权按标签页、网站和页面框架生效。同一工作区文件的编辑和同一搜索端点的查询也可沿用授权。
 
+- Chats with four or more turns have a left-hand navigator for previewing and revisiting questions, viewing outputs, and bookmarking turns.
 - Edit a webpage screenshot directly below the selection. Reopen any draft image to crop it, annotate it, apply mosaic or erase marks, and copy or download the flattened PNG.
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
 - The selection toolbar can quote selected text in a native side panel or Split View chat draft. If the panel cannot open, a chat tab receives the quote
 - Drag web images into chat as image attachments with click-to-open previews
 - Alibaba Cloud Bailian is built in and discovers available chat, reasoning, and vision models when you save an API key
+- The Magpie preset discovers local models and supports Chat Completions, Responses, Anthropic Messages, and Gemini.
 - Continue a page selection chat from the latest completed reply, keeping the original selection and all turns. If the sidebar is unavailable, the chat opens in a tab
 - Page and sidebar selection search render Markdown as it streams and preserve inline links and sources when copied
 - Image previews fit the full image at its original aspect ratio, with scroll to zoom and drag to pan once it extends beyond the preview area. Screenshot and pasted image pills in drafts open the image editor directly. Sent image previews support downloads. The preview and editor share title, icon, and zoomed scrollbar styling.
@@ -59,7 +59,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The chat toolbar upload menu accepts files and folders. A folder can contain up to 500 files totaling 300 MB. Review and exclude individual files before sending a folder. Included files keep their relative paths. Cebian uses the browser’s local directory picker when available.
 - In Chrome and Vivaldi, run_code executes Python and JavaScript snippets, single files, and uploaded folder or ZIP projects. Projects retain their directory structure and support local modules, relative resources, and calls between languages. Installed Skills support multi-file execution through run_skill.
 - The agent can use run_code to run Python or JavaScript projects it creates in the current conversation's virtual workspace.
-- The Magpie preset discovers local models and supports Chat Completions, Responses, Anthropic Messages, and Gemini.
 - Discovered models inherit supported reasoning and image input, and the chat uses each model’s declared thinking levels.
 - The Skills page can import `.tar`, `.tar.gz`, `.tgz`, `.rar`, and `.7z` skill packages. RAR and 7z imports accept unencrypted, single-volume archives, excluding solid RAR4 archives.
 - The approval control sits before the context usage indicator on the right side of the chat composer, with a menu centered above the control where space allows. The control shows the selected policy’s shield icon and highlights Full access in red. The menu uses the model menu’s typography and icon sizing, with single-line labels and explanations on hover or keyboard focus. Each conversation remembers its policy, and operations that require user approval still show a confirmation card.

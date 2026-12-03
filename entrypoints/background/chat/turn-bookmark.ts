@@ -2,7 +2,7 @@ import { isExtensionPageSender } from '@/lib/ipc/sender';
 import { SET_TURN_BOOKMARK } from '@/lib/ipc/turn-bookmark';
 import { setTurnBookmarked } from '@/lib/persistence/db';
 
-export function registerTurnBookmarkHandler(): void {
+function registerTurnBookmarkHandler(): void {
   chrome.runtime.onMessage.addListener((msg, sender, respond) => {
     if (msg?.type !== SET_TURN_BOOKMARK) return false;
     const { sessionId, entryId, value } = msg;
@@ -18,3 +18,5 @@ export function registerTurnBookmarkHandler(): void {
     return true;
   });
 }
+
+export { registerTurnBookmarkHandler };

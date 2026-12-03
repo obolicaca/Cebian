@@ -13,7 +13,7 @@ import { setupMobileEmulation } from './mobile-emulation';
 import { setupMcpOriginRules } from './mcp/origin-rules';
 import { seedDevStorage } from './providers/dev-seed';
 import { registerBackupHandler } from './chat/backup-handler';
-import { registerTurnBookmarkHandler } from './chat/turn-bookmark';
+import { registerTurnBookmarkHandler } from '@/entrypoints/background/chat/turn-bookmark';
 import { setupPageActions } from '@/lib/page-actions/manager';
 import { trackTabOpeningOrder } from '@/lib/browser/tab-opening-order';
 import { runPageActionStream, materializeHandoff } from './page-actions/runner';
