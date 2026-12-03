@@ -150,7 +150,10 @@ export function isValidSessionLike(r: unknown): r is SessionRecordLike {
 
 // ─── Database ───
 
-type SessionRow = SessionRecord & { conversationApprovalGrants?: string[] };
+type SessionRow = SessionRecord & {
+  conversationApprovalGrants?: string[];
+  bookmarkedEntryIds?: string[];
+};
 
 const db = new Dexie('cebian') as Dexie & {
   sessions: EntityTable<SessionRow, 'id'>;
@@ -280,8 +283,28 @@ export async function listSessions(): Promise<SessionRecord[]> {
   return (await db.sessions.orderBy('updatedAt').reverse().toArray()).map(publicSessionRecord);
 }
 
-function publicSessionRecord({ conversationApprovalGrants: _grants, ...record }: SessionRow): SessionRecord {
+function publicSessionRecord({
+  conversationApprovalGrants: _grants,
+  bookmarkedEntryIds: _bookmarks,
+  ...record
+}: SessionRow): SessionRecord {
   return record;
+}
+
+export async function getTurnBookmarks(id: string): Promise<string[]> {
+  return (await db.sessions.get(id))?.bookmarkedEntryIds ?? [];
+}
+
+export async function setTurnBookmarked(id: string, entryId: string, value: boolean): Promise<void> {
+  await db.transaction('rw', db.sessions, async () => {
+    const row = await db.sessions.get(id);
+    if (!row) throw new Error('Conversation no longer exists.');
+    const entries = row.bookmarkedEntryIds ?? [];
+    if (entries.includes(entryId) === value) return;
+    await db.sessions.update(id, {
+      bookmarkedEntryIds: value ? [...entries, entryId] : entries.filter(entry => entry !== entryId),
+    });
+  });
 }
 
 export async function hasConversationApprovalGrant(id: string, key: string): Promise<boolean> {
