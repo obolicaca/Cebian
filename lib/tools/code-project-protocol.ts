@@ -1,23 +1,25 @@
-export const MAX_PROJECT_BYTES = 10 * 1024 * 1024;
+export const MAX_PROJECT_BYTES = 300 * 1024 * 1024;
 export const MAX_PROJECT_FILES = 500;
 export const MAX_CODE_ARGS = 65_536;
-export const CODE_TIMEOUT_MS = 15_000;
+export const CODE_TIMEOUT_MS = 5 * 60 * 1000;
 export const MAX_PROJECT_CAPABILITY_BYTES = 2 * 1024 * 1024;
 
 export type CodeLanguage = 'python' | 'javascript';
-export type ProjectFile = { path: string; data: string };
+export type ProjectFile = { path: string; data: Uint8Array<ArrayBuffer> };
+export type StagedProjectFile = { path: string; data: Blob };
 
 export interface CodeRun {
   language: CodeLanguage;
   entry: string;
   argsJson: string;
   code?: string;
-  files?: ProjectFile[];
+  files?: StagedProjectFile[];
 }
 
-export interface CodeRunRequest extends CodeRun {
+export interface CodeRunRequest extends Omit<CodeRun, 'files'> {
   type: 'code:run';
   id: string;
+  hasProjectFiles?: boolean;
   mixed?: boolean;
   skill?: { permissions: string[]; vfsRoot: string | null; tabId?: number };
 }

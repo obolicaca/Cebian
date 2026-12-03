@@ -398,6 +398,9 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
                     sourceCode={msg.sourceCode}
                     allowAlways={msg.decision === 'always' || msg.alwaysInConversation === true || (isLive && liveRequest.allowAlways === true)}
                     alwaysInConversation={msg.alwaysInConversation}
+                    alwaysDescription={msg.alwaysScope === 'page-interaction'
+                      ? t('chat.permission.allowPageInteractionAlways')
+                      : msg.alwaysScope === 'related' ? t('chat.permission.allowRelatedAlways') : undefined}
                     alwaysLabel={msg.toolName === TOOL_RUN_PYTHON || msg.toolName === TOOL_RUN_CODE ? t('chat.permission.allowPythonAlways') : undefined}
                     decision={msg.decision}
                     isLive={isLive}

@@ -39,7 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 自动获取模型时启用已声明的推理和图片输入能力，对话按模型声明显示思考档位。
 - 技能页可以导入 `.tar`、`.tar.gz`、`.tgz`、`.rar` 和 `.7z` 技能包。RAR 和 7z 导入支持未加密的单卷归档，固实压缩的 RAR4 除外。
 - 审批入口位于对话底栏右侧的用量指示器前，菜单在空间允许时居中显示在按钮上方。三档采用统一盾牌图标，菜单与模型菜单使用相同的单行文字样式和图标尺寸。底栏图标随档位切换，「完全访问」以红色标示，悬停或聚焦可查看各档说明。每个会话记住各自的档位，必须人工确认的操作仍会显示审批卡。
-- 三档审批卡均可选择「总是允许」，让当前对话自动通过与本次授权范围相同的操作。
+- 「请求批准」和「帮我批准」的审批卡可选择「总是允许」。同一对话内，网页交互、前台打开网页和刷新可跨标签页、网站和页面框架沿用授权。截图授权按标签页、网站和页面框架生效。同一工作区文件的编辑和同一搜索端点的查询也可沿用授权。
 
 - Edit a webpage screenshot directly below the selection. Reopen any draft image to crop it, annotate it, apply mosaic or erase marks, and copy or download the flattened PNG.
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
@@ -60,7 +60,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Discovered models inherit supported reasoning and image input, and the chat uses each model’s declared thinking levels.
 - The Skills page can import `.tar`, `.tar.gz`, `.tgz`, `.rar`, and `.7z` skill packages. RAR and 7z imports accept unencrypted, single-volume archives, excluding solid RAR4 archives.
 - The approval control sits before the context usage indicator on the right side of the chat composer, with a menu centered above the control where space allows. The control shows the selected policy’s shield icon and highlights Full access in red. The menu uses the model menu’s typography and icon sizing, with single-line labels and explanations on hover or keyboard focus. Each conversation remembers its policy, and operations that require user approval still show a confirmation card.
-- Approval cards in all three modes offer Always allow to automatically approve matching operations in the current conversation.
+- Approval cards in Request approval and Approve for me offer Always allow. Within a conversation, page interactions, foreground opens and reloads share approval across tabs, sites, and frames. Screenshot approvals apply to the same tab, site, and frame. They can also cover edits to the same workspace file, and queries to the same search endpoints.
 
 ### 变更 / Changed
 
@@ -82,8 +82,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Chrome 构建可以运行已导入 Skill 根目录或任意子目录里的 Python 脚本。导入预览会提示包内任意目录的 Python 和 JavaScript 脚本。
 - 技能页的 ZIP 导入和文件夹导入上限提高到 300 MB，ZIP 解压后的文件总大小也可达 300 MB。
 - 内置联网搜索和在后台打开 HTTP(S) 网页在三种审批策略下都直接执行。
-- 「完全访问」下，改搜索源、常规标签页操作、网页滚动与等待、截图、PDF 工具、在工作区保存新网页文件和打包标签页可直接执行。工作区建目录、移动到空闲路径和明确请求的匿名 HTTPS 下载也可直接执行。删除文件和点击、输入等独立网页交互仍需确认。
-- 三档策略都可直接在标签页执行 JavaScript，包括技能发起的网页脚本。覆盖文件、写入对话工作区以外的位置等独立操作仍按各自规则审批。
+- 「完全访问」直接执行工具和技能操作。模型提问时仍会等待用户选择或回答。
+- 三档策略都可直接在标签页执行 JavaScript。Chrome 和 Vivaldi 中，只声明网页脚本或自身工作区权限的 JavaScript 技能可直接启动。声明 `vfs.write` 的技能可在自身工作区直接创建目录和写入或更新文件，技能文件接口拒绝越界路径。
+- 在 Chrome 和 Vivaldi 中，同包附带 Node CLI 依赖的技能可直接运行独立的 `.js` 浏览器入口。使用 `module.exports` 并通过技能接口操作网页或工作区的入口无需加载 CLI 依赖。
+- Chrome 和 Vivaldi 的浏览器代码项目运行上限提高到 300 MiB，单次执行最长 5 分钟。
 
 - Screenshot editor controls follow the chat font and font size settings and use square swatches, filled sliders, and compact number fields.
 - Screenshot tool variants, sliders, and the palette share one row. Icon-only variants show tooltips on hover and keyboard focus.
@@ -103,8 +105,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Chrome builds can run Python scripts from the root or any subdirectory of an imported Skill. The import preview flags Python and JavaScript scripts throughout the package.
 - The Skills page accepts ZIP files and folders up to 300 MB. Extracted ZIP contents can also total up to 300 MB.
 - Built-in web search and opening HTTP(S) pages in background tabs run without prompts under all three approval policies.
-- Full access skips prompts for overridden search origins, routine tab actions, scrolling and waiting, screenshots, PDF tools, saving new page files in the workspace, and packaging tabs. Creating workspace directories, moving to vacant workspace paths, and explicitly requested anonymous HTTPS downloads also run directly. File deletion and separate browser interactions such as clicking and typing still require confirmation.
-- All three policies can run JavaScript on browser tabs directly, including page scripts invoked by a Skill. Separate operations such as overwriting a file or writing outside the conversation workspace follow their own approval rules.
+- Full access runs tool and Skill actions without approval prompts. Model questions still wait for the user’s choice or answer.
+- All three policies can run JavaScript on browser tabs directly. In Chrome and Vivaldi, JavaScript Skills declaring only page execution or scoped workspace permissions can start without prompting. Skills with `vfs.write` can create directories and write or update files directly in their own workspace. The Skill file interface rejects paths outside its workspace.
+- In Chrome and Vivaldi, Skills bundled with Node CLI dependencies can run standalone `.js` browser entries. Entries using `module.exports` and the Skill’s page or workspace APIs can run without loading CLI dependencies.
+- Browser code projects in Chrome and Vivaldi can load up to 300 MiB and run for up to five minutes.
 
 ### 修复 / Fixed
 

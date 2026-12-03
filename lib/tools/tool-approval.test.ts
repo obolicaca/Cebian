@@ -88,6 +88,86 @@ describe('approval for opening web tabs', () => {
 });
 
 describe('browser and network operations under the three approval policies', () => {
+  it.each(['ask', 'assist'] as const)('reuses %s interaction approval across actions, tabs, frames and sites in one conversation', async policy => {
+    let url = 'https://app.example/first';
+    const decide = vi.fn<RequestDecisionFn>();
+    const keys = new Set<string>();
+    const persisted = {
+      has: async (key: string) => keys.has(key),
+      add: async (key: string) => { keys.add(key); },
+    };
+    decide.mockImplementation(async (_request, _signal, save) => {
+      if (keys.size) return 'once';
+      await save?.();
+      return 'always';
+    });
+    vi.stubGlobal('chrome', {
+      tabs: { get: async () => ({ url }) },
+      webNavigation: { getFrame: async () => ({ url, documentId: url }) },
+    });
+    const call = (id: string, args: Record<string, unknown>, tabId = 7) => {
+      const params = { ...args, tabId };
+      return {
+        toolCall: { id, name: 'interact', arguments: params }, args: params, context: {},
+      } as unknown as BeforeToolCallContext;
+    };
+    try {
+      const gate = createPermissionGate([], decide, () => policy, undefined, persisted);
+      expect(await gate(call('sequence-first', { action: 'sequence', steps: [{ action: 'click', selector: '#first' }] }))).toBeUndefined();
+      url = 'https://app.example/next';
+      const reopened = createPermissionGate([], decide, () => policy, undefined, persisted);
+      const openArgs = { action: 'open', active: true, url: 'https://search.example/results' };
+      expect(await reopened({ ...call('open-result', openArgs), args: openArgs,
+        toolCall: { type: 'toolCall', id: 'open-result', name: 'tab', arguments: openArgs } })).toBeUndefined();
+      const apiOpen = call('api-open-result', { namespace: 'tabs', method: 'create', args: [{ url: openArgs.url }] });
+      apiOpen.toolCall.name = 'chrome_api';
+      expect(await reopened(apiOpen)).toBeUndefined();
+      const reload = call('reload', { action: 'reload' });
+      reload.toolCall.name = 'tab';
+      expect(await reopened(reload)).toBeUndefined();
+      const apiReload = call('api-reload', { namespace: 'tabs', method: 'reload', args: [7] });
+      apiReload.toolCall.name = 'chrome_api';
+      expect(await reopened(apiReload)).toBeUndefined();
+      expect(await reopened(call('wait-navigation', { action: 'wait_navigation' }))).toBeUndefined();
+      expect(await reopened(call('keys', { action: 'keypress', key: 'Enter' }))).toBeUndefined();
+      expect(await reopened(call('sequence', { action: 'sequence', steps: [{ action: 'type', selector: '#input', text: 'new input' }] }))).toBeUndefined();
+      expect(await reopened(call('scroll', { action: 'scroll' }))).toBeUndefined();
+      expect(await reopened(call('other-frame', { action: 'click', selector: '#first', frameId: 2 }))).toBeUndefined();
+      expect(await reopened(call('other-tab', { action: 'click', selector: '#first' }, 8))).toBeUndefined();
+      url = 'https://other.example/';
+      expect(await reopened(call('other-site', { action: 'click', selector: '#first' }))).toBeUndefined();
+      url = 'https://app.example/next';
+      const otherChat = createPermissionGate([], decide, () => policy);
+      expect(await otherChat(call('other-chat', { action: 'click', selector: '#first' }))).toBeUndefined();
+      expect(decide.mock.calls.map(([request]) => request.toolCallId)).toEqual([
+        'sequence-first', 'other-chat',
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('shares page interaction approval when scrolling is authorized first', async () => {
+    const url = 'https://app.example/page';
+    vi.stubGlobal('chrome', {
+      tabs: { get: async () => ({ url }) },
+      webNavigation: { getFrame: async () => ({ url, documentId: 'document' }) },
+    });
+    try {
+      const decide = vi.fn<RequestDecisionFn>().mockResolvedValueOnce('always').mockResolvedValueOnce('denied');
+      const gate = createPermissionGate([], decide, () => 'ask');
+      const call = (action: 'scroll' | 'click') => {
+        const args = { action, tabId: 1 };
+        return gate({ toolCall: { id: action, name: 'interact', arguments: args }, args, context: {} } as unknown as BeforeToolCallContext);
+      };
+      expect(await call('scroll')).toBeUndefined();
+      expect(await call('click')).toBeUndefined();
+      expect(decide).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('remembers implicit capture approval for the active tab only', async () => {
     let activeTab = 1;
     const captureVisibleTab = vi.fn(async () => 'data:image/png;base64,example');
@@ -100,7 +180,7 @@ describe('browser and network operations under the three approval policies', () 
     });
     try {
       const decide = vi.fn<RequestDecisionFn>(async () => 'always');
-      const gate = createPermissionGate([], decide, () => 'full');
+      const gate = createPermissionGate([], decide, () => 'assist');
       const capture = async (id: string) => {
         const args = { namespace: 'tabs', method: 'captureVisibleTab', args: [] };
         expect(await gate({
@@ -184,7 +264,7 @@ describe('browser and network operations under the three approval policies', () 
         const call = { toolCall: { id, name, arguments: args }, args, context: {} } as unknown as BeforeToolCallContext;
         expect(await gate(call)).toBeUndefined();
       }
-      expect(decide.mock.calls.map(([request]) => request.toolCallId)).toEqual([
+      expect(decide.mock.calls.map(([request]) => request.toolCallId)).toEqual(policy === 'full' ? [] : [
         'script-external-write', 'interaction', 'page-external-write',
       ]);
     } finally {

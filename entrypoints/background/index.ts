@@ -25,6 +25,7 @@ import { setupPortRegistry } from './ipc/port-registry';
 import { setupClientRouter } from './ipc/client-router';
 import { followLanguagePreference, initI18n } from '@/lib/i18n';
 import { initializeFolderUploads } from '@/lib/persistence/folder-uploads';
+import { discardExpiredProjectFiles } from '@/lib/persistence/code-project-files';
 
 export default defineBackground(() => {
   console.log('Cebian background started', { id: browser.runtime.id });
@@ -36,6 +37,9 @@ export default defineBackground(() => {
   void initI18n();
   browser.runtime.onStartup.addListener(() => {
     void initializeFolderUploads().catch(error => console.warn('[folder-upload] startup cleanup failed:', error));
+    if (import.meta.env.CHROME) {
+      void discardExpiredProjectFiles().catch(error => console.warn('[code-project] startup cleanup failed:', error));
+    }
   });
 
   chrome.sidePanel

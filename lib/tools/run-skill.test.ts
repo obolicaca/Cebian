@@ -5,12 +5,13 @@ import { createPermissionGate, type RequestDecisionFn } from '@/lib/agent/tool-p
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { getSkillGrant } from '@/lib/ai-config/skill-grants';
-import { vfs } from '@/lib/persistence/vfs';
+import { normalizePath, vfs } from '@/lib/persistence/vfs';
 import { CEBIAN_SKILLS_DIR } from '@/lib/persistence/vfs-paths';
 import { executePythonSkill } from '@/lib/tools/run-python-skill';
 import { executeCode } from '@/lib/tools/execute-code';
 import { createSessionRunSkill } from '@/lib/tools/run-skill';
 import { runInSandbox } from '@/lib/tools/sandbox-rpc';
+import { MAX_PROJECT_BYTES } from '@/lib/tools/code-project-protocol';
 
 vi.mock('@/lib/i18n', () => ({
   t: (key: string) => key,
@@ -175,7 +176,7 @@ describe('runSkillGate 快照绑定', () => {
   });
 });
 
-it('uses the active policy for both the Skill entry and a target discovered during execution', async () => {
+it.each(['assist', 'full'] as const)('uses %s for both the Skill entry and a target discovered during execution', async policy => {
   const session = createSessionRunSkill('12345678-1234-1234-1234-123456789012');
   const args = { skill: SKILL, script: SCRIPT, tabId: 7 };
   const callId = 'nested-approval';
@@ -192,14 +193,20 @@ it('uses the active policy for both the Skill entry and a target discovered duri
     });
     return { entry: SCRIPT, language: 'javascript', result: 0, stdout: '', stderr: '' };
   });
-  const gate = createPermissionGate([session.gate], requests, () => 'full');
+  const gate = createPermissionGate([session.gate], requests, () => policy);
 
   expect(await gate({
     toolCall: { type: 'toolCall', id: callId, name: 'run_skill', arguments: args },
     args,
     context: { messages: [] },
   } as unknown as BeforeToolCallContext)).toBeUndefined();
-  await expect(session.tool.execute(callId, args)).rejects.toThrow(/denied/i);
+  const result = session.tool.execute(callId, args);
+  if (policy === 'full') {
+    await expect(result).resolves.toMatchObject({ content: [{ text: expect.stringContaining('"result": 0') }] });
+    expect(requests).not.toHaveBeenCalled();
+    return;
+  }
+  await expect(result).rejects.toThrow(/denied/i);
   const [entry, nested] = requests.mock.calls.map(([request]) => request);
   expect(entry.title).toContain(`${SKILL}/${SCRIPT}`);
   expect(nested).toMatchObject({ title: 'Skill GET https://actual.example', toolCallId: callId, alwaysInConversation: true });
@@ -208,13 +215,13 @@ it('uses the active policy for both the Skill entry and a target discovered duri
 
 it.each(['ask', 'assist', 'full'] as const)('starts a webpage JavaScript Skill without prompting in %s', async policy => {
   const session = createSessionRunSkill('12345678-1234-1234-1234-123456789012');
-  const decide = vi.fn<RequestDecisionFn>().mockResolvedValueOnce('denied');
+  const decide = vi.fn<RequestDecisionFn>().mockResolvedValue('denied');
   const gate = createPermissionGate([session.gate], decide, () => policy);
   const id = 'page-skill';
   const args = { skill: SKILL, script: SCRIPT, tabId: 7 };
-  await writeSkill('page.executeJs', 'module.exports = await executeInPage("return document.title");');
+  await writeSkill('page.executeJs\n    - vfs.write', 'module.exports = await executeInPage("return document.title");');
   vi.mocked(executeCode).mockImplementationOnce(async ({ skill }) => {
-    expect(skill?.permissions).toEqual(['page.executeJs']);
+    expect(skill?.permissions).toEqual(['page.executeJs', 'vfs.write']);
     expect(skill?.authorize).toBeTypeOf('function');
     return { entry: SCRIPT, language: 'javascript', result: 0, stdout: '', stderr: '' };
   });
@@ -228,14 +235,57 @@ it.each(['ask', 'assist', 'full'] as const)('starts a webpage JavaScript Skill w
     content: [{ text: expect.stringContaining('"result": 0') }],
   });
   expect(decide).not.toHaveBeenCalled();
-  await writeSkill('page.executeJs\n    - vfs.write', 'module.exports = await executeInPage("return document.title");');
-  const nextId = 'page-skill-with-workspace-access';
-  expect(await gate({
+  await writeSkill('page.executeJs\n    - bgFetch', 'module.exports = await executeInPage("return document.title");');
+  const nextId = 'page-skill-with-network-access';
+  const result = await gate({
     toolCall: { type: 'toolCall', id: nextId, name: 'run_skill', arguments: args },
     args,
     context: { messages: [] },
-  } as unknown as BeforeToolCallContext)).toMatchObject({ block: true });
-  expect(decide).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ permissions: ['page.executeJs', 'vfs.write'] }), undefined,
-  );
+  } as unknown as BeforeToolCallContext);
+  if (policy === 'full') {
+    expect(result).toBeUndefined();
+    expect(decide).not.toHaveBeenCalled();
+  } else {
+    expect(result).toMatchObject({ block: true });
+    expect(decide).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ permissions: ['page.executeJs', 'bgFetch'] }), undefined,
+    );
+  }
+});
+
+it('runs a standalone Skill entry when bundled dependencies exceed the project limit', async () => {
+  const session = createSessionRunSkill('12345678-1234-1234-1234-123456789012');
+  const decide = vi.fn<RequestDecisionFn>().mockResolvedValue('denied');
+  const gate = createPermissionGate([session.gate], decide, () => 'ask');
+  const args = { skill: SKILL, script: SCRIPT, tabId: 7 };
+  const call = (id: string) => gate({
+    toolCall: { type: 'toolCall', id, name: 'run_skill', arguments: args },
+    args,
+    context: { messages: [] },
+  } as unknown as BeforeToolCallContext);
+  await writeSkill('vfs.write', 'module.exports = await vfs.exists("status.json");');
+  await vfs.writeFile(`${SKILL_DIR}/package.json`, '{"type":"module"}');
+  const largeFile = normalizePath(`${SKILL_DIR}/node_modules/large.bin`);
+  await vfs.writeFile(largeFile, 'fixture');
+  const lstat = vfs.lstat.bind(vfs);
+  const sizeStub = vi.spyOn(vfs, 'lstat').mockImplementation(async path => {
+    const stat = await lstat(path);
+    return path === largeFile ? Object.assign(stat, { size: MAX_PROJECT_BYTES + 1 }) : stat;
+  });
+  vi.mocked(executeCode).mockImplementationOnce(async ({ files }) => {
+    expect(files?.map(file => file.path)).toEqual(['SKILL.md', SCRIPT]);
+    return { entry: SCRIPT, language: 'javascript', result: 1, stdout: '', stderr: '' };
+  });
+
+  try {
+    expect(await call('large-standalone')).toBeUndefined();
+    await session.tool.execute('large-standalone', args);
+    expect(decide).not.toHaveBeenCalled();
+    await vfs.writeFile(`${SKILL_DIR}/${SCRIPT}`, 'module.exports = require("./dependency.js");');
+    expect(await call('large-with-dependencies')).toMatchObject({
+      block: true, reason: 'Project exceeds the file or byte limit',
+    });
+  } finally {
+    sizeStub.mockRestore();
+  }
 });

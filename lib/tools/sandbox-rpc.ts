@@ -12,13 +12,13 @@ import { isInjectablePage, PAGE_EVAL_BLOCKED, requireDocumentId, runPageCode } f
 import { executeViaDebugger, isDebuggerAvailable } from '@/lib/browser/debugger-session';
 import { isChromeCallAllowed } from './chrome-api-whitelist';
 import { vfs } from '@/lib/persistence/vfs';
-import { isVfsCallAllowed, resolveScopedPath, sessionSkillRoot, VFS_WRITE_METHODS } from './vfs-whitelist';
+import { isVfsCallAllowed, resolveScopedPath, sessionSkillRoot } from './vfs-whitelist';
 import { decodeBinaryArgs, decodeBinary, encodeBinary } from '@/lib/ipc/sandbox-binary';
 import type { MatchPattern } from './url-pattern';
 import { parseBgFetchPatterns } from './url-pattern';
 import { handleBgFetch } from './bg-fetch';
 import { parsePermission, grantsChromeNamespace, grantsPageExec } from './permissions';
-import { MAX_PROJECT_CAPABILITY_BYTES } from './code-project-protocol';
+import { CODE_TIMEOUT_MS, MAX_PROJECT_CAPABILITY_BYTES } from './code-project-protocol';
 
 // ─── Pending run requests ───
 
@@ -253,14 +253,16 @@ async function handleVfsCall(msg: {
     const rel = callArgs[0];
     const absPath = resolveScopedPath(rel, pending.vfsRoot);
 
-    const mutatesVfs = VFS_WRITE_METHODS.has(msg.method);
-    const file = pending.authorize && mutatesVfs ? await identifyVfsPath(absPath) : undefined;
+    if (msg.method === 'writeFile' && absPath === pending.vfsRoot) {
+      throw new Error('vfs.writeFile requires a file path inside the Skill workspace.');
+    }
+    const file = pending.authorize && msg.method === 'unlink' ? await identifyVfsPath(absPath) : undefined;
     const guard = pending.authorize && (async () => {
       if (file) await file.check();
       else await checkVfsPath(absPath);
       pending.abortCtrl.signal.throwIfAborted();
     });
-    if (pending.authorize && mutatesVfs) {
+    if (pending.authorize && msg.method === 'unlink') {
       await pending.authorize(manual(`Skill ${msg.method}: ${approvalLabel(absPath)}`, 'vfs.write'),
         pending.abortCtrl.signal, ['vfs', msg.method, absPath, msg.args.slice(1), file?.identity]);
     }
@@ -438,7 +440,8 @@ export function openProjectSkillCapabilities(
     pendingRuns.delete(id);
     abortCtrl.abort();
   };
-  const timeoutId = setTimeout(dispose, SANDBOX_TIMEOUT_MS);
+  // 给项目载入留出余量，真正执行截止时间由 offscreen 负责。
+  const timeoutId = setTimeout(dispose, CODE_TIMEOUT_MS + 30_000);
   pendingRuns.set(id, {
     resolve() {}, reject() {}, vfsRoot, permissions, bgFetchPatterns, abortCtrl, tabId, pageDocumentId, timeoutId, project: true, authorize,
   });

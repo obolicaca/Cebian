@@ -41,11 +41,14 @@ export function projectLocation(reference: ProjectReference, sessionId: string, 
   return { root: `${CEBIAN_SKILLS_DIR}/${reference.name}`, name: reference.name };
 }
 
-export async function snapshotProject(root: string, name: string): Promise<ProjectSnapshot> {
+export async function snapshotProject(root: string, name: string, {
+  entries, signal, inspect,
+}: { entries?: readonly string[]; signal?: AbortSignal; inspect?: { path?: string } } = {}): Promise<ProjectSnapshot> {
   const files: ProjectFile[] = [];
   let totalBytes = 0;
   let ancestor = '';
   for (const segment of normalizePath(root).slice(1).split('/')) {
+    signal?.throwIfAborted();
     ancestor += '/' + segment;
     if (!(await vfs.lstat(ancestor)).isDirectory()) {
       throw new Error('Project directory is unavailable or its path contains a link');
@@ -55,7 +58,9 @@ export async function snapshotProject(root: string, name: string): Promise<Proje
   async function visit(prefix: string): Promise<void> {
     const directory = prefix ? `${root}/${prefix}` : root;
     for (const name of (await vfs.readdir(directory)).sort()) {
+      signal?.throwIfAborted();
       const path = prefix ? `${prefix}/${name}` : name;
+      if (entries && !entries.some(entry => entry === path || entry.startsWith(path + '/'))) continue;
       if (!isFolderRelativePath(path)) throw new Error('Invalid file path in project');
       const fullPath = `${root}/${path}`;
       const stat = await vfs.lstat(fullPath);
@@ -67,17 +72,35 @@ export async function snapshotProject(root: string, name: string): Promise<Proje
       if (files.length >= MAX_PROJECT_FILES || totalBytes + stat.size > MAX_PROJECT_BYTES) {
         throw new Error('Project exceeds the file or byte limit');
       }
+      if (inspect && inspect.path !== path) {
+        totalBytes += stat.size;
+        files.push({ path, data: new Uint8Array() });
+        continue;
+      }
       const raw = await vfs.readFile(fullPath);
+      signal?.throwIfAborted();
       if (typeof raw === 'string') throw new Error('Cannot read project bytes');
       totalBytes += raw.byteLength;
       if (totalBytes > MAX_PROJECT_BYTES) throw new Error('Project exceeds the byte limit');
-      files.push({ path, data: bytesToBase64(raw) });
+      files.push({ path, data: raw.buffer instanceof ArrayBuffer ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength) : new Uint8Array(raw) });
     }
   }
 
   await visit('');
   files.sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
-  const bytes = new TextEncoder().encode(JSON.stringify(files));
+  if (inspect) return { name, files, digest: '' };
+  // 小项目保留旧摘要，让已保存的会话授权仍能匹配。
+  const digestFiles: Array<{ path: string; data: string } | { path: string; hash: string }> = [];
+  for (const { path, data } of files) {
+    signal?.throwIfAborted();
+    if (totalBytes <= 10 * 1024 * 1024) digestFiles.push({ path, data: bytesToBase64(data) });
+    else {
+      const hash = await crypto.subtle.digest('SHA-256', data);
+      digestFiles.push({ path, hash: bytesToBase64(new Uint8Array(hash)) });
+    }
+  }
+  signal?.throwIfAborted();
+  const bytes = new TextEncoder().encode(JSON.stringify(digestFiles));
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   const digest = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
   return { name, digest, files };
@@ -86,8 +109,8 @@ export async function snapshotProject(root: string, name: string): Promise<Proje
 export function inspectProject(project: ProjectSnapshot, path?: string, after?: string) {
   const file = path && project.files.find(file => file.path === path);
   if (file) {
-    const content = Uint8Array.from(atob(file.data.slice(0, 32_768)), char => char.charCodeAt(0));
-    return { path, text: new TextDecoder().decode(content), truncated: file.data.length > 32_768 };
+    const limit = 24_576;
+    return { path, text: new TextDecoder().decode(file.data.subarray(0, limit)), truncated: file.data.byteLength > limit };
   }
   const prefix = path ? path.replace(/\/$/u, '') + '/' : '';
   const paths = project.files.filter(file => file.path.startsWith(prefix));
@@ -109,6 +132,6 @@ export function parseSkillPermissions(markdown: string): string[] {
 export function skillProjectPermissions(project: ProjectSnapshot): string[] {
   const file = project.files.find(file => file.path === SKILL_ENTRY_FILE);
   if (!file) throw new Error('Skill is missing SKILL.md');
-  const markdown = new TextDecoder().decode(Uint8Array.from(atob(file.data), char => char.charCodeAt(0)));
+  const markdown = new TextDecoder().decode(file.data);
   return parseSkillPermissions(markdown);
 }

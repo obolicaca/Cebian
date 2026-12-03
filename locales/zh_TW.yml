@@ -973,7 +973,9 @@ chat:
     allowPythonAlways: "總是允許"
     allowAlways: "永遠允許此技能"
     allowConversationAlways: "總是允許"
-    allowConversationAlwaysDescription: "在目前對話中自動通過與本次授權範圍相同的操作"
+    allowConversationAlwaysDescription: "在目前對話中自動通過相同的操作"
+    allowRelatedAlways: "在目前對話中自動通過權限和目標範圍相同的同類操作"
+    allowPageInteractionAlways: "在目前對話中，允許跨分頁、網站和頁面框架進行點擊、輸入、按鍵、捲動、在前景開啟新分頁、重新載入分頁、等待和執行互動序列"
     # 該請求已無法再被回應時顯示（例如待決期間背景被重新啟動）。
     expired: "此授權請求已失效"
     cancelled: "核准已取消"
@@ -1012,7 +1014,7 @@ chat:
     assist: "幫我核准"
     assistDescription: "在分頁執行 JavaScript 可直接進行。唯讀離線指令碼等低風險操作也會自動通過。"
     full: "完整存取"
-    fullDescription: "一般瀏覽器操作、工作區整理和符合條件的下載可直接執行。刪除檔案、敏感權限和模型提問仍須你確認或回答。"
+    fullDescription: "工具直接執行，無需逐項核准。模型向你提問時會等待你的選擇或回答。"
 
   thinking:
     # $1 = 當前等級 label

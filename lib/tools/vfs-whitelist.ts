@@ -14,6 +14,7 @@
  * - 跨 session 持久状态**不在 v1 范围**，需要时另起 `vfs.cache` 之类的权限。
  */
 
+import { FOLDER_UPLOAD_DIR } from '@/lib/agent/folder-attachment';
 import { normalizePath } from '@/lib/persistence/vfs';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { isValidSessionId } from '@/lib/utils';
@@ -75,6 +76,9 @@ export function sessionSkillRoot(sessionId: string, skill: string): string {
   }
   if (!isValidSkillName(skill)) {
     throw new Error(`Invalid skill name for vfs scope: ${skill}`);
+  }
+  if (skill === FOLDER_UPLOAD_DIR) {
+    throw new Error('The conversation uploads directory is reserved for attachments.');
   }
   return normalizePath(`${workspaceRootForSession(sessionId)}/${skill}`);
 }
