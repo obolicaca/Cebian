@@ -182,12 +182,14 @@ function harFileUrl(sessionId: string, harPath: string): string | null {
 /* ─── User Message ─── */
 export function UserMessageBubble({
   msg,
+  turnStart,
   children,
   onEdit,
   branch,
   sessionId,
 }: {
   msg?: Message;
+  turnStart?: number;
   children?: ReactNode;
   /** 当前会话 id，用来拼录制 HAR 的打开地址；缺省时不显示 HAR 入口。 */
   sessionId?: string | null;
@@ -225,7 +227,7 @@ export function UserMessageBubble({
 
   if (editing) {
     return (
-      <div className="self-end w-[95%]">
+      <div data-turn-start={turnStart} className="self-end w-[95%]">
         <div className="bg-card border border-border rounded-2xl p-2 flex flex-col gap-2">
           <textarea
             ref={textareaRef}
@@ -364,7 +366,7 @@ export function UserMessageBubble({
   const hasBubble = bubbleText.length > 0 || legacyNames.length > 0 || children != null;
 
   return (
-    <div className="self-end max-w-[95%] group/user">
+    <div data-turn-start={turnStart} className="self-end max-w-[95%] group/user">
       {hasBubble && (
         <div className="bg-card border border-border px-4 py-3 rounded-2xl chat-text-input chat-font leading-relaxed w-fit ml-auto whitespace-pre-wrap break-all">
           {legacyNames.map(({ kind, name }) => (

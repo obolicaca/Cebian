@@ -131,5 +131,10 @@ export function useStickToBottom() {
     };
   }, []);
 
-  return { scrollRef, isAtBottom, scrollToBottom };
+  const stopFollowing = useCallback(() => {
+    stickRef.current = false;
+    setIsAtBottom(false);
+  }, []);
+
+  return { scrollRef, isAtBottom, scrollToBottom, stopFollowing };
 }
