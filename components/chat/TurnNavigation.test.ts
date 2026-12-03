@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import { TurnNavigation } from './TurnNavigation';
+import { TurnNavigation } from '@/components/chat/TurnNavigation';
 
 vi.mock('@/lib/i18n', () => ({ t: (key: string, args: string[] = []) => [key, ...args].join(" ") }));
 

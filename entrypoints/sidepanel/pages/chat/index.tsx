@@ -289,7 +289,7 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
   // as soon as the user scrolls up. Resumes when the user scrolls back near
   // the bottom. Driven internally by ResizeObserver, so no `messages`-dep
   // effect needed here.
-  const { scrollRef, isAtBottom, scrollToBottom, stopFollowing } = useStickToBottom();
+  const { scrollRef, isAtBottom, scrollToBottom, scrollToHistory } = useStickToBottom();
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const turns = useMemo(() => projectConversationTurns(messages), [messages]);
   const { bookmarks, setBookmarked } = useTurnBookmarks(activeSessionId);
@@ -376,9 +376,9 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
   return (
     <div className="relative mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col" {...fileDrop.zoneProps}>
       <div className="flex-1 min-h-0 relative flex flex-col">
-        {!sessionLoading && turns.length >= 4 && (
+        {!sessionLoading && (
           <TurnNavigation key={activeSessionId} turns={turns} viewport={viewport}
-            bookmarks={bookmarks} setBookmarked={setBookmarked} onNavigate={stopFollowing} />
+            bookmarks={bookmarks} setBookmarked={setBookmarked} onNavigate={scrollToHistory} />
         )}
         <ScrollArea className="flex-1 min-h-0" ref={scrollRef} viewportRef={setViewport}>
           <div ref={selectionRoot} className="@container flex flex-col gap-4 p-5">

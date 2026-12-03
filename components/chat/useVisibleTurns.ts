@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 
-/** A turn owns the space from its user message up to the next user message. */
-export function useVisibleTurns(viewport: HTMLElement | null) {
+/** 每轮覆盖从本轮用户消息到下一条用户消息之前的空间。 */
+function useVisibleTurns(viewport: HTMLElement | null) {
   const [visible, setVisible] = useState<ReadonlySet<string>>(new Set());
   useLayoutEffect(() => {
     if (!viewport) {
@@ -20,7 +20,7 @@ export function useVisibleTurns(viewport: HTMLElement | null) {
       }
       const top = viewport.getBoundingClientRect().top + viewport.clientTop;
       const bottom = top + viewport.clientHeight;
-      // Long conversations need only a binary search and the few visible starts per scroll.
+      // 先二分定位视口顶部，再检查后续可见的轮次。
       let lo = 0;
       let hi = anchors.length;
       while (lo < hi) {
@@ -65,3 +65,5 @@ export function useVisibleTurns(viewport: HTMLElement | null) {
   }, [viewport]);
   return visible;
 }
+
+export { useVisibleTurns };

@@ -720,7 +720,6 @@ chat:
     waiting: "Waiting for a reply…"
     file: "File"
     image: "Image"
-    commit: "Commit"
     failed: "Could not update the bookmark."
   imageEditor:
     select: "Select"

@@ -40,6 +40,7 @@ function isAtBottomNow(viewport: HTMLElement): boolean {
 export function useStickToBottom() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
+  const historyLandingRef = useRef<number | null>(null);
   const isDraggingRef = useRef(false);
   const releaseDragRef = useRef<(() => void) | null>(null);
   const lastProgrammaticAtRef = useRef(0);
@@ -49,6 +50,7 @@ export function useStickToBottom() {
     const viewport = getViewport(scrollRef.current);
     if (!viewport) return;
     if (opts?.force) {
+      historyLandingRef.current = null;
       if (!stickRef.current) {
         stickRef.current = true;
         setIsAtBottom(true);
@@ -69,6 +71,11 @@ export function useStickToBottom() {
     const contentEl = viewport.firstElementChild as HTMLElement | null;
 
     const onScroll = () => {
+      // 历史跳转可能落在距底部 32px 内。忽略落点本身，下一次实际滚动再判定跟随。
+      if (historyLandingRef.current !== null) {
+        if (viewport.scrollTop === historyLandingRef.current) return;
+        historyLandingRef.current = null;
+      }
       // Ignore scroll events caused by our own programmatic writes.
       if (Date.now() - lastProgrammaticAtRef.current < PROGRAMMATIC_GUARD_MS) return;
       const atBottom = isAtBottomNow(viewport);
@@ -131,10 +138,15 @@ export function useStickToBottom() {
     };
   }, []);
 
-  const stopFollowing = useCallback(() => {
+  const scrollToHistory = useCallback((top: number) => {
+    const viewport = getViewport(scrollRef.current);
+    if (!viewport) return;
+    viewport.scrollTo({ top, behavior: 'instant' });
+    historyLandingRef.current = viewport.scrollTop;
+    lastProgrammaticAtRef.current = 0;
     stickRef.current = false;
     setIsAtBottom(false);
   }, []);
 
-  return { scrollRef, isAtBottom, scrollToBottom, stopFollowing };
+  return { scrollRef, isAtBottom, scrollToBottom, scrollToHistory };
 }

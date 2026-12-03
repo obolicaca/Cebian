@@ -153,7 +153,7 @@ export const executeJsTool: AgentTool<typeof ExecuteJsParameters> = {
         : text;
       return {
         content: [{ type: 'text', text: `Wrote ${params.outputPath} (${byteLen} bytes)\nPreview:\n---\n${preview}\n---` }],
-        details: {},
+        details: { writtenPath: params.outputPath },
       };
     }
 
