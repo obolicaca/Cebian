@@ -1,5 +1,7 @@
-import { Files, GitFork, Quote, RotateCcw, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Activity, Files, GitFork, Quote, RotateCcw, type LucideIcon } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Popover as PopoverPrimitive } from 'radix-ui';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CopyButton } from '@/components/common/CopyButton';
@@ -11,6 +13,7 @@ export interface MessageMetaProps {
   /** Uncached input tokens (pi-ai `usage.input`). */
   inputTokens?: number;
   outputTokens?: number;
+  durationMs?: number;
   /** Tokens served from prompt cache (pi-ai `usage.cacheRead`). */
   cacheReadTokens?: number;
   /** Tokens written to prompt cache (pi-ai `usage.cacheWrite`). */
@@ -57,52 +60,96 @@ function formatTokens(n: number): string {
   return String(n);
 }
 
-/**
- * End-of-turn meta row: model · `↑totalIn (uncached … · hit … · write …) ↓out` · (copy).
- *
- * `↑` shows the *real* input token count (uncached + cacheRead + cacheWrite),
- * which is what was actually sent to the API. The breakdown in parentheses
- * splits that total into the three pricing tiers. The breakdown is omitted
- * entirely when no cache activity occurred.
- */
-export function MessageMetaRow({
-  modelLabel, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, text, getPlainText, getSpeakText, onRetry,
-  onQuote, onFork, branchSwitcher,
-}: MessageMetaProps) {
-  const parts: string[] = [];
-  if (modelLabel) parts.push(modelLabel);
+function UsageDetails({ rows }: { rows: [string, string][] }) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const label = t('chat.message.usageDetails');
 
-  const uncached = inputTokens ?? 0;
-  const cacheRead = cacheReadTokens ?? 0;
-  const cacheWrite = cacheWriteTokens ?? 0;
-  const realInput = uncached + cacheRead + cacheWrite;
-  const out = outputTokens ?? 0;
+  useEffect(() => {
+    if (!open) return;
+    let timer: number | undefined;
+    const close = () => setOpen(false);
+    const trackPointer = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      const target = event.target;
+      if (target instanceof Node && (triggerRef.current?.contains(target) || contentRef.current?.contains(target))) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      } else if (timer === undefined) {
+        // Allow crossing the gap between the icon and the portaled popover.
+        timer = window.setTimeout(close, 120);
+      }
+    };
+    const leaveWindow = (event: PointerEvent) => {
+      if (!event.relatedTarget && event.pointerType !== 'touch') close();
+    };
+    document.addEventListener('pointermove', trackPointer, true);
+    document.addEventListener('pointerout', leaveWindow, true);
+    document.addEventListener('cebian-show-usage', close);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('pointermove', trackPointer, true);
+      document.removeEventListener('pointerout', leaveWindow, true);
+      document.removeEventListener('cebian-show-usage', close);
+    };
+  }, [open]);
 
-  if (realInput > 0 || out > 0) {
-    let inLabel = formatTokens(realInput);
-    if (cacheRead > 0 || cacheWrite > 0) {
-      const breakdown = cacheWrite > 0
-        ? t('chat.message.tokensInBreakdownHitWrite', [
-            formatTokens(uncached),
-            formatTokens(cacheRead),
-            formatTokens(cacheWrite),
-          ])
-        : t('chat.message.tokensInBreakdownHit', [
-            formatTokens(uncached),
-            formatTokens(cacheRead),
-          ]);
-      inLabel = `${formatTokens(realInput)} (${breakdown})`;
-    }
-    parts.push(t('chat.message.tokensInOut', [inLabel, formatTokens(out)]));
+  function show() {
+    if (open) return;
+    document.dispatchEvent(new Event('cebian-show-usage'));
+    setOpen(true);
   }
 
-  if (parts.length === 0 && !text && !onRetry && !onQuote && !onFork && !branchSwitcher) return null;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={label}
+          className="size-7 text-muted-foreground hover:text-foreground data-[state=open]:bg-muted"
+          ref={triggerRef} onPointerEnter={show} onFocus={show} onClick={event => { event.preventDefault(); show(); }}>
+          <Activity className="size-3.5" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent side="top" collisionPadding={6} aria-label={label}
+        ref={contentRef}
+        onOpenAutoFocus={event => event.preventDefault()}
+        onCloseAutoFocus={event => event.preventDefault()}
+        className="w-fit max-w-[calc(100vw-12px)] select-text rounded-md border-0 bg-foreground px-3 py-1.5 text-xs text-background shadow-none">
+        <dl className="space-y-0.5">
+          {rows.map(([name, value]) => (
+            <div key={name} className={name === t('chat.message.usageDuration') ? 'mt-1 flex justify-between gap-5 border-t border-background/20 pt-1' : 'flex justify-between gap-5'}>
+              <dt className="shrink-0">{name}</dt>
+              <dd className="min-w-0 text-right wrap-anywhere">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <PopoverPrimitive.Arrow className="fill-foreground" />
+      </PopoverContent>
+    </Popover>
+  );
+}
 
-  // `ml-auto` on the meta span pushes it to the right whether or not the
-  // left-side action buttons are rendered. With `justify-between`, lone
-  // left content would flush left — wrong for an "end-of-turn" footer.
-  // When `parts` are absent entirely, action buttons sit left-aligned
-  // alone (the meta span is omitted, not just emptied).
+export function MessageMetaRow({
+  modelLabel, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, durationMs, text, getPlainText, getSpeakText, onRetry,
+  onQuote, onFork, branchSwitcher,
+}: MessageMetaProps) {
+  const rows: [string, string][] = [];
+  const uncached = inputTokens ?? 0;
+  const cached = cacheReadTokens ?? 0;
+  const written = cacheWriteTokens ?? 0;
+  const realInput = uncached + cached + written;
+  if (modelLabel) rows.push([t('chat.message.usageModel'), modelLabel]);
+  if (modelLabel || outputTokens !== undefined || inputTokens !== undefined) {
+    rows.push([t('chat.message.usageInput'), inputTokens !== undefined ? formatTokens(realInput) : '—']);
+    if (cached || written) rows.push([t('chat.message.usageCache'), `${formatTokens(uncached)} / ${formatTokens(cached)}`]);
+    if (written) rows.push([t('chat.message.usageWrite'), formatTokens(written)]);
+    rows.push([t('chat.message.usageOutput'), outputTokens !== undefined ? formatTokens(outputTokens) : '—']);
+  }
+  if (rows.length) {
+    rows.push([t('chat.message.usageDuration'), durationMs !== undefined ? `${(durationMs / 1000).toFixed(1)} s` : '—']);
+    rows.push([t('chat.message.usageRate'), durationMs && outputTokens !== undefined ? `${(outputTokens * 1000 / durationMs).toFixed(1)} t/s` : '—']);
+  }
+  if (!rows.length && !text && !onRetry && !onQuote && !onFork && !branchSwitcher) return null;
   return (
     <div className="mt-2 flex items-center gap-1 text-[0.7rem] text-muted-foreground/70">
       {branchSwitcher}
@@ -112,7 +159,7 @@ export function MessageMetaRow({
       {onQuote && <MetaActionButton icon={Quote} label={t('chat.quoteReply')} onClick={onQuote} />}
       {onFork && <MetaActionButton icon={GitFork} label={t('chat.message.fork')} onClick={onFork} />}
       {text && getSpeakText && <SpeakButton getText={getSpeakText} />}
-      {parts.length > 0 && <span className="ml-auto font-mono">{parts.join(' · ')}</span>}
+      {rows.length > 0 && <UsageDetails rows={rows} />}
     </div>
   );
 }

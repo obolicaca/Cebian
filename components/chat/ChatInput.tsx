@@ -1716,6 +1716,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               <Button
                 variant="ghost"
                 size="icon-xs"
+                data-composer-send=""
                 onClick={() => void handleSend(buttonDelivery)}
                 disabled={isDispatching}
                 title={t(buttonDelivery === 'queue' ? 'chat.composer.followUp.queue' : 'chat.composer.followUp.steer')}
@@ -1728,6 +1729,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               <Button
                 variant="ghost"
                 size="icon-xs"
+                data-composer-send=""
                 onClick={() => void handleSend()}
                 disabled={!canSend || isDispatching}
                 aria-label={t('common.send')}

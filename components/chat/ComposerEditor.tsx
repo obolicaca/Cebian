@@ -548,7 +548,26 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
   }, [inlineAttachments]);
 
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: editableComp.reconfigure(EditorView.editable.of(!disabled)) });
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({ effects: editableComp.reconfigure(EditorView.editable.of(!disabled)) });
+    if (disabled) return;
+
+    // 打开侧栏或发送结束后，把空闲焦点交给输入框；保留用户在菜单等控件中的焦点。
+    const focusComposer = () => {
+      const active = document.activeElement;
+      if (document.visibilityState === 'visible' &&
+          (active === document.body || active?.hasAttribute('data-composer-send'))) {
+        view.focus();
+      }
+    };
+    focusComposer();
+    document.addEventListener('visibilitychange', focusComposer);
+    window.addEventListener('focus', focusComposer);
+    return () => {
+      document.removeEventListener('visibilitychange', focusComposer);
+      window.removeEventListener('focus', focusComposer);
+    };
   }, [disabled, editableComp]);
 
   useImperativeHandle(ref, () => ({

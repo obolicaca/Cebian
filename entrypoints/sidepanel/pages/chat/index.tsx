@@ -507,25 +507,35 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
               if (isTurnClosing) {
                 let inputTokens = 0;
                 let outputTokens = 0;
+                let hasInput = true;
+                let hasOutput = true;
                 let cacheReadTokens = 0;
                 let cacheWriteTokens = 0;
+                let durationMs: number | undefined = 0;
                 for (let i = idx; i >= 0; i--) {
                   const m = messages[i];
                   if (m.role === 'user') break;
                   if (m.role === 'assistant') {
                     const am = m as AssistantMessage;
+                    hasInput &&= Number.isFinite(am.usage?.input) && Number.isFinite(am.usage?.cacheRead) && Number.isFinite(am.usage?.cacheWrite);
+                    hasOutput &&= Number.isFinite(am.usage?.output);
                     inputTokens += am.usage?.input ?? 0;
                     outputTokens += am.usage?.output ?? 0;
                     cacheReadTokens += am.usage?.cacheRead ?? 0;
                     cacheWriteTokens += am.usage?.cacheWrite ?? 0;
+                    // Only compute a turn-wide rate when every model call has timing.
+                    durationMs = durationMs !== undefined && am.durationMs !== undefined && Number.isFinite(am.durationMs) && am.durationMs >= 0
+                      ? durationMs + am.durationMs
+                      : undefined;
                   }
                 }
                 meta = {
                   modelLabel: assistantMsg.model,
-                  inputTokens: inputTokens || undefined,
-                  outputTokens: outputTokens || undefined,
-                  cacheReadTokens: cacheReadTokens || undefined,
-                  cacheWriteTokens: cacheWriteTokens || undefined,
+                  inputTokens: hasInput ? inputTokens : undefined,
+                  outputTokens: hasOutput ? outputTokens : undefined,
+                  durationMs,
+                  cacheReadTokens: hasInput ? cacheReadTokens : undefined,
+                  cacheWriteTokens: hasInput ? cacheWriteTokens : undefined,
                 };
               }
 
