@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Bookmark } from 'lucide-react';
 import { useVisibleTurns } from '@/components/chat/useVisibleTurns';
 import '@/components/chat/TurnNavigation.css';
@@ -29,12 +29,16 @@ function Rail({ turns, viewport, bookmarks, setBookmarked, onNavigate }: TurnNav
   const previewId = useId();
   const [open, setOpen] = useState<number | null>(null);
   const [tabStop, setTabStop] = useState(turns[0].startIndex);
-  const [failed, setFailed] = useState<string>();
+  const [failed, setFailed] = useState<{ entryId: string; value: boolean }>();
   const [pending, setPending] = useState<string>();
   const index = turns.findIndex(turn => turn.startIndex === open);
   const turn = turns[index];
   const marked = !!turn?.entryId && bookmarks.has(turn.entryId);
   const stop = turns.some(item => item.startIndex === tabStop) ? tabStop : turns[0].startIndex;
+
+  useEffect(() => {
+    if (failed && bookmarks.has(failed.entryId) === failed.value) setFailed(undefined);
+  }, [bookmarks, failed]);
 
   useLayoutEffect(() => {
     const preview = card.current;
@@ -103,10 +107,11 @@ function Rail({ turns, viewport, bookmarks, setBookmarked, onNavigate }: TurnNav
     if (!id || pending) return;
     setPending(id);
     setFailed(undefined);
+    const value = !marked;
     try {
-      await setBookmarked(id, !marked);
+      await setBookmarked(id, value);
     } catch {
-      setFailed(id);
+      setFailed({ entryId: id, value });
     } finally {
       setPending(undefined);
     }
@@ -130,7 +135,8 @@ function Rail({ turns, viewport, bookmarks, setBookmarked, onNavigate }: TurnNav
           onPointerEnter={event => { if (event.pointerType !== 'touch') setOpen(item.startIndex); }}
           onFocus={() => { setTabStop(item.startIndex); setOpen(item.startIndex); }}
           onClick={() => { setOpen(item.startIndex); jump(item.startIndex); }}>
-          <span aria-hidden="true" />
+          <span className="turn-navigation-tick" aria-hidden="true" />
+          {bookmarked && <span className="turn-navigation-mark" aria-hidden="true" />}
         </button>;
       })}
     </div>
@@ -149,7 +155,8 @@ function Rail({ turns, viewport, bookmarks, setBookmarked, onNavigate }: TurnNav
         </span>)}
         {turn.outputs.length > 2 && <small>+{turn.outputs.length - 2}</small>}
       </div>}
-      {failed && failed === turn.entryId && <small role="alert">{t('chat.turnNavigation.failed')}</small>}
+      {failed && failed.entryId === turn.entryId && failed.value !== marked &&
+        <small role="alert">{t('chat.turnNavigation.failed')}</small>}
     </section>}
   </nav>;
 }

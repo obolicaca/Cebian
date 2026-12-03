@@ -267,7 +267,7 @@ function useProviderForm(initial?: { name: string; baseUrl: string; magpieProtoc
     if (!remoteIds) return;
     // 按 modelId 合并：勾上的保留既有配置，不在这次获取结果里的（如手动添加的）不受影响
     const entries = remoteModelsRef.current;
-    setModels(prev => applyFetchedSelection(prev, remoteIds, selected, entries, baseUrl));
+    setModels(prev => applyFetchedSelection(prev, remoteIds, selected, entries, baseUrl, isMagpieProvider(fields) || isMagpieDefaultUrl(baseUrl)));
   };
 
   const handleCancelPick = () => setPickerRemoteIds(null);

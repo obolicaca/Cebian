@@ -3,8 +3,9 @@ import type { CustomProviderConfig, CustomModelDef } from '@/lib/persistence/sto
 import { t } from '@/lib/i18n';
 import { dashScopeThinkingProfile, GLM_53_LEVELS } from './dashscope-models';
 import { BAILIAN_ID, bailianConfig } from './bailian';
-import { magpieProtocol } from './magpie';
+import { isMagpieDefaultUrl, magpieProtocol, readMagpieModelDetails } from './magpie';
 import { readModelCapabilities, type RemoteModelEntry } from './model-capabilities';
+import { applyMagpieThinking, type MagpieThinkingCatalog } from './magpie-thinking';
 
 /** Prefix used to distinguish custom providers from built-in ones */
 export const CUSTOM_PREFIX = 'custom:';
@@ -55,7 +56,13 @@ export function toModel(config: CustomProviderConfig, model: CustomModelDef): Mo
     //   OpenAI 官方地址的自定义端点同样走 system
     // - maxTokensField: 第三方普遍只认原始的 max_tokens，发 max_completion_tokens 会被
     //   静默忽略，导致「最大输出」设置不生效、被服务端默认上限截断 (#54)
-    ...(api === 'openai-completions' ? { compat: { supportsDeveloperRole: false, maxTokensField: 'max_tokens' } } : {}),
+    ...(api === 'openai-completions' ? {
+      compat: {
+        supportsDeveloperRole: false,
+        maxTokensField: 'max_tokens',
+        ...(/^qwen-cn\/stepfun\/step-5(?:-preview)?$/i.test(model.modelId) && { requiresReasoningContentOnAssistantMessages: true }),
+      },
+    } : {}),
   };
   if (thinking) {
     base.thinkingLevelMap = thinking.levels;
@@ -96,8 +103,8 @@ export function getCustomModels(config: CustomProviderConfig): Model<Api>[] {
 
 /**
  * 「自动获取」后按用户在弹窗里的勾选更新模型列表：
- * - 远端列表里的模型以勾选为准——勾上的保留既有配置（reasoning/image/toolCalling/
- *   contextWindow/maxTokens），没有的以默认值补入；没勾的移除；
+ * - 远端列表里的模型以勾选为准，没勾的移除。勾上的更新未手动覆盖的推理和视觉能力，
+ *   Magpie 同时补齐缺失的 Token 上限及工具能力；
  * - 不在远端列表里的既有模型（手动添加的，很多服务商的 `/models` 列不全）原样保留；
  * - 既有模型保持原顺序，新补入的按远端顺序追加；远端重复 id 只取首个。
  *
@@ -109,6 +116,7 @@ export function applyFetchedSelection(
   selectedIds: ReadonlySet<string>,
   entries: readonly RemoteModelEntry[] = [],
   baseUrl = '',
+  magpie = isMagpieDefaultUrl(baseUrl),
 ): CustomModelDef[] {
   const remote = new Set(remoteIds);
   const metadata = new Map(entries.map(entry => [entry.id, entry]));
@@ -116,8 +124,16 @@ export function applyFetchedSelection(
     const entry = metadata.get(model.modelId);
     if (!entry) return model;
     const caps = readModelCapabilities(entry, baseUrl);
+    const details = magpie ? readMagpieModelDetails(entry) : undefined;
+    const contextWindow = model.contextWindow === undefined ? details?.contextWindow : model.contextWindow;
+    const maxTokens = model.maxTokens === undefined ? details?.maxTokens : model.maxTokens;
+    const toolCalling = model.toolCalling ?? details?.toolCalling;
     return {
       ...model,
+      name: model.name === model.modelId ? details?.name ?? model.name : model.name,
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
+      ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(toolCalling !== undefined ? { toolCalling } : {}),
       reasoning: model.capabilityOverrides?.reasoning ? model.reasoning : caps.reasoning ?? model.reasoning,
       image: model.capabilityOverrides?.image ? model.image : caps.image ?? model.image,
       thinkingLevelMap: caps.thinkingLevelMap ?? model.thinkingLevelMap,
@@ -129,7 +145,14 @@ export function applyFetchedSelection(
     if (!selectedIds.has(id) || present.has(id)) continue;
     present.add(id);
     const entry = metadata.get(id);
-    added.push({ modelId: id, name: id, reasoning: false, image: false, ...(entry ? readModelCapabilities(entry, baseUrl) : {}) });
+    added.push({
+      modelId: id,
+      name: id,
+      reasoning: false,
+      image: false,
+      ...(entry && readModelCapabilities(entry, baseUrl)),
+      ...(entry && magpie && readMagpieModelDetails(entry)),
+    });
   }
   return [...kept, ...added];
 }
@@ -149,11 +172,12 @@ export function findCustomModel(
   providers: CustomProviderConfig[],
   providerKey: string,
   modelId: string,
+  thinkingCatalog: MagpieThinkingCatalog | null = null,
 ): Model<Api> | undefined {
   const config = findCustomProvider(providers, providerKey);
   if (!config) return undefined;
   const md = config.models.find(m => m.modelId === modelId);
-  return md ? toModel(config, md) : undefined;
+  return md ? applyMagpieThinking(toModel(config, md), config, md, thinkingCatalog) : undefined;
 }
 
 /** Fetch available models from an OpenAI-compatible /v1/models endpoint */
@@ -161,6 +185,7 @@ export async function fetchRemoteModels(
   baseUrl: string,
   apiKey: string,
   headers?: Record<string, string>,
+  request?: Pick<RequestInit, 'redirect' | 'signal'>,
 ): Promise<RemoteModelEntry[]> {
   // Validate URL format
   let parsed: URL;
@@ -185,7 +210,8 @@ export async function fetchRemoteModels(
     if (apiKey) requestHeaders['authorization'] = `Bearer ${apiKey}`;
     const res = await fetch(url, {
       headers: requestHeaders,
-      signal: controller.signal,
+      redirect: request?.redirect,
+      signal: request?.signal ? AbortSignal.any([controller.signal, request.signal]) : controller.signal,
     });
 
     if (!res.ok) {

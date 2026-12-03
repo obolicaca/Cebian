@@ -216,13 +216,6 @@ dialog::backdrop {
 .tools .history-start {
   margin-left: 3px;
 }
-.tools .icon-button.primary {
-  background: #294f3b;
-  color: #fff;
-}
-.tools .icon-button.primary:hover {
-  background: #3a644d;
-}
 .tool-actions {
   display: flex;
   flex-shrink: 0;

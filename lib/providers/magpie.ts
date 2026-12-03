@@ -1,3 +1,22 @@
+import type { CustomModelDef } from '@/lib/persistence/storage';
+import type { RemoteModelEntry } from './model-capabilities';
+
+function tokenLimit(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+export function readMagpieModelDetails(entry: RemoteModelEntry): Pick<CustomModelDef, 'name' | 'contextWindow' | 'maxTokens' | 'toolCalling'> {
+  const name = typeof entry.display_name === 'string' ? entry.display_name.trim() : '';
+  const contextWindow = tokenLimit(entry.context_window) ?? tokenLimit(entry.context_length) ?? tokenLimit(entry.max_input_tokens);
+  const maxTokens = tokenLimit(entry.max_output_tokens);
+  return {
+    name: name || entry.id,
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
+    ...(typeof entry.tool_call === 'boolean' ? { toolCalling: entry.tool_call } : {}),
+  };
+}
+
 export const MAGPIE_ORIGIN = 'http://127.0.0.1:3425';
 export const MAGPIE_EXAMPLE_KEY = 'magpie';
 export const MAGPIE_RECOMMENDED_MODEL = 'group/cheap-first';

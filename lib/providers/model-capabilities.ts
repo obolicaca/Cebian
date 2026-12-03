@@ -1,10 +1,8 @@
 import type { Api, Model } from '@earendil-works/pi-ai';
 import { getBuiltinModels, getBuiltinProviders, type BuiltinProvider } from '@earendil-works/pi-ai/providers/all';
-import type { CustomModelDef, ThinkingLevel } from '@/lib/persistence/storage';
+import type { CustomModelDef } from '@/lib/persistence/storage';
 import { dashScopeThinkingProfile } from './dashscope-models';
-
-type Levels = NonNullable<Model<Api>['thinkingLevelMap']>;
-const LEVELS: ThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+import { THINKING_LEVELS, type ThinkingLevelMap } from './thinking-levels';
 
 export type ModelCapabilities = Partial<Pick<CustomModelDef, 'reasoning' | 'image' | 'thinkingLevelMap'>>;
 export type RemoteModelEntry = Record<string, unknown> & { id: string; owned_by?: string };
@@ -21,24 +19,23 @@ function firstBoolean(...values: unknown[]): boolean | undefined {
   return values.find((value): value is boolean => typeof value === 'boolean');
 }
 
-function declaredLevels(entry: Record<string, unknown>): Levels | undefined {
-  const levels: Levels = {};
-  const supported = new Set(list(entry.reasoning_levels ?? entry.supported_reasoning_levels)
-    .map(value => typeof value === 'string' ? value : record(value).effort));
+export function declaredThinkingLevels(entry: RemoteModelEntry): ThinkingLevelMap | undefined {
+  const levels: ThinkingLevelMap = {};
+  const supported = new Set([...list(entry.reasoning_levels), ...list(entry.supported_reasoning_levels)]
+    .map(value => typeof value === 'string' ? value : record(value).effort)
+    .filter((value): value is string => typeof value === 'string')
+    .map(value => value.trim().toLowerCase()));
   const mapping = record(entry.thinkingLevelMap ?? entry.thinking_level_map);
-  for (const level of LEVELS) {
+  for (const level of THINKING_LEVELS) {
     const mapped = Object.hasOwn(mapping, level) ? mapping[level] : undefined;
     if (mapped === null || typeof mapped === 'string' && /^[a-z0-9_-]{1,32}$/i.test(mapped)) {
       levels[level] = mapped;
     } else if (level === 'off' && supported.has('none')) {
       levels.off = 'none';
-    } else if (supported.has(level)) {
-      if (level === 'off') levels.off = 'none';
-      else levels[level] = level;
-    }
+    } else if (supported.has(level)) levels[level] = level;
   }
-  if (!Object.keys(levels).some(level => typeof levels[level as ThinkingLevel] === 'string')) return;
-  for (const level of LEVELS) if (!Object.hasOwn(levels, level)) levels[level] = null;
+  if (!Object.values(levels).some(level => typeof level === 'string')) return;
+  for (const level of THINKING_LEVELS) if (!Object.hasOwn(levels, level)) levels[level] = null;
   return levels;
 }
 
@@ -78,7 +75,7 @@ export function readModelCapabilities(entry: RemoteModelEntry, baseUrl = ''): Mo
     entry.input_modalities, entry.input, record(entry.inference_metadata).request_modality,
   ].find(value => Array.isArray(value) && value.length > 0);
   const features = [...list(entry.capabilities), ...list(entry.supported_parameters)];
-  const map = declaredLevels(entry);
+  const map = declaredThinkingLevels(entry);
   const reasoning = firstBoolean(entry.reasoning, entry.supports_reasoning, capabilities.reasoning, details.supports_reasoning)
     ?? (map || dashScope || features.some(value => value === 'reasoning' || value === 'Reasoning' || value === 'reasoning_effort')
       ? true : model?.reasoning);

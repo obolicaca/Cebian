@@ -46,6 +46,7 @@ export function dashScopeThinkingProfile(baseUrl: string, modelId: string): Thin
   const id = modelId.toLowerCase();
 
   if (/^(?:glm-5\.3(?:-prime)?|zhipu\/glm-5\.3(?:-flashx?)?)$/.test(id)) return effort(GLM_53_LEVELS);
+  if (id === 'zhipu/glm-5.4') return { levels: GLM_53_LEVELS, compat: { supportsReasoningEffort: true } };
   if (/^glm-5\.2(?:-fast-preview)?$/.test(id)) return effort({ ...STANDARD, max: 'max' });
   if (/^glm-5(?:\.1)?$/.test(id)) return effort(STANDARD);
   if (/^zhipu\/glm-5(?:\.[12])?$/.test(id)) return toggle;
@@ -65,6 +66,17 @@ export function dashScopeThinkingProfile(baseUrl: string, modelId: string): Thin
   if (/^kimi\/kimi-k3(?:\.1-pro(?:-highspeed)?)?$/.test(id)) return effort(MAX_ONLY);
   if (/^(?:kimi\/)?kimi-k2\.7-code(?:-highspeed)?$/.test(id)) return effort({ ...STANDARD, off: null });
   if (/^(?:kimi\/)?kimi-k2\.[56]$/.test(id)) return effort(STANDARD);
+
+  if (/^stepfun\/step-5(?:-preview)?$/.test(id)) {
+    return {
+      levels: { ...GLM_53_LEVELS, medium: 'medium', max: null },
+      compat: { supportsReasoningEffort: true, requiresReasoningContentOnAssistantMessages: true },
+    };
+  }
+  if (id === 'antdigital/ling-3.1-flash') return {
+    ...toggle,
+    levels: { ...OFF_HIGH, xhigh: null, max: null },
+  };
 
   if (id === 'minimax-m2.5') return effort({ ...STANDARD, off: null, minimal: 'minimum' });
   if (id === 'minimax/minimax-m3.1-flash') {

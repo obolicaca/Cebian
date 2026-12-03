@@ -23,6 +23,9 @@ const writeFailedListeners = new Set<WriteFailedListener>();
 const placementListeners = new Set<PlacementListener>();
 const renamedListeners = new Set<RenamedListener>();
 const errorListeners = new Set<ErrorListener>();
+const bookmarkWrites = new Map<string, (error?: Error) => void>();
+
+export class TurnBookmarkUnconfirmed extends Error {}
 
 /** Active port. Set by `useBackgroundAgent` on connect/disconnect. */
 let portRef: chrome.runtime.Port | null = null;
@@ -62,6 +65,9 @@ function requestList(): void {
 
 export const sessionListChannel = {
   setPort(p: chrome.runtime.Port | null): void {
+    if (!p || portRef !== p) {
+      for (const finish of bookmarkWrites.values()) finish(new TurnBookmarkUnconfirmed('Background connection lost.'));
+    }
     portRef = p;
     // 换端口（含断开）：旧端口上的在途请求永远不会回来了，清掉标志。
     listInFlight = false;
@@ -164,5 +170,26 @@ export const sessionListChannel = {
   /** 改一个会话的标题（已在 UI 侧 trim；后台再归一化）。Returns true if the message was posted. */
   rename(sessionId: string, title: string): boolean {
     return post({ type: 'session_rename', sessionId, title } satisfies ClientMessage);
+  },
+
+  setTurnBookmark(sessionId: string, entryId: string, value: boolean): Promise<void> {
+    const requestId = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const finish = (error?: Error) => {
+        clearTimeout(timer);
+        bookmarkWrites.delete(requestId);
+        if (error) reject(error);
+        else resolve();
+      };
+      const timer = setTimeout(() => finish(new TurnBookmarkUnconfirmed('Bookmark update was not confirmed.')), 5_000);
+      bookmarkWrites.set(requestId, finish);
+      if (!post({ type: 'set_turn_bookmark', requestId, sessionId, entryId, value })) {
+        finish(new TurnBookmarkUnconfirmed('Background connection unavailable.'));
+      }
+    });
+  },
+
+  publishTurnBookmarkResult(requestId: string, error?: string): void {
+    bookmarkWrites.get(requestId)?.(error === undefined ? undefined : new Error(error));
   },
 };

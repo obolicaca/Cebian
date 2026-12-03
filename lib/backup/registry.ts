@@ -9,7 +9,7 @@ import type { WxtStorageItem } from 'wxt/utils/storage';
 import type { RestoreStrategy } from './types';
 import type { PageActionsConfig } from '@/lib/page-actions/types';
 import type { SearchEnginesConfig } from '@/lib/search/types';
-import { mobileEmulatedTabs } from '@/lib/persistence/session-storage';
+import { magpieThinkingCatalog, mobileEmulatedTabs } from '@/lib/persistence/session-storage';
 import {
   lastSelectedModel,
   compactionModel,
@@ -380,6 +380,7 @@ export const BACKUP_REGISTRY: BackupEntry<any>[] = [
   entry({ item: floatingBallPosition, storageClass: 'exclude' }),
   // 手机模拟中的标签页（随调试连接存在的运行时状态）。
   entry({ item: mobileEmulatedTabs, storageClass: 'exclude' }),
+  entry({ item: magpieThinkingCatalog, storageClass: 'exclude' }),
   // 「在侧边栏继续」的一次性交接标记（派生，备份无意义）。
   entry({ item: pendingSidePanelHandoff, storageClass: 'exclude' }),
   // Python 执行授权仅在当前浏览器配置中有效。

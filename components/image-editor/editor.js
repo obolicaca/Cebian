@@ -13,6 +13,7 @@ import {
 } from './canvas.js';
 import { createEditorViewport } from './viewport.js';
 import { setupToolbarTooltips } from '@/lib/ui/toolbar-tooltip.js';
+import { imageClosePath, imageDownloadPath } from '@/lib/ui/image-action-icons';
 import markup from './editor.html?raw';
 import { t } from '@/lib/i18n';
 import styles from './editor.css?inline';
@@ -87,8 +88,8 @@ export function startEditor(
     fit: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
     undo: '<path d="m9 5-5 5 5 5m-5-5h10.5a4.5 4.5 0 0 1 0 9h-2"/>',
     redo: '<path d="m15 5 5 5-5 5m5-5H9.5a4.5 4.5 0 0 0 0 9h2"/>',
-    cancel: '<path d="M5 5 19 19M19 5 5 19"/>',
-    download: '<path d="M12 4v11m-4-4 4 4 4-4M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/>',
+    cancel: `<path d="${imageClosePath}"/>`,
+    download: `<path d="${imageDownloadPath}"/>`,
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
     apply: '<path d="m5 12 4 4 10-8"/>',
     dashRect: '<rect x="4" y="5" width="16" height="14" rx="2.5" stroke-dasharray="3 3"/>',
@@ -596,12 +597,20 @@ export function startEditor(
     button.innerHTML = icon(id);
     $('tools').append(button);
   }
-  for (const [id, glyph, label] of [
-    ['cancelEditor', 'cancel', t('common.cancel')],
+  const actions = [
     ['download', 'download', t('chat.imageEditor.download')],
     ['copy', 'copy', t('chat.imageEditor.copy')],
     ['apply', 'apply', t('chat.imageEditor.applyToComposer')],
-  ]) {
+  ];
+  const captureCancel = $('cancelEditor');
+  if (capture) {
+    // The inline capture tools have no dialog header.
+    actions.unshift(['cancelEditor', 'cancel', t('common.cancel')]);
+    captureCancel.onclick = cancel;
+  } else {
+    captureCancel.remove();
+  }
+  for (const [id, glyph, label] of actions) {
     const button = $(id);
     button.classList.add('icon-button', 'cebian-toolbar-button');
     button.innerHTML = icon(glyph);
@@ -1152,7 +1161,7 @@ export function startEditor(
     }
   };
   $('closeEditor').innerHTML = icon('cancel');
-  $('cancelEditor').onclick = $('closeEditor').onclick = cancel;
+  $('closeEditor').onclick = cancel;
   $('editor').addEventListener(
     'cancel',
     (event) => {

@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { getBuiltinModels, type BuiltinProvider } from '@earendil-works/pi-ai/providers/all';
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai';
 import type { Api, Model } from '@earendil-works/pi-ai';
 import { resolveModel } from '@/lib/providers/resolve-model';
 import { customProviderKey } from '@/lib/providers/custom-models';
+import { readMagpieThinking, type MagpieThinkingCatalog } from '@/lib/providers/magpie-thinking';
+import { clampChatThinkingLevel } from '@/lib/providers/thinking-levels';
 import type {
   ProviderCredentials,
   CustomProviderConfig,
@@ -56,6 +59,56 @@ describe('resolveModel — custom provider', () => {
     const key = customProviderKey('acme');
     const model = resolveModel({ provider: key, modelId: 'acme-fast' }, NO_CREDS, [customConfig]);
     expect(model!.headers?.['HTTP-Referer']).toBeUndefined();
+  });
+});
+
+describe('resolveModel — Magpie thinking catalog', () => {
+  const url = 'http://127.0.0.1:3425/v1';
+  const config: CustomProviderConfig = {
+    ...customConfig, name: 'Magpie', baseUrl: url, models: [
+      { modelId: 'vendor/NewModel', name: 'New Model', reasoning: true },
+      { modelId: 'vendor/OtherModel', name: 'Other Model', reasoning: true, thinkingLevelMap: { max: 'max' } },
+      { modelId: 'vendor/DefaultModel', name: 'Default Model', reasoning: false },
+    ],
+  };
+  const catalog = { fetchedAt: 1, models: readMagpieThinking([
+    { id: 'vendor/NewModel', reasoning_levels: [], supported_reasoning_levels: [{ effort: 'none' }, { effort: 'High' }] },
+    { id: 'vendor/OtherModel', reasoning: false },
+    { id: 'vendor/DefaultModel', reasoning: true, reasoning_levels: [] },
+  ]) };
+  const resolve = (modelId: string, provider = config, snapshot: MagpieThinkingCatalog | null = catalog) =>
+    resolveModel({ provider: customProviderKey(config.id), modelId }, NO_CREDS, [provider], snapshot)!;
+
+  it('applies exact per-model levels from the catalog to previously saved models', () => {
+    const model = resolve('vendor/NewModel');
+    expect(getSupportedThinkingLevels(model)).toEqual(['off', 'high']);
+    expect(model.thinkingLevelMap?.off).toBe('none');
+    expect(resolve('vendor/OtherModel').reasoning).toBe(false);
+  });
+
+  it('uses service defaults for unknown levels and ignores snapshots from another endpoint', () => {
+    expect(getSupportedThinkingLevels(resolve('vendor/NewModel', config, null))).toEqual([]);
+    expect(resolve('vendor/DefaultModel').reasoning).toBe(true);
+    expect(getSupportedThinkingLevels(resolve('vendor/DefaultModel'))).toEqual([]);
+    const changed = { ...config, baseUrl: 'https://magpie.example/v1', magpieProtocol: 'openai-completions' as const };
+    expect(getSupportedThinkingLevels(resolve('vendor/NewModel', changed))).toEqual(['off', 'minimal', 'low', 'medium', 'high']);
+    expect(resolve('vendor/OtherModel', changed).thinkingLevelMap?.max).toBe('max');
+  });
+
+  it('preserves explicit user overrides', () => {
+    const model = { ...config.models[0], reasoning: false, capabilityOverrides: { reasoning: true as const } };
+    expect(resolve(model.modelId, { ...config, models: [model] }).reasoning).toBe(false);
+  });
+
+  it('keeps ordinary preferences on ordinary tiers when the catalog also declares Ultra', () => {
+    const modelId = 'vendor/NewModel';
+    const snapshot = { fetchedAt: 1, models: readMagpieThinking([{ id: modelId, reasoning_levels: ['low', 'ultra'] }]) };
+    const model = resolve(modelId, config, snapshot);
+    expect(clampChatThinkingLevel(model, 'medium')).toBe('low');
+    expect(clampChatThinkingLevel(model, 'max')).toBe('low');
+    expect(clampChatThinkingLevel(model, 'ultra')).toBe('ultra');
+    const ultraOnly = { fetchedAt: 1, models: readMagpieThinking([{ id: modelId, reasoning_levels: ['ultra'] }]) };
+    expect(clampChatThinkingLevel(resolve(modelId, config, ultraOnly), 'medium')).toBe('ultra');
   });
 });
 

@@ -25,4 +25,6 @@ it('announces bookmarked turns alongside their question and ordinal', () => {
     viewport: null, bookmarks: new Set(['Review']), setBookmarked: async () => {}, onNavigate: () => {},
   }));
   expect(markup).toContain('aria-label="chat.turnNavigation.turn 3 Review · chat.turnNavigation.bookmarked"');
+  expect(markup.match(/class="turn-navigation-mark"/g)).toHaveLength(1);
+  expect(markup).toMatch(/aria-label="chat.turnNavigation.turn 3 Review · chat.turnNavigation.bookmarked"[^>]*><span class="turn-navigation-tick"[^>]*><\/span><span class="turn-navigation-mark"/);
 });

@@ -1,5 +1,7 @@
+.turn-navigation-host {
+  --rail-width: 32px;
+}
 .turn-navigation {
-  --rail-width: 26px;
   position: absolute;
   inset: 0;
   z-index: 10;
@@ -9,7 +11,8 @@
   min-height: 0;
   color: var(--muted-foreground);
 }
-.turn-navigation + [data-slot="scroll-area"] { margin-left: 9px; }
+.turn-navigation + [data-slot="scroll-area"] { margin-left: var(--rail-width); }
+.turn-navigation + [data-slot="scroll-area"] .turn-navigation-transcript { padding-left: 8px; }
 .turn-navigation-list {
   pointer-events: auto;
   width: var(--rail-width);
@@ -28,8 +31,9 @@
   border: 0;
   cursor: pointer;
 }
-.turn-navigation-list button span {
+.turn-navigation-tick {
   display: block;
+  flex: none;
   height: 1px;
   width: 8px;
   border-radius: 2px;
@@ -37,23 +41,27 @@
   opacity: .48;
   transition: width 100ms ease, opacity 100ms ease;
 }
-.turn-navigation-list button[data-visible=true] span {
+.turn-navigation-list button[data-visible=true] .turn-navigation-tick {
   background: var(--primary);
   opacity: 1;
   height: 1.5px;
 }
-.turn-navigation-list button[data-bookmarked=true] span::before {
-  content: '';
-  display: block;
-  width: 4px;
-  height: 6px;
-  background: var(--foreground);
-  transform: translateY(-2px);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 70%, 0 100%);
+.turn-navigation-mark {
+  flex: none;
+  width: 3px;
+  height: 3px;
+  margin-left: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .72;
 }
-.turn-navigation-list button[data-distance="2"] span { width: 12px; }
-.turn-navigation-list button[data-distance="1"] span { width: 16px; }
-.turn-navigation-list button[data-distance="0"] span { width: 20px; opacity: 1; }
+.turn-navigation-list button[data-visible=true] .turn-navigation-mark {
+  background: var(--primary);
+  opacity: 1;
+}
+.turn-navigation-list button[data-distance="2"] .turn-navigation-tick { width: 12px; }
+.turn-navigation-list button[data-distance="1"] .turn-navigation-tick { width: 16px; }
+.turn-navigation-list button[data-distance="0"] .turn-navigation-tick { width: 20px; opacity: 1; }
 .turn-navigation button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
@@ -118,5 +126,5 @@
 }
 .turn-navigation-outputs small { flex: none; }
 @media (prefers-reduced-motion: reduce) {
-  .turn-navigation-list button span { transition: none; }
+  .turn-navigation-tick { transition: none; }
 }

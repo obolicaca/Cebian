@@ -164,6 +164,7 @@ export type ClientMessage =
   /** 改会话标题（页头 / 历史面板共用）。后台归一化（压一行、上限 100）后落库；成功广播
    *  `session_renamed` 给所有端口，失败回发起端口 `session_write_failed { op:'rename' }`。 */
   | { type: 'session_rename'; sessionId: string; title: string }
+  | { type: 'set_turn_bookmark'; requestId: string; sessionId: string; entryId: string; value: boolean }
   /** `options` 缺省按只录操作处理（兼容旧客户端）。 */
   | { type: 'recorder_start'; options?: RecorderOptions }
   | { type: 'recorder_stop' }
@@ -215,6 +216,7 @@ export const CLIENT_MESSAGE_TYPES = [
   'session_set_placement',
   'session_fork',
   'session_rename',
+  'set_turn_bookmark',
   'recorder_start',
   'recorder_stop',
   'hello',
@@ -331,7 +333,7 @@ export type ServerMessage =
    *  推送点：message_end / agent_end / subscribe / 切分支 / 换模型。 */
   | { type: 'context_usage'; sessionId: string; contextUsage: ContextUsage }
   /** 会话的排队列表快照（issue #96）。队列变化时广播给观众，订阅时补发一帧。
-   *  `paused` = 上一轮异常结束（出错 / 停止 / 上下文到顶），队列不会自动发出。 */
+   *  `paused` = 上一轮异常结束或由后台停止，队列等待用户操作。 */
   | { type: 'queue_updated'; sessionId: string; queue: QueuedPromptView[]; paused: boolean }
   /** `queue_take` 的回复，只回发起端口：被取回的完整内容，页面把它放回输入框；`null` =
    *  这条已不在队列里（已发出，或被别的窗口取走 / 删除）。 */
@@ -356,6 +358,7 @@ export type ServerMessage =
   | { type: 'session_placement_changed'; sessionIds: string[]; placement: SessionPlacement }
   /** 会话标题变了（用户改名或自动生成）。广播给所有端口：页头与各窗口的历史面板同步。 */
   | { type: 'session_renamed'; sessionId: string; title: string }
+  | { type: 'turn_bookmark_result'; requestId: string; error?: string }
   | { type: 'session_created'; sessionId: string; title: string }
   /** `session_fork` 成功：`sessionId` 是**新**会话（UI 据此跳转）；`title` 是新会话标题，
    *  分叉沿用源标题、故与源会话同名（UI 的「已从「…」分叉」提示依赖这一点）。只回发起

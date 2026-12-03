@@ -1,7 +1,5 @@
 import { storage } from '#imports';
-// 合法档位由 pi 定义（运行时消费方），Cebian 只持久化其中一个值 → 直接复用其类型，
-// 避免与 pi-agent-core 的定义漂移（compaction / agent state 早已用其 7 档 off~max）
-import type { ThinkingLevel } from '@earendil-works/pi-agent-core';
+import type { ThinkingLevel, ThinkingLevelMap } from '@/lib/providers/thinking-levels';
 // 划词动作配置与页面范围的形状归属其概念（lib/page-actions），这里只声明持久化位置。
 import type { PageActionsConfig } from '@/lib/page-actions/types';
 import { resolvePageScope, type PageScope } from '@/lib/page-actions/match';
@@ -49,17 +47,18 @@ export interface CustomModelDef {
   modelId: string;
   name: string;
   reasoning: boolean;
-  thinkingLevelMap?: import("@earendil-works/pi-ai").Model<import("@earendil-works/pi-ai").Api>["thinkingLevelMap"];
+  thinkingLevelMap?: ThinkingLevelMap;
   capabilityOverrides?: { reasoning?: true; image?: true };
   /** 模型是否支持图片输入（多模态/VLM）。缺省视为 false（纯文本）。 */
   image?: boolean;
   /**
    * 模型是否支持工具调用（function calling）。缺省视为 true；只支持对话的模型设为 false，
-   * 请求便不携带工具（#83）。关闭时才写入这个字段，打开时删掉，老数据与新拉取的模型都按支持处理。
+   * 请求便不携带工具（#83）。Magpie 模型可继承目录声明的工具能力。
    */
   toolCalling?: boolean;
-  contextWindow?: number;
-  maxTokens?: number;
+  /** null 表示用户已清空该字段，使用默认值。 */
+  contextWindow?: number | null;
+  maxTokens?: number | null;
 }
 
 export interface CustomProviderConfig {
