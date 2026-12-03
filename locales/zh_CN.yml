@@ -705,6 +705,18 @@ settings:
 
 # ─── 聊天 ───
 chat:
+  turnNavigation:
+    label: "对话轮次"
+    # $1 = turn number, $2 = question
+    turn: "第 $1 轮：$2"
+    bookmark: "标记此轮书签"
+    bookmarked: "已加书签"
+    question: "未命名提问"
+    waiting: "等待回复…"
+    file: "文件"
+    image: "图片"
+    commit: "提交"
+    failed: "无法更新书签。"
   imageEditor:
     select: "选择"
     pen: "画笔"

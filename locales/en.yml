@@ -710,6 +710,18 @@ settings:
 
 # ─── Chat surface ───
 chat:
+  turnNavigation:
+    label: "Conversation turns"
+    # $1 = turn number, $2 = question
+    turn: "Turn $1: $2"
+    bookmark: "Bookmark turn"
+    bookmarked: "Bookmarked"
+    question: "Untitled question"
+    waiting: "Waiting for a reply…"
+    file: "File"
+    image: "Image"
+    commit: "Commit"
+    failed: "Could not update the bookmark."
   imageEditor:
     select: "Select"
     pen: "Pen"
