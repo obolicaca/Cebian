@@ -99,7 +99,7 @@ export function ModelSelector({
           variant="ghost"
           size="xs"
           className={cn('text-xs h-7 max-w-44', activeUnavailable && 'text-destructive')}
-          title={activeUnavailable ? t('errors.modelUnavailable') : undefined}
+          title={activeUnavailable ? `${triggerLabel} · ${t('errors.modelUnavailable')}` : triggerLabel}
         >
           {activeUnavailable && <AlertTriangle data-icon className="shrink-0" />}
           <span className="truncate min-w-0">{triggerLabel}</span>

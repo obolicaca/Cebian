@@ -1569,7 +1569,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           </div>
         )}
         {/* Top row: tools + attachments */}
-        <div className="flex items-center gap-0.5 px-2.5 pt-2.5 pb-2">
+        <div className="flex flex-wrap items-center gap-0.5 px-2.5 pt-2.5 pb-2">
           <ComposerUploadButton
             key={sessionId ?? "new-folder-picker"}
             accept={`${supportsImage ? 'image/*,' : ''}.txt,.md,.csv,.tsv,.log,.js,.ts,.jsx,.tsx,.mjs,.cjs,.py,.java,.c,.cpp,.h,.hpp,.go,.rs,.rb,.php,.sh,.bash,.sql,.yaml,.yml,.toml,.ini,.cfg,.json,.xml,.html,.htm,.css,.scss,.less,.env,.gitignore,.editorconfig,.zip`}
@@ -1666,9 +1666,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         />
 
         {/* Bottom row: actions */}
-        <div className="@container/composer flex items-center justify-between gap-1 px-2 pb-1.5">
-          <div className={`flex min-w-0 items-center gap-0.5 ${isDispatching ? 'pointer-events-none opacity-60' : ''}`}>
-            <div className="flex min-w-0 [&>button]:min-w-0">
+        <div className="@container/composer flex flex-wrap items-center gap-1 px-2 pb-1.5">
+          <div className={`flex min-w-0 max-w-full flex-[1_1_11rem] items-center gap-0.5 ${isDispatching ? 'pointer-events-none opacity-60' : ''}`}>
+            <div className="flex min-w-0 [&>button]:min-w-0 [&>button]:shrink">
               <ModelSelector
                 activeModel={currentModel}
                 configuredProviders={providers}
@@ -1686,7 +1686,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
             <ApprovalPolicySelector
               policy={approvalPolicy}
               onSelect={onApprovalPolicyChange}
