@@ -174,22 +174,48 @@ async function tabTarget(tabId: unknown, frameId?: unknown) {
   if (typeof frameId === 'number' && frameId !== 0 && !frame) {
     throw new Error('The selected frame is unavailable.');
   }
-  return { url: frame?.url ?? tab.url, documentId: frame?.documentId, pendingUrl: tab.pendingUrl };
+  return { url: frame?.url ?? tab.url, topUrl: tab.url, documentId: frame?.documentId, pendingUrl: tab.pendingUrl };
 }
 
 async function identifyTab(tabId: unknown, frameId?: unknown) {
-  const { url, documentId, pendingUrl } = await tabTarget(tabId, frameId);
+  const { url, topUrl, documentId, pendingUrl } = await tabTarget(tabId, frameId);
   return {
     url,
+    topUrl,
     documentId,
     label: `tab ${tabId}${typeof frameId === 'number' ? `, frame ${frameId}` : ''} (${approvalOrigin(url)})`,
     async check() {
       const current = await tabTarget(tabId, frameId);
-      if (current.url !== url || current.documentId !== documentId || current.pendingUrl !== pendingUrl) {
+      if (current.url !== url || current.topUrl !== topUrl ||
+        current.documentId !== documentId || current.pendingUrl !== pendingUrl) {
         throw new Error('The page changed after approval. Request permission again.');
       }
     },
   };
+}
+
+let tabGrantSession: Promise<string> | undefined;
+
+function getTabGrantSession(): Promise<string> {
+  return tabGrantSession ??= (async () => {
+    const id = crypto.randomUUID();
+    const storage = chrome.storage?.session;
+    if (!storage) return id;
+    const key = 'approvalTabSession';
+    const previous = (await storage.get(key))[key];
+    if (typeof previous === 'string') return previous;
+    await storage.set({ [key]: id });
+    return id;
+  })().catch(() => crypto.randomUUID());
+}
+
+async function pageScope(tab: Awaited<ReturnType<typeof identifyTab>>, tabId: unknown, frameId: unknown = 0) {
+  if (!isInjectablePage(tab.topUrl) || !isInjectablePage(tab.url)) return undefined;
+  return [await getTabGrantSession(), String(tabId), String(frameId ?? 0), approvalOrigin(tab.topUrl), approvalOrigin(tab.url)];
+}
+
+async function reloadGrant(tab: Awaited<ReturnType<typeof identifyTab>>, tabId: unknown) {
+  return { conversationFamily: 'page-interaction' as const, conversationScope: await pageScope(tab, tabId) };
 }
 
 async function identifySkillPageDocument(tabId: number | undefined, permissions: string[]): Promise<string | undefined> {
@@ -265,7 +291,10 @@ function scriptApprovalPermissions(language: 'Python' | 'JavaScript', capabiliti
 
 function scriptApprovalKind(language: 'Python' | 'JavaScript', capabilities: string[], mixed: boolean) {
   if (capabilities.length === 0) return 'offlineScript';
-  if (language === 'JavaScript' && !mixed && capabilities.length === 1 && capabilities[0] === 'page.executeJs') {
+  if (language === 'JavaScript' && !mixed && capabilities.every(permission => {
+    const kind = parsePermission(permission)?.kind;
+    return kind === 'pageExecuteJs' || kind === 'vfsRead' || kind === 'vfsWrite';
+  })) {
     return 'ordinary';
   }
   return 'manual';
@@ -320,7 +349,8 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
         }
         case tools.TOOL_FS_EDIT_FILE:
           action = { kind: workspace && targetPath.stat?.isFile() ? 'workspaceEdit' : 'manual',
-            title: `Edit ${pathTarget(path)}`, permissions: ['vfs.write'] };
+            title: `Edit ${pathTarget(path)}`, permissions: ['vfs.write'],
+            conversationScope: workspace && targetPath.stat?.isFile() ? [normalizePath(target)] : undefined };
           break;
         case tools.TOOL_FS_DELETE:
           action = { ...manual(`Delete ${pathTarget(path)}`, 'vfs.write'),
@@ -376,13 +406,15 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
       if (args.action === 'open') {
         if (!isHttpUrl(args.url)) return { action: blocked('Tabs can only be opened at HTTP(S) URLs.') };
         return { action: args.active === true
-          ? browserAction(`Open foreground tab at ${approvalOrigin(args.url)}`, 'chrome.tabs')
+          ? { ...browserAction(`Open foreground tab at ${approvalOrigin(args.url)}`, 'chrome.tabs'),
+            conversationFamily: 'page-interaction', conversationScope: ['foreground-open', approvalOrigin(args.url)] }
           : { ...ordinary, permissions: [] } };
       }
       if (args.action === 'list_frames') return { action: { ...ordinary, permissions: [] } };
       if (args.action === 'switch' || args.action === 'close' || args.action === 'reload') {
         const tab = await identifyTab(args.tabId);
-        return { action: { ...browserAction(`${args.action} ${tab.label}`, 'chrome.tabs'), grantScope: [args, tab.url] }, revalidate: tab.check };
+        return { action: { ...browserAction(`${args.action} ${tab.label}`, 'chrome.tabs'), grantScope: [args, tab.url],
+          ...(args.action === 'reload' ? await reloadGrant(tab, args.tabId) : {}) }, revalidate: tab.check };
       }
       break;
     case tools.TOOL_READ_PAGE:
@@ -404,11 +436,18 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
       const tabUrl = fields(properties).url;
       const webTab = properties && typeof properties === 'object' && !Array.isArray(properties) &&
         (tabUrl === undefined || tabUrl === 'about:blank' || isHttpUrl(tabUrl));
+      if (action.kind === 'manual' && args.namespace === 'tabs' && args.method === 'create' &&
+        webTab && isHttpUrl(tabUrl) && fields(properties).active !== false &&
+        Object.keys(fields(properties)).every(key => key === 'url' || key === 'active')) {
+        return { action: { ...action, kind: 'browserNetwork', conversationFamily: 'page-interaction',
+          conversationScope: ['foreground-open', approvalOrigin(tabUrl)] } };
+      }
       const targetedTab = (args.method === 'remove' && apiArgs.length === 1) ||
         (args.method === 'reload' && (apiArgs.length === 1 || apiArgs.length === 2));
       if (action.kind === 'manual' && args.namespace === 'tabs' && targetedTab && typeof apiArgs[0] === 'number') {
         const tab = await identifyTab(apiArgs[0]);
-        return { action: { ...action, kind: 'browserNetwork', grantScope: [args, tab.url] }, revalidate: tab.check };
+        return { action: { ...action, kind: 'browserNetwork', grantScope: [args, tab.url],
+          ...(args.method === 'reload' ? await reloadGrant(tab, apiArgs[0]) : {}) }, revalidate: tab.check };
       }
       const routineTab = args.namespace === 'tabs' &&
         (['duplicate', 'move', 'group', 'ungroup'].includes(String(args.method)) ||
@@ -433,7 +472,8 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
       const overriddenOrigins = [...new Set(destinations.filter(destination => !destination.builtinOrigin).map(destination => destination.origin))];
       if (overriddenOrigins.length) return {
         action: { ...browserAction(`Send search terms to ${overriddenOrigins.join(', ')}`, 'bgFetch'),
-          grantScope: [args, destinations.map(({ origin, template }) => [origin, template])] },
+          grantScope: [args, destinations.map(({ origin, template }) => [origin, template])],
+          conversationScope: destinations.map(({ origin, template }) => JSON.stringify([origin, template])).sort() },
       };
       return { action: { ...ordinary, permissions: [] } };
     }
@@ -488,7 +528,10 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
     `${verb} ${tab.label}${path ? ` and save to ${pathTarget(path)}` : ''}`,
     ...(name === tools.TOOL_PDF ? ['bgFetch'] : name === tools.TOOL_READ_PAGE ? [] : ['page.executeJs']),
     ...(path ? ['vfs.write'] : []));
-  return { action: { ...action, grantScope: [args, tab.url, !!output?.stat] }, documentId: tab.documentId, revalidate: async () => {
+  const perTabScope = name === tools.TOOL_INTERACT || name === tools.TOOL_SCREENSHOT;
+  const conversationScope = perTabScope && !path ? await pageScope(tab, args.tabId, args.frameId) : undefined;
+  return { action: { ...action, grantScope: [args, tab.url, !!output?.stat], conversationScope,
+    conversationFamily: name === tools.TOOL_INTERACT ? 'page-interaction' : undefined }, documentId: tab.documentId, revalidate: async () => {
     await tab.check();
     await output?.check();
   } };

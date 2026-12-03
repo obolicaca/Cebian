@@ -7,6 +7,7 @@ import type {
 import { t } from '@/lib/i18n';
 import { assertNever } from '@/lib/utils';
 import { parsePermission } from '@/lib/tools/permissions';
+import { TOOL_INTERACT } from '@/lib/tools/names';
 import { normalizeApprovalPolicy, requiresApproval, type ApprovalAction, type ApprovalPolicy } from './approval-policy';
 import { bindToolApproval, classifyToolCall } from '@/lib/tools/tool-approval';
 import { CHROME_API_WHITELIST } from '@/lib/tools/chrome-api-whitelist';
@@ -40,6 +41,7 @@ interface PermissionRequest {
   sourceCode?: string;
   allowAlways?: boolean;
   alwaysInConversation?: boolean;
+  alwaysScope?: 'related' | 'page-interaction';
 }
 
 /**
@@ -223,6 +225,7 @@ interface ToolGate {
     args: unknown,
     toolCallId: string,
     messages: BeforeToolCallContext['context']['messages'],
+    signal?: AbortSignal,
   ): Promise<ApprovalAction>;
   /** 用户选「始终允许」时持久化授权。`once` / `denied` / `dismissed` 不调用。 */
   persistGrant?(args: unknown, toolCallId: string): Promise<void>;
@@ -290,17 +293,31 @@ function createPermissionGate(
     const gate = byName.get(context.toolCall.name);
     if (getPolicy) {
       const policy = normalizeApprovalPolicy(getPolicy());
-      const decide = async (action: ApprovalAction, scope: readonly unknown[], requestSignal?: AbortSignal) => {
+      const decide = async (action: ApprovalAction, scope: readonly unknown[], requestSignal?: AbortSignal,
+        revalidateBeforeGrant?: () => Promise<void>) => {
         requestSignal?.throwIfAborted();
         if (action.kind === 'blocked') return action.reason;
         if (!requiresApproval(action, policy)) return undefined;
 
         const decision = pending.then(async () => {
           requestSignal?.throwIfAborted();
-          const key = await conversationGrantKey([
-            toolName, action.kind, action.title, action.permissions, scope,
-          ]);
-          if (conversationGrants ? await conversationGrants.has(key) : ephemeralGrants.has(key)) return 'once';
+          const exactKey = await conversationGrantKey([toolName, action.kind, action.title, action.permissions, scope]);
+          // 只有显式定义了权限范围的顶层操作可跨参数复用。旧授权仍按原范围查找。
+          const reusableScope = scope[0] === 'tool' ? action.conversationScope : undefined;
+          const pageInteraction = !!reusableScope && action.conversationFamily === 'page-interaction';
+          const scopedKey = (kind: typeof action.kind) =>
+            conversationGrantKey(['conversation-scope', toolName, kind, action.permissions, reusableScope]);
+          const key = pageInteraction
+            ? await conversationGrantKey(['conversation-family', 'page-interaction'])
+            : reusableScope ? await scopedKey(action.kind) : exactKey;
+          const hasGrant = async (grant: string) =>
+            conversationGrants ? conversationGrants.has(grant) : ephemeralGrants.has(grant);
+          if (await hasGrant(key) || key !== exactKey && await hasGrant(exactKey)) return 'once';
+          if (pageInteraction) {
+            const previousTargetKey = await conversationGrantKey(['conversation-scope', TOOL_INTERACT, 'manual', ['page.executeJs'], reusableScope]);
+            if (await hasGrant(previousTargetKey)) return 'once';
+          }
+          if (pageInteraction && await hasGrant(await scopedKey(action.kind))) return 'once';
           requestSignal?.throwIfAborted();
           const request: PermissionRequest = {
             toolCallId,
@@ -310,13 +327,24 @@ function createPermissionGate(
             requestId: crypto.randomUUID(),
             allowAlways: true,
             alwaysInConversation: true,
+            ...(reusableScope ? { alwaysScope: pageInteraction ? 'page-interaction' : 'related' } : {}),
+          };
+          const validateGrant = async () => {
+            if (reusableScope) await revalidateBeforeGrant?.();
+            requestSignal?.throwIfAborted();
           };
           if (conversationGrants) {
-            return requestDecision(request, requestSignal, () => conversationGrants.add(key));
+            return requestDecision(request, requestSignal, async () => {
+              await validateGrant();
+              await conversationGrants.add(key);
+            });
           }
           const response = await requestDecision(request, requestSignal);
           requestSignal?.throwIfAborted();
-          if (response === 'always') ephemeralGrants.add(key);
+          if (response === 'always') {
+            await validateGrant();
+            ephemeralGrants.add(key);
+          }
           return response;
         });
         pending = decision.catch(() => undefined);
@@ -330,12 +358,12 @@ function createPermissionGate(
         signal?.throwIfAborted();
         const signature = JSON.stringify(context.args);
         const approval = gate?.classify
-          ? { action: await gate.classify(context.args, toolCallId, context.context.messages), revalidate: undefined }
+          ? { action: await gate.classify(context.args, toolCallId, context.context.messages, signal), revalidate: undefined }
           : await classifyToolCall(context, workspaceSessionId, policy);
         const invocation = approval.action.kind === 'blocked'
           ? [signature]
           : approval.action.grantScope ?? [signature];
-        const reason = await decide(approval.action, ['tool', invocation], signal);
+        const reason = await decide(approval.action, ['tool', invocation], signal, approval.revalidate);
         if (reason !== undefined) {
           gate?.discard?.(toolCallId);
           return { block: true, reason };

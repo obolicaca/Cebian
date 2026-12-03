@@ -973,7 +973,9 @@ chat:
     allowPythonAlways: "总是允许"
     allowAlways: "始终允许此技能"
     allowConversationAlways: "总是允许"
-    allowConversationAlwaysDescription: "在当前对话中自动通过与本次授权范围相同的操作"
+    allowConversationAlwaysDescription: "在当前对话中自动通过相同的操作"
+    allowRelatedAlways: "在当前对话中自动通过权限和目标范围相同的同类操作"
+    allowPageInteractionAlways: "在当前对话中，允许跨标签页、网站和页面框架进行点击、输入、按键、滚动、在前台打开新标签页、刷新标签页、等待和运行交互序列"
     # 该请求已无法再被响应时显示（例如待决期间后台被重启）。
     expired: "此授权请求已失效"
     cancelled: "审批已取消"
@@ -1012,7 +1014,7 @@ chat:
     assist: "帮我批准"
     assistDescription: "在标签页运行 JavaScript 可直接执行。只读离线脚本等低风险操作也会自动通过。"
     full: "完全访问"
-    fullDescription: "常规浏览器操作、工作区整理和符合条件的下载可直接执行。删除文件、敏感权限和模型提问仍需你确认或回答。"
+    fullDescription: "工具直接执行，无需逐项审批。模型向你提问时会等待你的选择或回答。"
 
   thinking:
     # $1 = 当前等级 label

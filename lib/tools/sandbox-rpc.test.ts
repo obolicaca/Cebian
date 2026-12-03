@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -56,4 +57,58 @@ describe('policy-managed executeInPage RPC', () => {
       }
     },
   );
+});
+
+it('lets a Skill create and update files in its workspace while checking deletion and preventing traversal', async () => {
+  const addListener = vi.fn<(listener: (message: unknown, sender: chrome.runtime.MessageSender) => boolean) => void>();
+  type Reply = { type: string; error?: string };
+  const sendMessage = vi.fn<(message: Reply) => Promise<void>>();
+  const runtime = {
+    id: 'test-extension',
+    getURL: (path: string) => 'chrome-extension://test-extension/' + path,
+    onMessage: { addListener },
+    sendMessage,
+  };
+  vi.stubGlobal('chrome', { runtime });
+  vi.resetModules();
+  const { openProjectSkillCapabilities } = await import('./sandbox-rpc');
+  const { vfs } = await import('@/lib/persistence/vfs');
+  const authorize = vi.fn(async () => { throw new Error('Deletion denied'); });
+  expect(() => openProjectSkillCapabilities(
+    'reserved-workspace', 'uploads', '12345678-1234-1234-1234-123456789012', ['vfs.write'], undefined, authorize,
+  )).toThrow(/reserved for attachments/);
+  const run = openProjectSkillCapabilities(
+    'workspace-run', 'work-test', '12345678-1234-1234-1234-123456789012', ['vfs.write'], undefined, authorize,
+  );
+  const root = run.configuration.vfsRoot!;
+  const sender = { id: runtime.id, url: runtime.getURL('offscreen.html') };
+  const call = (method: string, ...args: unknown[]) => {
+    const reply = Promise.withResolvers<Reply>();
+    sendMessage.mockImplementation(async message => {
+      if (message.type === 'sandbox:vfs_result') reply.resolve(message);
+    });
+    for (const [listener] of addListener.mock.calls) {
+      listener({ type: 'sandbox:vfs_call', id: 'workspace-run', callId: method, method, args }, sender);
+    }
+    return reply.promise;
+  };
+  try {
+    expect((await call('writeFile', '.', 'invalid')).error).toMatch(/inside the Skill workspace/);
+    expect((await call('mkdir', 'backup')).error).toBeUndefined();
+    expect((await call('writeFile', 'backup/status.json', 'first')).error).toBeUndefined();
+    expect((await call('writeFile', 'backup/status.json', 'second')).error).toBeUndefined();
+    expect(await vfs.readFile(root + '/backup/status.json', 'utf8')).toBe('second');
+    expect((await call('writeFile', '../outside.json', 'invalid')).error).toBeTruthy();
+    expect(authorize).not.toHaveBeenCalled();
+    expect((await call('unlink', 'backup/status.json')).error).toBe('Deletion denied');
+    expect(authorize).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: 'manual', permissions: ['vfs.write'] }),
+      expect.any(AbortSignal),
+      expect.any(Array),
+    );
+    expect(await vfs.readFile(root + '/backup/status.json', 'utf8')).toBe('second');
+  } finally {
+    run.dispose();
+    await vfs.rm(root, { recursive: true, force: true });
+  }
 });

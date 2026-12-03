@@ -78,7 +78,7 @@ self.onmessage = async ({ data }) => {
       for (const { path, data: content } of data.files) {
         const target = '/project/' + path;
         python.FS.mkdirTree(target.slice(0, target.lastIndexOf('/')));
-        python.FS.writeFile(target, Uint8Array.from(atob(content), char => char.charCodeAt(0)));
+        python.FS.writeFile(target, new Uint8Array(await content.arrayBuffer()), { canOwn: true });
       }
       python.globals.set('_cebian_entry', data.entry);
       python.runPython(projectBootstrap);

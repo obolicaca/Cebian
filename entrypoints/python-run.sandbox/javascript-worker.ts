@@ -5,6 +5,8 @@ import { parse as parseCommonJS } from 'cjs-module-lexer';
 import { MAX_PROJECT_CAPABILITY_BYTES, resolveProjectPath, type CodeReply, type CodeRun } from '@/lib/tools/code-project-protocol';
 import bootstrap from './javascript-project.js?raw';
 
+declare const FileReaderSync: new () => { readAsArrayBuffer(blob: Blob): ArrayBuffer };
+
 type WorkerRequest = CodeRun & { wasm: ArrayBuffer; skill?: { permissions: string[]; vfsRoot: string | null } };
 type BridgeReply = { type: 'code:invoke-result' | 'code:capability-result'; callId: string; result: CodeReply | unknown };
 
@@ -34,10 +36,11 @@ async function run(request: WorkerRequest) {
   const stdout: string[] = [];
   const stderr: string[] = [];
   const decoder = new TextDecoder();
+  const reader = new FileReaderSync();
   const fileBytes = (path: string) => {
     const data = project.get(path);
     if (data === undefined) throw new Error(`Project file not found: ${path}`);
-    return Uint8Array.from(atob(data), char => char.charCodeAt(0));
+    return new Uint8Array(reader.readAsArrayBuffer(data));
   };
   const source = (path: string) => path === request.entry && request.code !== undefined
     ? request.code

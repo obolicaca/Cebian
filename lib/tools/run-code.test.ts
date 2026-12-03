@@ -169,7 +169,7 @@ describe('run_code VFS projects', () => {
     expect(executeCode).toHaveBeenCalledExactlyOnceWith({
       language: 'python', entry: input.entry, args: {}, skill: undefined, mixed: false,
       files: Object.entries(sources).sort(([left], [right]) => left.localeCompare(right))
-        .map(([path, source]) => ({ path, data: btoa(source) })),
+        .map(([path, source]) => ({ path, data: new TextEncoder().encode(source) })),
     }, undefined);
   });
 

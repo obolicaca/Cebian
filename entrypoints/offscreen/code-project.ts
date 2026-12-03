@@ -1,7 +1,8 @@
 import {
   CODE_TIMEOUT_MS, MAX_CODE_ARGS, MAX_PROJECT_CAPABILITY_BYTES, codeLanguage, resolveProjectPath,
-  type CodeReply, type CodeRun, type CodeRunRequest,
+  type CodeReply, type CodeRun, type CodeRunRequest, type StagedProjectFile,
 } from '@/lib/tools/code-project-protocol';
+import { takeProjectFiles } from '@/lib/persistence/code-project-files';
 
 const activeRuns = new Map<string, () => void>();
 const skillFrames = new Map<string, Window>();
@@ -59,6 +60,7 @@ export function runCodeProject(request: CodeRunRequest): Promise<CodeReply> {
     const pending = new Set<(error: string) => void>();
     let childCount = 0;
     let closed = false;
+    let files: StagedProjectFile[] | undefined;
     const finish = (result: CodeReply) => {
       if (closed) return;
       closed = true;
@@ -120,7 +122,7 @@ export function runCodeProject(request: CodeRunRequest): Promise<CodeReply> {
               if (skill) skillFrames.set(request.id, frame.contentWindow);
               frame.contentWindow.postMessage({ type: 'code:run', ...input, skill, wasm: binary }, '*');
             }
-          }, error => stop(String(error)));
+          }).catch(error => stop(String(error)));
         };
         document.body.append(frame);
       });
@@ -130,7 +132,7 @@ export function runCodeProject(request: CodeRunRequest): Promise<CodeReply> {
       parent: CodeRun, chain: string[], message: { entry?: unknown; argsJson?: unknown },
     ): Promise<CodeReply> {
       try {
-        if (!request.mixed || !request.files || closed) throw new Error('Cross-language execution was not authorised');
+        if (!request.mixed || !files || closed) throw new Error('Cross-language execution was not authorised');
         if (++childCount > MAX_CHILD_RUNS || chain.length >= MAX_CALL_DEPTH) {
           throw new Error('Cross-language call limit exceeded');
         }
@@ -138,17 +140,22 @@ export function runCodeProject(request: CodeRunRequest): Promise<CodeReply> {
           message.argsJson.length > MAX_CODE_ARGS) throw new Error('Invalid cross-language arguments');
         const entry = resolveProjectPath(message.entry);
         const language = codeLanguage(entry);
-        if (!language || language === parent.language || !request.files.some(file => file.path === entry)) {
+        if (!language || language === parent.language || !files.some(file => file.path === entry)) {
           throw new Error(`Cross-language entry not found: ${entry}`);
         }
         if (chain.includes(entry)) throw new Error(`Circular cross-language call: ${entry}`);
-        return await runFrame({ entry, language, argsJson: message.argsJson, files: request.files }, [...chain, entry]);
+        return await runFrame({ entry, language, argsJson: message.argsJson, files }, [...chain, entry]);
       } catch (error) {
         return { error: String(error) };
       }
     }
 
-    const { language, entry, argsJson, code, files } = request;
-    void runFrame({ language, entry, argsJson, code, files }, [entry]).then(finish);
+    const { language, entry, argsJson, code } = request;
+    const staged = request.hasProjectFiles ? takeProjectFiles(request.id) : Promise.resolve(undefined);
+    void staged.then(projectFiles => {
+      if (closed) return;
+      files = projectFiles;
+      return runFrame({ language, entry, argsJson, code, files }, [entry]).then(finish);
+    }).catch(error => finish({ error: String(error) }));
   });
 }

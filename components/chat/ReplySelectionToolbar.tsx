@@ -95,6 +95,14 @@ export function ReplySelectionToolbar({ root, onQuote, model }: {
     const position = () => {
       const edge = 8;
       const gap = 6;
+      // Lay out at the available width, then trim the space past the longest row.
+      toolbar.style.width = '';
+      const buttons = Array.from(toolbar.children) as HTMLElement[];
+      const bounds = toolbar.getBoundingClientRect();
+      const style = getComputedStyle(toolbar);
+      const inset = parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth);
+      const right = Math.max(...buttons.map(button => button.getBoundingClientRect().right));
+      toolbar.style.width = `${Math.ceil(right - bounds.left + inset)}px`;
       const { offsetWidth: width, offsetHeight: height } = toolbar;
       const above = selected.rect.top - height - gap;
       const top = above >= edge ? above : selected.rect.bottom + gap;

@@ -57,7 +57,7 @@ function resolveSource(input: RunCodeInput, messages: readonly AgentMessage[]): 
 type PreparedRun =
   | { kind: 'source'; source: string; language: CodeLanguage }
   | { kind: 'inspect'; snapshot: ProjectSnapshot; path?: string; after?: string }
-  | { kind: 'project'; snapshot: ProjectSnapshot; root: string; entry: string; language: CodeLanguage; mixed: boolean; permissions: string[] };
+  | { kind: 'project'; name: string; digest: string; root: string; entry: string; language: CodeLanguage; mixed: boolean; permissions: string[] };
 
 export function createSessionRunCode(sessionId = '') {
   const approvals = new Map<string, {
@@ -65,7 +65,7 @@ export function createSessionRunCode(sessionId = '') {
     authorize?: AuthorizeAction; pageDocumentId?: string; removeAbortListener?: () => void;
   }>();
 
-  async function prepare(input: RunCodeInput, messages: readonly AgentMessage[]): Promise<PreparedRun> {
+  async function prepare(input: RunCodeInput, messages: readonly AgentMessage[], signal?: AbortSignal): Promise<PreparedRun> {
     const { code, attachment, project, inspect, language, entry } = input;
     if (Number(code !== undefined) + Number(attachment !== undefined) + Number(project !== undefined) !== 1 ||
       (!project && (inspect || entry !== undefined || input.tabId !== undefined)) ||
@@ -74,8 +74,8 @@ export function createSessionRunCode(sessionId = '') {
     }
     if (project) {
       const { root, name } = projectLocation(project, sessionId, messages);
-      const snapshot = await snapshotProject(root, name);
       const path = entry === undefined ? undefined : resolveProjectPath(entry);
+      const snapshot = await snapshotProject(root, name, { signal, inspect: inspect ? { path } : undefined });
       if (inspect) return { kind: 'inspect', snapshot, path, after: input.after };
       const language = path && codeLanguage(path);
       if (!path || !language || !snapshot.files.some(file => file.path === path)) {
@@ -86,7 +86,7 @@ export function createSessionRunCode(sessionId = '') {
         return type && type !== language;
       });
       const permissions = project.type === 'skill' && language === 'javascript' ? skillProjectPermissions(snapshot) : [];
-      return { kind: 'project', snapshot, root, entry: path, language, mixed, permissions };
+      return { kind: 'project', name, digest: snapshot.digest, root, entry: path, language, mixed, permissions };
     }
     const resolved = resolveSource(input, messages);
     if (!resolved.source.trim() || resolved.source.length > MAX_PYTHON_SOURCE_LENGTH) {
@@ -129,7 +129,8 @@ export function createSessionRunCode(sessionId = '') {
         result = run.language === 'python' ? await executePythonSkill(run.source, args, signal) :
           await executeCode({ language: run.language, entry: input.attachment ?? 'inline.js', code: run.source, args }, signal);
       } else {
-        if ((await snapshotProject(run.root, run.snapshot.name)).digest !== run.snapshot.digest) {
+        const current = await snapshotProject(run.root, run.name, { signal });
+        if (current.digest !== run.digest) {
           throw new Error('Project changed after permission approval. Request permission again.');
         }
         const skill = input.project?.type === 'skill' ? {
@@ -137,18 +138,18 @@ export function createSessionRunCode(sessionId = '') {
           authorize: approval.authorize, pageDocumentId: approval.pageDocumentId,
         } : undefined;
         result = await executeCode({
-          language: run.language, entry: run.entry, files: run.snapshot.files, mixed: run.mixed, args, skill,
+          language: run.language, entry: run.entry, files: current.files, mixed: run.mixed, args, skill,
         }, signal);
       }
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], details: {} };
     },
   };
 
-  async function prepareApproval(args: unknown, toolCallId: string, messages: readonly AgentMessage[], managed = false) {
+  async function prepareApproval(args: unknown, toolCallId: string, messages: readonly AgentMessage[], managed = false, signal?: AbortSignal) {
     discard(toolCallId);
     const input = args as RunCodeInput;
     const signature = JSON.stringify(input);
-    const run = await prepare(input, messages);
+    const run = await prepare(input, messages, signal);
     const pageDocumentId = managed && run.kind === 'project'
       ? await identifySkillPageDocument(input.tabId, run.permissions)
       : undefined;
@@ -159,8 +160,8 @@ export function createSessionRunCode(sessionId = '') {
   const gate = {
     toolName: TOOL_RUN_CODE,
     sessionId,
-    async classify(args, toolCallId, messages) {
-      const { input, run } = await prepareApproval(args, toolCallId, messages, true);
+    async classify(args, toolCallId, messages, signal) {
+      const { input, run } = await prepareApproval(args, toolCallId, messages, true, signal);
       if (run.kind === 'inspect') return { kind: 'ordinary', title: '', permissions: [] };
       const language = run.language === 'python' ? 'Python' : 'JavaScript';
       const capabilities = run.kind === 'project' ? run.permissions : [];
@@ -172,7 +173,7 @@ export function createSessionRunCode(sessionId = '') {
         title: `Run ${language}: ${approvalLabel(target)}`,
         permissions,
         grantScope: run.kind === 'project'
-          ? [run.root, run.entry, run.snapshot.digest, input.tabId]
+          ? [run.root, run.entry, run.digest, input.tabId]
           : [run.language, run.source],
       };
     },
@@ -187,7 +188,7 @@ export function createSessionRunCode(sessionId = '') {
         needsGrant: true,
         request: {
           title: remember ? t('chat.permission.runPython') : t('chat.permission.runCode', [
-            run.kind === 'project' ? `${run.snapshot.name}/${run.entry}` : input.attachment ?? 'JavaScript',
+            run.kind === 'project' ? `${run.name}/${run.entry}` : input.attachment ?? 'JavaScript',
             run.language === 'python' ? 'Python' : 'JavaScript',
           ]),
           permissions,

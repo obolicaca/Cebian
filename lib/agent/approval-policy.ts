@@ -12,15 +12,19 @@ type ApprovalAction =
       permissions: string[];
       /** 稳定的执行身份，包含展示文案无法完整表达的目标或版本。 */
       grantScope?: readonly unknown[];
+      /** 可复用的权限范围，由工具按实际操作和目标定义。 */
+      conversationScope?: readonly string[];
+      conversationFamily?: 'page-interaction';
     };
 
 function requiresApproval(action: Exclude<ApprovalAction, { kind: 'blocked' }>, policy: ApprovalPolicy): boolean {
+  if (policy === 'full') return false;
   switch (action.kind) {
     case 'ordinary': return false;
     case 'offlineScript':
     case 'publicRequest': return policy === 'ask';
     case 'workspaceEdit':
-    case 'browserNetwork': return policy !== 'full';
+    case 'browserNetwork':
     case 'manual': return true;
   }
 }

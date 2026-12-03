@@ -104,10 +104,10 @@ export function createSessionRunSkill(sessionId: string) {
   const gate: ToolGate = {
     ...legacyGate,
     sessionId,
-    async classify(args, toolCallId) {
+    async classify(args, toolCallId, _messages, signal) {
       const { skill, script, tabId } = args as Static<typeof RunSkillParameters>;
       const signature = JSON.stringify(args);
-      const resolved = await resolveSkillRun(skill, script, true);
+      const resolved = await resolveSkillRun(skill, script, true, signal);
       const snapshot = await createSkillSnapshot(resolved);
       snapshots.set(toolCallId, snapshot);
       const capabilities = resolved.capabilities;
@@ -155,7 +155,7 @@ async function executeRunSkill(
 
   // 授权已由 beforeToolCall 门禁（runSkillGate）在执行前强制：execute 能跑到这里，
   // 即代表「该 skill 无需授权」或「用户已授权」。这里只解析路径 + 进沙箱执行。
-  const resolved = await resolveSkillRun(skill, script, Boolean(authorize));
+  const resolved = await resolveSkillRun(skill, script, Boolean(authorize), signal);
   const { permissions, code } = resolved;
   const currentSnapshot = await createSkillSnapshot(resolved);
   skillSnapshots.assertMatch(toolCallId, currentSnapshot);
@@ -230,6 +230,7 @@ async function resolveSkillRun(
   skill: string,
   script: string,
   active = false,
+  signal?: AbortSignal,
 ) {
   const manifest = await resolveSkillPermissions(skill);
   const { normalizedSkillDir } = manifest;
@@ -263,7 +264,14 @@ async function resolveSkillRun(
     /\b(?:require\s*\(|(?:fs|project)\s*[.\[]|__dirname\b|__filename\b)/u.test(code)
   );
   if (import.meta.env.CHROME && (active || usesProjectJavaScript || isPython)) {
-    const snapshot = await snapshotProject(normalizedSkillDir, skill);
+    // 同时打包 Node CLI 的技能，可通过 module.exports 提供独立的浏览器入口。
+    const standalone = active && language === 'javascript' && !usesProjectJavaScript &&
+      /^\s*module\.exports\s*=/mu.test(code) && /\b(?:vfs|executeInPage)\b/u.test(code) &&
+      !/\b(?:require|fs|project|__dirname|__filename)\b/u.test(code) &&
+      await vfs.exists(`${normalizedSkillDir}/node_modules`);
+    const snapshot = await snapshotProject(normalizedSkillDir, skill, {
+      entries: standalone ? [SKILL_ENTRY_FILE, entry] : undefined, signal,
+    });
     const hasOtherFiles = snapshot.files.some(file => file.path !== SKILL_ENTRY_FILE && file.path !== entry);
     if (active || usesProjectJavaScript || (isPython && hasOtherFiles)) project = snapshot;
   }
@@ -273,7 +281,7 @@ async function resolveSkillRun(
     const decode = (path: string) => {
       const data = files.get(path);
       if (data === undefined) throw new Error(`Skill project file disappeared: ${path}`);
-      return new TextDecoder().decode(Uint8Array.from(atob(data), character => character.charCodeAt(0)));
+      return new TextDecoder().decode(data);
     };
     skillMd = decode(SKILL_ENTRY_FILE);
     permissions = parseSkillPermissions(skillMd);

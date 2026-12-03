@@ -978,7 +978,9 @@ chat:
     allowPythonAlways: "Always allow"
     allowAlways: "Always allow this skill"
     allowConversationAlways: "Always allow"
-    allowConversationAlwaysDescription: "Automatically approve matching operations in this conversation"
+    allowConversationAlwaysDescription: "Automatically approve the same operation in this conversation"
+    allowRelatedAlways: "Automatically approve similar operations with the same permissions and target scope in this conversation"
+    allowPageInteractionAlways: "Allow clicking, typing, key presses, scrolling, opening foreground tabs, reloading the tab, waiting, and interaction sequences across tabs, sites, and frames in this conversation"
     # Shown when the request can no longer be answered (e.g. the background
     # was restarted while it was pending).
     expired: "This permission request has expired"
@@ -1018,7 +1020,7 @@ chat:
     assist: "Approve for me"
     assistDescription: "Run JavaScript on tabs directly. Automatically allow low-risk actions such as read-only offline scripts."
     full: "Full access"
-    fullDescription: "Run routine browser actions, workspace organization, and eligible downloads directly. File deletion, sensitive actions, and model questions still need your input."
+    fullDescription: "Run tools without approval prompts. The model still waits for your choice or answer when it asks a question."
 
   thinking:
     # $1 = current level label

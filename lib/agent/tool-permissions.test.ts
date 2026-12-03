@@ -5,6 +5,7 @@ import { fsCreateFileTool } from '@/lib/tools/fs-create-file';
 import { fsRenameTool } from '@/lib/tools/fs-rename';
 import { vfs } from '@/lib/persistence/vfs';
 import { createSessionRunCode } from '@/lib/tools/run-code';
+import { createSessionAskUserTool } from '@/lib/tools/ask-user';
 import { pythonAlwaysAllow } from '@/lib/persistence/storage';
 import {
   createPermissionGate,
@@ -287,7 +288,7 @@ describe('describePermission — 权限 token → 人话路由', () => {
 });
 
 describe('turn approval policy', () => {
-  it.each(['ask', 'assist', 'full'] as const)('requires one-time approval for unknown operations in %s', async (policy) => {
+  it.each(['ask', 'assist'] as const)('requires one-time approval for unknown operations in %s', async (policy) => {
     const requestDecision = vi.fn<RequestDecisionFn>(async () => 'once');
     const gate = createPermissionGate([], requestDecision, () => policy);
 
@@ -302,7 +303,7 @@ describe('turn approval policy', () => {
     expect(JSON.stringify(requestDecision.mock.calls)).not.toContain('private payload');
   });
 
-  it.each(['ask', 'assist', 'full'] as const)('remembers matching approvals only in the current chat in %s', async policy => {
+  it.each(['ask', 'assist'] as const)('remembers matching approvals only in the current chat in %s', async policy => {
     const decide = vi.fn<RequestDecisionFn>().mockResolvedValueOnce('always').mockResolvedValue('once');
     const gate = createPermissionGate([], decide, () => policy);
     const tool = (id: string, name: string, scope: string) => ctx(name, id, { scope });
@@ -324,7 +325,7 @@ describe('turn approval policy', () => {
 });
 
 describe('approval boundaries', () => {
-  it.each(['ask', 'assist', 'full'] as const)('keeps business questions free and deletion manual in %s', async (policy) => {
+  it.each(['ask', 'assist'] as const)('keeps business questions free and deletion manual in %s', async (policy) => {
     const requestDecision = vi.fn<RequestDecisionFn>(async () => 'denied');
     const gate = createPermissionGate([], requestDecision, () => policy);
 
@@ -333,9 +334,23 @@ describe('approval boundaries', () => {
     expect(requestDecision.mock.calls.map(([request]) => request.title)).toEqual(['Delete /tmp/obsolete.txt']);
   });
 
+  it('still waits for the user to answer a model question in full access', async () => {
+    const requestDecision = vi.fn<RequestDecisionFn>(async () => 'denied');
+    const gate = createPermissionGate([], requestDecision, () => 'full');
+    const { tool, bridge } = createSessionAskUserTool();
+    const args = { questions: [{ id: 'route', question: 'Which option?' }] };
+    expect(await gate(ctx(tool.name, 'question', args))).toBeUndefined();
+    const result = tool.execute('question', args);
+    expect(bridge.getPending()?.toolCallId).toBe('question');
+    expect(requestDecision).not.toHaveBeenCalled();
+    const answers = { route: { selected: [], free_text: 'Use the alternate route', skipped: false } };
+    bridge.resolve({ answers });
+    expect((await result).details.answers).toEqual(answers);
+  });
+
   it('shows a download host and destination without exposing its credentials or payload', async () => {
     const requestDecision = vi.fn<RequestDecisionFn>(async () => 'always');
-    const gate = createPermissionGate([], requestDecision, () => 'full');
+    const gate = createPermissionGate([], requestDecision, () => 'assist');
     expect(await gate(ctx('fs_save_url', 'download', {
       url: 'https://alice:password@example.org/private/key?token=secret#fragment',
       dest: '/tmp/report.json',
@@ -421,7 +436,7 @@ it('invalidates approval if the deletion target appears while the card is pendin
     await vfs.writeFile(path, 'new contents');
     return 'once';
   });
-  const gate = createPermissionGate([], requestDecision, () => 'full');
+  const gate = createPermissionGate([], requestDecision, () => 'assist');
   try {
     const result = await gate(ctx('fs_delete', 'delete-changed', { path }));
     expect(result).toMatchObject({ block: true, reason: expect.stringMatching(/changed/i) });
@@ -484,13 +499,13 @@ describe('explicit public downloads', () => {
     ['custom headers', [user(envelope(`Download ${url}`))], { init: { headers: { Authorization: 'Bearer token' } } }],
     ['an overwrite', [user(envelope(`Download ${url}`))], { save: { overwrite: true } }],
     ['an out-of-workspace directory destination', [user(envelope(`Download ${url}`))], { dest: '/tmp/downloads/' }],
-  ] as const)('prompts in full access for %s', async (_case, messages, overrides) => {
+  ] as const)('skips approval in full access for %s', async (_case, messages, overrides) => {
     const approve = vi.fn<RequestDecisionFn>(async () => 'denied');
     const gate = createPermissionGate([], approve, () => 'full', sessionId);
     const call = ctx('fs_save_url', 'rfc', { url, dest, ...overrides });
     call.context.messages.push(...messages);
-    expect(await gate(call)).toMatchObject({ block: true });
-    expect(approve).toHaveBeenCalledOnce();
+    expect(await gate(call)).toBeUndefined();
+    expect(approve).not.toHaveBeenCalled();
   });
 
   it('downloads an explicitly requested HTTPS file into a workspace directory in full access', async () => {
@@ -517,7 +532,7 @@ describe('explicit public downloads', () => {
   });
 });
 
-it('allows routine workspace organization and confirms deletion, overwrite moves, and sensitive APIs in full access', async () => {
+it('allows deletion, overwrite moves and sensitive APIs in full access while still rejecting invalid moves', async () => {
   const sessionId = '12345678-1234-1234-1234-123456789012';
   const dir = `/workspaces/${sessionId}/full-approval-test`;
   const source = dir + '/source.txt';
@@ -541,14 +556,14 @@ it('allows routine workspace organization and confirms deletion, overwrite moves
     expect(await vfs.readFile(source, 'utf8')).toBe('source');
     expect(await vfs.exists(dir + '/nested')).toBe(false);
     expect(approve).not.toHaveBeenCalled();
-    expect(await gate(ctx('fs_delete', 'delete-source', { path: source }))).toMatchObject({ block: true });
-    expect(await gate(ctx('fs_rename', 'move-overwrite', { old_path: source, new_path: existing }))).toMatchObject({ block: true });
-    expect(await gate(ctx('chrome_api', 'read-cookie', { namespace: 'cookies', method: 'getAll', args: [{}] }))).toMatchObject({ block: true });
-    expect(await gate(ctx('chrome_api', 'close-many', { namespace: 'tabs', method: 'remove', args: [[1, 2]] }))).toMatchObject({ block: true });
-    expect(await gate(ctx('chrome_api', 'capture-active', { namespace: 'tabs', method: 'captureVisibleTab', args: [] }))).toMatchObject({ block: true });
-    expect(await gate(ctx('chrome_api', 'reload-active', { namespace: 'tabs', method: 'reload', args: [] }))).toMatchObject({ block: true });
-    expect(await gate(ctx('mcp__tool', 'external-tool', {}))).toMatchObject({ block: true });
-    expect(approve).toHaveBeenCalledTimes(7);
+    expect(await gate(ctx('fs_delete', 'delete-source', { path: source }))).toBeUndefined();
+    expect(await gate(ctx('fs_rename', 'move-overwrite', { old_path: source, new_path: existing }))).toBeUndefined();
+    expect(await gate(ctx('chrome_api', 'read-cookie', { namespace: 'cookies', method: 'getAll', args: [{}] }))).toBeUndefined();
+    expect(await gate(ctx('chrome_api', 'close-many', { namespace: 'tabs', method: 'remove', args: [[1, 2]] }))).toBeUndefined();
+    expect(await gate(ctx('chrome_api', 'capture-active', { namespace: 'tabs', method: 'captureVisibleTab', args: [] }))).toBeUndefined();
+    expect(await gate(ctx('chrome_api', 'reload-active', { namespace: 'tabs', method: 'reload', args: [] }))).toBeUndefined();
+    expect(await gate(ctx('mcp__tool', 'external-tool', {}))).toBeUndefined();
+    expect(approve).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();
     await vfs.rm(dir, { recursive: true, force: true });
