@@ -8,6 +8,7 @@ const DICTIONARIES: Record<string, Record<string, { message: string }>> = {
     common_selectedCount: { message: '1 selected | $1 selected' },
     common_languageTag: { message: 'en' },
   },
+  zh_CN: { chat_message_usageDuration: { message: '耗时' } },
   zh_TW: { common_send: { message: 'zh_TW:send' }, common_languageTag: { message: 'zh-TW' } },
 };
 
@@ -65,6 +66,17 @@ describe('i18n runtime', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(i18nModule.t('common.send')).toBe('native:common_send');
     expect(i18nModule.getUiLanguage()).toBe('zh-CN');
+  });
+
+  it('原生消息目录缺少新键时，沿用当前显示语言并从包内字典补齐', async () => {
+    vi.mocked(fakeBrowser.i18n.getMessage).mockImplementation(key => {
+      if (key === 'common_languageTag') return 'zh-CN';
+      return key === 'chat_message_usageDuration' ? '' : '原生文案';
+    });
+    await i18nModule.initI18n();
+    await i18nModule.loadNativeFallback();
+    expect(i18nModule.t('chat.message.usageDuration')).toBe('耗时');
+    expect(i18nModule.t('common.send')).toBe('原生文案');
   });
 
   it('显式偏好：加载对应字典，t 走覆盖字典，界面语言为该 locale', async () => {
