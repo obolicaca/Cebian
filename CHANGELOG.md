@@ -20,11 +20,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 聊天达到四轮后，左侧可预览和跳转到历史提问、查看本轮产物并保存轮次书签。
+
 - 网页截图可以直接在选区下方编辑。草稿图片支持再次编辑、裁剪、标注、马赛克和橡皮擦，并可复制或下载合成 PNG。
 - 网页和侧栏划词支持切换 AI 搜索与直接打开搜索引擎。两种模式均支持 Vivaldi 和 Chrome。AI 搜索默认开启，优化中文检索，支持点击正文中的来源编号
 - 划词工具条的「引用」可把选中文字添加到原生侧栏或分屏聊天的草稿。侧栏未能打开时，引用会送到聊天标签页
 - 支持把网页图片拖入对话，作为可点击预览的图片附件
 - 内置阿里云百炼供应商，保存 API Key 后自动发现可选的对话、推理和视觉模型
+- Chats with four or more turns have a left-hand navigator for previewing and revisiting questions, viewing outputs, and bookmarking turns.
 - AI 提供商设置新增 Magpie 预设，支持加载本机模型并使用 Chat Completions、Responses、Anthropic Messages 和 Gemini 协议。
 - 网页划词对话可从最新一条已完成的回复继续到侧栏，保留原始选区和多轮记录，侧栏不可用时会打开聊天标签页
 - 网页和侧栏的划词搜索边生成边渲染 Markdown，复制时保留正文引用链接和来源列表

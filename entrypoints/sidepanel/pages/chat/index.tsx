@@ -11,6 +11,9 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { ChatInput, type ChatInputHandle } from '@/components/chat/ChatInput';
+import { TurnNavigation } from '@/components/chat/TurnNavigation';
+import { useTurnBookmarks } from '@/hooks/useTurnBookmarks';
+import { projectConversationTurns } from '@/lib/agent/conversation-turns';
 import { ReplySelectionToolbar } from '@/components/chat/ReplySelectionToolbar';
 import { WelcomeScreen } from '@/components/chat/WelcomeScreen';
 import {
@@ -286,7 +289,10 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
   // as soon as the user scrolls up. Resumes when the user scrolls back near
   // the bottom. Driven internally by ResizeObserver, so no `messages`-dep
   // effect needed here.
-  const { scrollRef, isAtBottom, scrollToBottom } = useStickToBottom();
+  const { scrollRef, isAtBottom, scrollToBottom, stopFollowing } = useStickToBottom();
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const turns = useMemo(() => projectConversationTurns(messages), [messages]);
+  const { bookmarks, setBookmarked } = useTurnBookmarks(activeSessionId);
 
   // Force-pin to bottom when switching sessions or opening a fresh chat.
   useEffect(() => {
@@ -370,7 +376,11 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
   return (
     <div className="relative mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col" {...fileDrop.zoneProps}>
       <div className="flex-1 min-h-0 relative flex flex-col">
-        <ScrollArea className="flex-1 min-h-0" ref={scrollRef}>
+        {!sessionLoading && turns.length >= 4 && (
+          <TurnNavigation key={activeSessionId} turns={turns} viewport={viewport}
+            bookmarks={bookmarks} setBookmarked={setBookmarked} onNavigate={stopFollowing} />
+        )}
+        <ScrollArea className="flex-1 min-h-0" ref={scrollRef} viewportRef={setViewport}>
           <div ref={selectionRoot} className="@container flex flex-col gap-4 p-5">
             {sessionLoading && (
               <div className="text-center text-sm text-muted-foreground py-12">
@@ -424,6 +434,7 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
               return (
                 <UserMessageBubble
                   key={`user-${entryId ?? idx}`}
+                  turnStart={idx}
                   msg={msg}
                   sessionId={activeSessionId}
                   onEdit={canEdit && entryId ? (text) => handleEdit(entryId, text) : undefined}
