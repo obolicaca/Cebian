@@ -1,5 +1,6 @@
 import { setupScreenshotCapture } from './screenshot';
 import { setupOAuthRefresh } from './providers/oauth-refresh';
+import { registerMagpieThinkingHandler } from './providers/magpie-thinking';
 import { setupSpeechCorrection } from './agent/speech-correction';
 import { sessionManager } from './chat/session-manager';
 import { setupChatClientHandlers } from './chat/client-handlers';
@@ -13,7 +14,6 @@ import { setupMobileEmulation } from './mobile-emulation';
 import { setupMcpOriginRules } from './mcp/origin-rules';
 import { seedDevStorage } from './providers/dev-seed';
 import { registerBackupHandler } from './chat/backup-handler';
-import { registerTurnBookmarkHandler } from '@/entrypoints/background/chat/turn-bookmark';
 import { setupPageActions } from '@/lib/page-actions/manager';
 import { trackTabOpeningOrder } from '@/lib/browser/tab-opening-order';
 import { runPageActionStream, materializeHandoff } from './page-actions/runner';
@@ -49,6 +49,7 @@ export default defineBackground(() => {
 
   setupScreenshotCapture();
   setupOAuthRefresh();
+  registerMagpieThinkingHandler();
   setupSpeechCorrection();
 
   // 扩展升级后记下新版本号，供侧边栏下次打开时弹出更新日志。
@@ -58,7 +59,6 @@ export default defineBackground(() => {
 
   // 注册备份 IPC 响应器（会话采集 / 写回；Dexie 唯一写者经此转发）。
   registerBackupHandler();
-  registerTurnBookmarkHandler();
 
   // 注册页面交互（悬浮球 / 划词工具条）的 runtime 消息处理器。
   setupPageActions({

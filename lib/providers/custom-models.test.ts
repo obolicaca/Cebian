@@ -91,6 +91,50 @@ describe('applyFetchedSelection', () => {
     expect(runtime.thinkingLevelMap?.off).toBe('none');
   });
 
+  it('uses Magpie display names and limits while preserving model IDs and user settings', () => {
+    const id = 'qwen-cn/ZHIPU/GLM-5.4';
+    const remote = {
+      id, display_name: 'GLM-5.4', context_window: 1_000_000, max_output_tokens: 131_072,
+      reasoning_levels: ['low', 'high', 'max'], modalities: { input: ['text', 'image'] }, tool_call: true,
+    };
+    const importModel = (existing: CustomModelDef[], entry = remote) => applyFetchedSelection(
+      existing, [id], new Set([id]), [entry], magpieBaseUrl('openai-completions'),
+    )[0];
+    const fromCatalog = {
+      modelId: id, name: 'GLM-5.4', contextWindow: 1_000_000, maxTokens: 131_072,
+      reasoning: true, image: true, toolCalling: true,
+    };
+    expect(importModel([])).toMatchObject(fromCatalog);
+    expect(importModel([fresh(id)])).toMatchObject(fromCatalog);
+    const overrides = { name: 'My GLM', contextWindow: 32000, maxTokens: 0, toolCalling: false };
+    expect(importModel([{ ...fresh(id), ...overrides }])).toMatchObject(overrides);
+    const clearedLimits = { contextWindow: null, maxTokens: null };
+    expect(importModel([{ ...fresh(id), ...clearedLimits }])).toMatchObject(clearedLimits);
+    const noTools = { ...remote, tool_call: false };
+    expect(importModel([], noTools).toolCalling).toBe(false);
+    expect(importModel([{ ...fresh(id), toolCalling: true }], noTools).toolCalling).toBe(true);
+  });
+
+  it.each([
+    ['qwen-cn/ZHIPU/GLM-5.4', 'GLM-5.4', 1_000_000, 131_072, true, ['low', 'high', 'max']],
+    ['qwen-cn/stepfun/step-5', 'Step 5', 1_000_000, 65_536, true, ['low', 'medium', 'high', 'xhigh', 'max']],
+    ['qwen-cn/stepfun/step-5-preview', 'Step 5 Preview', 1_000_000, 65_536, true, ['low', 'medium', 'high']],
+    ['qwen-cn/antdigital/Ling-3.1-flash', 'Ling 3.1 Flash', 262_144, 32_768, false, ['none', 'low', 'medium', 'high']],
+    ['qwen-cn/kimi-k3.1-pro', 'kimi-k3.1-pro', 1_048_576, 1_048_576, true, ['low', 'medium', 'high', 'max']],
+    ['qwen-cn/kimi/kimi-k3.1-pro-highspeed', 'Kimi K3.1 Pro Highspeed', 1_048_576, 1_048_576, true, ['low', 'high', 'max']],
+  ] as const)('uses the declared Magpie capabilities for %s', (id, name, contextWindow, maxTokens, image, efforts) => {
+    const baseUrl = magpieBaseUrl('openai-completions');
+    const [definition] = applyFetchedSelection([], [id], new Set([id]), [{
+      id, display_name: name, context_window: contextWindow, max_output_tokens: maxTokens, tool_call: true,
+      modalities: { input: image ? ['text', 'image'] : ['text'] }, reasoning_levels: efforts,
+    }], baseUrl);
+    const model = toModel({ id: 'magpie', name: 'Magpie', baseUrl, models: [] }, definition);
+    expect(model).toMatchObject({ id, name, contextWindow, maxTokens, input: image ? ['text', 'image'] : ['text'] });
+    expect(definition.toolCalling).toBe(true);
+    expect(supportsToolCalling(model)).toBe(true);
+    expect(getSupportedThinkingLevels(model)).toEqual(efforts.map(level => level === 'none' ? 'off' : level));
+  });
+
   it('refreshes legacy flags while preserving explicit user overrides', () => {
     const id = 'local-route';
     const legacy = { ...fresh(id), contextWindow: 32000 };
@@ -147,6 +191,63 @@ describe('applyFetchedSelection', () => {
 describe('toModel', () => {
   const cfg: CustomProviderConfig = { id: 'p', name: 'P', baseUrl: 'https://x/v1', models: [] };
   const m: CustomModelDef = { modelId: 'm', name: 'm', reasoning: false };
+
+  it.each([
+    ['ZHIPU/GLM-5.4', ['low', 'high', 'max'], 'low', { reasoning_effort: 'low' }],
+    ['stepfun/step-5', ['low', 'medium', 'high'], 'medium', { reasoning_effort: 'medium' }],
+    ['stepfun/step-5-preview', ['low', 'medium', 'high'], 'medium', { reasoning_effort: 'medium' }],
+    ['antdigital/Ling-3.1-flash', ['off', 'high'], undefined, { enable_thinking: false }],
+  ] as const)('serializes the direct DashScope thinking controls for %s', async (id, levels, reasoning, expected) => {
+    const model = toModel({ ...cfg, baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
+      { ...m, modelId: id });
+    expect(getSupportedThinkingLevels(model)).toEqual(levels);
+    let body: Record<string, unknown> | undefined;
+    await streamSimple(model, { messages: [{ role: 'user', content: 'Reply with OK.', timestamp: 1 }] }, {
+      apiKey: 'fixture-key',
+      reasoning,
+      fetch: async (input, init) => {
+        body = await new Request(input, init).json();
+        return new Response('Unavailable', { status: 400 });
+      },
+    }).result();
+    expect(body).toMatchObject({ model: id, ...expected });
+    expect(body).not.toHaveProperty(reasoning ? 'enable_thinking' : 'reasoning_effort');
+  });
+
+  it.each([
+    ['https://dashscope.aliyuncs.com/compatible-mode/v1', 'stepfun/step-5'],
+    ['https://dashscope.aliyuncs.com/compatible-mode/v1', 'stepfun/step-5-preview'],
+    [magpieBaseUrl('openai-completions'), 'qwen-cn/stepfun/step-5'],
+    [magpieBaseUrl('openai-completions'), 'qwen-cn/stepfun/step-5-preview'],
+  ])('includes Step reasoning history for %s / %s', async (baseUrl, id) => {
+    const model = toModel({ ...cfg, baseUrl }, { ...m, modelId: id, reasoning: true });
+    const previous = {
+      role: 'assistant' as const, api: model.api, provider: model.provider, model: model.id,
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { ...model.cost, total: 0 } },
+      stopReason: 'stop' as const, timestamp: 1,
+    };
+    let body: Record<string, unknown> | undefined;
+    await streamSimple(model, { messages: [
+      { ...previous, model: 'other-model', content: [{ type: 'text', text: 'Previous answer' }] },
+      { ...previous, content: [
+        { type: 'thinking', thinking: 'Step reasoning', thinkingSignature: 'reasoning_content' },
+        { type: 'text', text: 'Step answer' },
+      ] },
+      { role: 'user', content: 'Continue.', timestamp: 2 },
+    ] }, {
+      apiKey: 'fixture-key',
+      reasoning: 'low',
+      fetch: async (input, init) => {
+        body = await new Request(input, init).json();
+        return new Response('Unavailable', { status: 400 });
+      },
+    }).result();
+    expect(body).toMatchObject({ messages: [
+      { role: 'assistant', content: 'Previous answer', reasoning_content: '' },
+      { role: 'assistant', content: 'Step answer', reasoning_content: 'Step reasoning' },
+      { role: 'user', content: 'Continue.' },
+    ] });
+  });
 
   it.each([
     'https://dashscope.aliyuncs.com/api/v1',

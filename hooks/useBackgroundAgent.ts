@@ -424,6 +424,10 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           sessionListChannel.publishError(msg.error);
           break;
 
+        case 'turn_bookmark_result':
+          sessionListChannel.publishTurnBookmarkResult(msg.requestId, msg.error);
+          break;
+
         case 'error':
           if (msg.sessionId && !isCurrentSession(msg.sessionId)) break;
           console.error('[AgentPort] Error:', msg.error);

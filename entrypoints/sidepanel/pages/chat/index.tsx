@@ -375,13 +375,13 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
 
   return (
     <div className="relative mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col" {...fileDrop.zoneProps}>
-      <div className="flex-1 min-h-0 relative flex flex-col">
+      <div className="turn-navigation-host flex-1 min-h-0 relative flex flex-col">
         {!sessionLoading && (
           <TurnNavigation key={activeSessionId} turns={turns} viewport={viewport}
             bookmarks={bookmarks} setBookmarked={setBookmarked} onNavigate={scrollToHistory} />
         )}
         <ScrollArea className="flex-1 min-h-0" ref={scrollRef} viewportRef={setViewport}>
-          <div ref={selectionRoot} className="@container flex flex-col gap-4 p-5">
+          <div ref={selectionRoot} className="turn-navigation-transcript @container flex flex-col gap-4 p-5">
             {sessionLoading && (
               <div className="text-center text-sm text-muted-foreground py-12">
                 {t('chat.session.loading')}

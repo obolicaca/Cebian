@@ -19,7 +19,7 @@ import type { AgentContext, AgentLoopTurnUpdate } from '@earendil-works/pi-agent
 import type { Session } from '@/lib/shims/pi-harness/session/session';
 import { SessionError } from '@/lib/shims/pi-harness/session/types';
 import type { Api, AssistantMessage, Message, Model } from '@earendil-works/pi-ai';
-import { clampThinkingLevel } from '@earendil-works/pi-ai';
+import { clampChatThinkingLevel, sdkThinkingLevel, ultraRequestModel } from '@/lib/providers/thinking-levels';
 import { createCebianAgent, requestPreamble, type AgentPreamble } from '../agent/factory';
 import { composeUserMessage, composeSystemPrompt } from '../agent/prompt-composer';
 import { resolveSelectedSkills, type SelectedSkill, type ResolvedSkill } from '@/lib/ai-config/selected-skills';
@@ -100,6 +100,7 @@ import {
 } from '@/lib/persistence/storage';
 import { getMCPManager } from '@/lib/mcp/manager';
 import { resolveModel } from '@/lib/providers/resolve-model';
+import { magpieThinkingCatalog } from '@/lib/persistence/session-storage';
 import { t } from '@/lib/i18n';
 import { acquireKeepAlive, releaseKeepAlive } from '../lifecycle/keepalive';
 import { broadcastToViewers, hasViewer } from './viewers';
@@ -144,6 +145,7 @@ function releasePromptUploads(prompt: QueuedPrompt): void {
 
 interface AgentSession {
   agent: Agent;
+  thinkingLevel: ThinkingLevel;
   sessionId: string;
   sessionCreated: boolean;
   approvalPolicy?: ApprovalPolicy;
@@ -244,6 +246,8 @@ interface SelectionTurn {
   dispatched: boolean;
 }
 
+type PendingStart = { stopped?: 'user' | 'background' | 'deleted' };
+
 class SessionManager {
   private sessions = new Map<string, AgentSession>();
   private selectionTurns = new Map<string, SelectionTurn>();
@@ -259,7 +263,8 @@ class SessionManager {
    * 仍是 idle，靠它把会话视为忙（见 `isBusy`）。`agent_start` 时清掉；没跑起来的那次在
    * `prompt()` 收尾时清掉自己那一枚。
    */
-  private pendingStarts = new Map<string, object>();
+  private pendingStarts = new Map<string, PendingStart>();
+  private resumeAfterStop = new Set<string>();
   /** True iff we're currently holding a SW keep-alive token. Tracked so
    *  acquire/release stay balanced even across error paths. */
   private keepAliveHeld = false;
@@ -623,15 +628,16 @@ class SessionManager {
   private async resolveSessionModel(
     identity?: ModelIdentity,
   ): Promise<{ model: Model<Api>; provider: string; modelId: string } | null> {
-    const [globalModel, creds, customProvs] = await Promise.all([
+    const [globalModel, creds, customProvs, catalog] = await Promise.all([
       identity ? Promise.resolve(null) : lastSelectedModel.getValue(),
       providerCredentials.getValue(),
       customProvidersStorage.getValue(),
+      magpieThinkingCatalog.getValue().catch(() => null),
     ]);
     const modelCfg = identity ?? globalModel;
     if (!modelCfg) return null;
 
-    const model = resolveModel(modelCfg, creds, customProvs ?? []);
+    const model = resolveModel(modelCfg, creds, customProvs, catalog);
     if (!model) return null;
 
     return { model, provider: modelCfg.provider, modelId: modelCfg.modelId };
@@ -847,6 +853,7 @@ class SessionManager {
     }
 
     const thinkingLvl = existingSession?.thinkingLevel || (await lastSelectedThinkingLevel.getValue());
+    const thinkingLevel = clampChatThinkingLevel(resolved.model, thinkingLvl || 'medium');
 
     // 每会话独立的工具 + bridge。
     const selection = this.selectionTurns.get(sessionId);
@@ -882,7 +889,8 @@ class SessionManager {
       model: resolved.model,
       preamble,
       getSelectionPrompt: () => this.selectionTurns.get(sessionId)?.systemPrompt,
-      thinkingLevel: clampThinkingLevel(resolved.model, (thinkingLvl || 'medium') as ThinkingLevel),
+      thinkingLevel: sdkThinkingLevel(thinkingLevel),
+      useUltraThinking: () => (this.sessions.get(sessionId)?.thinkingLevel ?? thinkingLevel) === 'ultra',
       messages,
       beforeToolCall,
       // 轮内上下文管理。两者都按 sessionId 反查 AgentSession（同 beforeToolCall 的
@@ -901,6 +909,7 @@ class SessionManager {
 
     const agentSession: AgentSession = {
       agent,
+      thinkingLevel,
       sessionId,
       sessionCreated,
       phase: 'idle',
@@ -1133,6 +1142,7 @@ class SessionManager {
       this.selectionTurns.delete(sessionId);
       const live = this.sessions.get(sessionId);
       if (live) void this.drainQueue(live);
+      else if (this.resumeAfterStop.has(sessionId)) void this.drainIdleQueue(sessionId);
     }
   }
 
@@ -1154,6 +1164,38 @@ class SessionManager {
     return normalizeApprovalPolicy((await sessionStore.loadMeta(sessionId))?.approvalPolicy);
   }
 
+  private async finishPendingStart(sessionId: string, token: PendingStart): Promise<void> {
+    if (this.pendingStarts.get(sessionId) !== token) return;
+    if (token.stopped && this.resumeAfterStop.has(sessionId)) {
+      // A preflight stop can happen before there is an agent to send agent_end.
+      try {
+        const stored = this.sessions.has(sessionId) ? undefined : await sessionStore.open(sessionId);
+        const live = this.sessions.get(sessionId);
+        if (this.resumeAfterStop.has(sessionId) && !live?.stopping) {
+          broadcastToViewers(sessionId, {
+            type: 'agent_end',
+            sessionId,
+            messages: live ? this.annotate(live, live.agent.state.messages) :
+              (stored?.record.messages ?? []).map((message, index) => {
+                const entryId = stored?.entryIds[index];
+                return entryId === undefined ? message : { ...message, entryId };
+              }),
+          });
+        }
+      } catch (err) {
+        broadcastToViewers(sessionId, { type: 'error', sessionId, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    this.pendingStarts.delete(sessionId);
+    const queue = this.queues.get(sessionId);
+    if (this.resumeAfterStop.has(sessionId)) {
+      void this.drainIdleQueue(sessionId);
+    } else if (queue && !queue.isEmpty && !this.isBusy(sessionId)) {
+      queue.paused = true;
+      this.broadcastQueue(sessionId);
+    }
+  }
+
   async prompt(
     sessionId: string,
     text: string,
@@ -1165,14 +1207,20 @@ class SessionManager {
     onAccepted?: () => void,
     composerDisplay?: ComposerDisplay,
     webMcpPage?: PageTarget,
+    options?: {
+      requireExistingSession?: boolean;
+      prepare?: () => Promise<{ text: string; attachments: Attachment[]; webMcpPage: PageTarget | undefined }>;
+    },
   ): Promise<boolean> {
     // 不带 delivery 却撞上一轮正在准备（典型：自动出队刚取走最后一条，页面看着空闲）：
     // 普通发送此刻必然与它撞车，改为排队。
     const selectionRunning = this.selectionTurns.has(sessionId);
     const awaitingApproval = Boolean(this.sessions.get(sessionId)?.permissionBridge.getPending());
-    if (selectionRunning || awaitingApproval || (delivery && this.isBusy(sessionId)) || (!delivery && this.pendingStarts.has(sessionId))) {
+    if (selectionRunning || awaitingApproval || this.sessions.get(sessionId)?.stopping ||
+        (delivery && this.isBusy(sessionId)) || (!delivery && this.pendingStarts.has(sessionId))) {
       const approvalPolicy = await this.captureApprovalPolicy(sessionId, turn);
       if (selectedSkills?.length) await resolveSelectedSkills(selectedSkills);
+      if (options?.prepare) ({ text, attachments, webMcpPage } = await options.prepare());
       const prompt: QueuedPrompt = { id: crypto.randomUUID(), text, attachments, slashPrompts, selectedSkills, composerDisplay, webMcpPage, turn: { ...turn, approvalPolicy } };
       await this.acceptFollowUp(sessionId, prompt, selectionRunning || awaitingApproval ? 'queue' : delivery ?? 'queue');
       onAccepted?.();
@@ -1181,25 +1229,22 @@ class SessionManager {
 
     // 从这里（同步，先于任何 await）到 agent_start，会话看着空闲、其实已有一轮在准备：
     // 记下令牌，让运行中发来的消息和出队派发都把这段窗口当忙。
-    const token = {};
+    const token: PendingStart = {};
     this.pendingStarts.set(sessionId, token);
     try {
+      if (options?.prepare) ({ text, attachments, webMcpPage } = await options.prepare());
+      if (token.stopped) return false;
       // Validate after the synchronous gate, but before creating a session.
       // Reuse this snapshot in the current dispatch to keep acceptance atomic.
       const approvalPolicy = await this.captureApprovalPolicy(sessionId, turn);
       const resolvedSkills = selectedSkills?.length ? await resolveSelectedSkills(selectedSkills) : [];
-      return await this.startPrompt(sessionId, text, attachments, { ...turn, approvalPolicy }, slashPrompts, selectedSkills, resolvedSkills, onAccepted, composerDisplay, webMcpPage);
+      if (token.stopped) return false;
+      return await this.startPrompt(sessionId, text, attachments, { ...turn, approvalPolicy }, slashPrompts, selectedSkills,
+        resolvedSkills, onAccepted, composerDisplay, webMcpPage, undefined, options?.requireExistingSession);
     } finally {
       // 令牌还在 = 这次没跑起来（被取消、上下文到顶、撞上进行中的一轮、抛错）。会话就此
       // 空闲的话，队列里的消息没有收尾会来发，暂停交给用户处理。
-      if (this.pendingStarts.get(sessionId) === token) {
-        this.pendingStarts.delete(sessionId);
-        const queue = this.queues.get(sessionId);
-        if (queue && !queue.isEmpty && !this.isBusy(sessionId)) {
-          queue.paused = true;
-          this.broadcastQueue(sessionId);
-        }
-      }
+      await this.finishPendingStart(sessionId, token);
     }
   }
 
@@ -1216,8 +1261,10 @@ class SessionManager {
     composerDisplay?: ComposerDisplay,
     webMcpPage?: PageTarget,
     selection?: SelectionTurn,
+    requireExistingSession = false,
   ): Promise<boolean> {
     selection?.signal.throwIfAborted();
+    const start = selection ? undefined : this.pendingStarts.get(sessionId);
     // Persist + broadcast 'session_created' for brand-new sessions BEFORE any
     // agent setup work (model resolve, tool factory, MCP, createAgent — easily
     // several hundred ms). Without this the UI stays on /chat/new with an empty
@@ -1229,7 +1276,9 @@ class SessionManager {
     // and we don't need a second persist-and-broadcast inside this method.
     if (!this.sessions.has(sessionId)) {
       const existing = await sessionStore.load(sessionId);
+      if (start?.stopped) return false;
       if (!existing) {
+        if (requireExistingSession) return false;
         const [globalModel, instructions, globalThinking] = await Promise.all([
           lastSelectedModel.getValue(),
           selection ? '' : userInstructionsStorage.getValue(),
@@ -1239,6 +1288,7 @@ class SessionManager {
         // （否则后续 getOrCreateAgent 会 throw，留下一条空模型的孤儿会话行）。
         const modelCfg = turn?.model ?? globalModel;
         const thinkingLvl = turn?.thinkingLevel ?? globalThinking;
+        if (start?.stopped) return false;
         if (!modelCfg) {
           throw new Error(t('errors.modelUnavailable'));
         }
@@ -1271,6 +1321,8 @@ class SessionManager {
     // 传本轮 turn 的模型：冷建 agent 时它压过会话行里可能已失效的旧模型（issue #62）。
     const agentSession = await this.getOrCreateAgent(sessionId, turn?.model);
     selection?.signal.throwIfAborted();
+    const canDispatch = () => !start?.stopped && !agentSession.stopping && this.sessions.get(sessionId) === agentSession;
+    if (!canDispatch()) return false;
 
     if (agentSession.phase === 'preparing' || agentSession.phase === 'compacting') {
       // A retry's preparation OR a compaction is already in flight for this
@@ -1309,6 +1361,7 @@ class SessionManager {
         // baseUrl / openrouter 头一致）。解析失败（模型被删 / 凭据被并行 tab 拔掉）则
         // throw，与 createAgent / retry 三路一致地诚实报错。
         const resolved = await this.resolveSessionModel(turn.model);
+        if (!canDispatch()) return false;
         if (!resolved) throw new Error(t('errors.modelUnavailable'));
         agentSession.agent.state.model = resolved.model;
         agentSession.modelKey = turnKey!;
@@ -1317,6 +1370,7 @@ class SessionManager {
         // 等）要对已打开的对话生效（#83），否则会话一直用建会话时解析出的旧对象。解析失败
         // 就沿用当前对象——是否报错仍按原来的路径决定，这里只做刷新。
         const refreshed = await this.resolveSessionModel(turn.model);
+        if (!canDispatch()) return false;
         // await 期间另一窗口可能已换了模型：只在选择仍是这个模型时写回，免得 state.model 与
         // modelKey 对不上
         if (refreshed && agentSession.modelKey === turnKey) agentSession.agent.state.model = refreshed.model;
@@ -1326,12 +1380,11 @@ class SessionManager {
       // 重夹（如切到强制思考模型，off→最低支持档）；而原始 'max' 在只到 'high' 的模型上夹成
       // 'high' 不算变化，避免每轮空写。落库写已夹的 effective 档；原始高档偏好留在全局种子，
       // 各读取点（createAgent / seedTurnFromSession）都会再按模型 clamp
-      const nextThinking = turn.thinkingLevel != null
-        ? clampThinkingLevel(agentSession.agent.state.model, turn.thinkingLevel)
-        : null;
-      const thinkingChanged = nextThinking != null && nextThinking !== agentSession.agent.state.thinkingLevel;
+      const nextThinking = clampChatThinkingLevel(agentSession.agent.state.model, turn.thinkingLevel ?? agentSession.thinkingLevel);
+      const thinkingChanged = nextThinking !== agentSession.thinkingLevel;
       if (thinkingChanged) {
-        agentSession.agent.state.thinkingLevel = nextThinking!;
+        agentSession.thinkingLevel = nextThinking;
+        agentSession.agent.state.thinkingLevel = sdkThinkingLevel(nextThinking);
       }
       // 落库到会话行——会话行是真相来源。只写变了的字段；全都没变则不调 updateSettings。
       // `clearedFallback` 也要写：那种情况下会话行还留着失效的旧模型，即便本轮 turn 与
@@ -1341,13 +1394,14 @@ class SessionManager {
         await sessionStore.updateSettings(sessionId, {
           provider: persistModel ? turn.model!.provider : undefined,
           model: persistModel ? turn.model!.modelId : undefined,
-          thinkingLevel: thinkingChanged ? agentSession.agent.state.thinkingLevel : undefined,
+          thinkingLevel: thinkingChanged ? agentSession.thinkingLevel : undefined,
         });
       }
       // 会话行确实改正之后（或本来就无需改正）才解除兜底标记：落库失败时标记必须留着，
       // 否则活 agent 变成「无人看守」而行里还写着失效模型。
       if (clearedFallback) agentSession.modelFallback = false;
     }
+    if (!canDispatch()) return false;
 
     // 录制附件里的 HAR 写进会话工作目录，消息里只带相对路径。放在忙碌 / 模型检查之后；
     // 之后这一轮仍可能没发出去（被取消、会话被删、撞上进行中的一轮），见下面的 handedOff
@@ -1371,16 +1425,8 @@ class SessionManager {
 
       const images = extractImages(attachments);
 
-      // Liveness guard. Everything from `getOrCreateAgent` down to the dispatch
-      // below runs while `phase === 'idle'` (model resolve, settings reads,
-      // `composeUserMessage` — the latter can be slow for image
-      // attachments). A `cancel()` landing in that window takes its idle
-      // teardown branch (abort + dispose + `sessions.delete`), leaving `agentSession`
-      // detached. Dispatching now would steer/prompt a disposed agent, waste an
-      // API call, and let `maybeCompact`'s persist resurrect the deleted row.
-      // If the entry is gone (or was replaced), the user already stopped this
-      // turn — bail; `cancel()` already broadcast the authoritative end state.
-      if (this.sessions.get(sessionId) !== agentSession) return false;
+      // Check after each preparation step that can overlap a stop or deletion.
+      if (!canDispatch()) return false;
 
       if (!selection) {
         const [refreshedSystemPrompt, browserTools] = await Promise.all([
@@ -1388,7 +1434,7 @@ class SessionManager {
           discoverBrowserMcpTools(webMcpPage),
           this.loadDeferredTools(agentSession),
         ]);
-        if (this.sessions.get(sessionId) !== agentSession) return false;
+        if (!canDispatch()) return false;
         agentSession.preamble.systemPrompt = refreshedSystemPrompt;
         agentSession.preamble.tools = replaceBrowserMcpTools(agentSession.preamble.tools, browserTools);
       }
@@ -1447,7 +1493,7 @@ class SessionManager {
         // 先后进入压缩并互相覆盖 compactionController——取消只找得到后一个，而任一路的
         // finally 都会把它清掉，于是另一路变成不可取消的孤儿。
         const compaction = selection ? null : resolveCompactionSettings(await compactionSettings.getValue());
-        if (this.sessions.get(sessionId) !== agentSession) return false;
+        if (!canDispatch()) return false;
 
         // Before a fresh turn, compact the transcript if the context is over
         // threshold (state layer: generate + insert summary + persist +
@@ -1466,7 +1512,7 @@ class SessionManager {
             return handedOff;
           }
         }
-        if (this.sessions.get(sessionId) !== agentSession) return false;
+        if (!canDispatch()) return false;
         if (agentSession.permissionBridge.getPending()) {
           queuePreparedPrompt();
           return true;
@@ -1496,7 +1542,7 @@ class SessionManager {
   isBusy(sessionId: string): boolean {
     if (this.selectionTurns.has(sessionId) || this.pendingStarts.has(sessionId)) return true;
     const live = this.sessions.get(sessionId);
-    return !!live && (live.phase !== 'idle' || live.agent.state.isStreaming);
+    return !!live && (live.stopping || live.phase !== 'idle' || live.agent.state.isStreaming);
   }
 
   /** 能否把消息插进这一轮：agent 在跑、没被停止、仍是会话当前的那个。 */
@@ -1558,9 +1604,11 @@ class SessionManager {
     queue.enqueue(prompt);
     const live = this.sessions.get(sessionId);
     const idle = !this.isBusy(sessionId);
-    if (live?.stopping || (!live && idle)) queue.paused = true;
+    const advancing = this.resumeAfterStop.has(sessionId);
+    if (!advancing && (live?.stopping || (!live && idle))) queue.paused = true;
     this.broadcastQueue(sessionId);
     if (live && !live.stopping && idle) void this.drainQueue(live);
+    else if (advancing && idle) void this.drainIdleQueue(sessionId);
   }
 
   /**
@@ -1595,23 +1643,24 @@ class SessionManager {
 
   /**
    * 一轮结束后处理队列：没被消费的插话退回队首（pi 在最后一个边界之后不会再取）；这一轮
-   * 异常结束（出错 / 中断 / 上下文到顶的说明消息，都是 error / aborted 收尾）就暂停，否则
-   * 接着发下一条。
+   * 异常结束（出错 / 非主动中断 / 上下文到顶）就暂停。主动停止只终止当前轮。
    */
   private settleQueueAfterRun(agentSession: AgentSession): void {
     const { sessionId, agent } = agentSession;
     const queue = this.queues.get(sessionId);
-    // 正被停止：停止流程自己收尾队列（暂停、退回插话），这里不能再出队
-    if (!queue || agentSession.stopping) return;
-    if (queue.hasSteering) this.settleSteering(agentSession, queue);
-    const last = agent.state.messages.at(-1) as AssistantMessage | undefined;
-    // 只置不清：清暂停是下一轮 agent_start 的事，免得覆盖收尾期间别处设的暂停
-    if (last?.role === 'assistant' && (last.stopReason === 'error' || last.stopReason === 'aborted') &&
-      !this.selectionTurns.get(sessionId)?.signal.aborted) {
-      queue.paused = true;
+    // 正在拆除 agent 时，由停止流程在落库后接续队列。
+    if (agentSession.stopping) return;
+    const advancing = this.resumeAfterStop.has(sessionId);
+    if (queue) {
+      if (queue.hasSteering) this.settleSteering(agentSession, queue);
+      const last = agent.state.messages.at(-1) as AssistantMessage | undefined;
+      if (!advancing && last?.role === 'assistant' && (last.stopReason === 'error' || last.stopReason === 'aborted') &&
+          !this.selectionTurns.get(sessionId)?.signal.aborted) {
+        queue.paused = true;
+      }
+      this.broadcastQueue(sessionId);
     }
-    this.broadcastQueue(sessionId);
-    void this.drainQueue(agentSession);
+    if (queue || advancing) void this.drainQueue(agentSession);
   }
 
   /** 这一轮不会再从 agent 插话队列取消息了（结束或停止）：把还没被取走的插话退回成排队项。
@@ -1627,7 +1676,14 @@ class SessionManager {
     const { sessionId } = agentSession;
     // agent_end 的监听器跑完、pi 收掉这一轮之后才能 prompt
     await agentSession.agent.waitForIdle();
-    if (this.sessions.get(sessionId) !== agentSession || agentSession.stopping || this.isBusy(sessionId)) return;
+    if (this.sessions.get(sessionId) !== agentSession) return;
+    await this.drainIdleQueue(sessionId);
+  }
+
+  /** 支持停止并拆除旧 agent 后，从已保存的会话继续发送。 */
+  private async drainIdleQueue(sessionId: string): Promise<void> {
+    if (this.isBusy(sessionId)) return;
+    if (this.resumeAfterStop.delete(sessionId)) this.resumeQueue(sessionId);
     const queue = this.queues.get(sessionId);
     if (!queue || queue.paused) return;
     const next = queue.takeNext();
@@ -1641,8 +1697,12 @@ class SessionManager {
    *  队首并暂停：不丢用户的原文，剩下的也不会接连失败。 */
   private async dispatchQueued(sessionId: string, prompt: QueuedPrompt): Promise<void> {
     let handedOff = false;
+    const previousStart = this.pendingStarts.get(sessionId);
+    const dispatch = this.prompt(sessionId, prompt.text, prompt.attachments, prompt.turn, prompt.slashPrompts, undefined,
+      prompt.selectedSkills, undefined, prompt.composerDisplay, prompt.webMcpPage, { requireExistingSession: true });
+    const start = this.pendingStarts.get(sessionId);
     try {
-      handedOff = await this.prompt(sessionId, prompt.text, prompt.attachments, prompt.turn, prompt.slashPrompts, undefined, prompt.selectedSkills, undefined, prompt.composerDisplay, prompt.webMcpPage);
+      handedOff = await dispatch;
     } catch (err) {
       broadcastToViewers(sessionId, {
         type: 'error',
@@ -1652,11 +1712,15 @@ class SessionManager {
     } finally {
       // 会话在派发期间被删除了就不放回，免得给已删会话重建一个孤儿队列
       // 查不了会话行时按「还在」处理：宁可多留一条，也不丢用户的原文
-      if (!handedOff && (await sessionStore.loadMeta(sessionId).catch(() => true))) {
+      if (!handedOff && start !== previousStart && (start?.stopped === 'user' || start?.stopped === 'deleted')) {
+        releasePromptUploads(prompt);
+      } else if (!handedOff && (await sessionStore.loadMeta(sessionId).catch(() => true))) {
         const queue = this.queueFor(sessionId);
         queue.restore(prompt);
         queue.paused = true;
         this.broadcastQueue(sessionId);
+      } else if (!handedOff) {
+        releasePromptUploads(prompt);
       }
     }
   }
@@ -1828,6 +1892,8 @@ class SessionManager {
       if (!marker) return false;
 
       const updated = await this.applyCompaction(agentSession, plan, marker);
+      if (this.sessions.get(sessionId) !== agentSession) return true;
+      if (signal.aborted) return await this.commitCompactionCancel(agentSession, pendingUserMessage);
       broadcastToViewers(sessionId, {
         type: 'session_state',
         sessionId,
@@ -1952,6 +2018,7 @@ class SessionManager {
           if (this.sessions.get(sessionId) === agentSession) {
             this.broadcastSessionSnapshot(agentSession);
             this.pushContextUsage(sessionId);
+            if (this.resumeAfterStop.has(sessionId)) void this.drainQueue(agentSession);
           }
         }
       }
@@ -2097,13 +2164,15 @@ class SessionManager {
 
     // 旧摘要文本作为 previousSummary 喂给 generateSummary 做 UPDATE 合并。
     const previousSummary = plan.lastSummary?.summary;
+    const thinkingLevel = agentSession.thinkingLevel === 'ultra'
+      ? clampChatThinkingLevel(compactModel, 'ultra') : agentSession.thinkingLevel;
     const summary = await runCompaction({
       messagesToSummarize: plan.messagesToSummarize,
-      model: compactModel,
+      model: thinkingLevel === 'ultra' ? ultraRequestModel(compactModel) : compactModel,
       apiKey,
       previousSummary,
       signal,
-      thinkingLevel: agentSession.agent.state.thinkingLevel,
+      thinkingLevel: sdkThinkingLevel(thinkingLevel),
     });
     if (signal?.aborted) return null;
 
@@ -2361,7 +2430,7 @@ class SessionManager {
    *
    * # Abort handling
    *
-   * `prepareController.signal` is checked once, right before `continue()`.
+   * `prepareController.signal` is checked before retry takes over the transcript and again before `continue()`.
    * If aborted, `commitRetryCancel` appends a synthetic aborted marker to
    * the truncated transcript, writes it back onto the still-live agent,
    * persists, and broadcasts `session_state { isRunning: false }`. No
@@ -2373,7 +2442,7 @@ class SessionManager {
    * `turn` 同 prompt：本轮重试携带的模型 / 思考档。带它且与活 agent 当前选择不同
    * 时才换并落库；不带（或相同）时保持活 agent 当前的会话选择不动。
    */
-  async retry(sessionId: string, turn?: TurnSettings, entryId?: string, webMcpPage?: PageTarget): Promise<void> {
+  async retry(sessionId: string, turn?: TurnSettings, entryId?: string, webMcpPage?: PageTarget | Promise<PageTarget | undefined>): Promise<void> {
     return this.rewindAndResume(sessionId, turn, entryId ? { entryId } : null, webMcpPage);
   }
 
@@ -2389,9 +2458,40 @@ class SessionManager {
     entryId: string,
     text: string,
     turn?: TurnSettings,
-    webMcpPage?: PageTarget,
+    webMcpPage?: PageTarget | Promise<PageTarget | undefined>,
   ): Promise<void> {
     return this.rewindAndResume(sessionId, turn, { entryId, text }, webMcpPage);
+  }
+
+  private async prepareRewind(
+    sessionId: string,
+    turn: TurnSettings | undefined,
+    page: PageTarget | Promise<PageTarget | undefined> | undefined,
+    selection: SelectionTurn | undefined,
+  ) {
+    if (!selection && this.isBusy(sessionId)) return;
+    selection?.signal.throwIfAborted();
+    const token: PendingStart = {};
+    if (!selection) this.pendingStarts.set(sessionId, token);
+    try {
+      const [approvalPolicy, webMcpPage] = await Promise.all([
+        selection ? 'ask' as const : this.captureApprovalPolicy(sessionId, turn),
+        page,
+      ]);
+      if (token.stopped) return;
+      const agentSession = await this.getOrCreateAgent(sessionId, turn?.model);
+      selection?.signal.throwIfAborted();
+      if (token.stopped || this.sessions.get(sessionId) !== agentSession || agentSession.stopping ||
+          agentSession.phase !== 'idle' || agentSession.agent.state.isStreaming) return;
+      // 同步把准备令牌交给 agent 的 preparing 阶段，停止请求始终有可取消的目标。
+      agentSession.phase = 'preparing';
+      agentSession.prepareController = new AbortController();
+      if (!selection) this.pendingStarts.delete(sessionId);
+      this.updateKeepAlive();
+      return { agentSession, approvalPolicy, webMcpPage, signal: agentSession.prepareController.signal };
+    } finally {
+      if (!selection) await this.finishPendingStart(sessionId, token);
+    }
   }
 
   /** retry / editMessage 共用的回卷 + 续跑实现。`target` 三态：
@@ -2402,40 +2502,12 @@ class SessionManager {
     sessionId: string,
     turn: TurnSettings | undefined,
     target: { entryId: string; text?: string } | null,
-    webMcpPage?: PageTarget,
+    page?: PageTarget | Promise<PageTarget | undefined>,
     selection?: SelectionTurn,
   ): Promise<void> {
-    if (!selection && (this.selectionTurns.has(sessionId) || this.pendingStarts.has(sessionId))) return;
-    selection?.signal.throwIfAborted();
-    const approvalPolicy = selection ? 'ask' : await this.captureApprovalPolicy(sessionId, turn);
-    // Cold-load if needed. If multiple retry() calls land concurrently for
-    // a session not yet in the map, they all await the same in-flight
-    // createAgent promise via the `creating` map, then race for the
-    // synchronous phase check below. JavaScript's microtask semantics
-    // guarantee one of them flips phase to 'preparing' before any other
-    // awakened microtask reads it — so we don't need a separate mutex.
-    //
-    // 与 prompt 一致地传本轮 turn 的模型：冷建时压过会话行的失效旧模型（issue #62）。
-    const agentSession = await this.getOrCreateAgent(sessionId, turn?.model);
-
-    selection?.signal.throwIfAborted();
-    if (agentSession.phase !== 'idle' || agentSession.agent.state.isStreaming ||
-      (!selection && (this.selectionTurns.has(sessionId) || this.pendingStarts.has(sessionId)))) {
-      // Concurrent retry already in flight (`preparing`) or agent currently
-      // streaming (`running`). Silent no-op so the duplicate window doesn't
-      // see a misleading toast — the in-flight run's broadcasts reconcile
-      // every viewing window to the correct state.
-      console.debug('[session-manager] rewind: phase not idle, ignored', sessionId, agentSession.phase);
-      return;
-    }
-
-    // Take the preparing slot synchronously, BEFORE any further await. A
-    // concurrent retry that wakes up after our await(s) below will hit the
-    // phase guard above and bail.
-    agentSession.phase = 'preparing';
-    agentSession.prepareController = new AbortController();
-    const signal = agentSession.prepareController.signal;
-    this.updateKeepAlive();
+    const prepared = await this.prepareRewind(sessionId, turn, page, selection);
+    if (!prepared) return;
+    const { agentSession, approvalPolicy, webMcpPage, signal } = prepared;
     let busySnapshot: AgentMessage[] | null = null;
 
     try {
@@ -2554,7 +2626,7 @@ class SessionManager {
         agentSession.preamble.tools = replaceBrowserMcpTools(agentSession.preamble.tools, browserTools);
       }
 
-      // Single abort checkpoint — cancel landed during the DB flush or the
+      // Cancel can land during the DB flush or the
       // async settings load, both BEFORE we mutate the agent. Commit an
       // aborted marker and bail; the live agent is left untouched.
       if (signal.aborted || selection?.signal.aborted) {
@@ -2579,12 +2651,11 @@ class SessionManager {
       // 思考档：把 turn 携带的原始偏好对（可能刚换的）当前模型夹成 effective 档，只有
       // effective 变了才更新 + 落库——覆盖「只换模型、现档不被新模型支持」的情形，并避免
       // 原始档 vs 夹后档的每轮空写
-      const nextThinking = turn?.thinkingLevel != null
-        ? clampThinkingLevel(agentSession.agent.state.model, turn.thinkingLevel)
-        : null;
-      const thinkingChanged = nextThinking != null && nextThinking !== agentSession.agent.state.thinkingLevel;
+      const nextThinking = clampChatThinkingLevel(agentSession.agent.state.model, turn?.thinkingLevel ?? agentSession.thinkingLevel);
+      const thinkingChanged = nextThinking !== agentSession.thinkingLevel;
       if (thinkingChanged) {
-        agentSession.agent.state.thinkingLevel = nextThinking!;
+        agentSession.thinkingLevel = nextThinking;
+        agentSession.agent.state.thinkingLevel = sdkThinkingLevel(nextThinking);
       }
       // 落库到会话行——会话行是真相来源。只写变了的字段；`clearedFallback` 同样要写，
       // 理由见 prompt 中同名分支（行里还留着已失效的旧模型）。
@@ -2593,12 +2664,17 @@ class SessionManager {
         await sessionStore.updateSettings(sessionId, {
           provider: persistModel ? turn!.model!.provider : undefined,
           model: persistModel ? turn!.model!.modelId : undefined,
-          thinkingLevel: thinkingChanged ? agentSession.agent.state.thinkingLevel : undefined,
+          thinkingLevel: thinkingChanged ? agentSession.thinkingLevel : undefined,
         });
       }
       // 与 prompt 同理：会话行改正落库之后才解除兜底标记。
       if (clearedFallback) agentSession.modelFallback = false;
 
+      if (this.sessions.get(sessionId) !== agentSession) return;
+      if (signal.aborted || selection?.signal.aborted) {
+        await this.commitRetryCancel(agentSession, truncated);
+        return;
+      }
       // Re-broadcast busy. `continue()` is invoked on the very next line and
       // fires `agent_start` on entry, so the agent IS effectively running.
       // Broadcasting `false` here would flicker the composer back on.
@@ -2613,10 +2689,6 @@ class SessionManager {
       // Resume the agent loop against the truncated transcript (last message
       // is user). Fires `agent_start` which flips phase to 'running';
       // subsequent `agent_end` flips it back to 'idle'.
-      if (selection?.signal.aborted) {
-        await this.commitRetryCancel(agentSession, truncated);
-        return;
-      }
       if (selection) selection.dispatched = true;
       agentSession.approvalPolicy = approvalPolicy;
       await agentSession.agent.continue();
@@ -2670,6 +2742,7 @@ class SessionManager {
       if (agentSession.phase === 'preparing') {
         agentSession.phase = 'idle';
         this.updateKeepAlive();
+        if (this.resumeAfterStop.has(sessionId)) void this.drainQueue(agentSession);
       }
     }
   }
@@ -2780,23 +2853,36 @@ class SessionManager {
    *   agent already finished still acts as a session-close (matches
    *   pre-redesign behavior).
    *
-   * No-op if no `AgentSession` entry exists — the session has nothing to cancel
-   * (either never started or already cleaned up).
+   * A user stop can also cancel a pending start before an agent exists.
+   * Its owner then settles the queue in `prompt()`'s finally block.
    *
    * Waits for the session's tree-write chain to settle BEFORE removing the
    * agent from the map so any concurrent `subscribe` / `prompt` for the same
    * id either reuses the still-live in-memory state or reads a fully-persisted
    * mutation log — never an interleaved half-written snapshot.
    */
-  async cancel(sessionId: string): Promise<void> {
+  async cancel(sessionId: string, { advanceQueue = false } = {}): Promise<void> {
     const agentSession = this.sessions.get(sessionId);
-    if (!agentSession) return;
+    if (agentSession?.stopping) return;
 
-    // 停止只停这一轮：队列保留但暂停，没被消费的插话退回成排队项（issue #96）。
+    const start = this.pendingStarts.get(sessionId);
+    const advancing = advanceQueue && Boolean(
+      (agentSession && agentSession.phase !== 'idle') || (start && !agentSession?.agent.state.isStreaming),
+    );
+    // agent_end 已开始收尾时，过期的点击不能把失败后暂停的队列改成自动发送。
+    if (advanceQueue && !advancing) return;
+    if (start) start.stopped ??= advancing ? 'user' : 'background';
+    if (advancing) {
+      this.resumeAfterStop.add(sessionId);
+    } else {
+      this.resumeAfterStop.delete(sessionId);
+    }
+    if (!agentSession || (advancing && agentSession.phase === 'idle')) return;
+    // 没被消费的插话退回队列。只有用户主动停止当前轮时才接续。
     const queue = this.queues.get(sessionId);
     if (queue) {
       this.settleSteering(agentSession, queue);
-      queue.paused = true;
+      if (!advancing) queue.paused = true;
       this.broadcastQueue(sessionId);
     }
 
@@ -2876,6 +2962,7 @@ class SessionManager {
     // 分支信息须在会话出表前算（getBranchInfo 按 sessionId 查活会话）——中断的
     // retry / 编辑可能刚在树上造出新分支，撤下的 agent_end 帧要携带它
     const branchInfo = await this.getBranchInfo(sessionId).catch(() => undefined);
+    if (this.sessions.get(sessionId) !== agentSession) return;
     // 在途的自动标题一并取消：会话出表后 destroySession 就找不到它了。清理期间（上面的
     // await）可能有手动压缩判过 idle 后开始，同样中止。
     agentSession.titleController?.abort();
@@ -2889,6 +2976,7 @@ class SessionManager {
       messages: this.annotate(agentSession, finalMessages),
       ...(branchInfo !== undefined ? { branchInfo } : {}),
     });
+    if (advancing) void this.drainIdleQueue(sessionId);
   }
 
   /** Resolve an interactive tool's pending request */
@@ -2964,6 +3052,9 @@ class SessionManager {
 
   /** Destroy an `AgentSession` entirely */
   destroySession(sessionId: string): void {
+    this.resumeAfterStop.delete(sessionId);
+    const start = this.pendingStarts.get(sessionId);
+    if (start) start.stopped = 'deleted';
     // 会话被删除：队列一并丢弃（插话写下的 HAR 随工作目录删掉，不用单独清）
     this.queues.get(sessionId)?.allPrompts().forEach(releasePromptUploads);
     this.queues.delete(sessionId);

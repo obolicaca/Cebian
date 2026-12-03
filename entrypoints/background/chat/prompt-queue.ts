@@ -22,7 +22,7 @@ interface QueueEntry {
 
 class PromptQueue {
   private entries: QueueEntry[] = [];
-  /** 上一轮异常结束（出错 / 停止 / 上下文到顶）：不自动出队。下一轮开始时清掉。 */
+  /** 上一轮异常结束或后台停止：等待用户操作。下一轮开始时清掉。 */
   paused = false;
 
   get isEmpty(): boolean {

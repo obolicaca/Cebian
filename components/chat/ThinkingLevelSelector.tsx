@@ -7,8 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { t } from '@/lib/i18n';
 
-// 全 7 档的 label 解析器：用 getLabel() 而非静态串，让运行时切语言即时生效（见 SectionNav）
-// Record<ThinkingLevel> 保证穷举——pi 未来加档位这里会编译报错，提示补文案
+// 运行时解析文案，让切换语言即时生效。
 const LEVEL_LABELS: Record<ThinkingLevel, () => string> = {
   off: () => t('chat.thinking.levels.off'),
   minimal: () => t('chat.thinking.levels.minimal'),
@@ -17,6 +16,7 @@ const LEVEL_LABELS: Record<ThinkingLevel, () => string> = {
   high: () => t('chat.thinking.levels.high'),
   xhigh: () => t('chat.thinking.levels.xhigh'),
   max: () => t('chat.thinking.levels.max'),
+  ultra: () => t('chat.thinking.levels.ultra'),
 };
 
 interface ThinkingLevelSelectorProps {

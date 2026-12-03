@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { RecordingAttachment } from '@/lib/agent/attachments';
+import type { QueuedPrompt } from '@/lib/ipc/protocol';
 import { vfs } from '@/lib/persistence/vfs';
 import { sessionManager } from './session-manager';
 import { sessionStore } from './session-store';
@@ -46,9 +47,14 @@ function fakeSession(phase: 'idle' | 'running' | 'preparing', isStreaming = fals
         return Promise.resolve();
       }),
       steer: vi.fn(),
+      abort: vi.fn(),
+      waitForIdle: vi.fn(async () => {}),
+      peekQueuedMessages: vi.fn(() => []),
+      clearSteeringQueue: vi.fn(),
     },
-    toolCtx: { hasPending: () => false, cancelAll: vi.fn() },
+    toolCtx: { hasPending: () => false, cancelAll: vi.fn(), dispose: vi.fn() },
     permissionBridge: { getPending: vi.fn<() => object | null>(() => null), cancel: vi.fn() },
+    unsubscribeAgent: vi.fn(),
   };
   return session;
 }
@@ -61,6 +67,9 @@ const internals = sessionManager as unknown as {
   summarizeForPlan: () => Promise<null>;
   annotate: (_session: FakeSession, messages: unknown[]) => unknown[];
   updateKeepAlive: () => void;
+  flushTree: () => Promise<void>;
+  getBranchInfo: () => Promise<undefined>;
+  dispatchQueued: (sessionId: string, prompt: QueuedPrompt) => Promise<void>;
 };
 
 function install(session: FakeSession): void {
@@ -199,5 +208,92 @@ describe('approval policy on public prompt operations', () => {
     expect(sessionManager.getQueueState(SID).queue).toHaveLength(1);
     expect(session.permissionBridge.cancel).not.toHaveBeenCalled();
     expect(session.agent.steer).not.toHaveBeenCalled();
+  });
+});
+
+describe('queue on stop', () => {
+  async function queueTwo() {
+    const session = fakeSession('running', true);
+    install(session);
+    vi.spyOn(internals, 'flushTree').mockResolvedValue(undefined);
+    vi.spyOn(internals, 'getBranchInfo').mockResolvedValue(undefined);
+    vi.spyOn(internals, 'annotate').mockImplementation((_, messages) => messages);
+    vi.spyOn(internals, 'updateKeepAlive').mockImplementation(() => {});
+    const dispatch = vi.spyOn(internals, 'dispatchQueued').mockResolvedValue(undefined);
+    await sessionManager.prompt(SID, 'first', [], undefined, undefined, 'queue');
+    await sessionManager.prompt(SID, 'second', [], undefined, undefined, 'queue');
+    return { session, dispatch };
+  }
+
+  it('waits for teardown, then dispatches the original queue head exactly once', async () => {
+    const { session, dispatch } = await queueTwo();
+    const idle = Promise.withResolvers<void>();
+    session.agent.waitForIdle.mockReturnValue(idle.promise);
+    const stopping = sessionManager.cancel(SID, { advanceQueue: true });
+    try {
+      await sessionManager.cancel(SID, { advanceQueue: true });
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(sessionManager.getQueueState(SID).paused).toBe(false);
+    } finally {
+      idle.resolve();
+      await stopping;
+    }
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(SID, expect.objectContaining({ text: 'first' }));
+    expect(sessionManager.getQueueState(SID).queue.map(item => item.text)).toEqual(['second']);
+  });
+
+  it('keeps queued items paused when the background stops a detached chat', async () => {
+    const { dispatch } = await queueTwo();
+    await sessionManager.cancel(SID);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(sessionManager.getQueueState(SID)).toMatchObject({
+      paused: true, queue: [{ text: 'first' }, { text: 'second' }],
+    });
+  });
+
+  it('ignores a stale stop while a completed run finishes settling', async () => {
+    const { session, dispatch } = await queueTwo();
+    session.phase = 'idle';
+    await sessionManager.cancel(SID, { advanceQueue: true });
+    expect(session.agent.abort).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(sessionManager.getQueueState(SID).queue).toHaveLength(2);
+  });
+
+  it('discards a stopped prompt still being prepared, then dispatches the next queued item', async () => {
+    const session = fakeSession('idle');
+    install(session);
+    vi.spyOn(internals, 'annotate').mockImplementation((_, messages) => messages);
+    const dispatch = vi.spyOn(internals, 'dispatchQueued').mockResolvedValue(undefined);
+    const preparing = Promise.withResolvers<string>();
+    vi.mocked(composeUserMessage).mockReturnValueOnce(preparing.promise);
+    const starting = sessionManager.prompt(SID, 'still preparing');
+    await vi.waitFor(() => expect(composeUserMessage).toHaveBeenCalledWith('still preparing', expect.anything(),
+      expect.anything(), undefined, undefined, [], undefined));
+    await sessionManager.prompt(SID, 'queued while preparing', [], undefined, undefined, 'queue');
+    await sessionManager.cancel(SID, { advanceQueue: true });
+    expect(dispatch).not.toHaveBeenCalled();
+    preparing.resolve('still preparing');
+    await expect(starting).resolves.toBe(false);
+    expect(session.agent.prompt).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(SID, expect.objectContaining({ text: 'queued while preparing' }));
+  });
+
+  it('pauses a dequeued message if the background stops its cold start', async () => {
+    const { session, dispatch } = await queueTwo();
+    dispatch.mockRestore();
+    internals.sessions.delete(SID);
+    const coldLoad = Promise.withResolvers<Awaited<ReturnType<typeof sessionStore.load>>>();
+    const load = vi.spyOn(sessionStore, 'load').mockReturnValueOnce(coldLoad.promise);
+    const [first] = sessionManager.getQueueState(SID).queue;
+    const sending = sessionManager.sendQueuedNow(SID, first.id);
+    await vi.waitFor(() => expect(load).toHaveBeenCalledWith(SID));
+    await sessionManager.cancel(SID);
+    coldLoad.resolve(undefined);
+    await sending;
+    expect(session.agent.prompt).not.toHaveBeenCalled();
+    expect(sessionManager.getQueueState(SID)).toMatchObject({
+      paused: true, queue: [{ text: 'first' }, { text: 'second' }],
+    });
   });
 });

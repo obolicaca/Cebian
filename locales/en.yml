@@ -1044,6 +1044,7 @@ chat:
       high: "High"
       xhigh: "Extra High"
       max: "Max"
+      ultra: "Ultra"
   tool:
     args: "Arguments"
     result: "Result"

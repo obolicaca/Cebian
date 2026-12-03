@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import { Download, X } from 'lucide-react';
+import { createLucideIcon } from 'lucide-react';
 import { saveDownload } from '@/lib/browser/downloads';
 import { toast } from 'sonner';
 import { DialogClose, DialogTitle } from '@/components/ui/dialog';
@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { useChatAppearance } from '@/hooks/useChatAppearance';
 import { chatAppearanceStyle } from '@/lib/ui/chat-appearance';
 import { closeDialog } from '@/lib/ui/dialog';
+import { imageClosePath, imageDownloadPath } from '@/lib/ui/image-action-icons';
 import { t } from '@/lib/i18n';
 
 interface IImagePreviewDialogOptions {
@@ -22,6 +23,9 @@ interface IImagePreviewDialogOptions {
 
 const MAX_PREVIEW_ZOOM = 8;
 const WHEEL_ZOOM_SENSITIVITY = 0.002;
+
+const ImageCloseIcon = createLucideIcon('ImageClose', [['path', { d: imageClosePath, key: 'close' }]]);
+const ImageDownloadIcon = createLucideIcon('ImageDownload', [['path', { d: imageDownloadPath, key: 'download' }]]);
 
 function ImagePreviewViewport({ src, alt }: { src: string; alt: string }) {
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -171,12 +175,12 @@ export function ImagePreviewDialog({ src, alt, onEdit, downloadName, revokeSrcOn
                   .catch(() => toast.error(t('common.downloadFailed')));
               }}
             >
-              <Download aria-hidden="true" />
+              <ImageDownloadIcon aria-hidden="true" />
             </button>
           )}
           <DialogClose asChild>
             <button type="button" className="cebian-image-header-button" aria-label={t('dialogs.imagePreview.close')}>
-              <X aria-hidden="true" />
+              <ImageCloseIcon aria-hidden="true" />
             </button>
           </DialogClose>
         </div>

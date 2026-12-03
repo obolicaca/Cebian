@@ -1,7 +1,7 @@
 import { liveQuery } from 'dexie';
 import { useCallback, useEffect, useState } from 'react';
 import { getTurnBookmarks } from '@/lib/persistence/db';
-import { SET_TURN_BOOKMARK } from '@/lib/ipc/turn-bookmark';
+import { sessionListChannel, TurnBookmarkUnconfirmed } from '@/lib/agent/session-list-channel';
 
 const EMPTY: ReadonlySet<string> = new Set();
 
@@ -19,8 +19,13 @@ function useTurnBookmarks(sessionId: string | null | undefined) {
 
   const setBookmarked = useCallback(async (entryId: string, value: boolean): Promise<void> => {
     if (!sessionId || !entryId) return;
-    const reply = await chrome.runtime.sendMessage({ type: SET_TURN_BOOKMARK, sessionId, entryId, value });
-    if (!reply?.ok) throw new Error(reply?.error ?? 'Could not save turn bookmark.');
+    try {
+      await sessionListChannel.setTurnBookmark(sessionId, entryId, value);
+    } catch (error) {
+      if (!(error instanceof TurnBookmarkUnconfirmed)) throw error;
+      const stored = await getTurnBookmarks(sessionId).catch(() => null);
+      if (stored?.includes(entryId) !== value) throw error;
+    }
   }, [sessionId]);
 
   return { bookmarks: snapshot && snapshot.sessionId === sessionId ? snapshot.bookmarks : EMPTY, setBookmarked };

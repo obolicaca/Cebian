@@ -11,12 +11,13 @@ import {
   type Model,
   type TranscriptContext,
 } from '@earendil-works/pi-ai';
-import { streamSimple } from '@earendil-works/pi-ai/compat';
 import { getBuiltinModels, type BuiltinProvider } from '@earendil-works/pi-ai/providers/all';
 import { Type } from 'typebox';
 import { createCompactionSummaryMessage } from '@/lib/agent/compaction-summary';
 import { toModel } from '@/lib/providers/custom-models';
 import { resolveModel } from '@/lib/providers/resolve-model';
+import { clampChatThinkingLevel, getChatThinkingLevels } from '@/lib/providers/thinking-levels';
+import { readMagpieThinking } from '@/lib/providers/magpie-thinking';
 import { createCebianAgent, type AgentPreamble } from './factory';
 import { DEFAULT_SYSTEM_PROMPT, NO_TOOLS_NOTE } from './system-prompt';
 
@@ -123,8 +124,9 @@ it('uses the popup preamble and text-only history for a selection turn on the sa
 async function captureRequest(agent: Agent, text: string): Promise<{ payload: unknown; headers: Headers }> {
   const payloads: unknown[] = [];
   const headers: Headers[] = [];
+  const originalStream = agent.streamFunction;
   agent.streamFunction = (m, context, options) =>
-    streamSimple(m, context, {
+    originalStream(m, context, {
       ...options,
       apiKey: 'test-key',
       onPayload: (payload) => {
@@ -136,10 +138,67 @@ async function captureRequest(agent: Agent, text: string): Promise<{ payload: un
         throw new Error('offline');
       },
     });
-  await agent.prompt(text);
+  try {
+    await agent.prompt(text);
+  } finally {
+    agent.streamFunction = originalStream;
+  }
   expect(headers).toHaveLength(1);
   return { payload: payloads[0], headers: headers[0] };
 }
+
+it.each(['openai-completions', 'openai-responses'] as const)('sends Ultra and Max separately over %s', async magpieProtocol => {
+  const definition = { modelId: 'vendor/new-model', name: 'New Model', reasoning: false };
+  const provider = { id: 'magpie', name: 'Magpie', baseUrl: 'http://127.0.0.1:3425/v1', magpieProtocol, models: [definition] };
+  const magpie = resolveModel({ provider: 'custom:magpie', modelId: definition.modelId }, {}, [provider], {
+    fetchedAt: 1,
+    models: readMagpieThinking([{ id: definition.modelId, reasoning_levels: ['low', 'max', 'ultra'] }]),
+  })!;
+  expect(getChatThinkingLevels(magpie)).toEqual(['low', 'max', 'ultra']);
+  expect(clampChatThinkingLevel(model, 'ultra')).toEqual('off');
+  let useUltra = true;
+  const agent = createCebianAgent({
+    model: magpie, thinkingLevel: 'max', useUltraThinking: () => useUltra,
+    preamble: { systemPrompt: 'You are Cebian.', tools: [] },
+  });
+  const reasoningPayload = (effort: string) => magpieProtocol === 'openai-completions'
+    ? { reasoning_effort: effort } : { reasoning: { effort } };
+  expect((await captureRequest(agent, 'Ultra turn')).payload).toMatchObject(reasoningPayload('ultra'));
+  expect(agent.state.model.thinkingLevelMap?.max).toBe('max');
+  useUltra = false;
+  expect((await captureRequest(agent, 'Max turn')).payload).toMatchObject(reasoningPayload('max'));
+});
+
+it('restores Max for the tool continuation after leaving Ultra in the same run', async () => {
+  const thinkingLevelMap = { max: 'max', ultra: 'ultra' };
+  const reasoningModel = { ...model, reasoning: true, thinkingLevelMap };
+  let useUltra = true;
+  const agent = createCebianAgent({
+    model: reasoningModel,
+    preamble: { systemPrompt: 'You are Cebian.', tools: [echoTool('echo', () => { useUltra = false; })] },
+    thinkingLevel: 'max',
+    useUltraThinking: () => useUltra,
+  });
+  const efforts: string[] = [];
+  const stream = agent.streamFunction;
+  agent.streamFunction = (m, context, options) => stream(m, context, {
+    ...options,
+    apiKey: 'test-key',
+    fetch: async (_url, init) => {
+      efforts.push(JSON.parse(String(init?.body)).reasoning_effort);
+      const delta = efforts.length === 1 ? {
+        tool_calls: [{ index: 0, id: 'call_echo', type: 'function', function: { name: 'echo', arguments: '{}' } }],
+      } : { content: 'Done' };
+      const finishReason = efforts.length === 1 ? 'tool_calls' : 'stop';
+      const chunk = { id: 'test', choices: [{ index: 0, delta, finish_reason: finishReason }] };
+      return new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n', {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    },
+  });
+  await agent.prompt('Run the echo tool.');
+  expect(efforts).toEqual(['ultra', 'max']);
+});
 
 describe('createCebianAgent · GLM-5.3 Prime', () => {
   it.each([

@@ -1038,6 +1038,7 @@ chat:
       high: "高"
       xhigh: "极高"
       max: "最大"
+      ultra: "Ultra"
   tool:
     args: "参数"
     result: "结果"

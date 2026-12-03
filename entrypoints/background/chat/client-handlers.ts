@@ -20,6 +20,7 @@ import { registerClientHandlers, type ClientHandlerMap } from '../ipc/client-rou
 import { onPortDisconnect, post, broadcastAll } from '../ipc/port-registry';
 import { vfs } from '@/lib/persistence/vfs';
 import { releaseFolderUploads, retainFolderUploads } from '@/lib/persistence/folder-uploads';
+import { setTurnBookmarked } from '@/lib/persistence/db';
 import type { Attachment } from '@/lib/agent/attachments';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { normalizeSessionTitle } from '@/lib/agent/session-title';
@@ -211,14 +212,16 @@ const chatClientHandlers: ClientHandlerMap = {
       const { request, context } = await snapshotTabReferences(msg.text, budget);
       return request + '\n<tab-reference-data>' + context + '</tab-reference-data>';
     };
-    const webMcpPage = captureWebMcpPage(port.sender?.tab?.windowId);
-    Promise.all([prepare(), webMcpPage]).then(async ([text, page]) => {
-      retained = msg.attachments && await retainFolderUploads(msg.attachments);
-      return sessionManager.prompt(sessionId, text, retained, {
-        model: msg.model,
-        thinkingLevel: msg.thinkingLevel,
-        approvalPolicy: msg.approvalPolicy,
-      }, msg.slashPrompts, msg.delivery, msg.selectedSkills, accept, msg.composerDisplay, page);
+    sessionManager.prompt(sessionId, msg.text, msg.attachments, {
+      model: msg.model,
+      thinkingLevel: msg.thinkingLevel,
+      approvalPolicy: msg.approvalPolicy,
+    }, msg.slashPrompts, msg.delivery, msg.selectedSkills, accept, msg.composerDisplay, undefined, {
+      prepare: async () => {
+        const [text, webMcpPage] = await Promise.all([prepare(), captureWebMcpPage(port.sender?.tab?.windowId)]);
+        retained = msg.attachments && await retainFolderUploads(msg.attachments);
+        return { text, attachments: retained ?? [], webMcpPage };
+      },
     }).then((accepted) => {
       if (!accepted && !acknowledged && retained) void releaseFolderUploads(retained);
       if (!accepted && msg.requestId && !acknowledged) post(port, { type: 'prompt_ack', requestId: msg.requestId, accepted: false, error: 'Message was not accepted' });
@@ -248,7 +251,7 @@ const chatClientHandlers: ClientHandlerMap = {
     if (!port.sender || !isExtensionPageSender(port.sender) || !isViewing(port, msg.sessionId)) return;
     // User-initiated cancel — immediate, no grace period.
     cancelGrace(msg.sessionId);
-    sessionManager.cancel(msg.sessionId).catch(err =>
+    sessionManager.cancel(msg.sessionId, { advanceQueue: true }).catch(err =>
       console.warn(`[cancel] agent cancel failed for ${msg.sessionId}:`, err),
     );
   },
@@ -261,11 +264,11 @@ const chatClientHandlers: ClientHandlerMap = {
     setViewing(port, msg.sessionId);
     // 同 prompt：透传本轮重试携带的 model / thinkingLevel 作 override；
     // entryId 指定要重试的轮（缺省 = 最后一轮）。
-    void captureWebMcpPage(port.sender?.tab?.windowId).then(page => sessionManager.retry(msg.sessionId, {
+    void sessionManager.retry(msg.sessionId, {
       model: msg.model,
       thinkingLevel: msg.thinkingLevel,
       approvalPolicy: msg.approvalPolicy,
-    }, msg.entryId, page)).catch((err) => {
+    }, msg.entryId, captureWebMcpPage(port.sender?.tab?.windowId)).catch((err) => {
       post(port, {
         type: 'error',
         sessionId: msg.sessionId,
@@ -278,11 +281,11 @@ const chatClientHandlers: ClientHandlerMap = {
     // 编辑已发送的 user 消息并从该点重新生成（issue #44）。错误经 `error`
     // ServerMessage 冒泡，与 prompt / retry 一致。
     setViewing(port, msg.sessionId);
-    void captureWebMcpPage(port.sender?.tab?.windowId).then(page => sessionManager.editMessage(msg.sessionId, msg.entryId, msg.text, {
+    void sessionManager.editMessage(msg.sessionId, msg.entryId, msg.text, {
       model: msg.model,
       thinkingLevel: msg.thinkingLevel,
       approvalPolicy: msg.approvalPolicy,
-    }, page)).catch((err) => {
+    }, captureWebMcpPage(port.sender?.tab?.windowId)).catch((err) => {
       post(port, {
         type: 'error',
         sessionId: msg.sessionId,
@@ -504,6 +507,20 @@ const chatClientHandlers: ClientHandlerMap = {
       console.warn(`[session_fork] failed to copy workspace ${srcWorkspace} → ${dstWorkspace}:`, err);
     }
     post(port, { type: 'session_forked', sessionId: forked.id, title: forked.title });
+  },
+
+  async set_turn_bookmark(port, { requestId, sessionId, entryId, value }) {
+    if (typeof requestId !== 'string' || !requestId) return;
+    try {
+      if (typeof sessionId !== 'string' || !sessionId ||
+          typeof entryId !== 'string' || !entryId || typeof value !== 'boolean') {
+        throw new Error('Invalid turn bookmark request.');
+      }
+      await setTurnBookmarked(sessionId, entryId, value);
+      post(port, { type: 'turn_bookmark_result', requestId });
+    } catch (error) {
+      post(port, { type: 'turn_bookmark_result', requestId, error: String(error) });
+    }
   },
 
   /**

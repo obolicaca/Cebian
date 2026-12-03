@@ -23,16 +23,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 回复操作栏新增用量图标。悬停可查看和复制模型、Token 用量、模型耗时和平均输出速率。
 - 窄侧栏中的输入工具和发送控件会按可用宽度换行，较长的模型名称会显示省略号。
 - 打开聊天侧栏或发送消息后，可直接在输入框继续打字。
-- 聊天达到四轮后，左侧可预览和跳转到历史提问、查看本轮产物并保存轮次书签。
+- 聊天达到四轮后，左侧可预览和跳转到历史提问、查看本轮产物并保存轮次书签。已加书签的短条右侧显示圆点。
 - 网页截图可以直接在选区下方编辑。草稿图片支持再次编辑、裁剪、标注、马赛克和橡皮擦，并可复制或下载合成 PNG。
 - 网页和侧栏划词支持切换 AI 搜索与直接打开搜索引擎。两种模式均支持 Vivaldi 和 Chrome。AI 搜索默认开启，优化中文检索，支持点击正文中的来源编号
 - 划词工具条的「引用」可把选中文字添加到原生侧栏或分屏聊天的草稿。侧栏未能打开时，引用会送到聊天标签页
 - 支持把网页图片拖入对话，作为可点击预览的图片附件
 - 内置阿里云百炼供应商，保存 API Key 后自动发现可选的对话、推理和视觉模型
 - AI 提供商设置新增 Magpie 预设，支持加载本机模型并使用 Chat Completions、Responses、Anthropic Messages 和 Gemini 协议。
+- 从 Magpie 导入 GLM-5.4、Step 5、Ling 3.1 Flash 和 Kimi K3.1 等模型时，会带上显示名称、Token 上限和工具调用能力。百炼直连也支持 GLM-5.4、Step 5 系列和 Ling 3.1 Flash 的思考设置。
+- 打开聊天或切换本机 Magpie 的 Chat Completions 模型时，自动读取目录声明的思考档位，已添加的模型无需重新导入。
+- 声明支持 Ultra 的 Chat Completions 和 Responses 模型会在思考菜单中单独显示该档位，选择后会随会话保存。本机 Magpie 的 Responses 模型也会自动刷新思考档位。
 - 网页划词对话可从最新一条已完成的回复继续到侧栏，保留原始选区和多轮记录，侧栏不可用时会打开聊天标签页
 - 网页和侧栏的划词搜索边生成边渲染 Markdown，复制时保留正文引用链接和来源列表
-- 图片预览打开时按原比例完整显示，支持滚轮缩放，放大超出预览范围后可拖动查看。草稿中的截图和粘贴图片可直接打开图片预览与编辑窗口。已发送图片的预览支持下载。图片预览和编辑窗口共用标题、图标及放大后显示的滚动条样式。
+- 图片预览打开时按原比例完整显示，支持滚轮缩放，放大超出预览范围后可拖动查看。草稿中的截图和粘贴图片可直接打开图片预览与编辑窗口。已发送图片的预览支持下载。预览和编辑弹窗的右上角图标与编辑工具栏同尺寸，编辑弹窗只在右上角显示关闭按钮，工具栏用无底色的对号表示确认。两个弹窗共用标题和滚动条样式。
 - 截图菜单新增窗口截图和滚动长截图，可直接截取网页可见区或从页首截到页尾，再进入图片编辑器裁剪与标注。
 - 历史记录支持按对话标题和消息正文搜索，结果保留置顶、日期和归档分组。
 - MCP 设置支持添加兼容的扩展服务，并按站点启用 WebMCP 网页工具。
@@ -48,16 +51,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Hover over the usage icon after a reply to view and copy its model, token counts, model duration, and average output rate.
 - Composer controls wrap in narrow panels and long model names truncate to fit.
 - Start typing directly when opening the chat panel or after sending a message.
-- Chats with four or more turns have a left-hand navigator for previewing and revisiting questions, viewing outputs, and bookmarking turns.
+- Chats with four or more turns have a left-hand navigator for previewing and revisiting questions, viewing outputs, and bookmarking turns. A dot appears beside each bookmarked tick.
 - Edit a webpage screenshot directly below the selection. Reopen any draft image to crop it, annotate it, apply mosaic or erase marks, and copy or download the flattened PNG.
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations
 - The selection toolbar can quote selected text in a native side panel or Split View chat draft. If the panel cannot open, a chat tab receives the quote
 - Drag web images into chat as image attachments with click-to-open previews
 - Alibaba Cloud Bailian is built in and discovers available chat, reasoning, and vision models when you save an API key
 - The Magpie preset discovers local models and supports Chat Completions, Responses, Anthropic Messages, and Gemini.
+- Importing models such as GLM-5.4, Step 5, Ling 3.1 Flash, and Kimi K3.1 from Magpie now includes display names, token limits, and tool support. Direct Bailian connections also support thinking controls for GLM-5.4, the Step 5 series, and Ling 3.1 Flash.
+- Opening a chat or switching local Magpie Chat Completions models refreshes the thinking levels declared by the catalog. Existing models do not need to be imported again.
+- Chat Completions and Responses models that declare Ultra offer it as a separate thinking level and retain the selection in the conversation. Local Magpie Responses models also refresh their thinking levels automatically.
 - Continue a page selection chat from the latest completed reply, keeping the original selection and all turns. If the sidebar is unavailable, the chat opens in a tab
 - Page and sidebar selection search render Markdown as it streams and preserve inline links and sources when copied
-- Image previews fit the full image at its original aspect ratio, with scroll to zoom and drag to pan once it extends beyond the preview area. Screenshot and pasted image pills in drafts open the image editor directly. Sent image previews support downloads. The preview and editor share title, icon, and zoomed scrollbar styling.
+- Image previews fit the full image at its original aspect ratio, with scroll to zoom and drag to pan once it extends beyond the preview area. Screenshot and pasted image pills in drafts open the image editor directly. Sent image previews support downloads. Both dialogs match the toolbar icon size and share title and scrollbar styling. The editor has a single close button in the top-right corner and uses a plain checkmark for confirmation.
 - The screenshot menu can capture the visible webpage or the full page from top to bottom, then open the image editor for cropping and annotation.
 - Search history by conversation title and message text while keeping the pinned, date, and archived groups.
 - MCP settings can connect to compatible browser extensions and enable WebMCP tools by site.
@@ -120,6 +126,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 修复 / Fixed
 
+- 主动停止当前任务后，已排队的消息会按顺序自动发出。任务异常结束时，队列仍会暂停以便检查。
 - 截图连接中断或编辑器启动超时后可重新截图，已添加到草稿的图片会保留。重复启动截图和在受限页面截图时会显示对应提示。滚动长截图被扩展重载打断时，网页会恢复原来的滚动位置和样式。
 - 百炼端点的已知千问、DeepSeek、Kimi、GLM、MiniMax 和 Macaron 模型自动显示各自支持的思考档位，并转换旧会话的档位
 - 网页和侧栏的 AI 搜索卡始终显示来源编号，并与正文引用对应
@@ -134,6 +141,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - GitHub 暂时拒绝或限制更新检查请求时，Cebian 会等待后再允许重试，并在「关于」页保留检查结果和发行页入口。
 - 已发送消息的气泡会贴合引用和正文，长引用截断后减少末尾留白。
 
+- Stopping the current task sends queued messages in order once it finishes stopping. Task failures still pause the queue for review.
 - Screenshot sessions can be retried after a connection loss or editor startup timeout. Images already added to the draft are kept. Duplicate requests and restricted pages show specific notices. If the extension reloads during a full-page capture, the webpage restores its original scroll position and styles.
 - Known Qwen, DeepSeek, Kimi, GLM, MiniMax, and Macaron models on DashScope offer their supported thinking levels and adjust previously saved levels
 - AI search cards in the page and sidebar always display source numbers that match inline citations

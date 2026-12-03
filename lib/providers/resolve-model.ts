@@ -8,6 +8,7 @@ import type {
 import { isCustomProvider, findCustomModel, toModel } from '@/lib/providers/custom-models';
 import { BAILIAN_PROVIDER, connectedBailianConfig } from '@/lib/providers/bailian';
 import { getCopilotBaseUrl } from '@/lib/providers/oauth';
+import type { MagpieThinkingCatalog } from './magpie-thinking';
 
 /**
  * 把一个模型身份（provider key + modelId）解析成可用的 pi-ai 运行时 `Model`。
@@ -24,6 +25,7 @@ export function resolveModel(
   identity: ModelIdentity,
   creds: ProviderCredentials,
   customProviders: CustomProviderConfig[],
+  thinkingCatalog: MagpieThinkingCatalog | null = null,
 ): Model<Api> | null {
   let model: Model<Api> | undefined;
 
@@ -32,7 +34,7 @@ export function resolveModel(
     const selected = config?.models.find((candidate) => candidate.modelId === identity.modelId);
     return config && selected ? toModel(config, selected) : null;
   } else if (isCustomProvider(identity.provider)) {
-    model = findCustomModel(customProviders, identity.provider, identity.modelId) ?? undefined;
+    model = findCustomModel(customProviders, identity.provider, identity.modelId, thinkingCatalog) ?? undefined;
   } else {
     try {
       const models = getBuiltinModels(identity.provider as BuiltinProvider) as Model<Api>[];

@@ -48,11 +48,13 @@ function serveFixture(request, response) {
   request.on('data', (chunk) => { body += chunk; });
   request.once('end', () => {
     response.writeHead(200, { 'content-type': 'text/event-stream' });
-    if (body.includes(heldPrompt)) {
+    const request = JSON.parse(body);
+    const latestUser = request.messages.findLast((message) => message.role === 'user');
+    const latestRequest = JSON.stringify(latestUser?.content ?? '').split('<user-request>').at(-1);
+    if (latestRequest.includes(heldPrompt)) {
       response.flushHeaders();
       return;
     }
-    const request = JSON.parse(body);
     const isDictation = request.messages.some((message) =>
       message.role === 'system' && JSON.stringify(message.content).includes('You are a dictation editor'));
     const userContent = request.messages.find((message) => message.role === 'user')?.content;
@@ -283,9 +285,9 @@ async function verifyComposer(context, origin, hasExistingTurn, theme) {
     await worker.evaluate(() => chrome.storage.local.set({ followUpDelivery: 'steer' }));
     await focusComposer();
     await page.keyboard.insertText('Enter uses the configured delivery');
-    await page.getByText(/Enter or ⌘\+Shift\+Enter to steer/).waitFor();
+    await page.getByRole('button', { name: 'Steer: insert into the current task' }).waitFor();
     await page.keyboard.press('Enter');
-    await expectDelivery('Enter uses the configured delivery', 'steer');
+    await expectDelivery('Enter uses the configured delivery', 'queue');
     await page.waitForFunction(() => document.querySelector('footer .cm-content')?.isContentEditable);
     await focusComposer();
     await page.keyboard.insertText('Mac shortcut always steers');
@@ -293,9 +295,11 @@ async function verifyComposer(context, origin, hasExistingTurn, theme) {
     await expectDelivery('Mac shortcut always steers', 'steer');
     await page.waitForFunction(() => document.querySelector('footer .cm-content')?.isContentEditable);
   }
+  const repliesBeforeStop = await replies.count();
+  const queuedAfterStop = process.platform === 'darwin' ? 4 : 2;
   await stop.click();
   await page.waitForFunction(() => window.composerSmokeMessages.some((message) => message.type === 'cancel'));
-  await stop.waitFor({ state: 'hidden' });
+  await checkReply(repliesBeforeStop + queuedAfterStop - 1);
 
   await focusComposer();
   await page.keyboard.insertText('/');

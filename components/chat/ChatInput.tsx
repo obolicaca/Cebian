@@ -25,8 +25,11 @@ import { loadHistoryReference } from '@/lib/agent/history-reference';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { providerCredentials, customProviders as customProvidersStorage, followUpDelivery, type FollowUpDelivery, type ThinkingLevel, type ModelIdentity } from '@/lib/persistence/storage';
 import type { ContextUsage, QueuedPromptView } from '@/lib/ipc/protocol';
-import { getSupportedThinkingLevels, clampThinkingLevel } from '@earendil-works/pi-ai';
+import { getChatThinkingLevels, clampChatThinkingLevel } from '@/lib/providers/thinking-levels';
 import { resolveModel } from '@/lib/providers/resolve-model';
+import { findCustomProvider } from '@/lib/providers/custom-models';
+import { usesLocalMagpieThinking, REFRESH_MAGPIE_THINKING, MAGPIE_THINKING_RETRY_DELAY } from '@/lib/providers/magpie-thinking';
+import { magpieThinkingCatalog } from '@/lib/persistence/session-storage';
 import { isUsableModel } from '@/lib/providers/usable-models';
 import { startElementPicker, cancelElementPicker } from '@/lib/browser/element-picker';
 import { listTabsNewestFirst } from '@/lib/browser/tab-opening-order';
@@ -297,6 +300,41 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
   const [providers] = useStorageItem(providerCredentials, {});
   const [customProviderList] = useStorageItem(customProvidersStorage, []);
+  const [thinkingCatalog] = useStorageItem(magpieThinkingCatalog, null);
+  const selectedProviderKey = currentModel?.provider;
+  const selectedModelId = currentModel?.modelId;
+  const selectedProvider = selectedProviderKey && findCustomProvider(customProviderList, selectedProviderKey);
+  const refreshThinking = !!selectedProvider && usesLocalMagpieThinking(selectedProvider) &&
+    selectedProvider.models.some(model => model.modelId === selectedModelId);
+  useEffect(() => {
+    if (!refreshThinking || !selectedProviderKey) return;
+    let disposed = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const request = () => chrome.runtime.sendMessage({
+      type: REFRESH_MAGPIE_THINKING, provider: selectedProviderKey, modelId: selectedModelId,
+    }).catch(() => false);
+    const refresh = () => {
+      void request().then(ok => {
+        if (disposed) return;
+        if (ok) {
+          clearTimeout(retryTimer);
+          retryTimer = undefined;
+        } else if (retryTimer === undefined) {
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined;
+            void request();
+          }, MAGPIE_THINKING_RETRY_DELAY);
+        }
+      });
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      disposed = true;
+      clearTimeout(retryTimer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [refreshThinking, selectedProviderKey, selectedModelId]);
   // 任务运行中发送按钮使用设置项，键盘回车固定排队。
   const [defaultDelivery] = useStorageItem(followUpDelivery, 'queue');
   const buttonDelivery = approvalPending ? 'queue' : defaultDelivery;
@@ -306,8 +344,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   // 当前模型解析成 pi-ai Model（内置 + 自定义统一走 resolveModel）。是否支持图片 /
   // 支持哪些思考档 等能力派生共用这一次解析，避免多份内联解析各自漂移
   const resolvedModel = useMemo(
-    () => (currentModel ? resolveModel(currentModel, providers, customProviderList) : null),
-    [currentModel, providers, customProviderList],
+    () => (currentModel ? resolveModel(currentModel, providers, customProviderList, thinkingCatalog) : null),
+    [currentModel, providers, customProviderList, thinkingCatalog],
   );
 
   // 选中的模型是否还选得出来。`resolveModel` 不看凭据（凭据被删也照样解析成功），因此
@@ -323,11 +361,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   // 仅供高亮显示、不改全局偏好（切回强模型仍恢复）；后台派发时对同一模型做同样的 clamp，
   // 故显示与实际发出一致
   const thinkingLevels = useMemo(
-    () => (resolvedModel ? getSupportedThinkingLevels(resolvedModel) : []),
+    () => (resolvedModel ? getChatThinkingLevels(resolvedModel) : []),
     [resolvedModel],
   );
   const displayThinkingLevel = resolvedModel
-    ? clampThinkingLevel(resolvedModel, currentThinkingLevel)
+    ? clampChatThinkingLevel(resolvedModel, currentThinkingLevel)
     : currentThinkingLevel;
 
   // 当前模型是否支持图片（多模态/VLM）输入：读 pi-ai Model.input 是否含 'image'
@@ -1677,7 +1715,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 showAddModels
               />
             </div>
-            {thinkingLevels.length > 1 && (
+            {(thinkingLevels.length > 1 || thinkingLevels.includes('ultra')) && (
               <ThinkingLevelSelector
                 level={displayThinkingLevel}
                 levels={thinkingLevels}

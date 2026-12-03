@@ -10,12 +10,12 @@ import { DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS } from '@/lib/providers/cust
 import { formatCompactCount } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 
-/** 把用户输入清成正整数 token；空/0/非法 → undefined（走默认），并夹到安全整数上界 */
-function parseTokenInput(raw: string): number | undefined {
+/** 把用户输入清成正整数 token；空/0/非法 → null（显式恢复默认），并夹到安全整数上界 */
+function parseTokenInput(raw: string): number | null {
   const digits = raw.replace(/\D/g, '');
-  if (digits === '') return undefined;
+  if (digits === '') return null;
   const n = Number.parseInt(digits, 10);
-  if (!Number.isFinite(n) || n <= 0) return undefined;
+  if (!Number.isFinite(n) || n <= 0) return null;
   return Math.min(n, Number.MAX_SAFE_INTEGER);
 }
 
@@ -127,8 +127,7 @@ export function ModelListItem({ model, reasoningManaged, onToggleReasoning, onTo
             <Switch
               id={toolsId}
               checked={model.toolCalling ?? true}
-              // 打开时删掉字段（undefined），保持「缺省即支持」
-              onCheckedChange={checked => onFieldChange(model.modelId, { toolCalling: checked ? undefined : false })}
+              onCheckedChange={checked => onFieldChange(model.modelId, { toolCalling: checked })}
               className="scale-75"
             />
           </div>

@@ -18,6 +18,7 @@ import {
   type AgentMessage,
   type AgentOptions,
   type AgentTool,
+  type ThinkingLevel,
 } from '@earendil-works/pi-agent-core';
 import {
   createInitialSystemMessage,
@@ -27,7 +28,7 @@ import {
   type Model,
 } from '@earendil-works/pi-ai';
 import { streamSimple } from '@earendil-works/pi-ai/compat';
-import type { ThinkingLevel } from '@/lib/persistence/storage';
+import { ultraRequestModel } from '@/lib/providers/thinking-levels';
 import { resolveProviderApiKey } from '../providers/credentials';
 import {
   getRetainedTail,
@@ -137,6 +138,7 @@ interface CreateAgentOptions {
   preamble: AgentPreamble;
   getSelectionPrompt?: () => string | undefined;
   thinkingLevel: ThinkingLevel;
+  useUltraThinking?: () => boolean;
   messages?: AgentMessage[];
   /**
    * Optional pre-execution gate. pi-agent-core calls it after a tool's args
@@ -167,6 +169,7 @@ function createCebianAgent(options: CreateAgentOptions): Agent {
     preamble,
     getSelectionPrompt,
     thinkingLevel,
+    useUltraThinking,
     messages = [],
     beforeToolCall,
     prepareNextTurnWithContext,
@@ -266,7 +269,9 @@ function createCebianAgent(options: CreateAgentOptions): Agent {
     // 发送 LLM 请求的 stream 函数。pi 0.81 起 streamFn 必填（内置默认回退被移除），
     // 复用 compat 的 streamSimple：按 model.api 解析内置 provider，行为等价旧默认，
     // apiKey 仍由下面的 getApiKey 动态解析
-    streamFn: streamSimple,
+    streamFn: (requestModel, context, streamOptions) => useUltraThinking?.()
+      ? streamSimple(ultraRequestModel(requestModel), context, { ...streamOptions, reasoning: 'max' })
+      : streamSimple(requestModel, context, streamOptions),
 
     // Dynamic API key resolution (handles OAuth token refresh)
     getApiKey: (provider: string): Promise<string | undefined> =>
