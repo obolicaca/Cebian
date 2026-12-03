@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 回复操作栏新增用量图标。悬停可查看和复制模型、Token 用量、模型耗时和平均输出速率。
+- 打开聊天侧栏或发送消息后，可直接在输入框继续打字。
 - 聊天达到四轮后，左侧可预览和跳转到历史提问、查看本轮产物并保存轮次书签。
 - 网页截图可以直接在选区下方编辑。草稿图片支持再次编辑、裁剪、标注、马赛克和橡皮擦，并可复制或下载合成 PNG。
 - 网页和侧栏划词支持切换 AI 搜索与直接打开搜索引擎。两种模式均支持 Vivaldi 和 Chrome。AI 搜索默认开启，优化中文检索，支持点击正文中的来源编号
@@ -42,6 +44,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 审批入口位于对话底栏右侧的用量指示器前，菜单在空间允许时居中显示在按钮上方。三档采用统一盾牌图标，菜单与模型菜单使用相同的单行文字样式和图标尺寸。底栏图标随档位切换，「完全访问」以红色标示，悬停或聚焦可查看各档说明。每个会话记住各自的档位，必须人工确认的操作仍会显示审批卡。
 - 「请求批准」和「帮我批准」的审批卡可选择「总是允许」。同一对话内，网页交互、前台打开网页和刷新可跨标签页、网站和页面框架沿用授权。截图授权按标签页、网站和页面框架生效。同一工作区文件的编辑和同一搜索端点的查询也可沿用授权。
 
+- Hover over the usage icon after a reply to view and copy its model, token counts, model duration, and average output rate.
+- Start typing directly when opening the chat panel or after sending a message.
 - Chats with four or more turns have a left-hand navigator for previewing and revisiting questions, viewing outputs, and bookmarking turns.
 - Edit a webpage screenshot directly below the selection. Reopen any draft image to crop it, annotate it, apply mosaic or erase marks, and copy or download the flattened PNG.
 - Page and sidebar selection search can switch between AI search and opening a search engine in Vivaldi and Chrome. AI search is enabled by default, with improved Chinese retrieval and clickable inline citations

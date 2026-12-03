@@ -1053,12 +1053,14 @@ chat:
     # $1 = 后台的原始错误描述
     errorFetchFailed: "加载交互视图失败：$1"
   message:
-    # $1 = 输入 token 数（已格式化，如 "1.2k"），$2 = 输出 token 数（已格式化）
-    tokensInOut: "↑$1 ↓$2"
-    # 缓存明细（无写入）。$1 = 未缓存、$2 = 缓存命中（均已格式化）
-    tokensInBreakdownHit: "未缓存 $1 · 缓存 $2"
-    # 缓存明细（含写入）。$1 = 未缓存、$2 = 缓存命中、$3 = 写入缓存（均已格式化）
-    tokensInBreakdownHitWrite: "未缓存 $1 · 缓存 $2 · 写缓存 $3"
+    usageDetails: "模型与用量"
+    usageModel: "模型"
+    usageInput: "输入"
+    usageCache: "未缓存/已缓存"
+    usageWrite: "写缓存"
+    usageOutput: "输出"
+    usageDuration: "耗时"
+    usageRate: "平均输出速率"
     # 最新一轮 assistant 消息左下角重试按钮的 tooltip / aria-label
     retry: "重试"
     # 编辑已发送 user 消息时的提示（issue #44）

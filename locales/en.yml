@@ -1062,12 +1062,14 @@ chat:
     # $1 = raw failure detail from the BG (e.g. "connect ECONNREFUSED ...")
     errorFetchFailed: "Couldn't load the interactive view: $1"
   message:
-    # $1 = input tokens (formatted, e.g. "1.2k"), $2 = output tokens (formatted)
-    tokensInOut: "↑$1 ↓$2"
-    # Cache breakdown without write. $1 = uncached, $2 = cache hit (both formatted)
-    tokensInBreakdownHit: "uncached $1 · cached $2"
-    # Cache breakdown with write. $1 = uncached, $2 = cache hit, $3 = cache write (all formatted)
-    tokensInBreakdownHitWrite: "uncached $1 · cached $2 · write $3"
+    usageDetails: "Model and usage"
+    usageModel: "Model"
+    usageInput: "Input"
+    usageCache: "Uncached / Cached"
+    usageWrite: "Cache writes"
+    usageOutput: "Output"
+    usageDuration: "Duration"
+    usageRate: "Average output rate"
     # Tooltip/aria-label for the retry button on the latest assistant turn.
     retry: "Retry"
     # Hint shown while editing a sent user message (issue #44).
