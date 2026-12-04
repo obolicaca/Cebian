@@ -203,11 +203,10 @@ export function HistorySessionRow({
           )}
         </div>
         <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
-          {session.model && <span>{session.model}</span>}
+          {session.model && <><span className="truncate" title={session.model}>{session.model}</span><span>·</span></>}
+          <span className="shrink-0">{t('common.session.messageCount', session.messageCount)}</span>
           <span>·</span>
-          <span>{t('common.session.messageCount', session.messageCount)}</span>
-          <span>·</span>
-          <span>{relativeTime}</span>
+          <span className="shrink-0">{relativeTime}</span>
         </div>
       </div>
 
@@ -215,7 +214,7 @@ export function HistorySessionRow({
           menu. While selecting, the row only toggles — these yield to the batch bar. */}
       {!selectionMode && (
         <div
-          className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
+          className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
           // 行本身是 role="button"，点击 / 回车都会打开会话。操作区里的事件必须就地
           // 拦下，否则按一下「置顶」会顺带把会话打开。
           onClick={(e) => e.stopPropagation()}

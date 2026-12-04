@@ -11,9 +11,10 @@ import { browser } from 'wxt/browser';
 import { toast } from 'sonner';
 import { filePicker, pickFiles, pickFolder, pickerCancelled } from '@/lib/browser/file-picker';
 
-export function ComposerUploadButton({ disabled, accept, onFiles, onFolder }: {
+export function ComposerUploadButton({ disabled, accept, folderMaxBytes, onFiles, onFolder }: {
   disabled: boolean;
   accept: string;
+  folderMaxBytes?: number;
   onFiles: (files: File[]) => void;
   onFolder: (selection: FolderSelection) => void;
 }) {
@@ -120,7 +121,7 @@ export function ComposerUploadButton({ disabled, accept, onFiles, onFolder }: {
           file,
         })) });
       }} />
-      {selection && <ComposerFolderReview selection={selection} onClose={() => setSelection(undefined)} onConfirm={(folder) => {
+      {selection && <ComposerFolderReview selection={selection} maxBytes={folderMaxBytes} onClose={() => setSelection(undefined)} onConfirm={(folder) => {
         setSelection(undefined);
         if (!disabled) onFolder(folder);
       }} />}

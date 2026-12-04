@@ -40,7 +40,8 @@ export async function saveFolderAttachment(sessionId: string, folder: FolderAtta
       const bytes = 'blob' in file ? new Uint8Array(await file.blob.arrayBuffer()) : file.bytes;
       await vfs.writeFile(`${root}/${file.path}`, bytes);
     }
-    if (folder.uploadId !== undefined) await vfs.flush();
+    // 返回工作区路径前落盘目录索引，确保浏览器立即退出后仍能读取历史附件。
+    await vfs.flush();
     written.push(root);
     return { type: 'folder', name: folder.name, fileCount: files.length, workspacePath };
   } catch (error) {

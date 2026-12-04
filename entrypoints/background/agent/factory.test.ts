@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { Agent, AgentEvent, AgentMessage, AgentTool } from '@earendil-works/pi-agent-core';
@@ -662,4 +663,71 @@ describe('createCebianAgent · 请求归因', () => {
     const headers = await requestHeaders('nvidia');
     expect(headers.get('X-BILLING-INVOKE-ORIGIN')).toBeNull();
   });
+});
+
+it('advertises draft_task on the provider wire and executes its returned call in an ordinary chat', async () => {
+  const { createSessionTools } = await import('@/lib/tools');
+  const database = await import('@/lib/persistence/db');
+  const mcp = await import('@/lib/mcp/manager');
+  const row = { provider: model.provider, model: model.id };
+  const session = vi.spyOn(database, 'getSession').mockResolvedValue(row as Awaited<ReturnType<typeof database.getSession>>);
+  const translate = vi.spyOn(fakeBrowser.i18n, 'getMessage').mockImplementation(key => key);
+  const discover = vi.spyOn(mcp.getMCPManager(), 'getAllTools').mockResolvedValue([]);
+  try {
+    const { tools } = await createSessionTools('ordinary-chat');
+    const agent = createCebianAgent({ model, thinkingLevel: 'off', preamble: { tools, systemPrompt: DEFAULT_SYSTEM_PROMPT } });
+    const bodies: { tools: { function: { name: string } }[]; messages: { role: string; content: string }[] }[] = [];
+    const stream = agent.streamFunction;
+    agent.streamFunction = (m, context, options) => stream(m, context, {
+      ...options, apiKey: 'offline',
+      fetch: async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        const first = bodies.length === 1;
+        const delta = first ? { tool_calls: [{
+          index: 0, id: 'call_draft', type: 'function',
+          function: { name: 'draft_task', arguments: JSON.stringify({ instruction: 'Summarize the news' }) },
+        }] } : { content: 'Review the draft.' };
+        const chunk = { id: 'test', choices: [{ index: 0, delta, finish_reason: first ? 'tool_calls' : 'stop' }] };
+        return new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+      },
+    });
+    await agent.prompt('Schedule a news summary');
+    expect(bodies[0].tools.map(t => t.function.name)).toContain('draft_task');
+    expect(bodies[1].messages.find(m => m.role === 'tool')?.content).toContain('Nothing has been scheduled');
+    expect(session).toHaveBeenCalledWith('ordinary-chat');
+    expect(agent.state.messages.find(m => m.role === 'toolResult')).toMatchObject({
+      toolCallId: 'call_draft', isError: false,
+      details: { input: { instruction: 'Summarize the news', model: { provider: model.provider, modelId: model.id } }, confirmationId: expect.any(String) },
+    });
+  } finally {
+    session.mockRestore();
+    discover.mockRestore();
+    translate.mockRestore();
+  }
+});
+
+it('excludes ask_user from automatic task tools on creation and refresh, while keeping it in ordinary chat', async () => {
+  const { buildSessionToolArray, createSessionTools } = await import('@/lib/tools');
+  const { taskDb } = await import('@/lib/persistence/task-db');
+  const { getMCPManager } = await import('@/lib/mcp/manager');
+  const { TOOL_ASK_USER } = await import('@/lib/tools/names');
+  const translate = vi.spyOn(fakeBrowser.i18n, 'getMessage').mockImplementation(key => key);
+  const discover = vi.spyOn(getMCPManager(), 'getAllTools').mockResolvedValue([]);
+  const runId = 'automatic-run';
+  try {
+    await taskDb.runs.add({
+      id: runId, taskId: 'task', sessionId: 'task-session', name: 'Task',
+      startedAt: 1, status: 'running', trigger: 'schedule', approvalPolicy: 'ask',
+      model: { provider: 'openai', modelId: model.id },
+    });
+    const automatic = await createSessionTools('task-session');
+    const ordinary = await createSessionTools('chat-session');
+    expect(automatic.tools.map(tool => tool.name)).not.toContain(TOOL_ASK_USER);
+    expect((await buildSessionToolArray(automatic.ctx)).map(tool => tool.name)).not.toContain(TOOL_ASK_USER);
+    expect(ordinary.tools.map(tool => tool.name)).toContain(TOOL_ASK_USER);
+  } finally {
+    discover.mockRestore();
+    translate.mockRestore();
+    await taskDb.runs.delete(runId);
+  }
 });

@@ -1,5 +1,6 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { createSessionAskUserTool } from './ask-user';
+import { createDraftTaskTool } from './draft-task';
 import { executeJsTool } from './execute-js';
 import { readPageTool } from './read-page';
 import { interactTool } from './interact';
@@ -24,6 +25,7 @@ import { TOOL_ASK_USER } from '@/lib/tools/names';
 import { getMCPManager } from '@/lib/mcp/manager';
 import { createMCPAgentTool } from './mcp-tool';
 import { resolveSearchEnginesConfig, searchEnginesConfig } from '@/lib/persistence/storage';
+import { taskRunForSession } from '@/lib/persistence/task-db';
 import { enabledSearchEngines } from '@/lib/search/engines';
 
 /** Non-interactive tools shared by all sessions. `runSkillTool` is intentionally
@@ -89,7 +91,7 @@ export async function buildSessionToolArray(
   const runSkill = ctx.runSkill.tool;
   const webSearch = createWebSearchTool(enabledSearchEngines(resolveSearchEnginesConfig(searchConfig)));
   const pythonTools = ctx.runCode ? [ctx.runCode.tool, createPackageBrowserTabsTool(ctx.sessionId)] : [];
-  return [...ctx.getInteractiveTools(), ...sharedTools, runSkill, ...pythonTools, webSearch, ...mcpTools];
+  return [...ctx.getInteractiveTools(), ...sharedTools, createDraftTaskTool(ctx.sessionId), runSkill, ...pythonTools, webSearch, ...mcpTools];
 }
 
 /**
@@ -105,9 +107,11 @@ export async function createSessionTools(sessionId: string, loadTools = true): P
 }> {
   const ctx = new SessionToolContext(sessionId);
 
-  // Register interactive tools (each gets its own bridge)
-  const { tool: askUserTool, bridge: askUserBridge } = createSessionAskUserTool();
-  ctx.register(TOOL_ASK_USER, askUserBridge, askUserTool);
+  // 自动任务会话没有固定的答复者，保留独立的工具授权流程即可。
+  if (!await taskRunForSession(sessionId)) {
+    const { tool: askUserTool, bridge: askUserBridge } = createSessionAskUserTool();
+    ctx.register(TOOL_ASK_USER, askUserBridge, askUserTool);
+  }
 
   const tools = loadTools ? await buildSessionToolArray(ctx) : [];
 

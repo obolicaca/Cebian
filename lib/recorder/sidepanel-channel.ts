@@ -9,6 +9,7 @@
 // `lib/ipc/instance-id.ts` — it's a global app-wide concern, not specific
 // to the recorder. Import `myInstanceId` from there if you need it.
 
+import { myInstanceId } from '@/lib/ipc/instance-id';
 import type { ClientMessage } from '@/lib/ipc/protocol';
 import type { NetworkCaptureState } from './network-types';
 import type { RecordedSession, RecorderOptions } from './types';
@@ -28,11 +29,14 @@ export interface RecorderStatus {
 export type RecorderRejectionReason = 'busy' | 'before_hello';
 
 type StatusListener = (s: RecorderStatus) => void;
-type SessionListener = (s: RecordedSession) => void;
+type SessionListener = (s: RecordedSession, composer?: symbol) => void;
 type RejectionListener = (r: { reason: RecorderRejectionReason }) => void;
 
 const statusListeners = new Set<StatusListener>();
 const sessionListeners = new Set<SessionListener>();
+// 同一侧栏可同时挂载聊天与任务草稿；成品只交给发起录制的输入框。
+let pendingComposer: { id?: symbol; closed?: boolean } | undefined;
+const recordingComposers = new Map<number, symbol>();
 const rejectionListeners = new Set<RejectionListener>();
 
 /** Last status pushed by the background. New subscribers receive this
@@ -46,12 +50,15 @@ let lastStatus: RecorderStatus = {
 };
 
 /** Active port. Set by `useBackgroundAgent` on connect/disconnect. */
-let portRef: chrome.runtime.Port | null = null;
+type RecorderPort = Pick<chrome.runtime.Port, 'postMessage'>;
+let portRef: RecorderPort | null = null;
 
 export const recorderChannel = {
-  setPort(p: chrome.runtime.Port | null): void {
+  setPort(p: RecorderPort | null): void {
     portRef = p;
     if (p == null) {
+      pendingComposer = undefined;
+      recordingComposers.clear();
       // Background is unreachable. Synthesize an idle status so subscribers
       // (the toolbar button) don't keep showing "recording" forever and so
       // callers see `isRecording = false` for connection-lost gating.
@@ -75,6 +82,11 @@ export const recorderChannel = {
    *  errors are swallowed so one bad subscriber doesn't break siblings
    *  (mirrors the BG-side `recordingFinishedListeners` discipline). */
   publishStatus(s: RecorderStatus): void {
+    if (pendingComposer && s.isRecording && s.initiatorInstanceId === myInstanceId && s.startedAt !== null) {
+      if (pendingComposer.id) recordingComposers.set(s.startedAt, pendingComposer.id);
+      if (pendingComposer.closed) portRef?.postMessage({ type: 'recorder_stop' } satisfies ClientMessage);
+      pendingComposer = undefined;
+    }
     lastStatus = s;
     for (const l of statusListeners) {
       try { l(s); } catch (err) { console.warn('[recorderChannel] status listener threw:', err); }
@@ -92,13 +104,16 @@ export const recorderChannel = {
     if (lastStatus.isRecording && lastStatus.startedAt === s.startedAt) {
       lastStatus = { ...lastStatus, isRecording: false, initiatorInstanceId: null };
     }
+    const composer = recordingComposers.get(s.startedAt);
+    recordingComposers.delete(s.startedAt);
     for (const l of sessionListeners) {
-      try { l(s); } catch (err) { console.warn('[recorderChannel] session listener threw:', err); }
+      try { l(s, composer); } catch (err) { console.warn('[recorderChannel] session listener threw:', err); }
     }
   },
 
   /** Background refused a `recorder_start` request (busy / before_hello). */
   publishRejection(r: { reason: RecorderRejectionReason }): void {
+    pendingComposer = undefined;
     for (const l of rejectionListeners) {
       try { l(r); } catch (err) { console.warn('[recorderChannel] rejection listener threw:', err); }
     }
@@ -125,9 +140,21 @@ export const recorderChannel = {
     return () => { rejectionListeners.delete(l); };
   },
 
-  /** Returns true if the message was posted; false if no port is connected. */
-  start(options?: RecorderOptions): boolean {
+  belongsToComposer(startedAt: number | null, composer?: symbol): boolean {
+    return (startedAt === null ? undefined : recordingComposers.get(startedAt)) === composer;
+  },
+
+  closeComposer(composer: symbol): void {
+    if (pendingComposer?.id === composer) pendingComposer.closed = true;
+    if (lastStatus.isRecording && lastStatus.startedAt !== null && recordingComposers.get(lastStatus.startedAt) === composer) {
+      this.stop();
+    }
+  },
+
+  start(options?: RecorderOptions, composer?: symbol): boolean {
     if (!portRef) return false;
+    if (pendingComposer) return false;
+    if (!lastStatus.isRecording) pendingComposer = { id: composer };
     portRef.postMessage({ type: 'recorder_start', options } satisfies ClientMessage);
     return true;
   },

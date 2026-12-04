@@ -18,6 +18,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### 新增 / Added
+
+- 在侧栏通过表单、模板或对话草稿创建定时和网址触发任务。每个任务可独立设置模型与审批权限，暂停后仍可手动试跑。
+- 自动任务的执行记录可按日期、任务和状态筛选，并保留每轮启动时的输入。模型或网页预检失败时，仍可打开原始输入对话。恢复备份后，任务对话仍与普通历史和搜索分开。
+- 同一个自动任务每次只运行一轮，上一轮收尾后才能重跑。自动任务不会等待问答表单，工具授权仍可在运行中审批。
+
+- Create scheduled and URL-triggered tasks from a form, a template, or a chat draft. Each task has its own model and approval settings and can run manually while paused.
+- Browse automatic task runs by date, task, and status. Each run retains the input it started with, and its original conversation can be opened after a model or webpage preflight failure. Task conversations stay out of ordinary chat history and search after restoring a backup.
+- Each automatic task runs one round at a time. It can run again once the previous round has finished cleaning up. Automatic tasks proceed without waiting for answers to forms and can still pause for tool approval.
+
 ### 修复 / Fixed
 
 - 点击侧栏顶部的「新开对话」后，输入框自动获得焦点，可以直接打字。

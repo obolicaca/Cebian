@@ -10,6 +10,7 @@ import { findTabReferences } from '@/lib/agent/tab-references';
 // viewers）。handler 层没有这个问题 —— session-manager 不 import 本文件。
 
 import { normalizeApprovalPolicy } from '@/lib/agent/approval-policy';
+import { cancelUnviewedChat, taskRunForSession, controlChatPermission, handleRunControl } from '../tasks/approval';
 import { sessionManager } from './session-manager';
 import { sessionStore, type LoadedSession } from './session-store';
 import { isExtensionPageSender } from '@/lib/ipc/sender';
@@ -57,7 +58,7 @@ function scheduleGraceCancel(sessionId: string): void {
     // SW runtime `clearTimeout` reliably cancels a pending timer, so this
     // check normally always passes — but it costs nothing to verify.
     if (!hasViewer(sessionId)) {
-      sessionManager.cancel(sessionId).catch(err =>
+      void cancelUnviewedChat(sessionId, hasViewer).catch(err =>
         console.warn(`[grace-cancel] agent cancel failed for ${sessionId}:`, err),
       );
     }
@@ -251,7 +252,9 @@ const chatClientHandlers: ClientHandlerMap = {
     if (!port.sender || !isExtensionPageSender(port.sender) || !isViewing(port, msg.sessionId)) return;
     // User-initiated cancel — immediate, no grace period.
     cancelGrace(msg.sessionId);
-    sessionManager.cancel(msg.sessionId, { advanceQueue: true }).catch(err =>
+    void taskRunForSession(msg.sessionId).then(run => run
+      ? handleRunControl('stop', run.id)
+      : sessionManager.cancel(msg.sessionId, { advanceQueue: true })).catch(err =>
       console.warn(`[cancel] agent cancel failed for ${msg.sessionId}:`, err),
     );
   },
@@ -316,7 +319,7 @@ const chatClientHandlers: ClientHandlerMap = {
 
   resolve_permission(port, msg) {
     if (!port.sender || !isExtensionPageSender(port.sender) || !isViewing(port, msg.sessionId)) return;
-    sessionManager.resolvePermission(msg.sessionId, msg.toolCallId, msg.decision, msg.requestId);
+    void controlChatPermission(msg.sessionId, msg.toolCallId, msg.decision, msg.requestId).catch(console.error);
   },
 
   switch_branch(port, msg) {

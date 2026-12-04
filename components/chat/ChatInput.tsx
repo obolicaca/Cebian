@@ -1,6 +1,8 @@
+import { composeInstruction, composerSnapshot } from './composer-content';
+import type { TaskContent } from '@/lib/tasks/types';
 import { ComposerUploadButton } from './ComposerUploadButton';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
-import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useImperativeHandle, forwardRef, type KeyboardEvent } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useImperativeHandle, forwardRef, type KeyboardEvent, type Ref } from 'react';
 import { AtSign, Box, Check, Globe, History, Send, Settings, Square, MousePointer2, Paperclip, Smartphone, FileText, ListPlus, CornerDownRight } from 'lucide-react';
 import { attachmentName, imageAttachmentSrc } from './attachment-pill';
 import { capturePage, type CaptureMode } from '@/lib/image-editor/protocol';
@@ -35,7 +37,7 @@ import { startElementPicker, cancelElementPicker } from '@/lib/browser/element-p
 import { listTabsNewestFirst } from '@/lib/browser/tab-opening-order';
 import { scanPrompts, scanSkillIndex, type PromptMeta, type SkillMeta } from '@/lib/ai-config/scanner';
 import { resolveSelectedSkills, type SelectedSkill } from '@/lib/ai-config/selected-skills';
-import { findPromptTokens, findSkillTokens, findSlashToken, stripSkillTokens, tokensToSkills, type SlashToken } from '@/lib/ai-config/skill-tokens';
+import { findPromptTokens, findSkillTokens, findSlashToken, tokensToSkills, type SlashToken } from '@/lib/ai-config/skill-tokens';
 import { findQuoteTokens, quoteToken } from '@/lib/agent/quote-tokens';
 import { ComposerEditor, isComposerLineBreak, type ComposerEditorHandle } from '@/components/chat/ComposerEditor';
 import { replaceTemplateVars } from '@/lib/ai-config/template';
@@ -118,7 +120,7 @@ export interface ChatInputHandle {
 }
 
 const MENU_CLASS =
-  'chat-menu-text absolute bottom-full -inset-x-px mb-7 bg-popover border border-border rounded-lg shadow-xl z-50 animate-in slide-in-from-bottom-1 fade-in duration-150 overflow-hidden';
+  'chat-menu-text absolute -inset-x-px bg-popover border border-border rounded-lg shadow-xl z-50 animate-in slide-in-from-bottom-1 fade-in duration-150 overflow-hidden';
 const MENU_LIST_CLASS = 'max-h-52 overflow-y-auto';
 const MENU_SECTION_CLASS = 'px-3 py-1 text-[0.85em] text-muted-foreground';
 const MENU_ROW_CLASS =
@@ -135,11 +137,20 @@ function stepPickerChoice(current: number | null, count: number, forward: boolea
   return next === search ? null : next;
 }
 
-export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput(
-  { onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel, onModelChange, onThinkingChange, approvalPolicy, onApprovalPolicyChange, approvalPolicyDisabled, contextUsage, agentBusy, onCompact, onDispatchingChange, queue = [], queuePaused = false, onRemoveQueued, onTakeQueued, onSendQueuedNow },
+type TaskEditorProps = Pick<ChatInputProps, 'model' | 'onOpenSettings'> & {
+  taskDraft: TaskContent;
+  readDraft?: Ref<() => Promise<TaskContent>>;
+  onDraftChange?: (content: TaskContent) => void;
+} & { [K in Exclude<keyof ChatInputProps, 'model' | 'onOpenSettings'>]?: never };
+
+export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDraft?: never; readDraft?: never; onDraftChange?: never }) | TaskEditorProps>(function ChatInput(
+  { taskDraft, readDraft, onDraftChange, onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel = 'off', onModelChange, onThinkingChange, approvalPolicy = 'ask', onApprovalPolicyChange, approvalPolicyDisabled, contextUsage = null, agentBusy, onCompact, onDispatchingChange, queue = [], queuePaused = false, onRemoveQueued, onTakeQueued, onSendQueuedNow },
   ref,
 ) {
-  const [value, setValue] = useState('');
+  const [initialDraft] = useState(taskDraft);
+  const [value, setValue] = useState(() => initialDraft?.composerDisplay?.text ?? [
+    initialDraft?.instruction, ...[...(initialDraft?.slashPrompts ?? []), ...(initialDraft?.selectedSkills ?? [])].map(item => '/' + item.name),
+  ].filter(Boolean).join(' '));
   const embeddedBrowserPanel = useEmbeddedBrowserPanel();
   const [tabMenu, setTabMenu] = useState<{ from: number; to: number; query: string } | null>(null);
   const [browserTabs, setBrowserTabs] = useState<chrome.tabs.Tab[]>([]);
@@ -245,13 +256,18 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
   const historyReferences = useMemo(() => findQuoteTokens(value).flatMap(({ title, sessionId }) =>
     title === undefined ? [] : [{ title, sessionId }]), [value]);
-  const [slashPrompts, setSlashPrompts] = useState<SlashPrompt[]>([]);
+  const [slashPrompts, setSlashPrompts] = useState<SlashPrompt[]>(initialDraft?.slashPrompts ?? []);
   // 选中一条提示词要 await 读 VFS + 采集模板变量（页面脚本注入、剪贴板），期间用户可能
   // 已经切了会话、又点了另一条、把已挂的标记退格摘掉，或者干脆已经把消息发出去了。
   // 这四处都自增，选中落定前比对世代号，过期的结果直接丢弃。
   const slashPromptSeqRef = useRef(0);
   const [prompts, setPrompts] = useState<PromptMeta[]>([]);
-  const [skills, setSkills] = useState<SkillMeta[]>([]);
+  const [installedSkills, setSkills] = useState<SkillMeta[]>([]);
+  const skills = useMemo(() => {
+    const saved = initialDraft?.selectedSkills ?? [];
+    return [...installedSkills, ...saved.filter(skill => !installedSkills.some(item => item.name === skill.name))
+      .map(skill => ({ ...skill, description: '' }))];
+  }, [installedSkills, initialDraft]);
   // 内联 pill 与发送解析共用的派生值：文档里的 Skill 引用（按出现顺序、去重）。
   const promptNames = useMemo(() => prompts.map((p) => p.name), [prompts]);
   const docTokens = useMemo(() => findSkillTokens(value, skills, promptNames), [value, skills, promptNames]);
@@ -386,15 +402,24 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     onDispatchingChange?.(isDispatching);
   }, [isDispatching, onDispatchingChange]);
 
+  const [recordingComposer] = useState(() => initialDraft ? Symbol('task') : undefined);
   const isComposerLocked = useCallback(() => isDispatchingRef.current, []);
   const {
-    attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, ingestFolder, waitForIntake,
-  } = useComposerAttachments({ supportsImage, isLocked: isComposerLocked });
+    attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, ingestFolder, folderMaxBytes, waitForIntake,
+  } = useComposerAttachments({ supportsImage, isLocked: isComposerLocked, initial: initialDraft?.attachments, taskDraft: !!initialDraft, recordingComposer });
 
   const imageEdit = useRef<AbortController | null>(null);
   const editableImages = useRef(new WeakMap<ImageAttachment, EditableImage>());
   useLayoutEffect(() => () => imageEdit.current?.abort(), [sessionId]);
-  const attachmentIds = useRef(new WeakMap<Attachment, string>());
+  const [savedIds] = useState(() => {
+    const ids = new WeakMap<Attachment, string>();
+    initialDraft?.attachments?.forEach((att, index) => {
+      const saved = initialDraft.composerDisplay?.attachments?.[index];
+      if (saved?.type === att.type) ids.set(att, saved.id);
+    });
+    return ids;
+  });
+  const attachmentIds = useRef(savedIds);
   const inlineAttachments = useMemo(() => {
     const inline = new Map<string, Attachment>();
     for (const att of attachments) {
@@ -404,14 +429,15 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }
     return inline;
   }, [attachments]);
-  const previousAttachmentTokens = useRef(new Set<string>());
+  const [restoredTokens] = useState(() => new Set(findAttachmentTokens(initialDraft?.composerDisplay?.text ?? '').map(({ id }) => id)));
+  const previousAttachmentTokens = useRef(restoredTokens);
 
   const handleModelSelect = useCallback((provider: string, modelId: string) => {
-    onModelChange({ provider, modelId });
+    onModelChange?.({ provider, modelId });
   }, [onModelChange]);
 
   const handleThinkingSelect = (level: ThinkingLevel) => {
-    onThinkingChange(level);
+    onThinkingChange?.(level);
   };
 
   // ─── 语音输入（本地优先、云端兜底的语音识别）──────────────────────
@@ -643,11 +669,46 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   // the channel subscription in useComposerAttachments — NOT via
   // `recorder.stop()`'s return value. handleSend just needs to await stop()
   // so any in-flight session delivery completes before we read attachments.
-  const recorder = useRecorder();
+  const recorder = useRecorder(recordingComposer);
+
+  // 保存任务与聊天发送共用附件队列，录制完成后再读取同步副本。
+  async function finishAttachments(isCurrent = () => true) {
+    await waitForIntake();
+    if (isCurrent() && recorder.isOwnerNow()) {
+      if (getAttachments().length >= MAX_ATTACHMENT_COUNT) {
+        throw new Error(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
+      }
+      await recorder.stop();
+    }
+    return getAttachments();
+  }
+
+  const snapshotDraft = useCallback((outgoingText: string, outgoing: Attachment[]): TaskContent => {
+    const { text, skillsToSend, promptsToSend, references } = composeInstruction(outgoingText, skills, promptNames, slashPrompts);
+    return {
+      instruction: text,
+      attachments: outgoing.length ? outgoing : undefined,
+      selectedSkills: skillsToSend.length ? skillsToSend : undefined,
+      slashPrompts: promptsToSend.length ? promptsToSend : undefined,
+      composerDisplay: composerSnapshot(outgoingText, references, outgoing, savedIds) ?? { text: outgoingText, references: [] },
+    };
+  }, [skills, promptNames, slashPrompts, savedIds]);
+
+  const changeListener = useRef(onDraftChange);
+  useLayoutEffect(() => { changeListener.current = onDraftChange; }, [onDraftChange]);
+  useEffect(() => {
+    changeListener.current?.(snapshotDraft(value, attachments));
+  }, [snapshotDraft, value, attachments]);
+
+  useImperativeHandle(readDraft, () => async () => {
+    const outgoing = await finishAttachments();
+    return snapshotDraft(valueRef.current, outgoing);
+
+  });
 
   /** `delivery`：任务运行中发送时的交付方式；空闲时不传。 */
   const handleSend = async (delivery?: FollowUpDelivery) => {
-    if (!canSend) return;
+    if (!onSend || !canSend) return;
     if (isDispatchingRef.current || sendingDictationRef.current) return;
     // 没选模型 → 引导去选；选了但已失效（下架 / 凭据被删）→ 说明原因并让用户重选。
     // 在这里拦住，用户输入的文案就还留在输入框里，不会因为后台 throw 而白打一遍。
@@ -675,24 +736,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }
     const outgoingText = valueRef.current;
 
-    // Snapshot the text before dispatch preparation can race with draft edits.
-    // 内联 Skill pill 与手敲的完整命令走同一条结构化路径：pill 从正文剥掉，
-    // Skill 本体走信封里的 <selected-skills> 块。
-    const tokens = findSkillTokens(outgoingText, skills, promptNames);
-    // Prompt 胶囊与 Skill 同走结构化路径：token 从正文剥掉，正文走信封 <slash-prompt>。
-    const promptTokens = findPromptTokens(outgoingText, slashPrompts.map((p) => p.name));
-    // 信封里的提示词块按文档出现顺序、同名去重（同名胶囊共享同一份展开正文）。
-    const promptsToSend: SlashPrompt[] = [];
-    for (const token of promptTokens) {
-      const picked = slashPrompts.find((p) => p.name === token.name);
-      if (picked && !promptsToSend.some((p) => p.name === picked.name)) promptsToSend.push(picked);
-    }
-    const text = stripAttachmentTokens(stripSkillTokens(outgoingText, [...tokens, ...promptTokens])).trim();
-    const skillsToSend = tokensToSkills(tokens);
-    const references = [
-      ...tokens.map(({ name, from, to }) => ({ kind: 'skill' as const, name, from, to })),
-      ...promptTokens.map(({ name, from, to }) => ({ kind: 'prompt' as const, name, from, to })),
-    ];
+    const { text, skillsToSend, promptsToSend, references } = composeInstruction(outgoingText, skills, promptNames, slashPrompts);
 
     imageEdit.current?.abort();
     isDispatchingRef.current = true;
@@ -711,34 +755,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       }
       // 等此前接受的文件全部读完落进附件，否则刚选完文件就发送会漏掉它们。
       // 上锁之后不再接受新文件（见 ingestFiles），所以队尾就是最后一批。
-      await waitForIntake();
-      if (sessionIdRef.current !== dispatchSessionId) return;
-      if (recorder.isOwnerNow()) {
-        // Pre-flight cap check: refuse to send if attachments are already
-        // full — otherwise the about-to-be-delivered recording would be
-        // silently dropped by the session subscription's overflow guard.
-        if (getAttachments().length >= MAX_ATTACHMENT_COUNT) {
-          toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
-          return;
-        }
-        // Wait for the BG to finalize. The session is delivered (and
-        // appended to the attachment list) synchronously by the channel
-        // subscription in useComposerAttachments before this await resolves.
-        await recorder.stop();
-      }
-      if (sessionIdRef.current !== dispatchSessionId) return;
-
-      const outgoing = getAttachments();
-      const positioned = new Set(findAttachmentTokens(outgoingText).map(({ id }) => id));
-      const missingTokens: string[] = [];
-      const displayAttachments = outgoing.map((att) => {
-        const id = attachmentIds.current.get(att) ?? crypto.randomUUID();
-        if (!positioned.has(id)) missingTokens.push(attachmentToken(id));
-        return { id, name: att.type === 'element' ? att.selector : (att.type === 'recording' || att.type === 'folder') ? att.name : attachmentName(att), type: att.type };
+      const outgoing = await finishAttachments(() => sessionIdRef.current === dispatchSessionId).catch(error => {
+        toast.error(error instanceof Error ? error.message : String(error));
+        return undefined;
       });
-      const displayText = [outgoingText, ...missingTokens].filter(Boolean).join(missingTokens.length ? ' ' : '');
-      const composerDisplay = references.length || displayAttachments.length || findQuoteTokens(displayText).some(({ title }) => title !== undefined)
-        ? { text: displayText, references, attachments: displayAttachments } : undefined;
+      if (!outgoing) return;
+      if (sessionIdRef.current !== dispatchSessionId) return;
+      const composerDisplay = composerSnapshot(outgoingText, references, outgoing, attachmentIds.current);
       const result = await onSend(text, outgoing.length > 0 ? outgoing : undefined, dispatchSessionId, promptsToSend.length ? promptsToSend : undefined, approvalPending ? 'queue' : delivery, skillsToSend.length ? skillsToSend : undefined, composerDisplay);
       if (result.status !== 'dispatched') {
         const failure = result.tabFailure;
@@ -794,7 +817,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   useEffect(() => {
     setHistoryIndex(null);
     setDraft('');
-    setSlashPrompts([]);
+    if (!initialDraft) setSlashPrompts([]);
     setSlashToken(null);
     slashPromptSeqRef.current++;
     interimSuffixRef.current = '';
@@ -873,6 +896,14 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     }
 
     if (handleSlashMenuKeyDown(e, true)) return true;
+    if (initialDraft && e.key === 'Enter') {
+      const editor = editorRef.current;
+      if (editor) {
+        const { start, end } = editor.getSelection();
+        editor.replaceRange(start, end, '\n');
+      }
+      return true;
+    }
 
 
     // ↑ / ↓ navigate previously sent user messages, but only when the caret
@@ -1108,6 +1139,24 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   // When the search is empty we keep the menu open even if there are no
   // prompts at all, so the user sees the "no prompts yet" empty state.
   const isSlashMenuVisible = menuOpen && (slashSearch !== null || slashFilter === '' || slashItems.length > 0);
+  const menuClass = MENU_CLASS + (initialDraft ? ' top-full mt-1' : ' bottom-full mb-7');
+  // 表单弹窗在 document 捕获阶段处理 Escape，先让当前输入框关闭自己的菜单。
+  useEffect(() => {
+    if (!initialDraft || (!tabMenuOpen && !isSlashMenuVisible)) return;
+    const closePicker = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
+      const target = event.target;
+      if (!(target instanceof Node) || !tabTriggerRef.current?.closest('footer')?.contains(target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setTabMenu(null);
+      dismissSlashMenu();
+      editorRef.current?.focus();
+    };
+    window.addEventListener('keydown', closePicker, true);
+    return () => window.removeEventListener('keydown', closePicker, true);
+  }, [initialDraft, tabMenuOpen, isSlashMenuVisible, dismissSlashMenu]);
+
   useEffect(() => {
     if (!isSlashMenuVisible) return;
     const dismissOutside = (event: PointerEvent) => {
@@ -1250,7 +1299,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           const att = result.attachment;
           // Deduplicate: same selector + same frameId
           const isDuplicate = getAttachments().some(
-            (a) => a.type === 'element' && a.selector === att.selector && a.frameId === att.frameId,
+            (a) => a.type === 'element' && a.selector === att.selector && a.frameId === att.frameId && a.tabUrl === att.tabUrl && a.frameUrl === att.frameUrl,
           );
           if (isDuplicate) {
             toast.info(t('chat.composer.elementAdded'));
@@ -1430,7 +1479,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   }));
 
   return (
-    <footer className="px-4 py-4 border-t border-border bg-background relative" onKeyDown={handleFooterKeyDown}>
+    <footer className={initialDraft ? "relative" : "px-4 py-4 border-t border-border bg-background relative"} onKeyDown={handleFooterKeyDown}>
       <QueuedMessages
         queue={queue}
         paused={queuePaused}
@@ -1452,7 +1501,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         {isSlashMenuVisible && (
           <div
             ref={slashMenuRef}
-            className={MENU_CLASS}
+            className={menuClass}
             onKeyDown={(event) => {
               if (!(event.target instanceof HTMLElement) ||
                 !event.target.closest('input[type="search"], button[data-prompt-index]') ||
@@ -1485,7 +1534,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     const referenced = docPromptTokens.some((token) => token.name === p.name);
                     return (
                       <button
-                        key={p.fileName}
+                        type="button" key={p.fileName}
                         data-prompt-index={idx}
                         disabled={isDispatching}
                         onMouseDown={(event) => event.preventDefault()}
@@ -1511,7 +1560,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                     const referenced = docTokens.some((token) => token.filePath === skill.filePath);
                     return (
                       <button
-                        key={skill.filePath}
+                        type="button" key={skill.filePath}
                         data-prompt-index={idx}
                         disabled={isDispatching}
                         onMouseDown={(event) => event.preventDefault()}
@@ -1557,7 +1606,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         )}
 
         {tabMenu && (
-          <div ref={tabMenuRef} role="region" aria-label={t('chat.composer.selectReferences')} className={MENU_CLASS}
+          <div ref={tabMenuRef} role="region" aria-label={t('chat.composer.selectReferences')} className={menuClass}
             onKeyDown={(event) => { if (handleReferenceKeyDown(event.nativeEvent)) event.preventDefault(); }}>
             <div className={MENU_LIST_CLASS}>
               <div className="py-1">
@@ -1630,6 +1679,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             key={sessionId ?? "new-folder-picker"}
             accept={`${supportsImage ? 'image/*,' : ''}.txt,.md,.csv,.tsv,.log,.js,.ts,.jsx,.tsx,.mjs,.cjs,.py,.java,.c,.cpp,.h,.hpp,.go,.rs,.rb,.php,.sh,.bash,.sql,.yaml,.yml,.toml,.ini,.cfg,.json,.xml,.html,.htm,.css,.scss,.less,.env,.gitignore,.editorconfig,.zip`}
             disabled={isDispatching}
+            folderMaxBytes={folderMaxBytes}
             onFiles={(files) => addDroppedFiles(files, [])}
             onFolder={({ name, files }) => {
               const draft = webDropDraft.current;
@@ -1674,16 +1724,16 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               variant="ghost"
               size="icon-xs"
               aria-label={isPicking ? t('chat.composer.cancelPick') : t('chat.composer.pickElement')}
-              onClick={handlePickElement}
+              type="button" onClick={handlePickElement}
               disabled={isDispatching}
               className={`size-7 ${isPicking ? 'bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary' : ''}`}
             >
               <MousePointer2 className="size-3.5" />
             </Button>
           </ComposerToolTooltip>
-          <RecordButton disabled={isDispatching} />
+          <RecordButton composer={recordingComposer} disabled={isDispatching} />
           <ScreenshotButton disabled={isDispatching} supportsImage={supportsImage} onCapture={handleScreenshot} />
-          {mobileSupported && (
+          {!initialDraft && mobileSupported && (
             <ComposerToolTooltip label={t('chat.composer.mobileMode')}>
               <Button
                 variant="ghost"
@@ -1711,7 +1761,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           skills={skills}
           promptNames={promptNames}
           slashPrompts={slashPrompts}
-          placeholder={t('chat.composer.placeholder')}
+          placeholder={t(initialDraft ? 'chat.taskMaterials.placeholder' : 'chat.composer.placeholder')}
           disabled={isDispatching}
           onKeyDown={handleKeyDown}
           onPasteImages={handlePasteImages}
@@ -1722,7 +1772,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         />
 
         {/* Bottom row: actions */}
-        <div className="@container/composer flex flex-wrap items-center gap-1 px-2 pb-1.5">
+        {!initialDraft && <div className="@container/composer flex flex-wrap items-center gap-1 px-2 pb-1.5">
           <div className={`flex min-w-0 max-w-full flex-[1_1_11rem] items-center gap-0.5 ${isDispatching ? 'pointer-events-none opacity-60' : ''}`}>
             <div className="flex min-w-0 [&>button]:min-w-0 [&>button]:shrink">
               <ModelSelector
@@ -1745,7 +1795,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
             <ApprovalPolicySelector
               policy={approvalPolicy}
-              onSelect={onApprovalPolicyChange}
+              onSelect={policy => onApprovalPolicyChange?.(policy)}
               disabled={isDispatching || approvalPolicyDisabled}
             />
             <ContextUsageIndicator usage={contextUsage} onCompact={onCompact} busy={agentBusy || isDispatching} />
@@ -1795,7 +1845,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               </Button>
             )}
           </div>
-        </div>
+        </div>}
       </div>
     </footer>
   );

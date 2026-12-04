@@ -249,6 +249,12 @@ interface SelectionTurn {
 type PendingStart = { stopped?: 'user' | 'background' | 'deleted' };
 
 class SessionManager {
+  onPermissionChange?: (sessionId: string, request: PermissionRequest, pending: boolean) => Promise<void>;
+
+  pendingPermission(sessionId: string): PermissionRequest | undefined {
+    return this.sessions.get(sessionId)?.permissionBridge.getPending()?.request;
+  }
+
   private sessions = new Map<string, AgentSession>();
   private selectionTurns = new Map<string, SelectionTurn>();
   /** Guards against concurrent getOrCreateAgent calls for the same session. */
@@ -507,10 +513,16 @@ class SessionManager {
     const decisionPromise = agentSession.permissionBridge.request(request.toolCallId, request, signal);
     // 卡片是尾部追加：syncTail 会把它映射为 permissionRequest CustomEntry 落树
     void this.syncTail(agentSession);
+    try {
+      await this.onPermissionChange?.(sessionId, request, true);
+    } catch (error) {
+      agentSession.permissionBridge.cancel();
+      throw error;
+    }
     this.broadcastSessionSnapshot(agentSession);
 
-    // ③ 等用户在卡片上点击（或被取消 / abort）。
     const result = await decisionPromise;
+    await this.onPermissionChange?.(sessionId, request, false);
     let decision: PermissionDecision =
       result === INTERACTIVE_CANCELLED ? 'dismissed' : result;
 
@@ -1209,6 +1221,7 @@ class SessionManager {
     webMcpPage?: PageTarget,
     options?: {
       requireExistingSession?: boolean;
+      includeBrowserContext?: boolean;
       prepare?: () => Promise<{ text: string; attachments: Attachment[]; webMcpPage: PageTarget | undefined }>;
     },
   ): Promise<boolean> {
@@ -1240,7 +1253,7 @@ class SessionManager {
       const resolvedSkills = selectedSkills?.length ? await resolveSelectedSkills(selectedSkills) : [];
       if (token.stopped) return false;
       return await this.startPrompt(sessionId, text, attachments, { ...turn, approvalPolicy }, slashPrompts, selectedSkills,
-        resolvedSkills, onAccepted, composerDisplay, webMcpPage, undefined, options?.requireExistingSession);
+        resolvedSkills, onAccepted, composerDisplay, webMcpPage, undefined, options?.requireExistingSession, options?.includeBrowserContext);
     } finally {
       // 令牌还在 = 这次没跑起来（被取消、上下文到顶、撞上进行中的一轮、抛错）。会话就此
       // 空闲的话，队列里的消息没有收尾会来发，暂停交给用户处理。
@@ -1262,6 +1275,7 @@ class SessionManager {
     webMcpPage?: PageTarget,
     selection?: SelectionTurn,
     requireExistingSession = false,
+    includeBrowserContext = true,
   ): Promise<boolean> {
     selection?.signal.throwIfAborted();
     const start = selection ? undefined : this.pendingStarts.get(sessionId);
@@ -1421,7 +1435,7 @@ class SessionManager {
       // 保证一轮内两处读同一个值（原子门控，避免读到两个快照而前后不一致）。
       const memoryEnabled = !selection && (await memorySettings.getValue()).enabled;
       const enriched = selection ? wrapUserRequest(text)
-        : await composeUserMessage(text, sentAttachments, memoryEnabled, slashPrompts, selectedSkills, resolvedSkills, composerDisplay);
+        : await composeUserMessage(text, sentAttachments, memoryEnabled, slashPrompts, selectedSkills, resolvedSkills, composerDisplay, includeBrowserContext);
 
       const images = extractImages(attachments);
 

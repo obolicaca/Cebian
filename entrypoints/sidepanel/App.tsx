@@ -1,3 +1,4 @@
+import { taskRunStatusLabel } from '@/components/tasks/TaskRecords';
 import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, matchPath, useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -7,6 +8,12 @@ import { Toaster } from '@/components/ui/sonner';
 import { DialogOutlet } from '@/components/dialogs/outlet';
 import { ConfirmOutlet } from '@/components/dialogs/confirm-outlet';
 import { UpdateNoticeOutlet } from '@/components/dialogs/update-notice-outlet';
+import { liveQuery } from 'dexie';
+import { ChevronLeft } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import type { TaskDraft } from '@/lib/tools/draft-task';
+import type { TaskRun } from '@/lib/tasks/types';
+import { taskDb } from '@/lib/persistence/task-db';
 import { OnceTasksPanel } from '@/components/tasks/OnceTasksPanel';
 import { Header } from '@/components/layout/Header';
 import { HistoryPanel } from '@/components/layout/HistoryPanel';
@@ -53,6 +60,23 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
   // 对话区字号 / 字体：与主题一样先读出再渲染，避免首帧按默认字号画完再跳变
   const appearance = useChatAppearance();
   const [tasksOpen, setTasksOpen] = useState(false);
+  const [transcriptVisit, setTranscriptVisit] = useState<{ id: string; origin: string }>();
+  const [tasksPage, setTasksPage] = useState<'mine' | 'records'>('mine');
+  const [draft,setDraft] = useState<TaskDraft>();
+  const [run,setRun] = useState<TaskRun>();
+  const [unread,setUnread] = useState(false);
+  const [creatingInChat,setCreatingInChat] = useState(false);
+  useEffect(() => {
+    const openDraft = (event: Event) => {
+      const data = (event as CustomEvent<typeof draft>).detail;
+      if (!data?.confirmationId || !data.input) return;
+      setDraft(data); setTasksPage('mine'); setTasksOpen(true); setCreatingInChat(false);
+    };
+    window.addEventListener('cebian:task-draft', openDraft);
+    const subscription = liveQuery(() => taskDb.runs.where('status').anyOf('failed', 'timeout', 'interrupted')
+      .filter(row => row.unread === true).first()).subscribe(row => setUnread(!!row));
+    return () => { window.removeEventListener('cebian:task-draft',openDraft); subscription.unsubscribe(); };
+  }, []);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [chatTitle, setChatTitle] = useState('');
   const [newChatFocusRequest, setNewChatFocusRequest] = useState(0);
@@ -112,6 +136,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
   };
 
   const handleNewChat = useCallback(() => {
+    setCreatingInChat(false);
     setNewChatFocusRequest((request) => request + 1);
     if (location.pathname === '/chat/new') return;
     setChatTitle('');
@@ -140,6 +165,29 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
   // sessionTitle → onTitleChange）；失败时页头自然停在旧标题上，这就是回滚——历史面板
   // 关着时它的失败 toast 没人听，页头若乐观改了就再没机会纠正。
   const currentSessionId = matchPath('/chat/:sessionId', location.pathname)?.params.sessionId;
+  useEffect(() => {
+    if (!currentSessionId || currentSessionId==='new') { setRun(undefined); return; }
+    const sub = liveQuery(()=>taskDb.runs.where('sessionId').equals(currentSessionId).first()).subscribe(setRun);
+    return ()=>sub.unsubscribe();
+  },[currentSessionId]);
+  useEffect(() => {
+    if (transcriptVisit && currentSessionId !== transcriptVisit.id && !location.pathname.startsWith('/settings')) {
+      setTranscriptVisit(undefined);
+    }
+  }, [transcriptVisit, currentSessionId, location.pathname]);
+  const currentRun = run?.sessionId === currentSessionId ? run : undefined;
+  const openTasks = (page:'mine'|'records') => { setDraft(undefined); setTasksPage(page); setTasksOpen(true); };
+  const viewingRecord = !!currentRun || (!!transcriptVisit && transcriptVisit.id === currentSessionId);
+  function openTranscript(id: string) {
+    setTranscriptVisit({ id, origin: viewingRecord ? transcriptVisit?.origin ?? '/chat/new' : location.pathname });
+    setTasksOpen(false);
+    handleSelectSession(id);
+  }
+  function returnToRecords() {
+    navigate(transcriptVisit?.origin ?? '/chat/new');
+    setTranscriptVisit(undefined);
+    openTasks('records');
+  }
   const handleExpandChat = async () => {
     try {
       const window = await browser.windows.getCurrent();
@@ -203,16 +251,17 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex flex-col h-screen overflow-hidden relative" style={chatAppearanceStyle(appearance)}>
-        {!location.pathname.startsWith('/settings') && (
+        {!inSettings && !tasksOpen && (
           <Header
-            title={chatTitle}
-            onRename={canRename ? handleRenameTitle : undefined}
+            title={currentRun?.name ?? chatTitle}
+            onRename={canRename && !viewingRecord ? handleRenameTitle : undefined}
             isNewChat={location.pathname === '/chat/new'}
             theme={theme}
             onToggleTheme={toggleTheme}
             onOpenSettings={() => navigate('/settings')}
             onNewChat={handleNewChat}
-            onOpenTasks={() => setTasksOpen(true)}
+            tasksUnread={unread}
+            onOpenTasks={() => openTasks('mine')}
             onOpenHistory={() => setHistoryOpen(true)}
             expanded={!!standaloneTab}
             onExpand={!standaloneTab || typeof chrome.sidePanel !== 'undefined'
@@ -221,10 +270,16 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
           />
         )}
 
+        {currentRun && !tasksOpen && !inSettings && <div className="border-b px-3 py-1.5 text-xs text-muted-foreground">
+          <Button size="sm" variant="ghost" onClick={returnToRecords}><ChevronLeft />{t('chat.scheduledTasks.backRecords')}</Button>
+          <span>{new Date(currentRun.startedAt).toLocaleString()} · {t(`chat.taskRecords.${currentRun.trigger}`)} · {currentRun.model.modelId} · {taskRunStatusLabel(currentRun.status)}</span>
+        </div>}
+        {creatingInChat && !tasksOpen && location.pathname === '/chat/new' && <p className="mx-5 my-2 text-sm text-muted-foreground">{t('chat.scheduledTasks.chatHint')}</p>}
         {/* Keep the composer and its in-memory attachments mounted while settings is open. */}
-        <div className={inSettings ? 'hidden' : 'contents'} inert={inSettings}>
+        <div className={inSettings || tasksOpen ? 'hidden' : 'contents'} inert={inSettings || tasksOpen}>
           <Routes location={chatLocation}>
             <Route path="/chat/:sessionId" element={<ChatPage
+              taskTranscript={viewingRecord}
               newChatFocusRequest={newChatFocusRequest}
               pageQuoteTabId={standaloneTab?.id}
               onPageQuote={inSettings ? handleExitSettings : undefined}
@@ -249,7 +304,10 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
           </Routes>
         )}
 
-        {tasksOpen && <OnceTasksPanel onClose={() => setTasksOpen(false)} />}
+         {tasksOpen && <OnceTasksPanel key={draft?.confirmationId ?? 'tasks'} initialDraft={draft?.input} scheduleHint={draft?.scheduleHint}
+          confirmationId={draft?.confirmationId} initialPage={tasksPage} onClose={() => setTasksOpen(false)}
+          onOpenSession={openTranscript}
+          onCreateInChat={()=>{ setTasksOpen(false); handleNewChat(); setCreatingInChat(true); }} />}
         <HistoryPanel
           open={historyOpen}
           onClose={() => setHistoryOpen(false)}

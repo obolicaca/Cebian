@@ -40,6 +40,8 @@ export interface SessionRecord extends SessionRecordLike {
   userInstructions: string;
   thinkingLevel: string;
   approvalPolicy?: ApprovalPolicy;
+  /** 自动任务执行会话。普通会话不设置来源。 */
+  origin?: 'task';
   messageCount: number;
   messages: AgentMessage[];
   /** 置顶时间；未置顶时字段不存在。非空即置顶，值用于置顶组内部排序（越新越靠前）。 */
@@ -109,6 +111,7 @@ export function toSessionRecord(input: SessionRecordLike): SessionRecord {
     ...(pinnedAt !== undefined ? { pinnedAt } : {}),
     ...(pinnedAt === undefined && archivedAt !== undefined ? { archivedAt } : {}),
     ...(parentSessionId !== undefined ? { parentSessionId } : {}),
+    ...(s.origin === 'task' ? { origin: 'task' } : {}),
   };
 }
 

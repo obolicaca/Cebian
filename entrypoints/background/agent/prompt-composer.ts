@@ -90,6 +90,7 @@ async function composeUserMessage(
   selectedSkills: readonly SelectedSkill[] = [],
   resolvedSkills?: readonly ResolvedSkill[],
   composerDisplay?: ComposerDisplay,
+  includeBrowserContext = true,
 ): Promise<string> {
   const parts: string[] = [];
   const { request: requestText, context: snapshot } = splitTabReferenceContext(text);
@@ -104,7 +105,7 @@ async function composeUserMessage(
   // ③ Context: date + page state
   const ctxLines: string[] = [];
   ctxLines.push(`The current date is ${new Date().toLocaleDateString('en-CA')}.`);
-  const pageCtx = await gatherPageContext();
+  const pageCtx = includeBrowserContext ? await gatherPageContext() : '';
   if (pageCtx) {
     ctxLines.push('');
     ctxLines.push(pageCtx);

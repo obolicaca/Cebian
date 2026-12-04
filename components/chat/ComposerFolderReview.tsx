@@ -14,8 +14,9 @@ export interface FolderSelection {
   unavailable?: string[];
 }
 
-export function ComposerFolderReview({ selection, onClose, onConfirm }: {
+export function ComposerFolderReview({ selection, maxBytes = MAX_FOLDER_BYTES, onClose, onConfirm }: {
   selection: FolderSelection;
+  maxBytes?: number;
   onClose: () => void;
   onConfirm: (selection: FolderSelection) => void;
 }) {
@@ -23,7 +24,7 @@ export function ComposerFolderReview({ selection, onClose, onConfirm }: {
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => new Set());
   const files = selection.files.filter(({ path }) => !excluded.has(path));
   const size = files.reduce((sum, { file }) => sum + file.size, 0);
-  const overLimit = files.length > MAX_FOLDER_FILES || size > MAX_FOLDER_BYTES;
+  const overLimit = files.length > MAX_FOLDER_FILES || size > maxBytes;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -57,7 +58,7 @@ export function ComposerFolderReview({ selection, onClose, onConfirm }: {
           ))}
         </div>
         {overLimit && <p role="status" className="text-destructive">
-          {t('chat.composer.folderLimit', [MAX_FOLDER_FILES, formatBytes(MAX_FOLDER_BYTES)])}
+          {t('chat.composer.folderLimit', [MAX_FOLDER_FILES, formatBytes(maxBytes)])}
         </p>}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>

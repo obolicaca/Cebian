@@ -15,5 +15,3 @@ export interface OnceTask extends OnceTaskInput {
   endedAt?: number;
   result?: string;
 }
-
-export const createOnceMessage = 'cebian:create-once-task';

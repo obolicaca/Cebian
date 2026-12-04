@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { recorderChannel, type RecorderStatus } from '@/lib/recorder/sidepanel-channel';
+import { myInstanceId } from '@/lib/ipc/instance-id';
 import type { RecordedSession } from '@/lib/recorder/types';
 
 const recording: RecorderStatus = {
@@ -48,4 +49,26 @@ describe('recorderChannel.publishSession', () => {
     unsubscribe();
     expect(seen).toEqual([]);
   });
+});
+
+it('聊天和任务编辑器同时挂载时，将成品交给发起录制的输入框', () => {
+  const composer = Symbol('task');
+  const port = { postMessage: vi.fn() };
+  recorderChannel.setPort(port);
+  const deliveries: Array<symbol | undefined> = [];
+  const unsubscribe = recorderChannel.subscribeSession((_session, origin) => deliveries.push(origin));
+  try {
+    recorderChannel.publishStatus({ ...recording, isRecording: false, startedAt: null });
+    expect(recorderChannel.start(undefined, composer)).toBe(true);
+    recorderChannel.publishStatus({ ...recording, initiatorInstanceId: myInstanceId });
+    expect(recorderChannel.belongsToComposer(100, composer)).toBe(true);
+    expect(recorderChannel.belongsToComposer(100)).toBe(false);
+    recorderChannel.closeComposer(composer);
+    expect(port.postMessage).toHaveBeenLastCalledWith({ type: 'recorder_stop' });
+    recorderChannel.publishSession(session(100));
+    expect(deliveries).toEqual([composer]);
+  } finally {
+    unsubscribe();
+    recorderChannel.setPort(null);
+  }
 });

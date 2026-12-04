@@ -8,6 +8,7 @@ import { normalizePath } from '@/lib/persistence/vfs';
 import { CEBIAN_MEMORIES_DIR } from '@/lib/persistence/vfs-paths';
 import {
   TOOL_ASK_USER,
+  TOOL_DRAFT_TASK,
   TOOL_EXECUTE_JS,
   TOOL_READ_PAGE,
   TOOL_INTERACT,
@@ -72,6 +73,7 @@ export function getToolLabel(name: string, args: Record<string, any> = {}): stri
       return t('tools.webSearch', [truncate(String(args.query ?? ''), 40)]);
     case TOOL_PDF:
       return getPdfLabel(args);
+    case TOOL_DRAFT_TASK: return t('chat.taskDraft.title');
     case TOOL_ASK_USER:
       return t('tools.askUser');
     case TOOL_FS_CREATE_FILE: {

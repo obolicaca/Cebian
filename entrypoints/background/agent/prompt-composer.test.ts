@@ -81,6 +81,13 @@ describe('composeSystemPrompt', () => {
 });
 
 describe('composeUserMessage', () => {
+  it('keeps the foreground browser context out of unattended tasks', async () => {
+    const { gatherPageContext } = await import('./page-context');
+    vi.mocked(gatherPageContext).mockClear();
+    const message = await composeUserMessage('summary', [], false, undefined, [], [], undefined, false);
+    expect(gatherPageContext).not.toHaveBeenCalled();
+    expect(message).toContain('<user-request>\nsummary\n</user-request>');
+  });
   beforeEach(() => {
     fakeBrowser.reset();
   });

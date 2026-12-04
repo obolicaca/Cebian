@@ -1,6 +1,6 @@
 // fake-indexeddb 必须先于任何 Dexie 使用注入全局 indexedDB
 import 'fake-indexeddb/auto';
-import { afterEach, describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import Dexie from 'dexie';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import {
@@ -12,7 +12,11 @@ import {
 } from '@/lib/persistence/session-tree';
 import { projectEntries } from '@/lib/agent/session-projection';
 import { appendSessionMessage, sessionStore } from './session-store';
+import { taskDb } from '@/lib/persistence/task-db';
+import { matchesHistoryContent } from '@/lib/agent/history-search';
+import { loadHistoryConversation } from '@/lib/agent/history-reference';
 import { toSessionRecord } from '@/lib/persistence/db';
+import { collectSessions } from '@/lib/backup/sources/sessions';
 
 const asMessage = (value: unknown) => value as AgentMessage;
 
@@ -128,4 +132,69 @@ describe('conversation approval policy', () => {
       await sessionStore.delete(anotherId);
     }
   });
+});
+
+it('keeps task transcripts readable after deletion and isolates them from ordinary lists and searches', async () => {
+  const id = crypto.randomUUID();
+  const ordinary = crypto.randomUUID();
+  const runId = crypto.randomUUID();
+  const fields = { title: 'Shared title', model: 'model', provider: 'provider', userInstructions: '', thinkingLevel: 'off' };
+  const message = asMessage({ role: 'user', content: 'shared content', timestamp: 1 });
+  try {
+    await taskDb.runs.add({
+      id: runId, taskId: 'deleted-task', sessionId: id, name: 'Historical task', status: 'failed',
+      trigger: 'manual', model: { provider: 'provider', modelId: 'model' }, approvalPolicy: 'ask', startedAt: 1,
+    });
+    await sessionStore.createWithMessages({ ...fields, id }, [message]);
+    await sessionStore.createWithMessages({ ...fields, id: ordinary }, [message]);
+    const ids = (await sessionStore.list()).map(row => row.id);
+    expect(ids).toContain(ordinary);
+    expect(ids).not.toContain(id);
+    expect(await matchesHistoryContent(id, ['shared'])).toBe(false);
+    expect(await matchesHistoryContent(ordinary, ['shared'])).toBe(true);
+    expect((await loadHistoryConversation(id))?.messages).toEqual([message]);
+  } finally {
+    await sessionStore.delete(id);
+    await sessionStore.delete(ordinary);
+    await taskDb.runs.delete(runId);
+  }
+});
+
+it('restores task origin independently of local run rows while retaining ordinary history', async () => {
+  const legacyId = crypto.randomUUID();
+  const taskId = crypto.randomUUID();
+  const ordinaryId = crypto.randomUUID();
+  const runId = crypto.randomUUID();
+  const ids: string[] = [legacyId, taskId, ordinaryId];
+  const fields = { title: 'Shared title', model: 'm', provider: 'p', userInstructions: '', thinkingLevel: 'off' };
+  const message: AgentMessage = { role: 'user', content: 'shared content', timestamp: 1 };
+  const runtime: { sendMessage(message: unknown): Promise<{ ok: boolean }> } = chrome.runtime;
+  const flush = vi.spyOn(runtime, 'sendMessage').mockResolvedValue({ ok: true });
+  try {
+    await taskDb.runs.add({
+      id: runId, taskId: 'legacy-task', sessionId: legacyId, name: 'Legacy task',
+      status: 'success', trigger: 'manual', model: { provider: 'p', modelId: 'm' },
+      approvalPolicy: 'ask', startedAt: 1,
+    });
+    await sessionStore.createWithMessages({ ...fields, id: legacyId }, [message]);
+    await sessionStore.createWithMessages({ ...fields, id: taskId, origin: 'task' }, [message]);
+    await sessionStore.createWithMessages({ ...fields, id: ordinaryId }, [message]);
+    const backup = (await collectSessions()).filter(row => ids.includes(row.id));
+    const records = backup.map(row => ({ ...toSessionRecord(row), mutations: row.mutations }));
+
+    await taskDb.runs.delete(runId);
+    for (const id of ids) await sessionStore.delete(id);
+    expect(await sessionStore.applyAll(records, 'merge')).toMatchObject({ written: 3 });
+    const history = (await sessionStore.list()).map(row => row.id);
+    expect(history.filter(id => ids.includes(id))).toEqual([ordinaryId]);
+    for (const id of [legacyId, taskId]) {
+      expect(await matchesHistoryContent(id, ['shared'])).toBe(false);
+      expect((await loadHistoryConversation(id))?.messages).toEqual([message]);
+    }
+    expect(await matchesHistoryContent(ordinaryId, ['shared'])).toBe(true);
+  } finally {
+    flush.mockRestore();
+    for (const id of ids) await sessionStore.delete(id);
+    await taskDb.runs.delete(runId);
+  }
 });

@@ -56,6 +56,7 @@ export function ComposerModeOption({ icon, label, trailingIcon, compact, classNa
 }) {
   return (
     <Button
+      type="button"
       variant="ghost"
       size="sm"
       className={cn(

@@ -315,6 +315,7 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
   const tool = context.context.tools?.find(tool => tool.name === name);
   const args = fields(context.args);
   switch (name) {
+    case tools.TOOL_DRAFT_TASK:
     case tools.TOOL_ASK_USER:
     case tools.TOOL_FS_READ_FILE:
     case tools.TOOL_FS_LIST:

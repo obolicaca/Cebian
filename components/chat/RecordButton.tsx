@@ -18,6 +18,7 @@ export interface RecordButtonProps {
    *  unrelated agent run would be worse than letting the user free up the
    *  tab observer. */
   disabled?: boolean;
+  composer?: symbol;
 }
 
 /**
@@ -32,8 +33,8 @@ const recordingScopes = [
   { label: 'chat.recorder.both', hint: 'chat.recorder.bothHint', icon: CombinedRecording, options: { interactions: true, network: true } },
 ] as const;
 
-export function RecordButton({ disabled }: RecordButtonProps) {
-  const { isOwner, truncated, startedAt, networkState, start, stop } = useRecorder();
+export function RecordButton({ disabled, composer }: RecordButtonProps) {
+  const { isOwner, truncated, startedAt, networkState, start, stop } = useRecorder(composer);
   const [open, setOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   const [hovered, setHovered] = useState<{ label: (typeof recordingScopes)[number]['label']; offset: number } | null>(null);

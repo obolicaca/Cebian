@@ -18,6 +18,7 @@ interface HeaderProps {
   onToggleTheme: () => void;
   onOpenSettings: () => void;
   onNewChat: () => void;
+  tasksUnread?: boolean;
   onOpenTasks?: () => void;
   onOpenHistory: () => void;
   onExpand?: () => void;
@@ -26,7 +27,7 @@ interface HeaderProps {
   onRename?: (title: string) => void;
 }
 
-export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings, onNewChat, onOpenHistory, onOpenTasks, onRename, onExpand, expanded }: HeaderProps) {
+export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings, onNewChat, onOpenHistory, tasksUnread, onOpenTasks, onRename, onExpand, expanded }: HeaderProps) {
   const [renaming, setRenaming] = useState(false);
   // 编辑途中入口被收回（切到新会话 / 设置）：退出编辑态，别让输入框悬在一个不能改名的页面上。
   useEffect(() => {
@@ -57,7 +58,7 @@ export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings,
         </Tooltip>
         {onOpenTasks && <Tooltip>
           <TooltipTrigger asChild><Button variant="ghost" size="icon-xs" onClick={onOpenTasks} aria-label={t('chat.scheduledTasks.title')}>
-            <CirclePlay className="size-4.5" />
+            <span className="relative"><CirclePlay className="size-4.5" />{tasksUnread && <span aria-label={t('chat.scheduledTasks.unread')} className="absolute -right-1 -top-1 size-2 rounded-full bg-destructive" />}</span>
           </Button></TooltipTrigger>
           <TooltipContent>{t('chat.scheduledTasks.title')}</TooltipContent>
         </Tooltip>}

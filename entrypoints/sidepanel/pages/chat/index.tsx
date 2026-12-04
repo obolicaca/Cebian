@@ -1,5 +1,5 @@
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect, type ReactElement } from 'react';
 import { useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArrowDown, Paperclip } from 'lucide-react';
@@ -67,7 +67,8 @@ function isCancelledToolResult(tr: ToolResultMessage): boolean {
 
 // ─── ChatPage ───
 
-export function ChatPage({ newChatFocusRequest, onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote }: {
+export function ChatPage({ taskTranscript, newChatFocusRequest, onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote }: {
+  taskTranscript?: boolean;
   newChatFocusRequest: number;
   onOpenSettings?: (section?: string) => void;
   onNavigateChat: (path: string, replace?: boolean) => void;
@@ -111,9 +112,10 @@ export function ChatPage({ newChatFocusRequest, onOpenSettings, onNavigateChat, 
   // 时置 null，让发送门禁拦下来提示用户重选。onSessionLoaded（首次加载）与
   // onSessionSettings（重订阅活 agent 走 session_state）共用同一逻辑。
   const seedTurnFromSession = useCallback((provider?: string, model?: string, thinkingLevel?: string) => {
+    if (taskTranscript) return;
     setTurnModel(provider && model ? { provider, modelId: model } : null);
     setTurnThinking((thinkingLevel as ThinkingLevel) || 'medium');
-  }, []);
+  }, [taskTranscript]);
 
   // 切模型 / 思考档：更新本地草稿 + 回写全局种子（供下一个新对话用，fire-and-forget）。
   // 不在此落库到会话行——那是发送 / 重试时由 turn 随消息带给后台做的（carry-on-message）。
@@ -141,7 +143,7 @@ export function ChatPage({ newChatFocusRequest, onOpenSettings, onNavigateChat, 
 
   const handledPageQuotes = useRef(new Set<string>());
   useEffect(() => {
-    if (composerDispatching) return;
+    if (composerDispatching || taskTranscript) return;
     let cancelled = false;
     let prefix = pageQuoteTabId === undefined ? undefined : PAGE_QUOTE_KEY_PREFIX + 'tab.' + pageQuoteTabId + '.';
     let draining = false;
@@ -192,12 +194,12 @@ export function ChatPage({ newChatFocusRequest, onOpenSettings, onNavigateChat, 
       cancelled = true;
       chrome.storage.onChanged.removeListener(onChanged);
     };
-  }, [composerDispatching, onPageQuote, pageQuoteTabId, routeSessionId]);
+  }, [composerDispatching, onPageQuote, pageQuoteTabId, routeSessionId, taskTranscript]);
   const handleFileDrop = useCallback(({ files, folders, imageUrls, unreadableImage }: FileDrop) => {
     inputRef.current?.addFiles(files, folders);
     inputRef.current?.addWebImages(imageUrls, unreadableImage);
   }, []);
-  const fileDrop = useFileDropZone({ enabled: !composerDispatching, onDrop: handleFileDrop });
+  const fileDrop = useFileDropZone({ enabled: !composerDispatching && !taskTranscript, onDrop: handleFileDrop });
 
   // ─── Agent port (all agent/session logic via background) ───
   const {
@@ -381,6 +383,41 @@ export function ChatPage({ newChatFocusRequest, onOpenSettings, onNavigateChat, 
   // message array belongs to a different chat and must not be rendered.
   const sessionLoading = !isNewChat && routeSessionId !== activeSessionId;
 
+  // 查看任务对话时保留原编辑器和模型，避免切换任务模型时清掉草稿图片。
+  const ordinaryComposer = useRef<ReactElement | null>(null);
+  const lastTranscriptId = useRef<string | undefined>(undefined);
+  const composerSessionId = isNewChat ? (activeSessionId === lastTranscriptId.current ? null : activeSessionId) : routeSessionId ?? null;
+  const composer = <ChatInput
+        ref={inputRef}
+        onSend={handleSend}
+        onCancel={cancel}
+        isAgentRunning={effectiveRunning || approvalPending}
+        approvalPending={approvalPending}
+        onOpenSettings={onOpenSettings}
+        userHistory={userHistory}
+        sessionId={composerSessionId}
+        model={turnModel}
+        thinkingLevel={turnThinking}
+        onModelChange={handleModelChange}
+        onThinkingChange={handleThinkingChange}
+        approvalPolicy={approvalPolicy}
+        onApprovalPolicyChange={handleApprovalPolicyChange}
+        approvalPolicyDisabled={!approvalSessionReady || state.approvalPolicySaving || (!isNewChat && !state.connected)}
+        contextUsage={contextUsage}
+        agentBusy={isAgentRunning}
+        onCompact={compact}
+        onDispatchingChange={setComposerDispatching}
+        queue={queue}
+        queuePaused={queuePaused}
+        onRemoveQueued={removeQueued}
+        onTakeQueued={takeQueued}
+        onSendQueuedNow={sendQueuedNow}
+      />;
+  useLayoutEffect(() => {
+    if (taskTranscript) lastTranscriptId.current = routeSessionId;
+    else ordinaryComposer.current = composer;
+  }, [composer, taskTranscript, routeSessionId]);
+
   return (
     <div className="relative mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col" {...fileDrop.zoneProps}>
       <div className="turn-navigation-host flex-1 min-h-0 relative flex flex-col">
@@ -436,7 +473,7 @@ export function ChatPage({ newChatFocusRequest, onOpenSettings, onNavigateChat, 
             if (msg.role === 'user') {
               // 编辑入口：消息已落树（有 entryId）且 agent 空闲时才提供——
               // 未落树的乐观消息无处可回卷，运行中编辑会与在途轮冲突。
-              const canEdit = msg.entryId !== undefined && !isAgentRunning;
+              const canEdit = !taskTranscript && msg.entryId !== undefined && !isAgentRunning;
               const entryId = msg.entryId;
               const branch = entryId ? branchInfo[entryId] : undefined;
               return (
@@ -446,7 +483,7 @@ export function ChatPage({ newChatFocusRequest, onOpenSettings, onNavigateChat, 
                   msg={msg}
                   sessionId={activeSessionId}
                   onEdit={canEdit && entryId ? (text) => handleEdit(entryId, text) : undefined}
-                  branch={branch
+                  branch={!taskTranscript && branch
                     ? {
                       index: branch.index,
                       count: branch.count,
@@ -569,7 +606,7 @@ export function ChatPage({ newChatFocusRequest, onOpenSettings, onNavigateChat, 
                 }
               }
               const canRetry =
-                isTurnClosing && !isAgentRunning && (isLast || turnUserEntryId !== undefined);
+                !taskTranscript && isTurnClosing && !isAgentRunning && (isLast || turnUserEntryId !== undefined);
               const onRetry = canRetry
                 ? () => handleRetry(isLast ? undefined : turnUserEntryId)
                 : undefined;
@@ -579,7 +616,7 @@ export function ChatPage({ newChatFocusRequest, onOpenSettings, onNavigateChat, 
               // aborted 时可能出现）：fork 以该 entry 为叶、不复制其后的 toolResult，
               // 新会话里这些调用会显示成永远 running 的工具卡。
               const forkEntryId = msg.entryId;
-              const onFork = isTurnClosing && toolCalls.length === 0 && forkEntryId !== undefined
+              const onFork = !taskTranscript && isTurnClosing && toolCalls.length === 0 && forkEntryId !== undefined
                 ? () => handleFork(forkEntryId)
                 : undefined;
               const branch = msg.entryId ? branchInfo[msg.entryId] : undefined;
@@ -592,9 +629,9 @@ export function ChatPage({ newChatFocusRequest, onOpenSettings, onNavigateChat, 
                   meta={meta}
                   copyText={copyText}
                   onRetry={onRetry}
-                  onQuote={copyText && !isError && !isAborted ? (quote) => inputRef.current?.insertQuote(quote) : undefined}
+                  onQuote={!taskTranscript && copyText && !isError && !isAborted ? (quote) => inputRef.current?.insertQuote(quote) : undefined}
                   onFork={onFork}
-                  branch={branch
+                  branch={!taskTranscript && branch
                     ? {
                       index: branch.index,
                       count: branch.count,
@@ -759,7 +796,7 @@ export function ChatPage({ newChatFocusRequest, onOpenSettings, onNavigateChat, 
             </div>
           )}
 
-          {!sessionLoading && messages.length === 0 && !isAgentRunning && (
+          {!taskTranscript && !sessionLoading && messages.length === 0 && !isAgentRunning && (
             <WelcomeScreen
               hasModel={canStartChat}
               onPickExample={(prompt) => inputRef.current?.fill(prompt)}
@@ -787,34 +824,11 @@ export function ChatPage({ newChatFocusRequest, onOpenSettings, onNavigateChat, 
         )}
       </div>
 
-      <ChatInput
-        ref={inputRef}
-        onSend={handleSend}
-        onCancel={cancel}
-        isAgentRunning={effectiveRunning || approvalPending}
-        approvalPending={approvalPending}
-        onOpenSettings={onOpenSettings}
-        userHistory={userHistory}
-        sessionId={isNewChat ? activeSessionId : routeSessionId ?? null}
-        model={turnModel}
-        thinkingLevel={turnThinking}
-        onModelChange={handleModelChange}
-        onThinkingChange={handleThinkingChange}
-        approvalPolicy={approvalPolicy}
-        onApprovalPolicyChange={handleApprovalPolicyChange}
-        approvalPolicyDisabled={!approvalSessionReady || state.approvalPolicySaving || (!isNewChat && !state.connected)}
-        contextUsage={contextUsage}
-        agentBusy={isAgentRunning}
-        onCompact={compact}
-        onDispatchingChange={setComposerDispatching}
-        queue={queue}
-        queuePaused={queuePaused}
-        onRemoveQueued={removeQueued}
-        onTakeQueued={takeQueued}
-        onSendQueuedNow={sendQueuedNow}
-      />
-      <ReplySelectionToolbar key={routeSessionId} root={selectionRoot} model={turnModel}
-        onQuote={(text) => inputRef.current?.insertQuote(text) ?? false} />
+      <div className={taskTranscript ? 'hidden' : 'contents'} inert={taskTranscript}>
+        {taskTranscript ? ordinaryComposer.current : composer}
+      </div>
+      {!taskTranscript && <ReplySelectionToolbar key={routeSessionId} root={selectionRoot} model={turnModel}
+        onQuote={(text) => inputRef.current?.insertQuote(text) ?? false} />}
 
       {fileDrop.isOver && (
         // 纯视觉提示：pointer-events-none 让拖放事件照常落到下面的区域上

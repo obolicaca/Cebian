@@ -57,6 +57,7 @@ interface SessionTreeMeta extends SessionMetadata {
   userInstructions: string;
   thinkingLevel: string;
   approvalPolicy?: ApprovalPolicy;
+  origin?: 'task';
   messageCount: number;
 }
 
@@ -68,6 +69,7 @@ interface SessionTreeCreateOptions extends SessionCreateOptions {
   userInstructions?: string;
   thinkingLevel?: string;
   approvalPolicy?: ApprovalPolicy;
+  origin?: SessionTreeMeta['origin'];
 }
 
 /** mutation 日志行。`seq` 从 mutation 内提出来做复合主键（[sessionId+seq]），
@@ -430,6 +432,7 @@ class DexieSessionRepo implements SessionRepo<SessionTreeMeta, SessionTreeCreate
       approvalPolicy: options.approvalPolicy ?? 'ask',
       messageCount: 0,
       ...(options.parentSessionId !== undefined ? { parentSessionId: options.parentSessionId } : {}),
+      ...(options.origin !== undefined ? { origin: options.origin } : {}),
     };
     // 缓存坑已被占（并发 open / create 抢先）：等占坑者落定再决断——它成功说明
     // 会话已存在（already_exists）；它失败（如 open 了不存在的 id）则坑已被其

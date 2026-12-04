@@ -3,6 +3,7 @@
 // transcript 的真相在 mutation 日志（会话树）里；`sessions` 行只承载列表元数据
 // （v1 遗留的 `messages` 影子字段仅作迁移保险，不再更新）。
 
+import { taskDb } from '@/lib/persistence/task-db';
 import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { uuidv7 } from '@earendil-works/pi-ai';
@@ -57,6 +58,7 @@ interface CreateSessionFields {
   userInstructions: string;
   thinkingLevel: string;
   approvalPolicy?: ApprovalPolicy;
+  origin?: SessionRecord['origin'];
 }
 
 /**
@@ -165,7 +167,10 @@ class SessionStore {
 
   async list(): Promise<Omit<SessionRecord, 'messages'>[]> {
     const all = await listSessions();
-    return all.map(({ messages: _messages, ...rest }) => rest);
+    // 轮次先登记再创建会话。先取会话再查索引，避免两次读取之间启动的新任务混入普通历史。
+    const taskSessions = new Set(await taskDb.runs.orderBy('sessionId').uniqueKeys());
+    return all.filter(row => row.origin !== 'task' && !taskSessions.has(row.id))
+      .map(({ messages: _messages, ...rest }) => rest);
   }
 
   /** 删除会话：repo 负责 meta 行 + mutation 日志 + 在途写清扫（drain + tombstone）。 */
@@ -251,7 +256,10 @@ class SessionStore {
         skipped: plan.skipped.length,
         cleared: plan.clearAll,
       };
-      return { clearAll: plan.clearAll, toPut: plan.toPut };
+      // 同一会话可来自未携带来源的旧备份，保留本地已知的任务身份。
+      const taskIds = new Set(existing.filter(row => row.origin === 'task').map(row => row.id));
+      const toPut = plan.toPut.map(row => taskIds.has(row.id) ? { ...row, origin: 'task' as const } : row);
+      return { clearAll: plan.clearAll, toPut };
     });
     // 盘上日志已被事务重写：清空 repo 缓存，下次 open 重放新日志
     this.repo.evictAll();

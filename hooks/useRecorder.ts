@@ -53,8 +53,8 @@ export interface UseRecorderResult {
 }
 
 /** 当前录制是否由本实例发起。 */
-function ownsRecording(status: RecorderStatus): boolean {
-  return status.isRecording && status.initiatorInstanceId === myInstanceId;
+function ownsRecording(status: RecorderStatus, composer?: symbol): boolean {
+  return status.isRecording && status.initiatorInstanceId === myInstanceId && recorderChannel.belongsToComposer(status.startedAt, composer);
 }
 
 // Module-level singleton: install the rejection toast subscription once,
@@ -77,7 +77,7 @@ function installRejectionToastsOnce(): void {
   });
 }
 
-export function useRecorder(): UseRecorderResult {
+export function useRecorder(composer?: symbol): UseRecorderResult {
   const [status, setStatus] = useState<RecorderStatus>(() => recorderChannel.getStatus());
 
   // Subscribe to status broadcasts. The channel replays the last known
@@ -95,8 +95,8 @@ export function useRecorder(): UseRecorderResult {
   }, []);
 
   const start = useCallback((options?: RecorderOptions) => {
-    recorderChannel.start(options);
-  }, []);
+    recorderChannel.start(options, composer);
+  }, [composer]);
 
   // Track an in-flight stop so concurrent clicks share the same promise.
   // The early-return checks below also prevent posting a stop when no
@@ -110,7 +110,7 @@ export function useRecorder(): UseRecorderResult {
     // caller wait.
     if (!recorderChannel.isConnected()) return Promise.resolve();
     // 空闲或别的实例的录制：后台会忽略这次 stop，成品也只投递给发起方，等下去永远不会 resolve
-    if (!ownsRecording(recorderChannel.getStatus())) return Promise.resolve();
+    if (!ownsRecording(recorderChannel.getStatus(), composer)) return Promise.resolve();
 
     const p = new Promise<void>((resolve) => {
       let done = false;
@@ -142,13 +142,13 @@ export function useRecorder(): UseRecorderResult {
 
     pendingStopRef.current = p;
     return p;
-  }, []);
+  }, [composer]);
 
   // Derive ownership: a recording is 'owned' iff its initiator instance id
   // matches ours. When another instance owns it, we render as idle —
   // clicking start triggers a BG rejection that we surface via toast above.
-  const isOwner = ownsRecording(status);
-  const isOwnerNow = useCallback(() => ownsRecording(recorderChannel.getStatus()), []);
+  const isOwner = ownsRecording(status, composer);
+  const isOwnerNow = useCallback(() => ownsRecording(recorderChannel.getStatus(), composer), [composer]);
 
   return {
     isOwner,

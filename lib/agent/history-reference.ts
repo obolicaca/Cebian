@@ -1,3 +1,4 @@
+import { entriesToMessages } from './session-projection';
 import { getSession, sessionTreeDb } from '@/lib/persistence/db';
 import { DexieSessionRepo } from '@/lib/persistence/session-tree';
 import { describeTabReferences } from './tab-references';
@@ -9,7 +10,7 @@ export async function loadHistoryConversation(sessionId: string) {
   if (!session) return;
   const tree = session.treeMigrationFailed ? null : await new DexieSessionRepo(sessionTreeDb).open(session);
   const entries = await tree?.findEntriesOnBranch({ order: 'oldestFirst' });
-  const messages = entries ? entries.flatMap((entry) => entry.type === 'message' ? [entry.message] : []) : session.messages;
+  const messages = entries ? entriesToMessages(entries) : session.messages;
   return { title: session.title, messages };
 }
 

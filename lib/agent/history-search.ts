@@ -1,4 +1,5 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
+import { taskDb } from '@/lib/persistence/task-db';
 import { getSession, getSessionMutations } from '@/lib/persistence/db';
 import { extractComposerDisplay, extractUserText, getAssistantText } from './message-helpers';
 import { displayQuotedText } from './quote-tokens';
@@ -15,7 +16,7 @@ export function findMissingSearchTerms(text: string, terms: string[]): string[] 
 
 export async function matchesHistoryContent(sessionId: string, missingTerms: string[]): Promise<boolean> {
   const session = await getSession(sessionId);
-  if (!session) return false;
+  if (!session || session.origin === 'task' || await taskDb.runs.where('sessionId').equals(sessionId).count()) return false;
 
   // Search every saved branch directly from the log. Opening a session tree can repair its log.
   const messages = session.treeMigrationFailed

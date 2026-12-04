@@ -268,12 +268,16 @@ describe('queue on stop', () => {
     const preparing = Promise.withResolvers<string>();
     vi.mocked(composeUserMessage).mockReturnValueOnce(preparing.promise);
     const starting = sessionManager.prompt(SID, 'still preparing');
-    await vi.waitFor(() => expect(composeUserMessage).toHaveBeenCalledWith('still preparing', expect.anything(),
-      expect.anything(), undefined, undefined, [], undefined));
-    await sessionManager.prompt(SID, 'queued while preparing', [], undefined, undefined, 'queue');
-    await sessionManager.cancel(SID, { advanceQueue: true });
-    expect(dispatch).not.toHaveBeenCalled();
-    preparing.resolve('still preparing');
+    try {
+      await vi.waitFor(() => expect(composeUserMessage).toHaveBeenCalledWith('still preparing', expect.anything(),
+        expect.anything(), undefined, undefined, [], undefined, true));
+      await sessionManager.prompt(SID, 'queued while preparing', [], undefined, undefined, 'queue');
+      await sessionManager.cancel(SID, { advanceQueue: true });
+      expect(dispatch).not.toHaveBeenCalled();
+    } finally {
+      preparing.resolve('still preparing');
+      await starting;
+    }
     await expect(starting).resolves.toBe(false);
     expect(session.agent.prompt).not.toHaveBeenCalled();
     expect(dispatch).toHaveBeenCalledExactlyOnceWith(SID, expect.objectContaining({ text: 'queued while preparing' }));

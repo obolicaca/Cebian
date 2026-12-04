@@ -7,7 +7,7 @@ import {
 } from '@/lib/agent/attachments';
 import { recordingToAttachment } from '@/lib/recorder/to-attachment';
 import { recorderChannel } from '@/lib/recorder/sidepanel-channel';
-import { MAX_FOLDER_BYTES, MAX_FOLDER_FILES } from '@/lib/agent/folder-attachment';
+import { MAX_FOLDER_BYTES, MAX_FOLDER_FILES, MAX_PROJECT_ZIP_BYTES, type FolderAttachment } from '@/lib/agent/folder-attachment';
 import { releaseFolderUploads, stageFolderUpload } from '@/lib/persistence/folder-uploads';
 import { formatBytes } from '@/lib/utils';
 import { t } from '@/lib/i18n';
@@ -47,12 +47,12 @@ async function readFileAttachment(file: File, kind: FileIntakeKind, source: File
  * - `isLocked`：发送进行中时为 true，此时拒收新文件——那一刻的附件列表马上要被清空，而发送方
  *   只等待上锁前接受的文件（见 `waitForIntake`）。它只挡新文件，不挡录制入列与 `updateAttachments`。
  */
-function useComposerAttachments({ supportsImage, isLocked }: { supportsImage: boolean; isLocked: () => boolean }) {
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+function useComposerAttachments({ supportsImage, isLocked, initial = [], taskDraft = false, recordingComposer }: { supportsImage: boolean; initial?: Attachment[]; taskDraft?: boolean; recordingComposer?: symbol; isLocked: () => boolean }) {
+  const [attachments, setAttachments] = useState<Attachment[]>(initial);
   // 附件列表的同步副本，是「当前有哪些附件」的唯一事实源：await 之后（录制 stop、
   // 文件读取、截图）要立刻读到最新列表，不能等 React 下一次渲染。所有改动都必须走
   // updateAttachments，同时写 ref 与 state，二者才不会出现一拍的偏差。
-  const attachmentsRef = useRef<Attachment[]>([]);
+  const attachmentsRef = useRef<Attachment[]>(initial);
   const updateAttachments = useCallback((update: (prev: Attachment[]) => Attachment[]) => {
     const next = update(attachmentsRef.current);
     if (next === attachmentsRef.current) return;
@@ -87,11 +87,11 @@ function useComposerAttachments({ supportsImage, isLocked }: { supportsImage: bo
   // 切换到不支持图片的模型时，自动剥离已有的图片附件（保留文件附件），
   // 避免把图片发给纯文本模型导致请求异常。
   useEffect(() => {
-    if (supportsImage) return;
+    if (supportsImage || taskDraft) return;
     if (!attachmentsRef.current.some((a) => a.type === 'image')) return;
     toast.info(t('chat.composer.imageStripped'));
     updateAttachments((prev) => prev.filter((a) => a.type !== 'image'));
-  }, [supportsImage, updateAttachments]);
+  }, [supportsImage, taskDraft, updateAttachments]);
 
   // Subscribe to recorder sessions delivered by the background. Fires for
   // every finished recording (manual stop button, send-time auto-stop,
@@ -101,14 +101,19 @@ function useComposerAttachments({ supportsImage, isLocked }: { supportsImage: bo
   // 由同一次 publishSession 触发，发送方恢复时必须已经能从 ref 读到新附件。
   // 名额只看已提交数，不看文件预占（见 reservedSlotsRef）。
   useEffect(() => {
-    return recorderChannel.subscribeSession((session) => {
+    const unsubscribe = recorderChannel.subscribeSession((session, origin) => {
+      if (origin !== recordingComposer) return;
       if (attachmentsRef.current.length >= MAX_ATTACHMENT_COUNT) {
         toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
         return;
       }
       updateAttachments((prev) => [...prev, recordingToAttachment(session)]);
     });
-  }, [updateAttachments]);
+    return () => {
+      unsubscribe();
+      if (recordingComposer) recorderChannel.closeComposer(recordingComposer);
+    };
+  }, [recordingComposer, updateAttachments]);
 
   /**
    * 点击上传 / 粘贴 / 拖放共用的文件入口：同步判定并预占名额，异步读取后按
@@ -238,14 +243,15 @@ function useComposerAttachments({ supportsImage, isLocked }: { supportsImage: bo
     intakeQueueRef.current = task.catch((err) => console.error('[Attachments] intake failed:', err));
   }, [freeSlots, getAttachments, updateAttachments]);
 
+  const folderMaxBytes = taskDraft ? MAX_PROJECT_ZIP_BYTES : MAX_FOLDER_BYTES;
   const ingestFolder = useCallback((name: string, files: readonly { path: string; file: File }[], signal: AbortSignal) => {
     if (isLockedRef.current() || signal.aborted || !files.length) return;
     if (freeSlots() <= 0) {
       toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
       return;
     }
-    if (files.length > MAX_FOLDER_FILES || files.reduce((size, { file }) => size + file.size, 0) > MAX_FOLDER_BYTES) {
-      toast.error(t('chat.composer.folderLimit', [MAX_FOLDER_FILES, formatBytes(MAX_FOLDER_BYTES)]));
+    if (files.length > MAX_FOLDER_FILES || files.reduce((size, { file }) => size + file.size, 0) > folderMaxBytes) {
+      toast.error(t('chat.composer.folderLimit', [MAX_FOLDER_FILES, formatBytes(folderMaxBytes)]));
       return;
     }
 
@@ -253,7 +259,13 @@ function useComposerAttachments({ supportsImage, isLocked }: { supportsImage: bo
     const task = intakeQueueRef.current.then(async () => {
       try {
         if (signal.aborted) return;
-        const attachment = await stageFolderUpload(name, files);
+        // 后台已支持内联目录。任务跨浏览器重启保存文件字节，聊天继续用临时引用。
+        const attachment: FolderAttachment = taskDraft ? {
+          type: 'folder', name, fileCount: files.length,
+          files: await Promise.all(files.map(async ({ path, file }) => ({
+            path, data: (await readFile(file, 'dataUrl')).split(',', 2)[1],
+          }))),
+        } : await stageFolderUpload(name, files);
         if (signal.aborted || getAttachments().length >= MAX_ATTACHMENT_COUNT) {
           await releaseFolderUploads([attachment]);
           if (!signal.aborted) toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
@@ -267,9 +279,9 @@ function useComposerAttachments({ supportsImage, isLocked }: { supportsImage: bo
       }
     });
     intakeQueueRef.current = task;
-  }, [freeSlots, getAttachments, updateAttachments]);
+  }, [taskDraft, folderMaxBytes, freeSlots, getAttachments, updateAttachments]);
 
-  return { attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, ingestFolder, waitForIntake };
+  return { attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, ingestFolder, folderMaxBytes, waitForIntake };
 }
 
 export { useComposerAttachments };

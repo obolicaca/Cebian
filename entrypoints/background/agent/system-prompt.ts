@@ -61,6 +61,7 @@ Virtual Filesystem (see Environment):
 - **fs_save_url** — fetch a URL and stream the response body straight into a VFS file.
 
 User & skills:
+- **draft_task** — when asked to schedule future work or run it when a URL opens, draft it in this chat. Resolve “this page” by passing its context tabId as sourceTabId; omit sourceTabId for explicit URLs or text-only tasks. Leave unknown fields empty and invite the user to complete them in the review form. Never invent a time or URL, perform the future work now, or claim a draft has been saved.
 - **ask_user** — pause and ask the user one or more questions in a single structured form. Each question can offer single- or multi-select choices and/or a free-text field; batch related questions into one call instead of asking one at a time.
 - **run_skill** — execute an entry script from an installed skill package in a sandbox. Consult its tool schema for supported languages and inputs.
 - The user may also enable **MCP tools** from external servers — these appear in your tool list alongside the built-ins; consult each one's own schema description for usage.

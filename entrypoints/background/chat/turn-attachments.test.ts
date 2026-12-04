@@ -179,6 +179,14 @@ describe('discardTurnAttachmentPaths', () => {
 
 
 describe('folder attachments', () => {
+  it('内联目录索引落盘失败时，不交付工作区路径', async () => {
+    vi.spyOn(vfs, 'flush').mockRejectedValueOnce(new Error('index write failed'));
+    await expect(saveTurnAttachments(sid(35), [{
+      type: 'folder', name: 'project', fileCount: 1,
+      files: [{ path: 'src/main.txt', data: btoa('sample') }],
+    }])).rejects.toThrow('index write failed');
+  });
+
   it('saves large staged folders using a small message and retains the upload for a retry', async () => {
     const sessionId = sid(34);
     const data = new Uint8Array(5 * 1024 * 1024);
