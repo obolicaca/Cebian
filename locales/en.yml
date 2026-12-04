@@ -712,6 +712,22 @@ settings:
 
 # ─── Chat surface ───
 chat:
+  scheduledTasks:
+    title: "Automatic tasks"
+    mine: "My tasks"
+    records: "Execution records"
+    create: "Create scheduled task"
+    name: "Task name"
+    when: "Run once at"
+    instruction: "Instructions"
+    invalid: "Enter a name, instructions, model and a future time."
+    noAnswer: "The task ended without a completed response."
+    scheduled: "Scheduled"
+    running: "Running"
+    success: "Succeeded"
+    failed: "Failed"
+    empty: "No entries yet"
+    interrupted: "Execution interrupted"
   turnNavigation:
     label: "Conversation turns"
     # $1 = turn number, $2 = question

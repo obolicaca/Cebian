@@ -12,6 +12,7 @@ import type { SearchEnginesConfig } from '@/lib/search/types';
 import { magpieThinkingCatalog, mobileEmulatedTabs } from '@/lib/persistence/session-storage';
 import {
   lastSelectedModel,
+  onceTasks,
   compactionModel,
   compactionSettings,
   autoTitleSettings,
@@ -283,6 +284,7 @@ function entry<T>(e: BackupEntry<T>): BackupEntry<any> {
  * 否则 lib/backup/registry.test.ts 会失败。
  */
 export const BACKUP_REGISTRY: BackupEntry<any>[] = [
+  entry({ item: onceTasks, storageClass: 'exclude' }),
   entry({ item: lastSelectedModel, storageClass: 'settings' }),
   entry({ item: compactionModel, storageClass: 'settings' }),
   entry({ item: compactionSettings, storageClass: 'settings' }),

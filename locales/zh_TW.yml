@@ -707,6 +707,22 @@ settings:
 
 # ─── 聊天 ───
 chat:
+  scheduledTasks:
+    title: "自動任務"
+    mine: "我的任務"
+    records: "執行記錄"
+    create: "建立定時任務"
+    name: "任務名稱"
+    when: "單次執行時間"
+    instruction: "讓 Cebian 做什麼"
+    invalid: "請填寫任務名稱、指令，選擇模型和未來的執行時間。"
+    noAnswer: "本輪未取得完整回覆。"
+    scheduled: "待執行"
+    running: "執行中"
+    success: "成功"
+    failed: "失敗"
+    empty: "暫無記錄"
+    interrupted: "執行已中斷"
   turnNavigation:
     label: "對話輪次"
     # $1 = turn number, $2 = question

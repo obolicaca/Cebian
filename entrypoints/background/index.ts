@@ -1,3 +1,4 @@
+import { registerOnceTasks } from './tasks/register';
 import { setupScreenshotCapture } from './screenshot';
 import { setupOAuthRefresh } from './providers/oauth-refresh';
 import { registerMagpieThinkingHandler } from './providers/magpie-thinking';
@@ -47,6 +48,7 @@ export default defineBackground(() => {
     .setPanelBehavior({ openPanelOnActionClick: true })
     .catch((error) => console.error(error));
 
+  registerOnceTasks();
   setupScreenshotCapture();
   setupOAuthRefresh();
   registerMagpieThinkingHandler();

@@ -1,3 +1,4 @@
+import type { OnceTask } from '@/lib/tasks/once';
 import { storage } from '#imports';
 import type { ThinkingLevel, ThinkingLevelMap } from '@/lib/providers/thinking-levels';
 // 划词动作配置与页面范围的形状归属其概念（lib/page-actions），这里只声明持久化位置。
@@ -647,3 +648,6 @@ export const pendingSidePanelHandoff = storage.defineItem<SidePanelHandoff | nul
   'local:pendingSidePanelHandoff',
   { fallback: null },
 );
+
+/** One-time schedules and their local execution summaries belong to this device. */
+export const onceTasks = storage.defineItem<OnceTask[]>('local:onceTasks', { fallback: [] });

@@ -7,6 +7,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { DialogOutlet } from '@/components/dialogs/outlet';
 import { ConfirmOutlet } from '@/components/dialogs/confirm-outlet';
 import { UpdateNoticeOutlet } from '@/components/dialogs/update-notice-outlet';
+import { OnceTasksPanel } from '@/components/tasks/OnceTasksPanel';
 import { Header } from '@/components/layout/Header';
 import { HistoryPanel } from '@/components/layout/HistoryPanel';
 import { useStorageItem } from '@/hooks/useStorageItem';
@@ -51,6 +52,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
   const [themeReady, setThemeReady] = useState(false);
   // 对话区字号 / 字体：与主题一样先读出再渲染，避免首帧按默认字号画完再跳变
   const appearance = useChatAppearance();
+  const [tasksOpen, setTasksOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [chatTitle, setChatTitle] = useState('');
   const [newChatFocusRequest, setNewChatFocusRequest] = useState(0);
@@ -210,6 +212,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
             onToggleTheme={toggleTheme}
             onOpenSettings={() => navigate('/settings')}
             onNewChat={handleNewChat}
+            onOpenTasks={() => setTasksOpen(true)}
             onOpenHistory={() => setHistoryOpen(true)}
             expanded={!!standaloneTab}
             onExpand={!standaloneTab || typeof chrome.sidePanel !== 'undefined'
@@ -246,6 +249,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
           </Routes>
         )}
 
+        {tasksOpen && <OnceTasksPanel onClose={() => setTasksOpen(false)} />}
         <HistoryPanel
           open={historyOpen}
           onClose={() => setHistoryOpen(false)}

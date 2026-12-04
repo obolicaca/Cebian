@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Maximize2, Minimize2, Sun, Moon, SunMoon, Settings, SquarePen, History, Pencil } from 'lucide-react';
+import { Maximize2, Minimize2, Sun, Moon, SunMoon, Settings, SquarePen, History, CirclePlay, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { InlineRenameInput } from '@/components/common/InlineRenameInput';
 import { MAX_SESSION_TITLE_LENGTH } from '@/lib/agent/session-title';
@@ -18,6 +18,7 @@ interface HeaderProps {
   onToggleTheme: () => void;
   onOpenSettings: () => void;
   onNewChat: () => void;
+  onOpenTasks?: () => void;
   onOpenHistory: () => void;
   onExpand?: () => void;
   expanded?: boolean;
@@ -25,7 +26,7 @@ interface HeaderProps {
   onRename?: (title: string) => void;
 }
 
-export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings, onNewChat, onOpenHistory, onRename, onExpand, expanded }: HeaderProps) {
+export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings, onNewChat, onOpenHistory, onOpenTasks, onRename, onExpand, expanded }: HeaderProps) {
   const [renaming, setRenaming] = useState(false);
   // 编辑途中入口被收回（切到新会话 / 设置）：退出编辑态，别让输入框悬在一个不能改名的页面上。
   useEffect(() => {
@@ -54,6 +55,12 @@ export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings,
           </TooltipTrigger>
           <TooltipContent>{t('common.history')}</TooltipContent>
         </Tooltip>
+        {onOpenTasks && <Tooltip>
+          <TooltipTrigger asChild><Button variant="ghost" size="icon-xs" onClick={onOpenTasks} aria-label={t('chat.scheduledTasks.title')}>
+            <CirclePlay className="size-4.5" />
+          </Button></TooltipTrigger>
+          <TooltipContent>{t('chat.scheduledTasks.title')}</TooltipContent>
+        </Tooltip>}
       </div>
 
       {renaming && title ? (
