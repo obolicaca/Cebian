@@ -10,7 +10,7 @@ import { findTabReferences } from '@/lib/agent/tab-references';
 // viewers）。handler 层没有这个问题 —— session-manager 不 import 本文件。
 
 import { normalizeApprovalPolicy } from '@/lib/agent/approval-policy';
-import { cancelUnviewedChat, taskRunForSession, controlChatPermission, handleRunControl } from '../tasks/approval';
+import { cancelUnviewedChat, stopChat, controlChatPermission } from '../tasks/approval';
 import { sessionManager } from './session-manager';
 import { sessionStore, type LoadedSession } from './session-store';
 import { isExtensionPageSender } from '@/lib/ipc/sender';
@@ -252,9 +252,7 @@ const chatClientHandlers: ClientHandlerMap = {
     if (!port.sender || !isExtensionPageSender(port.sender) || !isViewing(port, msg.sessionId)) return;
     // User-initiated cancel — immediate, no grace period.
     cancelGrace(msg.sessionId);
-    void taskRunForSession(msg.sessionId).then(run => run
-      ? handleRunControl('stop', run.id)
-      : sessionManager.cancel(msg.sessionId, { advanceQueue: true })).catch(err =>
+    void stopChat(msg.sessionId).catch(err =>
       console.warn(`[cancel] agent cancel failed for ${msg.sessionId}:`, err),
     );
   },

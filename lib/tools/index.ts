@@ -25,7 +25,7 @@ import { TOOL_ASK_USER } from '@/lib/tools/names';
 import { getMCPManager } from '@/lib/mcp/manager';
 import { createMCPAgentTool } from './mcp-tool';
 import { resolveSearchEnginesConfig, searchEnginesConfig } from '@/lib/persistence/storage';
-import { taskRunForSession } from '@/lib/persistence/task-db';
+import { activeTaskRunForSession } from '@/lib/persistence/task-db';
 import { enabledSearchEngines } from '@/lib/search/engines';
 
 /** Non-interactive tools shared by all sessions. `runSkillTool` is intentionally
@@ -94,6 +94,20 @@ export async function buildSessionToolArray(
   return [...ctx.getInteractiveTools(), ...sharedTools, createDraftTaskTool(ctx.sessionId), runSkill, ...pythonTools, webSearch, ...mcpTools];
 }
 
+// Only task-created contexts can be missing this bridge. Ordinary turns reuse their registered bridge.
+const unattendedContexts = new WeakSet<SessionToolContext>();
+
+function registerChatQuestions(ctx: SessionToolContext) {
+  const { tool, bridge } = createSessionAskUserTool();
+  ctx.register(TOOL_ASK_USER, bridge, tool);
+  return tool;
+}
+
+export async function restoreChatQuestions(ctx: SessionToolContext) {
+  if (!unattendedContexts.has(ctx) || await activeTaskRunForSession(ctx.sessionId)) return;
+  if (unattendedContexts.delete(ctx)) return registerChatQuestions(ctx);
+}
+
 /**
  * Create a session-specific tools array with its own SessionToolContext.
  * Each session gets independent bridges so concurrent sessions don't conflict.
@@ -108,10 +122,8 @@ export async function createSessionTools(sessionId: string, loadTools = true): P
   const ctx = new SessionToolContext(sessionId);
 
   // 自动任务会话没有固定的答复者，保留独立的工具授权流程即可。
-  if (!await taskRunForSession(sessionId)) {
-    const { tool: askUserTool, bridge: askUserBridge } = createSessionAskUserTool();
-    ctx.register(TOOL_ASK_USER, askUserBridge, askUserTool);
-  }
+  if (await activeTaskRunForSession(sessionId)) unattendedContexts.add(ctx);
+  else registerChatQuestions(ctx);
 
   const tools = loadTools ? await buildSessionToolArray(ctx) : [];
 

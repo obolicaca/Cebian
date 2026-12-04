@@ -50,7 +50,7 @@ import {
   type BranchEntryInfo,
 } from '@/lib/agent/session-projection';
 import { extractImages, type Attachment } from '@/lib/agent/attachments';
-import { createSessionTools, buildSessionToolArray } from '@/lib/tools';
+import { createSessionTools, buildSessionToolArray, restoreChatQuestions } from '@/lib/tools';
 import { discoverBrowserMcpTools, existingBrowserMcpTools, replaceBrowserMcpTools } from '@/lib/tools/browser-mcp';
 import type { SessionToolContext } from '@/lib/tools/session-context';
 import {
@@ -596,7 +596,11 @@ class SessionManager {
   }
 
   private async loadDeferredTools(session: AgentSession): Promise<void> {
-    if (!session.toolsDeferred) return;
+    const questions = await restoreChatQuestions(session.toolCtx);
+    if (!session.toolsDeferred) {
+      if (questions) session.preamble.tools = [...session.preamble.tools, questions];
+      return;
+    }
     session.preamble.tools = await buildSessionToolArray(session.toolCtx);
     session.toolsDeferred = false;
   }

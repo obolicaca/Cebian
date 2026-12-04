@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { taskDb } from '@/lib/persistence/task-db';
 import type { TaskRun } from '@/lib/tasks/types';
 import type { PermissionRequest } from '@/lib/agent/tool-permissions';
-import { cancelUnviewedChat, controlChatPermission, handleRunControl, registerTaskApprovals } from './approval';
+import { cancelUnviewedChat, controlChatPermission, handleRunControl, registerTaskApprovals, stopChat } from './approval';
 import { TaskScheduler } from './scheduler';
 
 const { api, manager } = vi.hoisted(() => ({
@@ -115,6 +115,34 @@ it('keeps the task alive after the last viewer leaves and still grace-cancels an
   await cancelUnviewedChat('ordinary', () => false);
   expect(manager.cancel).toHaveBeenCalledExactlyOnceWith('ordinary');
 });
+
+it.each(['running', 'waiting'] as const)('routes chat stop to the %s run', async status => {
+  if (status === 'waiting') await waitForApproval();
+  await cancelUnviewedChat('session', () => false);
+  expect(manager.cancel).not.toHaveBeenCalled();
+  await stopChat('session');
+  expect(manager.cancel).toHaveBeenCalledExactlyOnceWith('session');
+  expect((await taskDb.runs.get(run.id))?.status).toBe('stopped');
+});
+
+it.each(['success', 'failed', 'stopped', 'timeout', 'interrupted', 'skipped'] as const)(
+  'uses ordinary chat controls after %s without changing the execution record', async status => {
+    const finished = { ...run, status, endedAt: start, result: 'Original outcome' };
+    await taskDb.runs.put(finished);
+    await manager.onPermissionChange!('session', request, true);
+    expect(api.notifications.create).not.toHaveBeenCalled();
+    await controlChatPermission('session', 'tool', 'once', 'id');
+    expect(manager.resolvePermission).toHaveBeenCalledExactlyOnceWith('session', 'tool', 'once', 'id');
+    await stopChat('session');
+    expect(manager.cancel).toHaveBeenCalledExactlyOnceWith('session', { advanceQueue: true });
+    manager.cancel.mockClear();
+    await cancelUnviewedChat('session', () => true);
+    expect(manager.cancel).not.toHaveBeenCalled();
+    await cancelUnviewedChat('session', () => false);
+    expect(manager.cancel).toHaveBeenCalledExactlyOnceWith('session');
+    expect(await taskDb.runs.get(run.id)).toEqual(finished);
+  },
+);
 
 it('ignores a stale alarm after a second approval starts on the same tool call', async () => {
   const oldAlarm = await waitForApproval();

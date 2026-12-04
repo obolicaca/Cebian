@@ -111,8 +111,13 @@ function useRunConversation(id: string | undefined) {
 function RunSteps({ run, conversation, failed }: { run: TaskRun; conversation: Conversation | null; failed: boolean }) {
   const messages = conversation?.messages;
   const steps: { title: string; detail?: string; status?: string; tone?: RunStatus }[] = [];
+  let sawInstruction = false;
   for (const msg of messages ?? []) {
-    if (msg.role === 'user') steps.push({ title: t('chat.scheduledTasks.instruction'), detail: composerPreview(extractUserText(msg), extractComposerDisplay(msg)) });
+    if (msg.role === 'user') {
+      if (sawInstruction) break;
+      sawInstruction = true;
+      steps.push({ title: t('chat.scheduledTasks.instruction'), detail: composerPreview(extractUserText(msg), extractComposerDisplay(msg)) });
+    }
     if (msg.role === 'permissionRequest') {
       const decision = msg.decision === 'pending' ? (active(run) ? taskRunStatusLabel('waiting') : t('chat.taskRecords.unfinished'))
         : msg.decision === 'dismissed' ? t('chat.permission.cancelled') : t(msg.decision === 'denied' ? 'chat.taskRecords.denied' : 'chat.taskRecords.approved');

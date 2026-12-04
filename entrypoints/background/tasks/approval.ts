@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import { taskDb, taskRunForSession } from '@/lib/persistence/task-db';
+import { taskDb, activeTaskRunForSession } from '@/lib/persistence/task-db';
 import type { TaskRun } from '@/lib/tasks/types';
 import type { PermissionRequest } from '@/lib/agent/tool-permissions';
 import { t } from '@/lib/i18n';
@@ -13,7 +13,7 @@ type Control = Decision | 'stop' | 'expire' | 'recover';
 type Permission = NonNullable<TaskRun['permission']>;
 
 export async function cancelUnviewedChat(sessionId: string, hasViewer: (sessionId: string) => boolean) {
-  if (!await taskRunForSession(sessionId) && !hasViewer(sessionId)) await sessionManager.cancel(sessionId);
+  if (!await activeTaskRunForSession(sessionId) && !hasViewer(sessionId)) await sessionManager.cancel(sessionId);
 }
 
 function resourceId(runId: string, permission: Permission) {
@@ -43,8 +43,8 @@ function matches(permission: Permission | undefined, request: Pick<PermissionReq
 
 async function permissionChanged(sessionId: string, request: PermissionRequest, pending: boolean) {
   const run = await taskDb.transaction('rw', taskDb.runs, async () => {
-    const run = await taskRunForSession(sessionId);
-    if (!run || (run.status !== 'running' && run.status !== 'waiting')) return;
+    const run = await activeTaskRunForSession(sessionId);
+    if (!run) return;
     if (!pending) {
       if (run.permission && matches(run.permission, request)) {
         await taskDb.runs.update(run.id, { status: 'running', permission: undefined });
@@ -139,7 +139,7 @@ export function handleRunControl(action: 'stop' | 'deny' | 'approve', runId: str
 }
 
 export async function controlChatPermission(sessionId: string, toolCallId: string, decision: Decision, requestId?: string) {
-  const run = await taskRunForSession(sessionId);
+  const run = await activeTaskRunForSession(sessionId);
   if (run) await applyControl(run.id, decision, requestId, toolCallId);
   else sessionManager.resolvePermission(sessionId, toolCallId, decision, requestId);
 }
@@ -166,4 +166,8 @@ export function registerTaskApprovals() {
   ))).then(() => {});
 }
 
-export { taskRunForSession };
+export async function stopChat(sessionId: string) {
+  const run = await activeTaskRunForSession(sessionId);
+  if (run) await handleRunControl('stop', run.id);
+  else await sessionManager.cancel(sessionId, { advanceQueue: true });
+}

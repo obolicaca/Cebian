@@ -116,10 +116,9 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
   // 时置 null，让发送门禁拦下来提示用户重选。onSessionLoaded（首次加载）与
   // onSessionSettings（重订阅活 agent 走 session_state）共用同一逻辑。
   const seedTurnFromSession = useCallback((provider?: string, model?: string, thinkingLevel?: string) => {
-    if (taskTranscript) return;
     setTurnModel(provider && model ? { provider, modelId: model } : null);
     setTurnThinking((thinkingLevel as ThinkingLevel) || 'medium');
-  }, [taskTranscript]);
+  }, []);
 
   // 切模型 / 思考档：更新本地草稿 + 回写全局种子（供下一个新对话用，fire-and-forget）。
   // 不在此落库到会话行——那是发送 / 重试时由 turn 随消息带给后台做的（carry-on-message）。
@@ -133,7 +132,9 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
   }, []);
 
   // 句柄：欢迎页示例卡片通过它把 prompt 填入输入框；拖放区通过它交付放下的文件。
-  const inputRef = useRef<ChatInputHandle>(null);
+  const chatInputRef = useRef<ChatInputHandle>(null);
+  const taskInputRef = useRef<ChatInputHandle>(null);
+  const inputRef = taskTranscript ? taskInputRef : chatInputRef;
   const selectionRoot = useRef<HTMLDivElement>(null);
 
   // 整个聊天页（消息区 + 输入框）都是文件拖放区。发送进行中不接收：那一刻的附件马上要被清空。
@@ -143,11 +144,11 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
     if (!isNewChat || composerDispatching || handledFocusRequest.current === newChatFocusRequest) return;
     handledFocusRequest.current = newChatFocusRequest;
     inputRef.current?.focus();
-  }, [isNewChat, composerDispatching, newChatFocusRequest]);
+  }, [isNewChat, composerDispatching, newChatFocusRequest, inputRef]);
 
   const handledPageQuotes = useRef(new Set<string>());
   useEffect(() => {
-    if (composerDispatching || taskTranscript) return;
+    if (composerDispatching) return;
     let cancelled = false;
     let prefix = pageQuoteTabId === undefined ? undefined : PAGE_QUOTE_KEY_PREFIX + 'tab.' + pageQuoteTabId + '.';
     let draining = false;
@@ -198,12 +199,12 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
       cancelled = true;
       chrome.storage.onChanged.removeListener(onChanged);
     };
-  }, [composerDispatching, onPageQuote, pageQuoteTabId, routeSessionId, taskTranscript]);
+  }, [composerDispatching, inputRef, onPageQuote, pageQuoteTabId, routeSessionId]);
   const handleFileDrop = useCallback(({ files, folders, imageUrls, unreadableImage }: FileDrop) => {
     inputRef.current?.addFiles(files, folders);
     inputRef.current?.addWebImages(imageUrls, unreadableImage);
-  }, []);
-  const fileDrop = useFileDropZone({ enabled: !composerDispatching && !taskTranscript, onDrop: handleFileDrop });
+  }, [inputRef]);
+  const fileDrop = useFileDropZone({ enabled: !composerDispatching, onDrop: handleFileDrop });
 
   // ─── Agent port (all agent/session logic via background) ───
   const {
@@ -391,6 +392,8 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
   const ordinaryComposer = useRef<ReactElement | null>(null);
   const lastTranscriptId = useRef<string | undefined>(undefined);
   const composerSessionId = isNewChat ? (activeSessionId === lastTranscriptId.current ? null : activeSessionId) : routeSessionId ?? null;
+  const firstUser = messages.findIndex(message => message.role === 'user');
+  const firstFollowUp = taskTranscript ? messages.findIndex((message, i) => i > firstUser && message.role === 'user') : -1;
   const composer = <ChatInput
         ref={inputRef}
         onSend={handleSend}
@@ -439,6 +442,7 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
           )}
 
           {!sessionLoading && messages.map((msg, idx) => {
+            const originalTaskTurn = taskTranscript && (firstFollowUp < 0 || idx < firstFollowUp);
             if (isCompactionSummary(msg)) {
               return (
                 <CompactionDivider key={`compact-${idx}`} dropped={msg.dropped} />
@@ -478,19 +482,19 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
             if (msg.role === 'user') {
               // 编辑入口：消息已落树（有 entryId）且 agent 空闲时才提供——
               // 未落树的乐观消息无处可回卷，运行中编辑会与在途轮冲突。
-              const canEdit = !taskTranscript && msg.entryId !== undefined && !isAgentRunning;
+              const canEdit = !originalTaskTurn && msg.entryId !== undefined && !isAgentRunning;
               const entryId = msg.entryId;
               const branch = entryId ? branchInfo[entryId] : undefined;
               return (
                 <UserMessageBubble
                   key={`user-${entryId ?? idx}`}
-                  taskTranscript={taskTranscript}
-                  taskPageUrl={transcriptRun && idx === messages.findIndex(message => message.role === 'user') ? transcriptRun.pageUrl : undefined}
+                  taskTranscript={originalTaskTurn}
+                  taskPageUrl={transcriptRun && idx === firstUser ? transcriptRun.pageUrl : undefined}
                   turnStart={idx}
                   msg={msg}
                   sessionId={activeSessionId}
                   onEdit={canEdit && entryId ? (text) => handleEdit(entryId, text) : undefined}
-                  branch={!taskTranscript && branch
+                  branch={!originalTaskTurn && branch
                     ? {
                       index: branch.index,
                       count: branch.count,
@@ -613,7 +617,7 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
                 }
               }
               const canRetry =
-                !taskTranscript && isTurnClosing && !isAgentRunning && (isLast || turnUserEntryId !== undefined);
+                !originalTaskTurn && isTurnClosing && !isAgentRunning && (isLast || turnUserEntryId !== undefined);
               const onRetry = canRetry
                 ? () => handleRetry(isLast ? undefined : turnUserEntryId)
                 : undefined;
@@ -623,7 +627,7 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
               // aborted 时可能出现）：fork 以该 entry 为叶、不复制其后的 toolResult，
               // 新会话里这些调用会显示成永远 running 的工具卡。
               const forkEntryId = msg.entryId;
-              const onFork = !taskTranscript && isTurnClosing && toolCalls.length === 0 && forkEntryId !== undefined
+              const onFork = !originalTaskTurn && isTurnClosing && toolCalls.length === 0 && forkEntryId !== undefined
                 ? () => handleFork(forkEntryId)
                 : undefined;
               const branch = msg.entryId ? branchInfo[msg.entryId] : undefined;
@@ -636,9 +640,9 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
                   meta={meta}
                   copyText={copyText}
                   onRetry={onRetry}
-                  onQuote={!taskTranscript && copyText && !isError && !isAborted ? (quote) => inputRef.current?.insertQuote(quote) : undefined}
+                  onQuote={copyText && !isError && !isAborted ? (quote) => inputRef.current?.insertQuote(quote) : undefined}
                   onFork={onFork}
-                  branch={!taskTranscript && branch
+                  branch={!originalTaskTurn && branch
                     ? {
                       index: branch.index,
                       count: branch.count,
@@ -655,7 +659,7 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
                   {thinkingBlocks.map((block, i) => (
                     <ThinkingBlock key={`t-${idx}-${i}`} content={block.thinking} isLive={isStreaming} />
                   ))}
-                  {text && (taskTranscript && isTurnClosing ? <section className="rounded-[9px] bg-muted px-3 py-2.5">
+                  {text && (originalTaskTurn && isTurnClosing ? <section className="rounded-[9px] bg-muted px-3 py-2.5">
                     <h3 className="mb-1 text-sm font-semibold">{t(isError ? 'chat.taskRecords.failureReason' : 'chat.taskRecords.outcome')}</h3>
                     <AgentTextBlock content={text} streaming={isStreaming} />
                   </section> : <AgentTextBlock content={text} streaming={isStreaming} />)}
@@ -845,8 +849,9 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
       <div className={taskTranscript ? 'hidden' : 'contents'} inert={taskTranscript}>
         {taskTranscript ? ordinaryComposer.current : composer}
       </div>
-      {!taskTranscript && <ReplySelectionToolbar key={routeSessionId} root={selectionRoot} model={turnModel}
-        onQuote={(text) => inputRef.current?.insertQuote(text) ?? false} />}
+      {taskTranscript && !sessionLoading && <div key={routeSessionId} className="contents">{composer}</div>}
+      <ReplySelectionToolbar key={routeSessionId} root={selectionRoot} model={turnModel}
+        onQuote={(text) => inputRef.current?.insertQuote(text) ?? false} />
 
       {fileDrop.isOver && (
         // 纯视觉提示：pointer-events-none 让拖放事件照常落到下面的区域上

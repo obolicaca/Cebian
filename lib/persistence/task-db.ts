@@ -21,6 +21,7 @@ class TaskDatabase extends Dexie {
 
 export const taskDb = new TaskDatabase();
 
-export function taskRunForSession(sessionId: string) {
-  return taskDb.runs.where('sessionId').equals(sessionId).first();
+export function activeTaskRunForSession(sessionId: string) {
+  return taskDb.runs.where('sessionId').equals(sessionId)
+    .filter(run => run.status === 'running' || run.status === 'waiting').first();
 }

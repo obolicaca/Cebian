@@ -7,6 +7,9 @@ import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { RecordingAttachment } from '@/lib/agent/attachments';
 import type { QueuedPrompt } from '@/lib/ipc/protocol';
 import { vfs } from '@/lib/persistence/vfs';
+import { taskDb } from '@/lib/persistence/task-db';
+import { createSessionTools } from '@/lib/tools';
+import { TOOL_ASK_USER } from '@/lib/tools/names';
 import { sessionManager } from './session-manager';
 import { sessionStore } from './session-store';
 import { composeSystemPrompt, composeUserMessage } from '../agent/prompt-composer';
@@ -87,6 +90,27 @@ afterEach(() => {
   internals.sessions.delete(SID);
   for (const item of sessionManager.getQueueState(SID).queue) sessionManager.removeQueued(SID, item.id);
   vi.restoreAllMocks();
+});
+
+it('sends a follow-up with ordinary context and restores ask_user on the same warm task session', async () => {
+  const id = crypto.randomUUID();
+  try {
+    await taskDb.runs.add({ id, sessionId: SID, taskId: 'task', name: 'Scheduled', startedAt: 1,
+      status: 'running', trigger: 'schedule', approvalPolicy: 'ask', model: { provider: 'p', modelId: 'm' } });
+    const { ctx } = await createSessionTools(SID, false);
+    expect(ctx.getInteractiveTools().map(tool => tool.name)).not.toContain(TOOL_ASK_USER);
+    const session = Object.assign(fakeSession('idle'), { toolCtx: ctx });
+    install(session);
+    await taskDb.runs.update(id, { status: 'success', endedAt: 2, result: 'Original result' });
+    expect(await sessionManager.prompt(SID, 'Follow-up')).toBe(true);
+    expect(session.agent.prompt).toHaveBeenCalledOnce();
+    expect(vi.mocked(composeUserMessage).mock.calls.at(-1)?.at(-1)).toBe(true);
+    expect(session.preamble.tools).toContainEqual(expect.objectContaining({ name: TOOL_ASK_USER }));
+    expect((await createSessionTools(SID, false)).ctx.getInteractiveTools()).toContainEqual(expect.objectContaining({ name: TOOL_ASK_USER }));
+    expect(await taskDb.runs.get(id)).toMatchObject({ status: 'success', endedAt: 2, result: 'Original result' });
+  } finally {
+    await taskDb.runs.delete(id);
+  }
 });
 
 describe('prompt() 与录制 HAR', () => {
