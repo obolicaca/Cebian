@@ -227,7 +227,8 @@ async function withTaskPages<T>(
     }
     if (findTabReferences(text).length) {
       const budget = await tabReferenceBudget(text).catch(() => 0);
-      const { request, context } = await snapshotTabReferences(text, budget);
+      const { request, context } = await snapshotTabReferences(text, budget,
+        new Set([...pages.values()].filter(page => page.owned).map(page => page.tabId)));
       if (findTabReferences(request).some(({ ref }) => ref.bodyUnavailable)) throw pageUnavailable();
       text = request + '\n<tab-reference-data>' + context + '</tab-reference-data>';
     }

@@ -21,7 +21,7 @@ async function readTabBody(id: string, tabId: number, mode: 'markdown' | 'text',
       deadline,
     ]);
     const body = result.content.find((part) => part.type === 'text')?.text ?? '';
-    return mode === 'text' && body === '(page has no body element)' ? '' : body;
+    return body === '(page has no body element)' ? '' : body;
   } finally {
     clearTimeout(timer);
   }
@@ -29,7 +29,7 @@ async function readTabBody(id: string, tabId: number, mode: 'markdown' | 'text',
 
 const sourceKey = (ref: TabReference) => `${ref.tabId}:${ref.url}`;
 
-async function readSnapshot(ref: TabReference, limit: number, deadline: number): Promise<TabSnapshot> {
+async function readSnapshot(ref: TabReference, limit: number, deadline: number, waitForBody: boolean): Promise<TabSnapshot> {
   const fallback = { title: ref.title, url: tabLink(ref.url), bodyUnavailable: true } as const;
   if (!isReferenceableTab(ref.url) || limit < 100 || Date.now() >= deadline) return fallback;
   const getMatchingTab = async () => {
@@ -43,11 +43,20 @@ async function readSnapshot(ref: TabReference, limit: number, deadline: number):
   if (remaining <= 0) return fallback;
   // Reserve part of the deadline for plain text if Markdown conversion hangs.
   let body = await readTabBody(ref.id, ref.tabId, 'markdown', limit + 1, Math.floor(remaining * 0.75)).catch(() => '');
-  if (!body.trim()) {
+  let retryDelay = 150;
+  while (!body.trim()) {
     if (!await getMatchingTab()) return fallback;
     const textTime = tabDeadline - Date.now();
     if (textTime <= 0) return fallback;
-    body = await readTabBody(ref.id, ref.tabId, 'text', limit + 1, textTime).catch(() => '');
+    try {
+      body = await readTabBody(ref.id, ref.tabId, 'text', limit + 1, textTime);
+    } catch {
+      return fallback;
+    }
+    if (!waitForBody || body.trim()) break;
+    // A newly opened tab can finish navigating before the app renders its first text.
+    await new Promise(resolve => setTimeout(resolve, Math.min(retryDelay, Math.max(0, tabDeadline - Date.now()))));
+    retryDelay = Math.min(retryDelay * 2, 1000);
   }
   if (!body.trim() || !await getMatchingTab()) return fallback;
   const truncated = body.length > limit;
@@ -58,7 +67,7 @@ async function readSnapshot(ref: TabReference, limit: number, deadline: number):
   return { title: tab.title ?? ref.title, url: fallback.url, body, truncated };
 }
 
-export async function snapshotTabReferences(text: string, budget = 16000) {
+export async function snapshotTabReferences(text: string, budget = 16000, newlyOpenedTabs?: ReadonlySet<number>) {
   const tokens = findTabReferences(text);
   const sources = new Map<string, { snapshot: TabSnapshot; index: number }>();
   const pageCount = new Set(tokens.filter(({ ref }) => isReferenceableTab(ref.url)).map(({ ref }) => sourceKey(ref))).size;
@@ -70,7 +79,7 @@ export async function snapshotTabReferences(text: string, budget = 16000) {
     const key = sourceKey(ref);
     let entry = sources.get(key);
     if (!entry) {
-      entry = { snapshot: await readSnapshot(ref, limit, deadline), index: sources.size + 1 };
+      entry = { snapshot: await readSnapshot(ref, limit, deadline, newlyOpenedTabs?.has(ref.tabId) === true), index: sources.size + 1 };
       sources.set(key, entry);
     }
     const { snapshot, index } = entry;

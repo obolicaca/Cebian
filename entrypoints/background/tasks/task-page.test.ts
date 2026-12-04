@@ -115,7 +115,9 @@ it('keeps overlapping tasks on different temporary tabs and rejects an explicit 
   const ready = Promise.withResolvers<number>();
   const finish = Promise.withResolvers<void>();
   const first = withTaskPages(task, run, budget, async (text) => {
-    ready.resolve(findTabReferences(text)[0].ref.tabId);
+    const { tabId } = findTabReferences(text)[0].ref;
+    expect(snapshotTabReferences).toHaveBeenLastCalledWith(expect.any(String), 321, new Set([tabId]));
+    ready.resolve(tabId);
     await finish.promise;
   });
   const firstId = await ready.promise;
@@ -141,7 +143,7 @@ it('reuses a matching user tab and supplies the rebound request and model budget
     expect(findTabReferences(text).map(({ ref }) => ref.tabId)).toEqual([user.id]);
   });
   expect(budget).toHaveBeenCalledOnce();
-  expect(snapshotTabReferences).toHaveBeenCalledWith(budget.mock.calls[0][0], 321);
+  expect(snapshotTabReferences).toHaveBeenCalledWith(budget.mock.calls[0][0], 321, new Set());
   expect(browser.tabs.create).not.toHaveBeenCalled();
   expect(browser.tabs.remove).not.toHaveBeenCalled();
 });

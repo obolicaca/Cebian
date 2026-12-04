@@ -40,6 +40,25 @@ describe('snapshotTabReferences', () => {
     expect(read.mock.calls.map(([, params]) => params.mode)).toEqual(['markdown', 'text']);
   });
 
+  it.each(['render', 'navigate', 'stay empty'] as const)('waits for a newly opened page to %s', async outcome => {
+    vi.useFakeTimers();
+    try {
+      read.mockResolvedValue(pageText(''));
+      const pending = snapshotTabReferences(reference, 16000, new Set([12]));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(read).toHaveBeenCalledTimes(2);
+      if (outcome === 'render') read.mockResolvedValue(pageText('Fresh verification code'));
+      if (outcome === 'navigate') getTab.mockResolvedValue({ url: 'https://example.test/other' });
+      await vi.advanceTimersByTimeAsync(10_000);
+      const [snapshot] = JSON.parse((await pending).context);
+      if (outcome === 'render') expect(snapshot.body).toBe('Fresh verification code');
+      else expect(snapshot.bodyUnavailable).toBe(true);
+      if (outcome === 'navigate') expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('never falls back to the contents of a page that has navigated', async () => {
     read.mockRejectedValueOnce(new Error('Offscreen conversion unavailable'));
     getTab.mockResolvedValueOnce(tab).mockResolvedValueOnce({ url: 'https://example.test/different' });
