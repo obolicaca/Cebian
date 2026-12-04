@@ -38,7 +38,9 @@ function TaskDraftCard({ toolResult }: InteractiveToolComponentProps) {
   if (!draft?.input || !draft.confirmationId) return null;
   if (confirmedId === draft.confirmationId) return <p className="text-xs text-muted-foreground">{t('chat.taskDraft.confirmed')}</p>;
   if (dismissed) return <p className="text-xs text-muted-foreground">{t('chat.taskDraft.dismissed')}</p>;
-  const { input, nextAt } = draft;
+  // 历史草稿可能带有模型建议的审批档位。用户打开表单时仍应自行选择。
+  const input = { ...draft.input, approvalPolicy: 'ask' as const };
+  const { nextAt } = draft;
   const { schedule, model } = input;
   const missing = t('chat.taskDraft.missing');
   const fields = [
@@ -60,7 +62,7 @@ function TaskDraftCard({ toolResult }: InteractiveToolComponentProps) {
         </div>
       ))}</dl>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => window.dispatchEvent(new CustomEvent('cebian:task-draft', { detail: draft }))}>
+        <Button size="sm" onClick={() => window.dispatchEvent(new CustomEvent('cebian:task-draft', { detail: { ...draft, input } }))}>
           {t('chat.taskDraft.review')}
         </Button>
         <Button variant="ghost" size="sm" onClick={() => setDismissed(true)}>{t('common.cancel')}</Button>

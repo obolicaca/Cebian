@@ -10,6 +10,7 @@ import { isValidSessionId } from '@/lib/utils';
 import { isChromeCallAllowed } from './chrome-api-whitelist';
 import { grantsPageExec, parsePermission } from './permissions';
 import * as tools from './names';
+import { bindDraftBatch } from './draft-task';
 
 const ordinary = { kind: 'ordinary', title: '', permissions: [] } as const;
 const blocked = (reason: string): ApprovalAction => ({ kind: 'blocked', reason });
@@ -316,6 +317,8 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
   const args = fields(context.args);
   switch (name) {
     case tools.TOOL_DRAFT_TASK:
+      bindDraftBatch(context);
+      return { action: { ...ordinary, permissions: [] } };
     case tools.TOOL_ASK_USER:
     case tools.TOOL_FS_READ_FILE:
     case tools.TOOL_FS_LIST:

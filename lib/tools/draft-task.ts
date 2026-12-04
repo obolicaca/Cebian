@@ -1,26 +1,39 @@
-import type { AgentTool } from '@earendil-works/pi-agent-core';
-import { Type, type Static } from 'typebox';
+import type { AgentTool, BeforeToolCallContext } from '@earendil-works/pi-agent-core';
+import { Type } from 'typebox';
 import { getSession } from '@/lib/persistence/db';
 import { previewSchedule } from '@/lib/tasks/schedule';
 import type { TaskInput, TaskSchedule } from '@/lib/tasks/types';
 import { TOOL_DRAFT_TASK } from './names';
 
+// 使用扁平必填参数，避免兼容接口将多个互斥的可选字段同时传给工具。
 const parameters = Type.Object({
-  name: Type.Optional(Type.String()),
-  instruction: Type.Optional(Type.String({ description: 'Self-contained instructions for the future run.' })),
-  targetUrl: Type.Optional(Type.String({ description: 'Explicit HTTP(S) target supplied by the user.' })),
-  sourceTabId: Type.Optional(Type.Integer({ description: 'For "this page", use the tabId from the conversation context. Its actual URL is resolved by Cebian.' })),
-  kind: Type.Optional(Type.Union([
-    Type.Literal('once'), Type.Literal('interval'), Type.Literal('hourly'), Type.Literal('daily'),
-    Type.Literal('weekly'), Type.Literal('monthly'), Type.Literal('cron'), Type.Literal('url'),
-  ])),
-  zone: Type.Optional(Type.String({ description: 'IANA time zone. Defaults to this computer.' })),
-  expression: Type.Optional(Type.String({ description: 'Five numeric Cron fields for hourly/daily/weekly/monthly/cron.' })),
-  when: Type.Optional(Type.String({ description: 'One-time ISO timestamp including UTC offset or Z.' })),
-  minutes: Type.Optional(Type.Integer({ minimum: 1, description: 'Interval in minutes.' })),
-  match: Type.Optional(Type.Union([Type.Literal('exact'), Type.Literal('prefix')], { description: 'For URL triggers, match the exact path or its subtree.' })),
-  approvalPolicy: Type.Optional(Type.Union([Type.Literal('ask'), Type.Literal('assist'), Type.Literal('full')], { description: 'Only specify when explicitly requested.' })),
+  name: Type.String({ minLength: 1, description: 'Task title in the user’s language. Use the requested title or derive a concise one.' }),
+  instruction: Type.String({ minLength: 1, description: 'Self-contained instructions for the future agent, in the user’s language.' }),
+  frequency: Type.String({ enum: ['once', 'interval', 'hourly', 'daily', 'weekly', 'monthly', 'cron', 'url'] }),
+  rule: Type.String({ minLength: 1, description: 'once: ISO timestamp with offset; interval: whole minutes; hourly/daily/weekly/monthly/cron: five numeric Cron fields; url: exact or prefix.' }),
+  zone: Type.String({ minLength: 1, description: 'IANA time zone or local for the computer’s current zone.' }),
+  page: Type.String({ minLength: 1, description: 'For this page pass the numeric tab ID from the user context as a string. Otherwise pass the requested HTTP(S) URL or none for a text-only task.' }),
 }, { additionalProperties: false });
+
+// 同一批并发工具共享一条 assistant 消息。跨批只查当前分支本轮的结果，
+// 使重新生成或切换分支后仍能正常起草。
+type ToolBatch = BeforeToolCallContext['assistantMessage'];
+const draftBatches = new WeakMap<object, ToolBatch>();
+const completedBatches = new WeakSet<ToolBatch>();
+
+function bindDraftBatch(call: BeforeToolCallContext) {
+  if (!call.args || typeof call.args !== 'object') return;
+  draftBatches.set(call.args, call.assistantMessage);
+  const messages = call.context.messages;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role === 'user') break;
+    if (m.role === 'toolResult' && m.toolName === TOOL_DRAFT_TASK && !m.isError && m.details) {
+      completedBatches.add(call.assistantMessage);
+      break;
+    }
+  }
+}
 
 interface TaskDraft {
   scheduleHint?: Pick<TaskSchedule, 'kind'> & { zone?: string; match?: 'exact' | 'prefix' };
@@ -29,58 +42,64 @@ interface TaskDraft {
   nextAt?: number;
 }
 
-function scheduleFromArgs(args: Static<typeof parameters>, url: string | undefined, now: number): TaskSchedule | undefined {
-  const kind = args.kind;
-  if (!kind) return;
-  if (kind === 'url') return url && args.match ? { kind, url, match: args.match } : undefined;
-  const zone = args.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  new Intl.DateTimeFormat(undefined, { timeZone: zone });
-  if (kind === 'interval') return args.minutes ? { kind, minutes: args.minutes, anchor: now, zone } : undefined;
-  if (kind === 'once') {
-    if (!args.when) return;
-    if (!/(Z|[+-]\d\d:\d\d)$/i.test(args.when)) throw new Error('Include a UTC offset in the one-time timestamp.');
-    return { kind, when: Date.parse(args.when), zone };
+function draftSchedule(frequency: string, rule: string, zone: string, url: string | undefined, now: number): TaskSchedule {
+  if (frequency === 'url') {
+    if (!url || (rule !== 'exact' && rule !== 'prefix')) throw new Error('Ask for the trigger URL and exact or prefix matching.');
+    return { kind: 'url', url, match: rule };
   }
-  return args.expression ? { kind, expression: args.expression, zone } : undefined;
+  new Intl.DateTimeFormat(undefined, { timeZone: zone });
+  if (frequency === 'interval') {
+    if (!/^\d+$/.test(rule)) throw new Error('Specify the interval in whole minutes.');
+    return { kind: frequency, minutes: Number(rule), anchor: now, zone };
+  }
+  if (frequency === 'once') {
+    if (!/(Z|[+-]\d\d:\d\d)$/i.test(rule)) throw new Error('Include a UTC offset in the one-time timestamp.');
+    return { kind: frequency, when: Date.parse(rule), zone };
+  }
+  switch (frequency) {
+    case 'hourly': case 'daily': case 'weekly': case 'monthly': case 'cron':
+      return { kind: frequency, expression: rule, zone };
+    default: throw new Error('Ask the user for the trigger before drafting.');
+  }
 }
 
-function createDraftTaskTool(sessionId: string): AgentTool<typeof parameters, TaskDraft> {
+function createDraftTaskTool(sessionId: string): AgentTool<typeof parameters, TaskDraft | null> {
   return {
     name: TOOL_DRAFT_TASK,
     label: 'Draft automatic task',
-    description: 'Prepare an editable task for human review. Omit unknown fields. Only the user can save and enable it.',
+    description: 'Show one complete editable draft for user review. If the intended work or trigger is unknown, ask the user before calling. Only the user may change approval settings or save.',
     parameters,
+    executionMode: 'sequential',
     async execute(_callId, args) {
+      const batch = draftBatches.get(args);
+      const finished = { content: [{ type: 'text' as const, text: 'Review the draft in the chat card. Nothing has been scheduled.' }], terminate: true };
+      if (batch && completedBatches.has(batch)) return { ...finished, details: null };
+      if (![args.name, args.instruction, args.frequency, args.rule, args.zone, args.page].every(value => value?.trim())) {
+        throw new Error('Missing task details. Ask for the missing information before drafting.');
+      }
       const session = await getSession(sessionId);
-      const input: Partial<TaskInput> = { sourceSessionId: sessionId, approvalPolicy: args.approvalPolicy ?? 'ask' };
-      if (session?.provider && session.model) input.model = { provider: session.provider, modelId: session.model };
-      if (args.name?.trim()) input.name = args.name.trim();
-      if (args.instruction?.trim()) input.instruction = args.instruction.trim();
-      const url = args.sourceTabId === undefined ? args.targetUrl : (await chrome.tabs.get(args.sourceTabId)).url;
-      if (args.sourceTabId !== undefined && !url) throw new Error('The referenced tab has no readable URL. Ask for the page URL.');
-      if (url) {
-        const page = new URL(url);
-        if (!['https:', 'http:'].includes(page.protocol)) throw new Error('Choose an HTTP or HTTPS page for the task.');
-        input.targetUrl = page.href;
+      if (!session?.provider || !session.model) throw new Error('Select a conversation model before drafting.');
+      const page = args.page.trim();
+      let targetUrl: string | undefined;
+      if (page !== 'none') {
+        const url = /^\d+$/.test(page) ? (await chrome.tabs.get(Number(page))).url : page;
+        if (!url || !/^https?:\/\//i.test(url)) throw new Error('Ask for an HTTP(S) page or use its browser context tab ID.');
+        targetUrl = new URL(url).href;
       }
       const now = Date.now();
-      const schedule = scheduleFromArgs(args, input.targetUrl, now);
-      let nextAt: number | undefined;
-      if (schedule) {
-        if (schedule.kind !== 'url') {
-          [nextAt] = previewSchedule(schedule, now, 1);
-          if (!Number.isFinite(nextAt)) throw new Error('Choose a schedule with a future occurrence.');
-        }
-        input.schedule = schedule;
-      }
-      const missing = (['name', 'instruction', 'schedule', 'model'] as const).filter(key => !input[key]);
-      const guidance = missing.length ? ' Ask the user to complete these fields in the form: ' + missing.join(', ') + '.' : '';
-      return {
-        content: [{ type: 'text', text: 'Draft shown in chat. Nothing has been scheduled.' + guidance }],
-        details: { input, ...(!schedule && args.kind ? { scheduleHint: { kind: args.kind, zone: args.zone, match: args.match } } : {}), confirmationId: crypto.randomUUID(), ...(nextAt === undefined ? {} : { nextAt }) },
+      const zone = args.zone === 'local' ? Intl.DateTimeFormat().resolvedOptions().timeZone : args.zone;
+      const schedule = draftSchedule(args.frequency, args.rule.trim(), zone, targetUrl, now);
+      const [nextAt] = previewSchedule(schedule, now, 1);
+      if (schedule.kind !== 'url' && !Number.isFinite(nextAt)) throw new Error('Choose a schedule with a future occurrence.');
+      const input: TaskInput = {
+        sourceSessionId: sessionId, name: args.name.trim(), instruction: args.instruction.trim(),
+        model: { provider: session.provider, modelId: session.model }, schedule, approvalPolicy: 'ask',
+        ...(targetUrl && { targetUrl }),
       };
+      if (batch) completedBatches.add(batch);
+      return { ...finished, details: { input, confirmationId: crypto.randomUUID(), ...(nextAt === undefined ? {} : { nextAt }) } };
     },
   };
 }
 
-export { createDraftTaskTool, type TaskDraft };
+export { bindDraftBatch, createDraftTaskTool, type TaskDraft };

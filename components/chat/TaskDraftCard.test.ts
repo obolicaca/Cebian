@@ -21,7 +21,7 @@ it('opens the same editable draft on repeated review, including after rendering 
   const review = vi.fn();
   target.addEventListener('cebian:task-draft', event => review((event as CustomEvent).detail));
   const Card = uiToolRegistry.get('draft_task')!.Component;
-  const draft = { input: { name: 'News', model: { provider: 'custom:magpie', modelId: 'news-model' } }, confirmationId: 'saved-in-history' };
+  const draft = { input: { name: 'News', approvalPolicy: 'full', model: { provider: 'custom:magpie', modelId: 'news-model' } }, confirmationId: 'saved-in-history' };
   const result: ToolResultMessage = { role: 'toolResult', toolName: 'draft_task', toolCallId: 'a', timestamp: 1, isError: false, content: [], details: draft };
   for (let i = 0; i < 2; i++) {
     const html = renderToStaticMarkup(createElement(Card, { toolResult: JSON.parse(JSON.stringify(result)), toolCallId: 'a', args: {}, isPending: false }));
@@ -29,5 +29,6 @@ it('opens the same editable draft on repeated review, including after rendering 
     expect(html).toContain('chat.taskDraft.missing');
     clicks.get('chat.taskDraft.review')!();
   }
-  expect(review.mock.calls).toEqual([[draft], [draft]]);
+  const safeDraft = { ...draft, input: { ...draft.input, approvalPolicy: 'ask' } };
+  expect(review.mock.calls).toEqual([[safeDraft], [safeDraft]]);
 });

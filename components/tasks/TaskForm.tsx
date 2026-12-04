@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ModelSelector } from '@/components/chat/ModelSelector';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useChatAppearance } from '@/hooks/useChatAppearance';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { getDisplayLanguage, t } from '@/lib/i18n';
 import { customProviders, lastSelectedModel, providerCredentials } from '@/lib/persistence/storage';
 import { taskAction, type TaskContent, type TaskInput } from '@/lib/tasks/types';
 import type { TaskDraft } from '@/lib/tools/draft-task';
+import { chatAppearanceStyle } from '@/lib/ui/chat-appearance';
 import { TaskComposer } from './TaskComposer';
 import { TaskScheduleFields, selectClass } from './TaskScheduleFields';
 import { inspectSchedule, scheduleFields, webUrl } from './schedule-form';
@@ -42,6 +44,7 @@ interface Props {
 }
 
 function TaskForm({ draft, scheduleHint, id, confirmationId, requireTarget, finishedOnce, onCancel, onSaved }: Props) {
+  const appearance = useChatAppearance();
   const [providers] = useStorageItem(providerCredentials, {});
   const [custom] = useStorageItem(customProviders, []);
   const [model, setModel] = useState(draft.model ?? null);
@@ -149,7 +152,7 @@ function TaskForm({ draft, scheduleHint, id, confirmationId, requireTarget, fini
         {t('chat.scheduledTasks.name')}
         <Input autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
       </label>
-      <div className="grid min-w-0 gap-1">
+      <div className="grid min-w-0 gap-1" style={appearance ? chatAppearanceStyle(appearance) : undefined}>
         <span>{t('chat.scheduledTasks.instruction')}</span>
         <TaskComposer value={initialContent} readDraft={readDraft} model={model} />
       </div>

@@ -1,3 +1,4 @@
+import { composerPreview } from '@/lib/agent/composer-preview';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -110,7 +111,7 @@ function MyTasks({ onEdit }: { onEdit: (task: Task) => void }) {
               />
             </div>
             <p className="line-clamp-2 break-words">
-              {task.instruction ||
+              {composerPreview(task.instruction, task.composerDisplay).trim() ||
                 [...(task.selectedSkills ?? []), ...(task.slashPrompts ?? [])]
                   .map((item) => '/' + item.name)
                   .join(' ')}

@@ -1,3 +1,4 @@
+import { composerPreview } from '@/lib/agent/composer-preview';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { liveQuery } from 'dexie';
 import { toast } from 'sonner';
@@ -62,7 +63,7 @@ function RunSteps({ run, conversation, failed }: { run: TaskRun; conversation: C
   const messages = conversation?.messages;
   const steps = [];
   for (const msg of messages ?? []) {
-    if (msg.role === 'user') steps.push([t('chat.scheduledTasks.instruction'), extractComposerDisplay(msg)?.text ?? extractUserText(msg)]);
+    if (msg.role === 'user') steps.push([t('chat.scheduledTasks.instruction'), composerPreview(extractUserText(msg), extractComposerDisplay(msg))]);
     if (msg.role === 'permissionRequest') {
       const decision = msg.decision === 'pending' ? (active(run) ? taskRunStatusLabel('waiting') : t('chat.taskRecords.unfinished'))
         : msg.decision === 'dismissed' ? t('chat.permission.cancelled') : t(msg.decision === 'denied' ? 'chat.taskRecords.denied' : 'chat.taskRecords.approved');

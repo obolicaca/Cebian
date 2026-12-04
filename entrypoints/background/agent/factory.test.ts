@@ -675,7 +675,11 @@ it('advertises draft_task on the provider wire and executes its returned call in
   const discover = vi.spyOn(mcp.getMCPManager(), 'getAllTools').mockResolvedValue([]);
   try {
     const { tools } = await createSessionTools('ordinary-chat');
-    const agent = createCebianAgent({ model, thinkingLevel: 'off', preamble: { tools, systemPrompt: DEFAULT_SYSTEM_PROMPT } });
+    const { createPermissionGate } = await import('@/lib/agent/tool-permissions');
+    const agent = createCebianAgent({
+      model, thinkingLevel: 'off', preamble: { tools, systemPrompt: DEFAULT_SYSTEM_PROMPT },
+      beforeToolCall: createPermissionGate([], async () => 'denied', () => 'ask', 'ordinary-chat'),
+    });
     const bodies: { tools: { function: { name: string } }[]; messages: { role: string; content: string }[] }[] = [];
     const stream = agent.streamFunction;
     agent.streamFunction = (m, context, options) => stream(m, context, {
@@ -683,22 +687,26 @@ it('advertises draft_task on the provider wire and executes its returned call in
       fetch: async (_url, init) => {
         bodies.push(JSON.parse(String(init?.body)));
         const first = bodies.length === 1;
-        const delta = first ? { tool_calls: [{
-          index: 0, id: 'call_draft', type: 'function',
-          function: { name: 'draft_task', arguments: JSON.stringify({ instruction: 'Summarize the news' }) },
-        }] } : { content: 'Review the draft.' };
+        const delta = first ? { tool_calls: [0, 1].map(index => ({
+          index, id: 'call_draft_' + index, type: 'function',
+          function: { name: 'draft_task', arguments: JSON.stringify({ name: 'News', instruction: 'Summarize the news', frequency: 'daily', rule: '0 9 * * *', zone: 'local', page: 'none' }) },
+        })) } : { content: 'Review the draft.' };
         const chunk = { id: 'test', choices: [{ index: 0, delta, finish_reason: first ? 'tool_calls' : 'stop' }] };
         return new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
       },
     });
     await agent.prompt('Schedule a news summary');
     expect(bodies[0].tools.map(t => t.function.name)).toContain('draft_task');
-    expect(bodies[1].messages.find(m => m.role === 'tool')?.content).toContain('Nothing has been scheduled');
+    expect(bodies).toHaveLength(1);
     expect(session).toHaveBeenCalledWith('ordinary-chat');
     expect(agent.state.messages.find(m => m.role === 'toolResult')).toMatchObject({
-      toolCallId: 'call_draft', isError: false,
+      toolCallId: 'call_draft_0', isError: false,
       details: { input: { instruction: 'Summarize the news', model: { provider: model.provider, modelId: model.id } }, confirmationId: expect.any(String) },
     });
+    expect(agent.state.messages.filter(m => m.role === 'toolResult')[1]).toMatchObject({
+      toolCallId: 'call_draft_1', isError: false,
+    });
+    expect(agent.state.messages.filter(m => m.role === 'toolResult' && m.details)).toHaveLength(1);
   } finally {
     session.mockRestore();
     discover.mockRestore();

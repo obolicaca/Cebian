@@ -50,7 +50,7 @@ export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings,
 
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-xs" onClick={onOpenHistory}>
+            <Button variant="ghost" size="icon-xs" onClick={onOpenHistory} aria-label={t('common.history')}>
               <History className="size-4.5" />
             </Button>
           </TooltipTrigger>

@@ -1,12 +1,10 @@
 import { contentText } from '@earendil-works/pi-ai';
-import { describeAttachmentTokens } from './attachment-tokens';
+import { composerPreview } from './composer-preview';
 import { loadHistoryConversation } from './history-reference';
 import {
   extractComposerDisplay, extractSelectedSkillNames, extractSlashPrompts,
   extractUserAttachments, extractUserText, getAssistantText, getThinkingBlocks, getToolCalls,
 } from './message-helpers';
-import { displayQuotedText } from './quote-tokens';
-import { describeTabReferences } from './tab-references';
 
 function singleLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
@@ -26,9 +24,8 @@ export function formatHistoryMarkdown({ title, messages }: HistoryConversation):
     if (msg.role === 'user') {
       const display = extractComposerDisplay(msg);
       const attachments = extractUserAttachments(msg);
-      const names = new Map(display?.attachments?.map((att) => [att.id, att.name]));
       const prefix = display ? [] : [...extractSelectedSkillNames(msg), ...extractSlashPrompts(msg).map(({ name }) => name)].map((name) => '/' + name);
-      const text = displayQuotedText(describeAttachmentTokens(describeTabReferences(display?.text ?? extractUserText(msg)), names)).trim();
+      const text = composerPreview(extractUserText(msg), display).trim();
       const details = [
         ...attachments.files.map(({ name, content }) => `- File: ${singleLine(name)}` + (content === undefined ? '' : '\n\n' + codeBlock(content))),
         ...attachments.images.map((_, i) => {
