@@ -148,6 +148,41 @@ it('reuses a matching user tab and supplies the rebound request and model budget
   expect(browser.tabs.remove).not.toHaveBeenCalled();
 });
 
+it('waits for the initial about:blank navigation before updating an unopened task page', async () => {
+  const created = Promise.withResolvers<chrome.tabs.Tab>();
+  browser.tabs.create.mockImplementationOnce(async () => {
+    const tab = browser.addTab('');
+    Object.assign(tab, { status: 'loading', pendingUrl: 'about:blank' });
+    created.resolve(tab);
+    return tab;
+  });
+  const running = withTaskPages(task, run, budget, vi.fn());
+  const tab = await created.promise;
+  await vi.waitFor(() => expect(browser.tabs.get).toHaveBeenCalledWith(tab.id));
+  expect(browser.tabs.update).not.toHaveBeenCalled();
+  Object.assign(tab, { status: 'complete', url: 'about:blank', pendingUrl: undefined });
+  await running;
+  expect(browser.tabs.update.mock.calls).toEqual([[tab.id, { url }]]);
+  expect(browser.tabs.remove).toHaveBeenCalledWith(tab.id);
+});
+
+it('restarts an owned unloaded blank tab after a provisional target navigation is lost', async () => {
+  const update = browser.tabs.update.getMockImplementation()!;
+  browser.tabs.update.mockImplementationOnce(async id => {
+    const tab = browser.open.get(id)!;
+    Object.assign(tab, { status: 'unloaded', url: 'about:blank', pendingUrl: undefined });
+    return tab;
+  });
+  browser.tabs.update.mockImplementationOnce(async (id, change) => {
+    browser.open.get(id)!.status = 'complete';
+    return update(id, change);
+  });
+  const consume = vi.fn();
+  await withTaskPages(task, run, budget, consume);
+  expect(browser.tabs.update.mock.calls).toEqual([[1, { url }], [1, { url }]]);
+  expect(consume).toHaveBeenCalledOnce();
+});
+
 it('closes the blank tab and clears the marker when navigation rejects', async () => {
   browser.tabs.update.mockRejectedValueOnce(new Error('Update rejected'));
   await expect(withTaskPages(task, run, budget, vi.fn())).rejects.toThrow('Update rejected');

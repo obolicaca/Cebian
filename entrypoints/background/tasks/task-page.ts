@@ -108,12 +108,27 @@ async function resolvePage(url: string, requiredTabId?: number) {
   }
 
   try {
-    await owned?.navigate();
+    let navigationStarted = false;
+    let retriedUnloadedBlank = false;
     const deadline = Date.now() + 25000;
     do {
       const current = await chrome.tabs.get(tabId);
       if (current.incognito) break;
-      if (current.status === 'complete' && !current.pendingUrl && current.url) {
+      if (owned && !navigationStarted) {
+        // Chrome can return from create() before about:blank commits. Its late
+        // commit can supersede an immediate update() to the task URL.
+        if (current.active || current.pinned || (current.url && current.url !== 'about:blank')) break;
+        if (!current.pendingUrl && (current.status === 'complete' || current.status === 'unloaded')) {
+          await owned.navigate();
+          navigationStarted = true;
+          continue;
+        }
+      } else if (owned && !retriedUnloadedBlank && current.status === 'unloaded'
+        && current.url === 'about:blank' && !current.pendingUrl && !current.active && !current.pinned) {
+        retriedUnloadedBlank = true;
+        await owned.navigate();
+        continue;
+      } else if (current.status === 'complete' && !current.pendingUrl && current.url) {
         if (identity(current.url) === identity(url)) {
           const main = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
           if (!main || main.errorOccurred || identity(main.url) !== identity(url)) break;
