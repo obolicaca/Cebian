@@ -1,3 +1,5 @@
+import { TaskTranscriptHeader } from '@/components/tasks/TaskRecords';
+import type { TaskRun } from '@/lib/tasks/types';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect, type ReactElement } from 'react';
 import { useParams } from 'react-router-dom';
@@ -67,8 +69,10 @@ function isCancelledToolResult(tr: ToolResultMessage): boolean {
 
 // ─── ChatPage ───
 
-export function ChatPage({ taskTranscript, newChatFocusRequest, onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote }: {
+export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newChatFocusRequest, onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote }: {
   taskTranscript?: boolean;
+  transcriptRun?: TaskRun;
+  onBackToRecords?: () => void;
   newChatFocusRequest: number;
   onOpenSettings?: (section?: string) => void;
   onNavigateChat: (path: string, replace?: boolean) => void;
@@ -419,14 +423,15 @@ export function ChatPage({ taskTranscript, newChatFocusRequest, onOpenSettings, 
   }, [composer, taskTranscript, routeSessionId]);
 
   return (
-    <div className="relative mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col" {...fileDrop.zoneProps}>
+    <div className={`relative mx-auto flex min-h-0 w-full flex-1 flex-col ${taskTranscript ? 'max-w-[760px]' : 'max-w-4xl'}`} {...fileDrop.zoneProps}>
       <div className="turn-navigation-host flex-1 min-h-0 relative flex flex-col">
         {!sessionLoading && (
           <TurnNavigation key={activeSessionId} turns={turns} viewport={viewport}
             bookmarks={bookmarks} setBookmarked={setBookmarked} onNavigate={scrollToHistory} />
         )}
+        {transcriptRun && onBackToRecords && <TaskTranscriptHeader run={transcriptRun} onBack={onBackToRecords} />}
         <ScrollArea className="flex-1 min-h-0" ref={scrollRef} viewportRef={setViewport}>
-          <div ref={selectionRoot} className="turn-navigation-transcript @container flex flex-col gap-4 p-5">
+          <div ref={selectionRoot} className={`turn-navigation-transcript @container flex flex-col p-5 ${taskTranscript ? 'gap-[17px]' : 'gap-4'}`}>
             {sessionLoading && (
               <div className="text-center text-sm text-muted-foreground py-12">
                 {t('chat.session.loading')}
@@ -479,6 +484,8 @@ export function ChatPage({ taskTranscript, newChatFocusRequest, onOpenSettings, 
               return (
                 <UserMessageBubble
                   key={`user-${entryId ?? idx}`}
+                  taskTranscript={taskTranscript}
+                  taskPageUrl={transcriptRun && idx === messages.findIndex(message => message.role === 'user') ? transcriptRun.pageUrl : undefined}
                   turnStart={idx}
                   msg={msg}
                   sessionId={activeSessionId}
@@ -648,7 +655,10 @@ export function ChatPage({ taskTranscript, newChatFocusRequest, onOpenSettings, 
                   {thinkingBlocks.map((block, i) => (
                     <ThinkingBlock key={`t-${idx}-${i}`} content={block.thinking} isLive={isStreaming} />
                   ))}
-                  {text && <AgentTextBlock content={text} streaming={isStreaming} />}
+                  {text && (taskTranscript && isTurnClosing ? <section className="rounded-[9px] bg-muted px-3 py-2.5">
+                    <h3 className="mb-1 text-sm font-semibold">{t(isError ? 'chat.taskRecords.failureReason' : 'chat.taskRecords.outcome')}</h3>
+                    <AgentTextBlock content={text} streaming={isStreaming} />
+                  </section> : <AgentTextBlock content={text} streaming={isStreaming} />)}
                   {isError && (
                     <div className="text-sm text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2 mt-2 whitespace-pre-wrap break-all">
                       {assistantMsg.errorMessage ?? t('chat.session.modelError')}
@@ -780,6 +790,14 @@ export function ChatPage({ taskTranscript, newChatFocusRequest, onOpenSettings, 
 
             return null;
           })}
+
+          {transcriptRun?.result && !sessionLoading && !messages.some(message => message.role === 'assistant'
+            && (getAssistantText(message).trim() === transcriptRun.result?.trim() || message.errorMessage === transcriptRun.result)) && (
+            <section className="rounded-[9px] bg-muted px-3 py-2.5">
+              <h3 className="mb-1 text-sm font-semibold">{t(transcriptRun.status === 'failed' ? 'chat.taskRecords.failureReason' : 'chat.taskRecords.outcome')}</h3>
+              <p className="chat-font whitespace-pre-wrap [overflow-wrap:anywhere]">{transcriptRun.result}</p>
+            </section>
+          )}
 
           {/* Waiting placeholder */}
           {showWaitingPlaceholder && (

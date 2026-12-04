@@ -5,6 +5,8 @@ import type { SelectedSkill } from '@/lib/ai-config/selected-skills';
 import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import type { ModelIdentity } from '@/lib/persistence/storage';
 
+export type TaskPage = 'mine' | 'records' | 'templates';
+
 export type TaskSchedule =
   | { kind: 'once'; when: number; zone: string }
   | { kind: 'interval'; minutes: number; anchor: number; zone: string }

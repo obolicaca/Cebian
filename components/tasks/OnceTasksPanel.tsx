@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ArrowLeft, ChevronDown } from 'lucide-react';
+import { ChevronDown, Clock3, Info, MessageCircleMore, Plus, Zap } from 'lucide-react';
+import './task-page.css';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -10,7 +11,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { t } from '@/lib/i18n';
 import type { TaskDraft } from '@/lib/tools/draft-task';
-import type { TaskInput } from '@/lib/tasks/types';
+import type { TaskPage, TaskInput } from '@/lib/tasks/types';
 import { MyTasks } from './MyTasks';
 import { TaskForm } from './TaskForm';
 import { TaskRecords } from './TaskRecords';
@@ -21,7 +22,8 @@ interface Props {
   onClose: () => void;
   onOpenSession: (id: string) => void;
   onCreateInChat: () => void;
-  initialPage?: 'mine' | 'records';
+  page: TaskPage;
+  onPageChange: (page: TaskPage) => void;
   initialDraft?: Partial<TaskInput>;
   confirmationId?: string;
 }
@@ -34,7 +36,8 @@ interface Editor {
 }
 
 function OnceTasksPanel({
-  initialPage = 'mine',
+  page,
+  onPageChange,
   initialDraft,
   scheduleHint,
   confirmationId,
@@ -42,7 +45,6 @@ function OnceTasksPanel({
   onOpenSession,
   onCreateInChat,
 }: Props) {
-  const [page, setPage] = useState<'mine' | 'records' | 'templates'>(initialPage);
   const [editor, setEditor] = useState<Editor | null>(() =>
     initialDraft ? { draft: initialDraft, confirmationId } : null,
   );
@@ -59,60 +61,43 @@ function OnceTasksPanel({
   return (
     <section
       aria-label={t('chat.scheduledTasks.title')}
-      className="absolute inset-0 z-20 flex flex-col bg-background text-foreground"
+      data-page={page}
+      className="automatic-tasks min-h-0 flex-1 overflow-y-auto bg-background text-foreground"
     >
-      <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
-        <Button
-          autoFocus
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t('common.back')}
-          title={t('common.back')}
-          onClick={onClose}
-        >
-          <ArrowLeft />
-        </Button>
-        <h1 className="text-sm font-semibold">{t('chat.scheduledTasks.title')}</h1>
-      </header>
-      <div className="grid min-w-0 content-start gap-3 overflow-y-auto p-3">
-        <nav className="flex flex-wrap gap-1">
-          {(['mine', 'records', 'templates'] as const).map((tab) => (
-            <Button
-              key={tab}
-              size="sm"
-              variant={tab === page ? 'secondary' : 'ghost'}
-              aria-pressed={page === tab}
-              onClick={() => setPage(tab)}
-            >
-              {pages[tab]}
+      <div className="automatic-tasks-main">
+        <div className="automatic-tasks-heading">
+          <h1>{t('chat.scheduledTasks.title')}</h1>
+          <div className="automatic-tasks-actions">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button className="automatic-task-create">
+                  <Plus />{t('chat.taskManager.create')}<ChevronDown />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => setEditor({ draft: {} })}>
+                  <Clock3 />{t('chat.scheduledTasks.create')}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setEditor({ draft: { schedule: { kind: 'url', url: '', match: 'exact' } } })}>
+                  <Zap />{t('chat.taskManager.createUrl')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button variant="outline" onClick={onCreateInChat}>
+              <MessageCircleMore />{t('chat.taskManager.createChat')}
             </Button>
+          </div>
+        </div>
+        <nav className="automatic-tasks-tabs" aria-label={t('chat.scheduledTasks.title')}>
+          {(['mine', 'records', 'templates'] as const).map(tab => (
+            <button type="button" key={tab} aria-pressed={page === tab} onClick={() => onPageChange(tab)}>
+              {pages[tab]}
+            </button>
           ))}
         </nav>
         {page === 'mine' && (
           <>
-            <div className="flex flex-wrap gap-2">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button size="sm">
-                    {t('chat.taskManager.create')}
-                    <ChevronDown />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  <DropdownMenuItem onSelect={() => setEditor({ draft: {} })}>
-                    {t('chat.scheduledTasks.create')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={() => setEditor({ draft: { schedule: { kind: 'url', url: '', match: 'exact' } } })}
-                  >
-                    {t('chat.taskManager.createUrl')}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <Button size="sm" variant="outline" onClick={onCreateInChat}>
-                {t('chat.taskManager.createChat')}
-              </Button>
-            </div>
+            <p className="automatic-tasks-notice"><Info />{t('chat.taskManager.localScheduleNotice')}</p>
             <MyTasks
               onEdit={(task) =>
                 setEditor({
@@ -136,9 +121,13 @@ function OnceTasksPanel({
             if (!open) closeEditor();
           }}
         >
-          <DialogContent className="max-h-[90dvh] min-w-0 grid-cols-[minmax(0,1fr)] overflow-y-auto">
+          <DialogContent aria-describedby={undefined} className="task-editor-dialog">
             <DialogHeader>
-              <DialogTitle>{t(editor.id ? 'chat.taskManager.edit' : 'chat.taskManager.create')}</DialogTitle>
+              <DialogTitle>
+                {(editor.draft.schedule?.kind ?? (editor.confirmationId ? scheduleHint?.kind : undefined)) === 'url'
+                  ? t(editor.id ? 'chat.taskMaterials.editUrl' : 'chat.taskManager.createUrl')
+                  : t(editor.id ? 'chat.taskMaterials.editTimed' : 'chat.scheduledTasks.create')}
+              </DialogTitle>
             </DialogHeader>
             <TaskForm
               {...editor}
@@ -146,7 +135,7 @@ function OnceTasksPanel({
               onCancel={closeEditor}
               onSaved={() => {
                 setEditor(null);
-                setPage('mine');
+                onPageChange('mine');
               }}
             />
           </DialogContent>

@@ -1,3 +1,4 @@
+import type { TaskPage } from '@/lib/tasks/types';
 import type { OnceTask } from '@/lib/tasks/once';
 import { storage } from '#imports';
 import type { ThinkingLevel, ThinkingLevelMap } from '@/lib/providers/thinking-levels';
@@ -640,6 +641,7 @@ export const floatingBallPosition = storage.defineItem<FloatingBallPosition>(
  * 备份无意义（exclude）。`null` 表示无待跳转。
  */
 export interface SidePanelHandoff {
+  taskPage?: TaskPage;
   sessionId: string;
   windowId: number;
 }

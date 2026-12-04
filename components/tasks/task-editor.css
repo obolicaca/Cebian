@@ -1,0 +1,103 @@
+.task-editor-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  width: min(520px, calc(100vw - 24px));
+  /* 与原型原生 dialog 的浏览器宽度上限一致。 */
+  max-width: calc(100% - 2em - 6px);
+  max-height: calc(100dvh - 24px);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 12px 48px #0003;
+  font-size: 14px;
+  line-height: 1.5;
+}
+[data-slot="dialog-overlay"]:has(+ .task-editor-dialog) { background: #0006; }
+.task-editor-dialog > [data-slot="dialog-header"],
+.task-editor-footer {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 15px;
+}
+.task-editor-dialog > [data-slot="dialog-header"] {
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 59px;
+  padding-right: 56px;
+  border-bottom: 1px solid var(--border);
+}
+.task-editor-dialog [data-slot="dialog-title"] { font-size: 16px; line-height: 1.5; font-weight: 650; }
+.task-editor-dialog > [data-slot="dialog-close"] {
+  top: 12px; right: 15px; width: 34px; height: 34px;
+  display: grid; place-items: center; border-radius: 8px; opacity: 1;
+}
+.task-editor-dialog > [data-slot="dialog-close"]:hover { background: var(--muted); }
+.task-editor-footer { justify-content: flex-end; border-top: 1px solid var(--border); }
+.task-editor-footer button { height: 34px; border-radius: 8px; padding: 6px 11px; font-size: 14px; }
+.task-editor-footer button:last-child { background: var(--foreground); color: var(--background); }
+.task-editor-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 11px;
+  min-height: 0;
+  padding: 14px 15px;
+}
+.task-editor-body label, .task-editor-field {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 560;
+}
+.task-editor-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px; }
+.task-editor-body label > :is(input,select),
+.task-editor-field > button {
+  min-width: 0; width: 100%; max-width: none;
+  height: auto; min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--card); color: var(--foreground);
+  font: inherit; box-shadow: none;
+}
+.task-editor-field > button { justify-content: space-between; overflow: hidden; }
+.task-editor-composer { position: relative; font-weight: 400; }
+.task-editor-composer footer > .relative {
+  border-radius: 10px; padding: 6px;
+}
+.task-editor-composer footer > .relative:focus-within { border-color: var(--primary); box-shadow: none; }
+.task-editor-composer footer > .relative > .flex { padding: 0; gap: 3px; }
+.task-editor-composer footer > .relative > .flex button { width: 30px; height: 30px; }
+.task-editor-composer footer > .relative > .flex button svg { width: 16px; height: 16px; }
+.task-editor-composer .cm-editor .cm-scroller { min-height: 72px; }
+.task-editor-composer .cm-editor .cm-content { padding: 8px 10px; }
+.task-editor-composer .chat-menu-text.absolute {
+  top: calc(100% + 8px); bottom: auto; margin: 0;
+  max-height: var(--task-picker-space); display: flex; flex-direction: column;
+}
+.task-editor-composer[data-picker-side="above"] .chat-menu-text.absolute { bottom: calc(100% + 8px); top: auto; }
+.task-editor-composer .chat-menu-text.absolute > .overflow-y-auto { max-height: min(208px, 35dvh); min-height: 0; }
+@media (max-width: 320px) { .task-editor-pair { grid-template-columns: minmax(0, 1fr); } }
+
+.task-editor-preview {
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.task-editor-preview summary {
+  display: list-item;
+  list-style: revert;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.task-editor-preview summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.task-editor-preview ol { padding-inline-start: 16px; margin-top: 4px; }
+.task-editor-body label > input::placeholder,
+.task-editor-composer .cm-editor .cm-placeholder { color: var(--muted-foreground); opacity: 1; }

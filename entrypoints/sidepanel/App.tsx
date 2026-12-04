@@ -1,4 +1,3 @@
-import { taskRunStatusLabel } from '@/components/tasks/TaskRecords';
 import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, matchPath, useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -9,10 +8,8 @@ import { DialogOutlet } from '@/components/dialogs/outlet';
 import { ConfirmOutlet } from '@/components/dialogs/confirm-outlet';
 import { UpdateNoticeOutlet } from '@/components/dialogs/update-notice-outlet';
 import { liveQuery } from 'dexie';
-import { ChevronLeft } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import type { TaskDraft } from '@/lib/tools/draft-task';
-import type { TaskRun } from '@/lib/tasks/types';
+import type { TaskRun, TaskPage } from '@/lib/tasks/types';
 import { taskDb } from '@/lib/persistence/task-db';
 import { OnceTasksPanel } from '@/components/tasks/OnceTasksPanel';
 import { Header } from '@/components/layout/Header';
@@ -59,9 +56,13 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
   const [themeReady, setThemeReady] = useState(false);
   // 对话区字号 / 字体：与主题一样先读出再渲染，避免首帧按默认字号画完再跳变
   const appearance = useChatAppearance();
-  const [tasksOpen, setTasksOpen] = useState(false);
+  const [initialTaskPage] = useState<TaskPage | undefined>(() => {
+    const page = new URLSearchParams(globalThis.location.search).get('tasks');
+    return page === 'mine' || page === 'records' || page === 'templates' ? page : undefined;
+  });
+  const [tasksOpen, setTasksOpen] = useState(!!initialTaskPage);
   const [transcriptVisit, setTranscriptVisit] = useState<{ id: string; origin: string }>();
-  const [tasksPage, setTasksPage] = useState<'mine' | 'records'>('mine');
+  const [tasksPage, setTasksPage] = useState<TaskPage>(initialTaskPage ?? 'mine');
   const [draft,setDraft] = useState<TaskDraft>();
   const [run,setRun] = useState<TaskRun>();
   const [unread,setUnread] = useState(false);
@@ -89,7 +90,14 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
 
   // 「在侧边栏继续」交接：仅当 handoff 的 windowId 命中本窗口时跳转（多窗口不误跳）。
   const goToSession = useCallback(
-    (sessionId: string) => navigate(`/chat/${sessionId}`),
+    (sessionId: string, taskPage?: TaskPage) => {
+      setTasksOpen(!!taskPage);
+      if (taskPage) {
+        setDraft(undefined);
+        setTasksPage(taskPage);
+      }
+      navigate(`/chat/${sessionId}`);
+    },
     [navigate],
   );
   useSidePanelHandoff(goToSession, !standaloneTab);
@@ -136,6 +144,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
   };
 
   const handleNewChat = useCallback(() => {
+    setTasksOpen(false);
     setCreatingInChat(false);
     setNewChatFocusRequest((request) => request + 1);
     if (location.pathname === '/chat/new') return;
@@ -145,6 +154,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
 
   const handleSelectSession = useCallback((sessionId: string) => {
     setHistoryOpen(false);
+    setTasksOpen(false);
     // If we're already viewing this session, do nothing — clearing chatTitle
     // and navigate-to-same-path would wipe the header without triggering a
     // resubscribe/IPC roundtrip to repopulate it.
@@ -195,6 +205,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
       const [opener] = await browser.tabs.query({ active: true, windowId: window.id });
       const url = new URL(browser.runtime.getURL('/sidepanel.html'));
       if (currentSessionId && currentSessionId !== 'new') url.searchParams.set('session', currentSessionId);
+      if (tasksOpen) url.searchParams.set('tasks', tasksPage);
       if (window.state === 'normal') url.searchParams.set('restore', 'normal');
       await browser.tabs.create({ windowId: window.id, openerTabId: opener?.id, url: url.href });
       if (window.state === 'normal') await browser.windows.update(window.id, { state: 'maximized' });
@@ -210,7 +221,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
       await chrome.sidePanel.open(standaloneTab.openerTabId === undefined
         ? { windowId }
         : { tabId: standaloneTab.openerTabId }).catch(() => chrome.sidePanel.open({ windowId }));
-      await pendingSidePanelHandoff.setValue({ windowId, sessionId: currentSessionId ?? 'new' });
+      await pendingSidePanelHandoff.setValue({ windowId, sessionId: currentSessionId ?? 'new', taskPage: tasksOpen ? tasksPage : undefined });
       const candidates = (await browser.tabs.query({ windowId })).filter((tab) => tab.id !== standaloneTab.id);
       const target = candidates.find((tab) => tab.id === standaloneTab.openerTabId) ?? candidates[0];
       if (target?.id !== undefined) await browser.tabs.update(target.id, { active: true });
@@ -251,17 +262,18 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex flex-col h-screen overflow-hidden relative" style={chatAppearanceStyle(appearance)}>
-        {!inSettings && !tasksOpen && (
+        {!inSettings && (
           <Header
-            title={currentRun?.name ?? chatTitle}
-            onRename={canRename && !viewingRecord ? handleRenameTitle : undefined}
+            title={tasksOpen || viewingRecord ? 'Cebian' : chatTitle}
+            onRename={!tasksOpen && canRename && !viewingRecord ? handleRenameTitle : undefined}
             isNewChat={location.pathname === '/chat/new'}
             theme={theme}
             onToggleTheme={toggleTheme}
             onOpenSettings={() => navigate('/settings')}
             onNewChat={handleNewChat}
             tasksUnread={unread}
-            onOpenTasks={() => openTasks('mine')}
+            tasksActive={tasksOpen}
+            onOpenTasks={() => tasksOpen ? setTasksOpen(false) : openTasks('mine')}
             onOpenHistory={() => setHistoryOpen(true)}
             expanded={!!standaloneTab}
             onExpand={!standaloneTab || typeof chrome.sidePanel !== 'undefined'
@@ -270,16 +282,14 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
           />
         )}
 
-        {currentRun && !tasksOpen && !inSettings && <div className="border-b px-3 py-1.5 text-xs text-muted-foreground">
-          <Button size="sm" variant="ghost" onClick={returnToRecords}><ChevronLeft />{t('chat.scheduledTasks.backRecords')}</Button>
-          <span>{new Date(currentRun.startedAt).toLocaleString()} · {t(`chat.taskRecords.${currentRun.trigger}`)} · {currentRun.model.modelId} · {taskRunStatusLabel(currentRun.status)}</span>
-        </div>}
         {creatingInChat && !tasksOpen && location.pathname === '/chat/new' && <p className="mx-5 my-2 text-sm text-muted-foreground">{t('chat.scheduledTasks.chatHint')}</p>}
         {/* Keep the composer and its in-memory attachments mounted while settings is open. */}
         <div className={inSettings || tasksOpen ? 'hidden' : 'contents'} inert={inSettings || tasksOpen}>
           <Routes location={chatLocation}>
             <Route path="/chat/:sessionId" element={<ChatPage
               taskTranscript={viewingRecord}
+              transcriptRun={currentRun}
+              onBackToRecords={returnToRecords}
               newChatFocusRequest={newChatFocusRequest}
               pageQuoteTabId={standaloneTab?.id}
               onPageQuote={inSettings ? handleExitSettings : undefined}
@@ -305,7 +315,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
         )}
 
          {tasksOpen && <OnceTasksPanel key={draft?.confirmationId ?? 'tasks'} initialDraft={draft?.input} scheduleHint={draft?.scheduleHint}
-          confirmationId={draft?.confirmationId} initialPage={tasksPage} onClose={() => setTasksOpen(false)}
+          confirmationId={draft?.confirmationId} page={tasksPage} onPageChange={setTasksPage} onClose={() => setTasksOpen(false)}
           onOpenSession={openTranscript}
           onCreateInChat={()=>{ setTasksOpen(false); handleNewChat(); setCreatingInChat(true); }} />}
         <HistoryPanel

@@ -19,6 +19,7 @@ interface HeaderProps {
   onOpenSettings: () => void;
   onNewChat: () => void;
   tasksUnread?: boolean;
+  tasksActive?: boolean;
   onOpenTasks?: () => void;
   onOpenHistory: () => void;
   onExpand?: () => void;
@@ -27,7 +28,7 @@ interface HeaderProps {
   onRename?: (title: string) => void;
 }
 
-export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings, onNewChat, onOpenHistory, tasksUnread, onOpenTasks, onRename, onExpand, expanded }: HeaderProps) {
+export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings, onNewChat, onOpenHistory, tasksUnread, tasksActive, onOpenTasks, onRename, onExpand, expanded }: HeaderProps) {
   const [renaming, setRenaming] = useState(false);
   // 编辑途中入口被收回（切到新会话 / 设置）：退出编辑态，别让输入框悬在一个不能改名的页面上。
   useEffect(() => {
@@ -37,11 +38,13 @@ export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings,
   const expandLabel = t(expanded ? 'common.returnToSidePanel' : 'common.expandChat');
 
   return (
-    <header className="flex items-center justify-between px-5 py-4 border-b border-border bg-background/80 backdrop-blur-xl z-10">
+    <header className={tasksActive
+      ? 'task-page-header grid min-h-[60px] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b bg-background px-[clamp(8px,3vw,20px)] py-[9px]'
+      : 'flex items-center justify-between px-5 py-4 border-b border-border bg-background/80 backdrop-blur-xl z-10'}>
       <div className="flex items-center gap-2">
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-xs" onClick={onNewChat}>
+            <Button variant="ghost" size="icon-xs" aria-label={t('common.newChat')} onClick={onNewChat}>
               <SquarePen className="size-4.5" />
             </Button>
           </TooltipTrigger>
@@ -57,7 +60,7 @@ export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings,
           <TooltipContent>{t('common.history')}</TooltipContent>
         </Tooltip>
         {onOpenTasks && <Tooltip>
-          <TooltipTrigger asChild><Button variant="ghost" size="icon-xs" onClick={onOpenTasks} aria-label={t('chat.scheduledTasks.title')}>
+          <TooltipTrigger asChild><Button variant="ghost" size="icon-xs" onClick={onOpenTasks} aria-pressed={tasksActive} aria-label={t('chat.scheduledTasks.title')}>
             <span className="relative"><CirclePlay className="size-4.5" />{tasksUnread && <span aria-label={t('chat.scheduledTasks.unread')} className="absolute -right-1 -top-1 size-2 rounded-full bg-destructive" />}</span>
           </Button></TooltipTrigger>
           <TooltipContent>{t('chat.scheduledTasks.title')}</TooltipContent>
@@ -93,7 +96,7 @@ export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings,
         </span>
       )}
 
-      <div className="flex gap-2">
+      <div className="flex justify-end gap-2">
         {onExpand && <Tooltip>
           <TooltipTrigger asChild>
             <Button variant="ghost" size="icon-xs" aria-label={expandLabel} onClick={onExpand}>
@@ -107,6 +110,7 @@ export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings,
             <Button
               variant="ghost"
               size="icon-xs"
+              aria-label={t('common.toggleTheme')}
               onClick={onToggleTheme}
             >
               {theme === 'system' ? <SunMoon className="size-4.5" /> : theme === 'dark' ? <Moon className="size-4.5" /> : <Sun className="size-4.5" />}
@@ -115,7 +119,7 @@ export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings,
           <TooltipContent>{t('common.toggleTheme')}</TooltipContent>
         </Tooltip>
 
-        <Tooltip>
+        {!tasksActive && <Tooltip>
           <TooltipTrigger asChild>
             <Button
               variant="ghost"
@@ -126,7 +130,7 @@ export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings,
             </Button>
           </TooltipTrigger>
           <TooltipContent>{t('common.settings')}</TooltipContent>
-        </Tooltip>
+        </Tooltip>}
       </div>
     </header>
   );

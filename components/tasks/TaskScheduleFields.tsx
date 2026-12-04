@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Input } from '@/components/ui/input';
@@ -10,6 +11,7 @@ const selectClass =
   'h-9 w-full rounded-md border border-input bg-background px-2 text-sm shadow-xs focus-visible:ring-2 focus-visible:ring-ring';
 function ZonePicker({ zone, onChange }: { zone: string; onChange: (zone: string) => void }) {
   const [open, setOpen] = useState(false);
+  const label = zone === 'Asia/Shanghai' ? t('chat.taskMaterials.beijing') : zone;
   const zones = useMemo(() => {
     if (!open) return [];
     const now = new Date();
@@ -18,14 +20,15 @@ function ZonePicker({ zone, onChange }: { zone: string; onChange: (zone: string)
         now,
       );
       const offset = parts.find((part) => part.type === 'timeZoneName')?.value.replace('GMT', 'UTC');
-      return { value, label: `${value} (${offset})` };
+      return { value, label: `${value} (${offset})`, keywords: value === 'Asia/Shanghai' ? [t('chat.taskMaterials.beijing')] : [] };
     });
   }, [open, zone]);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" aria-label={`${t('chat.taskManager.zone')} · ${zone}`}>
-          {zone}
+        <Button variant="outline" title={zone} aria-label={`${t('chat.taskManager.zone')} · ${zone}`}>
+          <span className="truncate">{label}</span>
+          <ChevronDown aria-hidden className="size-3.5 shrink-0" />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="max-w-[85vw] p-0">
@@ -36,6 +39,7 @@ function ZonePicker({ zone, onChange }: { zone: string; onChange: (zone: string)
             {zones.map((z) => (
               <CommandItem
                 key={z.value}
+                keywords={z.keywords}
                 value={z.label.replaceAll('_', ' ')}
                 onSelect={() => {
                   onChange(z.value);
@@ -67,27 +71,13 @@ function TaskScheduleFields({
   });
   return (
     <>
-      <label>
-        {t('chat.taskManager.frequency')}
-        <select
-          className={selectClass}
-          value={kind}
-          onChange={(e) => patch({ kind: e.target.value as ScheduleFields['kind'] })}
-        >
-          {frequencies.map((f) => (
-            <option key={f} value={f}>
-              {t(`chat.taskManager.${f}`)}
-            </option>
-          ))}
-        </select>
-      </label>
       {kind === 'url' ? (
         <>
           <label>
             {t('chat.taskManager.triggerUrl')}
             <Input
               type="url"
-              placeholder="https://example.com/docs"
+              placeholder="https://example.com/releases"
               value={fields.url}
               onChange={(e) => patch({ url: e.target.value })}
             />
@@ -105,19 +95,42 @@ function TaskScheduleFields({
           </label>
         </>
       ) : (
-        <div className="grid gap-1">
-          {t('chat.taskManager.zone')}
-          <ZonePicker zone={fields.zone} onChange={(zone) => patch({ zone })} />
+        <div className="task-editor-pair">
+          <label>
+            {t('chat.taskMaterials.frequency')}
+            <select
+              className={selectClass}
+              aria-label={t('chat.taskMaterials.frequency')}
+              value={kind}
+              onChange={(e) => patch({ kind: e.target.value as ScheduleFields['kind'] })}
+            >
+              {frequencies.filter(f => f !== 'url').map((f) => (
+                <option key={f} value={f}>
+                  {t(`chat.taskManager.${f}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="task-editor-field">
+            <span>{t('chat.taskManager.zone')}</span>
+            <ZonePicker zone={fields.zone} onChange={(zone) => patch({ zone })} />
+          </div>
         </div>
       )}
       {kind === 'once' && (
-        <label>
-          {t('chat.scheduledTasks.when')}
-          <Input type="datetime-local" value={fields.when} onChange={(e) => patch({ when: e.target.value })} />
-        </label>
+        <div className="task-editor-pair">
+          <label>{t('chat.taskMaterials.date')}
+            <Input type="date" value={fields.when.split('T')[0]}
+              onChange={e => patch({ when: e.target.value + 'T' + (fields.when.split('T')[1] ?? fields.time) })} />
+          </label>
+          <label>{t('chat.taskManager.time')}
+            <Input type="time" value={fields.when.split('T')[1] ?? fields.time}
+              onChange={e => patch({ when: fields.when.split('T')[0] + 'T' + e.target.value })} />
+          </label>
+        </div>
       )}
       {kind === 'interval' && (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="task-editor-pair">
           <label>
             {t('chat.taskManager.interval')}
             <Input
@@ -152,47 +165,40 @@ function TaskScheduleFields({
           />
         </label>
       )}
-      {kind === 'monthly' && (
-        <label>
-          {t('chat.taskManager.day')}
-          <Input
-            type="number"
-            min="1"
-            max="31"
-            value={fields.day}
-            onChange={(e) => patch({ day: e.target.value })}
-          />
-        </label>
-      )}
-      {kind === 'weekly' && (
-        <div className="flex flex-wrap gap-1">
-          {[1, 2, 3, 4, 5, 6, 0].map((d) => {
-            const selected = fields.weekdays.includes(d);
-            return (
-              <Button
-                key={d}
-                size="xs"
-                variant={selected ? 'secondary' : 'outline'}
-                aria-pressed={selected}
-                onClick={() =>
-                  patch({ weekdays: selected ? fields.weekdays.filter((n) => n !== d) : [...fields.weekdays, d] })
-                }
-              >
-                {dayFormat.format(Date.UTC(2023, 0, 1 + d))}
-              </Button>
-            );
-          })}
-          <Button size="xs" variant="ghost" onClick={() => patch({ weekdays: [1, 2, 3, 4, 5] })}>
-            {t('chat.taskManager.workdays')}
-          </Button>
-        </div>
-      )}
-      {['daily', 'weekly', 'monthly'].includes(kind) && (
+      {['daily', 'weekly', 'monthly'].includes(kind) && <div className="task-editor-pair">
+        {kind === 'monthly' && (
+          <label>
+            {t('chat.taskManager.day')}
+            <Input
+              type="number"
+              min="1"
+              max="31"
+              value={fields.day}
+              onChange={(e) => patch({ day: e.target.value })}
+            />
+          </label>
+        )}
+        {kind === 'weekly' && (
+          <div className="task-editor-field">
+            <label>
+              {t('chat.taskMaterials.weekdays')}
+              <select multiple size={2} value={fields.weekdays.map(String)}
+                onChange={e => patch({ weekdays: Array.from(e.currentTarget.selectedOptions, option => Number(option.value)) })}>
+                {[1, 2, 3, 4, 5, 6, 0].map(day => (
+                  <option value={day} key={day}>{dayFormat.format(Date.UTC(2023, 0, 1 + day))}</option>
+                ))}
+              </select>
+            </label>
+            <div><Button size="xs" variant="ghost" onClick={() => patch({ weekdays: [1, 2, 3, 4, 5] })}>
+              {t('chat.taskManager.workdays')}
+            </Button></div>
+          </div>
+        )}
         <label>
           {t('chat.taskManager.time')}
           <Input type="time" value={fields.time} onChange={(e) => patch({ time: e.target.value })} />
         </label>
-      )}
+      </div>}
       {kind === 'cron' && (
         <label>
           {t('chat.taskManager.cron')}

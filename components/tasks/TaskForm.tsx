@@ -1,3 +1,4 @@
+import './task-editor.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ModelSelector } from '@/components/chat/ModelSelector';
 import { Button } from '@/components/ui/button';
@@ -30,6 +31,28 @@ function scheduleError(error: unknown) {
     default:
       return t('chat.taskManager.invalidRule');
   }
+}
+
+function SchedulePreview({ times, zone }: { times: number[]; zone: string }) {
+  if (!times.length) return null;
+  const locale = getDisplayLanguage() || undefined;
+  const short = new Intl.DateTimeFormat(locale, {
+    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: zone,
+  });
+  const next = <>{t('chat.taskManager.next')} · <time dateTime={new Date(times[0]).toISOString()}>{short.format(times[0])}</time></>;
+  if (times.length === 1) return <p className="task-editor-preview">{next}</p>;
+  const full = new Intl.DateTimeFormat(locale, {
+    year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    timeZone: zone, timeZoneName: 'shortOffset',
+  });
+  return (
+    <details className="task-editor-preview">
+      <summary>{next}</summary>
+      <ol aria-label={t('chat.taskManager.preview')}>
+        {times.map(time => <li key={time}><time dateTime={new Date(time).toISOString()}>{full.format(time)}</time></li>)}
+      </ol>
+    </details>
+  );
 }
 
 interface Props {
@@ -76,7 +99,8 @@ function TaskForm({ draft, scheduleHint, id, confirmationId, requireTarget, fini
   const [target, setTarget] = useState(draft.targetUrl ?? '');
   const [fields, setFields] = useState(() => {
     const fields = scheduleFields(draft.schedule);
-    if (!scheduleHint || draft.schedule) return fields;
+    if (draft.schedule) return fields;
+    if (!scheduleHint) return { ...fields, kind: 'daily' as const };
     return { ...fields, kind: scheduleHint.kind, zone: scheduleHint.zone ?? fields.zone,
       match: scheduleHint.match ?? fields.match, url: draft.targetUrl ?? '' };
   });
@@ -147,85 +171,77 @@ function TaskForm({ draft, scheduleHint, id, confirmationId, requireTarget, fini
   }
 
   return (
-    <div className="grid min-w-0 gap-4 text-sm">
-      <label>
-        {t('chat.scheduledTasks.name')}
-        <Input autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <div className="grid min-w-0 gap-1" style={appearance ? chatAppearanceStyle(appearance) : undefined}>
-        <span>{t('chat.scheduledTasks.instruction')}</span>
-        <TaskComposer value={initialContent} readDraft={readDraft} model={model} />
-      </div>
-      <TaskScheduleFields fields={fields} onChange={setFields} />
-      {preview.error && (
-        <p role="status" className="text-xs text-destructive">
-          {preview.error}
-        </p>
-      )}
-      {!!preview.times?.length && (
-        <div className="text-xs text-muted-foreground">
-          {t('chat.taskManager.preview')}
-          <ul>
-            {preview.times.map((time) => (
-              <li key={time}>
-                {new Date(time).toLocaleString(getDisplayLanguage() || undefined, { timeZone: fields.zone })}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {fields.kind !== 'url' && (
+    <>
+      <div className="task-editor-body">
         <label>
-          {t(requireTarget ? 'chat.taskManager.webpageRequired' : 'chat.taskManager.webpage')}
-          <Input
-            type="url"
-            placeholder="https://example.com"
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-          />
-          {target && invalidTarget && (
-            <span className="text-xs text-destructive">{t('chat.taskManager.invalidUrl')}</span>
-          )}
+          {t('chat.scheduledTasks.name')}
+          <Input placeholder={t('chat.taskMaterials.nameExample')} autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        {t('chat.model.select')}
-        <ModelSelector
-          activeModel={model}
-          configuredProviders={providers}
-          customProviders={custom}
-          onSelect={(provider, modelId) => setModel({ provider, modelId })}
-        />
+        <TaskScheduleFields fields={fields} onChange={setFields} />
+        {preview.error && (fields.kind !== 'url' || fields.url.trim()) && (
+          <p role="status" className="text-xs text-destructive">
+            {preview.error}
+          </p>
+        )}
+        {preview.times && <SchedulePreview times={preview.times} zone={fields.zone} />}
+        <div className="task-editor-field" style={appearance ? chatAppearanceStyle(appearance) : undefined}>
+          <span>{t('chat.scheduledTasks.instruction')}</span>
+          <TaskComposer value={initialContent} readDraft={readDraft} model={model} />
+        </div>
+        {fields.kind !== 'url' && (
+          <label>
+            {t(requireTarget ? 'chat.taskManager.webpageRequired' : 'chat.taskManager.webpage')}
+            <Input
+              type="url"
+              placeholder="https://example.com"
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+            />
+            {target && invalidTarget && (
+              <span className="text-xs text-destructive">{t('chat.taskManager.invalidUrl')}</span>
+            )}
+          </label>
+        )}
+        <div className="task-editor-pair">
+          <div className="task-editor-field task-editor-model">
+            <span>{t('chat.taskRecords.model')}</span>
+            <ModelSelector
+              activeModel={model}
+              configuredProviders={providers}
+              customProviders={custom}
+              onSelect={(provider, modelId) => setModel({ provider, modelId })}
+            />
+          </div>
+          <label>
+            {t('chat.taskManager.approval')}
+            <select
+              className={selectClass}
+              value={policy}
+              onChange={(e) => setPolicy(e.target.value as TaskInput['approvalPolicy'])}
+            >
+              {(['ask', 'assist', 'full'] as const).map((p) => (
+                <option value={p} key={p}>
+                  {t(`chat.approval.${p}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
       </div>
-      <label>
-        {t('chat.taskManager.approval')}
-        <select
-          className={selectClass}
-          value={policy}
-          onChange={(e) => setPolicy(e.target.value as TaskInput['approvalPolicy'])}
-        >
-          {(['ask', 'assist', 'full'] as const).map((p) => (
-            <option value={p} key={p}>
-              {t(`chat.approval.${p}`)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p className="text-xs text-muted-foreground">{t('chat.taskManager.computer')}</p>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <div className="flex justify-end gap-2">
+      <div className="task-editor-footer">
         <Button variant="outline" disabled={saving} onClick={onCancel}>
           {t('common.cancel')}
         </Button>
         <Button disabled={saving} onClick={save}>
-          {t('common.save')}
+          {t('chat.taskMaterials.save')}
         </Button>
       </div>
-    </div>
+    </>
   );
 }
 export { TaskForm };
