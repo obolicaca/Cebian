@@ -19,6 +19,7 @@ import {
   CHECK_SIDEPANEL_KIND,
   OPEN_SIDEPANEL_SESSION_KIND,
   PAGE_ACTION_PORT,
+  PAGE_ACTION_MODEL_ACCESS_DENIED,
   PAGE_QUOTE_KEY_PREFIX,
   type PageActionId,
   type PageActionRequest,
@@ -244,7 +245,9 @@ function handlePageActionPort(
       .catch((err) => {
         if (controller.signal.aborted) return;
         console.warn('[page-actions] stream failed:', err);
-        post({ type: 'error', message: err?.message ?? String(err) });
+        const message = err?.message ?? String(err);
+        const accessDenied = /\bproduct is not activated\b|\bdoes not exist or you do not have access to it\b/i.test(message);
+        post({ type: 'error', message: accessDenied ? PAGE_ACTION_MODEL_ACCESS_DENIED : message });
       })
       .finally(() => {
         try {

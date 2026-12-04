@@ -67,7 +67,8 @@ function isCancelledToolResult(tr: ToolResultMessage): boolean {
 
 // ─── ChatPage ───
 
-export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote }: {
+export function ChatPage({ newChatFocusRequest, onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote }: {
+  newChatFocusRequest: number;
   onOpenSettings?: (section?: string) => void;
   onNavigateChat: (path: string, replace?: boolean) => void;
   onTitleChange?: (title: string) => void;
@@ -131,6 +132,13 @@ export function ChatPage({ onOpenSettings, onNavigateChat, onTitleChange, pageQu
 
   // 整个聊天页（消息区 + 输入框）都是文件拖放区。发送进行中不接收：那一刻的附件马上要被清空。
   const [composerDispatching, setComposerDispatching] = useState(false);
+  const handledFocusRequest = useRef(0);
+  useEffect(() => {
+    if (!isNewChat || composerDispatching || handledFocusRequest.current === newChatFocusRequest) return;
+    handledFocusRequest.current = newChatFocusRequest;
+    inputRef.current?.focus();
+  }, [isNewChat, composerDispatching, newChatFocusRequest]);
+
   const handledPageQuotes = useRef(new Set<string>());
   useEffect(() => {
     if (composerDispatching) return;

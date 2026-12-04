@@ -18,6 +18,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### 修复 / Fixed
+
+- 点击侧栏顶部的「新开对话」后，输入框自动获得焦点，可以直接打字。
+- 修复 macOS 上 Vivaldi 网页面板的 Enter 快捷键。发送按钮获得焦点时，Shift+Enter 和 macOS 上的 ⌘+Enter 也会在草稿中换行，避免误发。
+- 网页划词工具条的模型不可用时会改用主聊天模型。两者都不可用时会提示重新选择模型。屏幕阅读器可读出划词结果的「已复制」状态。
+- 模型提供商提示未开通或无权限时，划词动作结果和划词对话会说明该模型需要开通。
+
+- Clicking New Chat in the sidebar focuses the composer so you can start typing immediately.
+- Fixed Enter shortcuts in Vivaldi's web panel on macOS. Shift+Enter (and ⌘+Enter on macOS) also inserts a line break in the draft when the Send button is focused.
+- Page selection actions fall back to the main chat model when the toolbar model is unavailable. If neither is available, they prompt you to choose a model. Screen readers can identify the copied state of selection results.
+- Selection results and selection chat identify when the provider reports that the model is unavailable to the current account.
+
 ## 1.10.0 - 2026-12-04
 
 ### 新增 / Added

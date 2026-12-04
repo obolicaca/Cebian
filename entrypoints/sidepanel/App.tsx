@@ -53,6 +53,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
   const appearance = useChatAppearance();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [chatTitle, setChatTitle] = useState('');
+  const [newChatFocusRequest, setNewChatFocusRequest] = useState(0);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -109,7 +110,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
   };
 
   const handleNewChat = useCallback(() => {
-    // If already on /chat/new, do nothing
+    setNewChatFocusRequest((request) => request + 1);
     if (location.pathname === '/chat/new') return;
     setChatTitle('');
     navigate('/chat/new');
@@ -221,6 +222,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
         <div className={inSettings ? 'hidden' : 'contents'} inert={inSettings}>
           <Routes location={chatLocation}>
             <Route path="/chat/:sessionId" element={<ChatPage
+              newChatFocusRequest={newChatFocusRequest}
               pageQuoteTabId={standaloneTab?.id}
               onPageQuote={inSettings ? handleExitSettings : undefined}
               onOpenSettings={(section) => navigate(section ? `/settings/${section}` : '/settings')}

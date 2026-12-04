@@ -162,6 +162,8 @@ pageActions:
     searchNotConfigured: "请先在「设置 → 对话 → 联网搜索」中启用一个搜索引擎。"
     searchBlocked: "搜索引擎拦截了请求。请查看搜索标签页是否需要验证，然后重试。"
     searchFailed: "搜索引擎未能完成请求，请重试。"
+    noModel: "请在聊天侧栏或划词工具条设置中选择可用模型，然后重试。"
+    modelAccessDenied: "模型提供商尚未为当前账号开通此模型。请开通模型，或在划词工具条设置中选择其他模型。"
     openSearchEngine: "在标签页中打开搜索结果"
 
 # ─── 设置 ───

@@ -162,6 +162,8 @@ pageActions:
     searchNotConfigured: "請先在「設定 → 對話 → 網路搜尋」中啟用一個搜尋引擎。"
     searchBlocked: "搜尋引擎攔截了請求。請查看搜尋分頁是否需要驗證，然後重試。"
     searchFailed: "搜尋引擎未能完成請求，請重試。"
+    noModel: "請在聊天側邊欄或劃詞工具列設定中選擇可用模型，然後重試。"
+    modelAccessDenied: "模型供應商尚未為目前帳號開通此模型。請開通模型，或在劃詞工具列設定中選擇其他模型。"
     openSearchEngine: "在分頁中開啟搜尋結果"
 
 # ─── 設定 ───

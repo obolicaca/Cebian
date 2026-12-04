@@ -167,6 +167,8 @@ pageActions:
     searchNotConfigured: "Enable a search engine in Settings → Chat → Web search."
     searchBlocked: "A search engine blocked the request. Check the search tab for a verification prompt, then retry."
     searchFailed: "The search engines did not respond successfully. Try again."
+    noModel: "Choose an available model in the chat sidebar or in the selection toolbar settings, then retry."
+    modelAccessDenied: "The model provider has not enabled this model for your account. Enable it with the provider or choose another model in the selection toolbar settings."
     openSearchEngine: "Open search results in a tab"
 
 # ─── Settings hub ───

@@ -221,6 +221,8 @@ export interface PageActionsConfig {
 
 /** 划词动作的流式端口名（独立于 AGENT_PORT）。 */
 export const PAGE_ACTION_PORT = 'cebian-page-action';
+export const NO_PAGE_ACTION_MODEL = 'page-action-no-model';
+export const PAGE_ACTION_MODEL_ACCESS_DENIED = 'page-action-model-access-denied';
 
 /**
  * 内容脚本 → background 的动作请求（经 PAGE_ACTION_PORT 端口发送）。只带原始素材，

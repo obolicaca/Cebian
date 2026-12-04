@@ -17,7 +17,7 @@ import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
 import { useSelectionDictation } from '@/hooks/useSelectionDictation';
 import { runPageAction, continueSelectionChat, continueInSidePanel, openSearchEngine, quotePageSelection } from '@/lib/page-actions/channel';
 import { searchResultMarkdown } from '@/lib/page-actions/search-markdown';
-import { SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS, type PageActionId, type PageSearchSource } from '@/lib/page-actions/types';
+import { NO_PAGE_ACTION_MODEL, PAGE_ACTION_MODEL_ACCESS_DENIED, SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS, type PageActionId, type PageSearchSource } from '@/lib/page-actions/types';
 import { oneLine, truncate } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import type { ModelIdentity } from '@/lib/persistence/storage';
@@ -28,6 +28,18 @@ const CARD_WIDTH = 360;
 const MIN_CARD_HEIGHT = 140;
 
 type Status = 'streaming' | 'done' | 'error';
+
+function pageActionErrorLabel(error?: string): string {
+  switch (error) {
+    case NO_PAGE_ACTION_MODEL: return t('pageActions.result.noModel');
+    case PAGE_ACTION_MODEL_ACCESS_DENIED: return t('pageActions.result.modelAccessDenied');
+    case SEARCH_NO_RESULTS: return t('pageActions.result.searchNoResults');
+    case SEARCH_BLOCKED: return t('pageActions.result.searchBlocked');
+    case SEARCH_NOT_CONFIGURED: return t('pageActions.result.searchNotConfigured');
+    case SEARCH_FAILED: return t('pageActions.result.searchFailed');
+    default: return t('pageActions.result.error');
+  }
+}
 
 interface Position {
   left: number;
@@ -213,7 +225,7 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
   const [sessionId] = useState(() => Array.from(crypto.getRandomValues(new Uint8Array(16)),
     (byte, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + byte.toString(16).padStart(2, '0')).join(''));
   const [draft, setDraft] = useState('');
-  const [turns, setTurns] = useState<{ instruction: string; answer: string; failed?: boolean }[]>([]);
+  const [turns, setTurns] = useState<{ instruction: string; answer: string; errorLabel?: string }[]>([]);
   const [handoff, setHandoff] = useState<'idle' | 'opening' | 'failed'>('idle');
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<string>();
@@ -250,8 +262,9 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
       cancel.current = null;
       setBusy(false);
     };
-    const fail = () => {
-      updateTurn((turn) => ({ ...turn, answer: previousTurn?.answer || turn.answer, failed: true }));
+    const fail = (message?: string) => {
+      const errorLabel = pageActionErrorLabel(message);
+      updateTurn((turn) => ({ ...turn, answer: previousTurn?.answer || turn.answer, errorLabel }));
       finish();
     };
     try {
@@ -315,14 +328,14 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
           background: 'var(--subtle)', color: 'var(--ink)', padding: '8px 10px' }}>
           <Quote size={14} style={{ flexShrink: 0, marginTop: 3 }} /><span>{truncate(text, 240)}</span>
         </blockquote>
-        {turns.map(({ instruction, answer, failed }, index) => (
+        {turns.map(({ instruction, answer, errorLabel }, index) => (
           <div key={index} data-selection-chat-reply style={{ marginBottom: 14 }}>
             <p style={{ width: 'fit-content', maxWidth: '88%', margin: '0 0 12px auto', borderRadius: 12,
               background: 'var(--subtle)', padding: '7px 11px' }}>{instruction}</p>
             {answer && <div className="selection-chat-markdown">
               <Markdown skipHtml remarkPlugins={[remarkGfm, remarkCjkFriendly]} components={selectionMarkdownComponents}>{answer}</Markdown>
             </div>}
-            {(!busy || index < turns.length - 1) && (answer || failed) && <div style={{ display: 'flex', gap: 2 }}>
+            {(!busy || index < turns.length - 1) && (answer || errorLabel) && <div style={{ display: 'flex', gap: 2 }}>
               {answer && <><SelectionActionIcon type="button" container={tooltipContainer} aria-label={t('chat.copyPlainText')}
                 tooltip={copied === `plain-${index}` ? t('common.copied') : t('chat.copyPlainText')}
                 onClick={(event) => {
@@ -341,7 +354,7 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
                 onClick={(event) => { if (event.nativeEvent.isTrusted) send(true); }}>
                 <RotateCcw size={15} />
               </SelectionActionIcon>}
-              {!inSidebar && index === turns.length - 1 && answer && !failed &&
+              {!inSidebar && index === turns.length - 1 && answer && !errorLabel &&
                 <SelectionActionIcon type="button" container={tooltipContainer}
                   aria-label={t('pageActions.result.continue')} tooltip={t('pageActions.result.continue')}
                   disabled={handoff === 'opening'} onClick={async (event) => {
@@ -351,7 +364,7 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
                   else setHandoff('failed');
                 }}><PanelRight size={15} /></SelectionActionIcon>}
             </div>}
-            {failed && <p role="alert">{t('pageActions.result.error')}</p>}
+            {errorLabel && <p role="alert">{errorLabel}</p>}
             {index === turns.length - 1 && handoff === 'failed' && <p role="alert">{t('errors.openTabFailed')}</p>}
           </div>
         ))}
@@ -492,11 +505,7 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
     setAttempt((value) => value + 1);
   };
 
-  const errorLabel = error === SEARCH_NO_RESULTS ? t('pageActions.result.searchNoResults')
-    : error === SEARCH_BLOCKED ? t('pageActions.result.searchBlocked')
-    : error === SEARCH_NOT_CONFIGURED ? t('pageActions.result.searchNotConfigured')
-    : error === SEARCH_FAILED ? t('pageActions.result.searchFailed')
-    : t('pageActions.result.error');
+  const errorLabel = pageActionErrorLabel(error);
 
   // 点击卡片外部关闭。卡片在 Shadow DOM 里，document 层的 event.target 会被重定向成
   // shadow host，无法区分内外；用 composedPath()（穿透 shadow、含真实点击节点）判断。
@@ -638,7 +647,7 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
       <div style={bodyStyle}>
         {status === 'error' ? (
           <div>
-            <p style={{ color: '#b4432f' }}>
+            <p role="alert" style={{ color: '#b4432f' }}>
               {errorLabel}
             </p>
             {actionId === 'quote' && <button type="button" style={iconBtnStyle} onClick={(event) => {
@@ -696,7 +705,7 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
       {actionId !== 'quote' && status !== 'streaming' && (
         <div style={footerStyle}>
           {status === 'done' && hasContent && <SelectionActionIcon type="button" container={tooltipContainer}
-            aria-label={t('common.copy')} tooltip={t(copied ? 'common.copied' : 'common.copy')} onClick={handleCopy}>
+            aria-label={t(copied ? 'common.copied' : 'common.copy')} tooltip={t(copied ? 'common.copied' : 'common.copy')} onClick={handleCopy}>
             {copied ? <Check size={15} /> : <Copy size={15} />}
           </SelectionActionIcon>}
           <SelectionActionIcon type="button" container={tooltipContainer} aria-label={t('pageActions.result.retry')}

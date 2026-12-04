@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { languageName } from '@/lib/utils';
+import {
+  customProviders, lastSelectedModel, pageActionsConfig, pageInteractionSettings,
+  providerCredentials, resolvePageInteractionSettings,
+} from '@/lib/persistence/storage';
 import { materializeHandoff, runPageActionStream } from './runner';
 
 const mocks = vi.hoisted(() => ({
@@ -11,11 +15,6 @@ const mocks = vi.hoisted(() => ({
   resolveProviderApiKey: vi.fn(),
   createWithMessages: vi.fn(),
   loadSession: vi.fn(),
-  getProviderCredentials: vi.fn(),
-  getCustomProviders: vi.fn(),
-  getLastSelectedModel: vi.fn(),
-  getPageActionsConfig: vi.fn(),
-  getPageInteractionSettings: vi.fn(),
   search: vi.fn(),
 }));
 
@@ -50,26 +49,13 @@ vi.mock('./transform', () => ({ runTransform: vi.fn() }));
 vi.mock('@/lib/tools/web-search', () => ({ createWebSearchTool: () => ({ execute: mocks.search }) }));
 vi.mock('@/lib/search/engines', () => ({ enabledSearchEngines: () => [{}] }));
 
-vi.mock('@/lib/persistence/storage', () => ({
-  providerCredentials: { getValue: mocks.getProviderCredentials },
-  customProviders: { getValue: mocks.getCustomProviders },
-  lastSelectedModel: { getValue: mocks.getLastSelectedModel },
-  pageActionsConfig: { getValue: mocks.getPageActionsConfig },
-  pageInteractionSettings: { getValue: mocks.getPageInteractionSettings },
-  resolvePageActionsConfig: (value: unknown) => value,
-  resolvePageInteractionSettings: (value: unknown) => value,
-  searchEnginesConfig: { getValue: async () => ({}) },
-  resolveSearchEnginesConfig: (value: unknown) => value,
-}));
-
-const IDENTITY = { provider: 'demo', modelId: 'demo-model' };
-const MODEL = { api: 'openai-completions', provider: 'demo', id: 'demo-model' };
-const SETTINGS = {
-  showFloatingBall: true,
-  showSelectionToolbar: true,
-  ballPages: { include: [], exclude: [] },
-  toolbarPages: { include: [], exclude: [] },
+const IDENTITY = { provider: 'custom:demo', modelId: 'demo-model' };
+const MODEL = { api: 'openai-completions', provider: 'custom:demo', id: 'demo-model' };
+const CUSTOM_PROVIDER = {
+  id: 'demo', name: 'Demo', baseUrl: 'http://127.0.0.1:3425/v1',
+  models: [{ modelId: 'demo-model', name: 'Demo model', reasoning: false, image: false }],
 };
+const SETTINGS = resolvePageInteractionSettings(undefined);
 const ACTIONS = {
   builtin: {
     explain: {
@@ -81,14 +67,16 @@ const ACTIONS = {
 };
 
 describe('page-action runner prompt contract', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     fakeBrowser.reset();
     vi.clearAllMocks();
-    mocks.getProviderCredentials.mockResolvedValue({});
-    mocks.getCustomProviders.mockResolvedValue([]);
-    mocks.getLastSelectedModel.mockResolvedValue(IDENTITY);
-    mocks.getPageActionsConfig.mockResolvedValue(ACTIONS);
-    mocks.getPageInteractionSettings.mockResolvedValue(SETTINGS);
+    await Promise.all([
+      providerCredentials.setValue({}),
+      customProviders.setValue([CUSTOM_PROVIDER]),
+      lastSelectedModel.setValue(IDENTITY),
+      pageActionsConfig.setValue(ACTIONS),
+      pageInteractionSettings.setValue(SETTINGS),
+    ]);
     mocks.resolveModel.mockReturnValue(MODEL);
     mocks.resolveProviderApiKey.mockResolvedValue('api-key');
     mocks.createWithMessages.mockResolvedValue(undefined);
@@ -141,7 +129,7 @@ describe('page-action runner prompt contract', () => {
       false, IDENTITY, expect.any(String), signal, onDelta);
     expect(mocks.stream).not.toHaveBeenCalled();
 
-    mocks.loadSession.mockResolvedValue({ id: sessionId });
+    mocks.loadSession.mockResolvedValue({ id: sessionId, provider: IDENTITY.provider, model: IDENTITY.modelId });
     await runPageActionStream({ ...request, params: { ...request.params, retry: true } }, { signal, onDelta, sender });
     expect(mocks.selectionTurn).toHaveBeenLastCalledWith(sessionId, 'Source passage', 'Summarize it',
       true, undefined, expect.any(String), signal, onDelta);
@@ -149,6 +137,35 @@ describe('page-action runner prompt contract', () => {
     await expect(runPageActionStream(request, { signal, onDelta, sender: { ...sender, documentId: 'other' } }))
       .rejects.toThrow('Invalid selection chat session');
     expect(mocks.selectionTurn).toHaveBeenCalledTimes(2);
+
+    mocks.loadSession.mockResolvedValue({ id: sessionId, provider: 'openai', model: 'gpt-4o' });
+    await runPageActionStream({ ...request, params: { ...request.params, retry: true } }, { signal, onDelta, sender });
+    expect(mocks.selectionTurn).toHaveBeenLastCalledWith(sessionId, 'Source passage', 'Summarize it',
+      true, IDENTITY, expect.any(String), signal, onDelta);
+  });
+
+  it('falls back to the chat model when the toolbar model has lost its credentials', async () => {
+    const toolbarModel = { provider: 'openai', modelId: 'gpt-4o' };
+    await pageInteractionSettings.setValue({ ...SETTINGS, toolbarModel });
+    mocks.resolveModel.mockImplementation((identity) => identity.provider === toolbarModel.provider
+      ? { api: 'openai-responses', provider: 'openai', id: 'gpt-4o' } : MODEL);
+    mocks.stream.mockImplementation(async function* () { yield { type: 'text_delta', delta: 'answer' }; });
+    const onDelta = vi.fn();
+
+    await runPageActionStream({ actionId: 'explain', text: 'selected text', params: {} }, {
+      signal: new AbortController().signal, onDelta,
+    });
+
+    expect(mocks.resolveProviderApiKey).toHaveBeenCalledWith(IDENTITY.provider);
+    expect(onDelta).toHaveBeenCalledWith('answer');
+  });
+
+  it('reports a model selection error before connecting when there is no usable selection', async () => {
+    await lastSelectedModel.setValue(null);
+    await expect(runPageActionStream({ actionId: 'explain', text: 'selected text', params: {} }, {
+      signal: new AbortController().signal, onDelta: vi.fn(),
+    })).rejects.toThrow('page-action-no-model');
+    expect(mocks.stream).not.toHaveBeenCalled();
   });
 
   it('search uses the selected text and supplies the model with numbered evidence', async () => {

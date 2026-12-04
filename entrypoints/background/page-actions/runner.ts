@@ -12,6 +12,7 @@ import { complete, stream } from '@earendil-works/pi-ai/compat';
 import { getAssistantText } from '@/lib/agent/message-helpers';
 import type { Api, Model, UserMessage, AssistantMessage } from '@earendil-works/pi-ai';
 import { resolveModel } from '@/lib/providers/resolve-model';
+import { isUsableModel } from '@/lib/providers/usable-models';
 import { languageName } from '@/lib/utils';
 import { defaultSessionTitle } from '@/lib/agent/session-title';
 import { getUiLanguage, initI18n } from '@/lib/i18n';
@@ -38,7 +39,7 @@ import type {
   PageActionOutcome,
   PageActionRequest,
 } from '@/lib/page-actions/types';
-import { SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS } from '@/lib/page-actions/types';
+import { NO_PAGE_ACTION_MODEL, SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS } from '@/lib/page-actions/types';
 import { claimSelectionSession, type PageActionStreamRunner } from '@/lib/page-actions/manager';
 import { sessionManager } from '../chat/session-manager';
 import { enabledSearchEngines } from '@/lib/search/engines';
@@ -73,23 +74,37 @@ async function loadAction(actionId: PageActionId): Promise<ResolvedPageAction> {
   return action;
 }
 
-/** 解析工具条动作要用的模型 + 凭证：toolbarModel 优先，未配置 / 解析不出回退主模型；
- *  都不可用则 throw。 */
+/** 划词动作优先使用工具条模型；转入侧栏时优先使用主聊天模型。 */
 async function resolveActionModel(
   settings: PageInteractionSettings,
-  preferredModel?: ModelIdentity,
+  { preferredModel, savedModel, handoff = false }: {
+    preferredModel?: ModelIdentity;
+    savedModel?: ModelIdentity;
+    handoff?: boolean;
+  } = {},
 ): Promise<{ model: Model<Api>; identity: ModelIdentity }> {
   const [creds, customProvs, globalModel] = await Promise.all([
     providerCredentials.getValue(),
     customProviders.getValue(),
     lastSelectedModel.getValue(),
   ]);
-  for (const identity of [settings.toolbarModel, preferredModel, globalModel]) {
+  const providers = customProvs ?? [];
+  const candidates = handoff
+    ? [globalModel, settings.toolbarModel]
+    : [savedModel, settings.toolbarModel, preferredModel, globalModel];
+  let offlineHandoff: { model: Model<Api>; identity: ModelIdentity } | undefined;
+  for (const identity of candidates) {
     if (!identity) continue;
-    const model = resolveModel(identity, creds, customProvs ?? []);
-    if (model) return { model, identity };
+    const usable = isUsableModel(identity, creds, providers);
+    if (!usable && !handoff) continue;
+    const model = resolveModel(identity, creds, providers);
+    if (!model) continue;
+    if (usable) return { model, identity };
+    // Saving a reply from the result card does not require another model request.
+    offlineHandoff ??= { model, identity };
   }
-  throw new Error('No usable model for page actions (configure a model in settings)');
+  if (offlineHandoff) return offlineHandoff;
+  throw new Error(NO_PAGE_ACTION_MODEL);
 }
 
 async function selectionSearchQuery(
@@ -144,9 +159,14 @@ export const runPageActionStream: PageActionStreamRunner = async (request, handl
     const fromSidebar = handlers.sender?.url?.split(/[?#]/, 1)[0] === chrome.runtime.getURL('/sidepanel.html');
     const preferred = fromSidebar && typeof modelId === 'string' && typeof provider === 'string'
       ? { modelId, provider } : undefined;
-    const identity = existing ? undefined : (await resolveActionModel(settings, preferred)).identity;
+    const savedModel = existing?.provider && existing.model
+      ? { provider: existing.provider, modelId: existing.model }
+      : undefined;
+    const { identity } = await resolveActionModel(settings, { preferredModel: preferred, savedModel });
+    const override = savedModel?.provider === identity.provider && savedModel.modelId === identity.modelId
+      ? undefined : identity;
     await sessionManager.runSelectionTurn(sessionId, request.text, instruction, retry === true,
-      identity, systemPrompt, handlers.signal, handlers.onDelta);
+      override, systemPrompt, handlers.signal, handlers.onDelta);
     return {};
   }
   const { model } = await resolveActionModel(settings);
@@ -237,19 +257,7 @@ export async function materializeHandoff(
   await loadAction(req.actionId);
   const settings = resolvePageInteractionSettings(await pageInteractionSettings.getValue());
 
-  const [creds, customProvs, globalModel] = await Promise.all([
-    providerCredentials.getValue(),
-    customProviders.getValue(),
-    lastSelectedModel.getValue(),
-  ]);
-  // 续聊优先主模型；主模型不可解析回退工具条模型，保证会话有可解析模型。
-  const identity =
-    (globalModel && resolveModel(globalModel, creds, customProvs ?? []) ? globalModel : null) ??
-    (settings.toolbarModel && resolveModel(settings.toolbarModel, creds, customProvs ?? [])
-      ? settings.toolbarModel
-      : null);
-  if (!identity) throw new Error('No usable model to continue in sidebar');
-  const model = resolveModel(identity, creds, customProvs ?? [])!;
+  const { identity, model } = await resolveActionModel(settings, { handoff: true });
 
   const now = Date.now();
   const userMsg: UserMessage = {

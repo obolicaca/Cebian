@@ -159,6 +159,14 @@ async function verifyComposer(context, origin, hasExistingTurn, theme) {
   const sourcePage = await context.newPage();
   await sourcePage.goto(origin + '/fixture');
   const page = await context.newPage();
+  if (process.platform === 'darwin' && hasExistingTurn) {
+    // Vivaldi's mobile web panel leaves the Mac platform intact but reports Android.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', {
+        value: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36',
+      });
+    });
+  }
   await page.addInitScript(() => {
     if (!chrome.runtime?.connect) return;
     window.composerSmokeMessages = [];
@@ -230,6 +238,16 @@ async function verifyComposer(context, origin, hasExistingTurn, theme) {
   await page.keyboard.press('Shift+Enter');
   await page.keyboard.insertText('Second line');
   assert.deepEqual(await composer.locator('.cm-line').allTextContents(), ['Send again after reconnect', 'Second line']);
+  const send = page.locator('footer button[data-composer-send]');
+  const newlineShortcuts = process.platform === 'darwin' ? ['Shift+Enter', 'Meta+Enter'] : ['Shift+Enter'];
+  const draftLines = ['Send again after reconnect', 'Second line'];
+  for (const shortcut of newlineShortcuts) {
+    await send.focus();
+    await page.keyboard.press(shortcut);
+    draftLines.push('');
+    assert.deepEqual(await composer.locator('.cm-line').allTextContents(), draftLines);
+    assert.ok(await composer.evaluate((input) => input === document.activeElement));
+  }
   await page.keyboard.press('Enter');
   await checkReply(interruptedReply + 1);
 
@@ -273,7 +291,8 @@ async function verifyComposer(context, origin, hasExistingTurn, theme) {
   await page.waitForFunction(() => document.querySelector('footer .cm-content')?.isContentEditable);
   await focusComposer();
   await page.keyboard.insertText('Steer this task');
-  await page.keyboard.press('ControlOrMeta+Shift+Enter');
+  await send.waitFor();
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+Enter' : 'Control+Shift+Enter');
   const expectDelivery = (text, delivery) => page.waitForFunction(
     ([text, delivery]) => window.composerSmokeMessages.some((message) =>
       message.text === text && message.delivery === delivery),
@@ -291,13 +310,15 @@ async function verifyComposer(context, origin, hasExistingTurn, theme) {
     await page.waitForFunction(() => document.querySelector('footer .cm-content')?.isContentEditable);
     await focusComposer();
     await page.keyboard.insertText('Mac shortcut always steers');
+    await send.waitFor();
     await page.keyboard.press('Meta+Shift+Enter');
     await expectDelivery('Mac shortcut always steers', 'steer');
     await page.waitForFunction(() => document.querySelector('footer .cm-content')?.isContentEditable);
   }
   const repliesBeforeStop = await replies.count();
   const queuedAfterStop = process.platform === 'darwin' ? 4 : 2;
-  await stop.click();
+  await focusComposer();
+  await page.keyboard.press('Escape');
   await page.waitForFunction(() => window.composerSmokeMessages.some((message) => message.type === 'cancel'));
   await checkReply(repliesBeforeStop + queuedAfterStop - 1);
 
@@ -453,7 +474,7 @@ async function verifyPageToolbar(context, origin) {
   await source.bringToFront();
   await source.getByRole('button', { name: 'Copy', exact: true }).click();
   await source.getByRole('button', { name: 'Copied', exact: true }).waitFor();
-  assert.match(await readWebClipboard(), /Sources\s+\[1\] Toolbar source\s+http:\/\/[^\s]+\/fixture/);
+  assert.ok((await readWebClipboard()).includes(`### Sources\n\n1. [Toolbar source](<${origin}/fixture>)`));
   await source.getByRole('button', { name: 'Close', exact: true }).click();
   await select();
   await source.getByRole('button', { name: 'Quote', exact: true }).click();

@@ -37,7 +37,7 @@ import { scanPrompts, scanSkillIndex, type PromptMeta, type SkillMeta } from '@/
 import { resolveSelectedSkills, type SelectedSkill } from '@/lib/ai-config/selected-skills';
 import { findPromptTokens, findSkillTokens, findSlashToken, stripSkillTokens, tokensToSkills, type SlashToken } from '@/lib/ai-config/skill-tokens';
 import { findQuoteTokens, quoteToken } from '@/lib/agent/quote-tokens';
-import { ComposerEditor, type ComposerEditorHandle } from '@/components/chat/ComposerEditor';
+import { ComposerEditor, isComposerLineBreak, type ComposerEditorHandle } from '@/components/chat/ComposerEditor';
 import { replaceTemplateVars } from '@/lib/ai-config/template';
 import { gatherTemplateVars } from '@/lib/ai-config/template-vars-sidepanel';
 import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
@@ -109,6 +109,7 @@ interface ChatInputProps {
 /** 暴露给父组件的 imperative handle：允许欢迎页等外部入口填入文本并聚焦输入框，
  *  同时仍由 ChatInput 持有 value 状态。 */
 export interface ChatInputHandle {
+  focus: () => void;
   fill: (text: string) => void;
   insertQuote: (text: string) => boolean;
   /** 聊天页拖放区放下的文件；`folders` 是被排除的文件夹名，只用来提示。 */
@@ -1006,11 +1007,27 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   // 已被处理过的（斜杠菜单关菜单、Radix 弹层关闭都会 preventDefault）、从门户弹层冒泡上来的、
   // 输入法组字中、拾取元素中（document 上的监听负责取消拾取）。
   const handleFooterKeyDown = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
-    if (!e.currentTarget.contains(e.target as Node)) return;
-    if (!canStop || isPicking) return;
-    e.preventDefault();
-    onCancel?.();
+    if (e.defaultPrevented) return;
+    if (!(e.target instanceof HTMLElement) || !e.currentTarget.contains(e.target)) return;
+    const sendFocused = e.target.hasAttribute('data-composer-send');
+    if (e.nativeEvent.isComposing || e.keyCode === 229) {
+      if (e.key === 'Enter' && sendFocused) e.preventDefault();
+      return;
+    }
+    if (e.key === 'Escape' && canStop && !isPicking) {
+      e.preventDefault();
+      onCancel?.();
+    }
+    if (e.key === 'Enter' && (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) &&
+        sendFocused) {
+      // Chromium can activate a focused button even when Enter has modifiers.
+      e.preventDefault();
+      if (isComposerLineBreak(e.nativeEvent)) {
+        editorRef.current?.insertLineBreak();
+      } else {
+        handleKeyDown(e.nativeEvent);
+      }
+    }
   };
 
   const handleEditorUpdate = (text: string, caret: number, userTyped: boolean) => {
@@ -1394,6 +1411,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
   // 不传依赖：addDroppedFiles 每次渲染都会换新，句柄跟着重建拿到最新闭包，重建一个小对象的开销可以忽略
   useImperativeHandle(ref, () => ({
+    focus: () => editorRef.current?.focus(),
     fill,
     addFiles: addDroppedFiles,
     addWebImages: (urls, unreadable) => {

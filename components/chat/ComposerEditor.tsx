@@ -30,6 +30,7 @@ import { SKILL_PILL_CLASS, SKILL_PILL_ICON_SVG } from '@/components/chat/SkillPi
 import { PROMPT_PILL_CLASS, PROMPT_PILL_ICON_SVG } from '@/components/chat/PromptPill';
 import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import { t } from '@/lib/i18n';
+import { isApplePlatform } from '@/lib/utils';
 
 /** Marks programmatic whole-doc writes so they don't look like user typing. */
 const externalSync = Annotation.define<boolean>();
@@ -358,12 +359,18 @@ class PillPlugin implements PluginValue {
 
 export interface ComposerEditorHandle {
   focus(): void;
+  insertLineBreak(): void;
   getValue(): string;
   getSelection(): { start: number; end: number };
   setSelectionRange(start: number, end: number): void;
   replaceRange(from: number, to: number, insert: string): void;
   getScrollTop(): number;
   setScrollTop(top: number): void;
+}
+
+function isComposerLineBreak(event: KeyboardEvent): boolean {
+  return event.key === 'Enter' && !event.altKey &&
+    Number(event.shiftKey) + Number(event.ctrlKey) + Number(event.metaKey) === 1;
 }
 
 interface ComposerEditorProps {
@@ -402,6 +409,15 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
 
   useEffect(() => {
     if (!containerRef.current) return;
+    // Vivaldi's mobile web panel can report Android on a Mac. CodeMirror
+    // defers Enter in that mode and its replacement key event loses modifiers.
+    const mobilePanelOnMac = isApplePlatform() && /Android/i.test(navigator.userAgent);
+    const handleKeyDown = (event: KeyboardEvent, view: EditorView) => {
+      // An IME confirmation can report key code 229 after isComposing has cleared.
+      if (event.isComposing || event.keyCode === 229 || view.composing) return false;
+      if (isComposerLineBreak(event)) return insertNewline(view);
+      return propsRef.current.onKeyDown(event);
+    };
     const pillPlugin = ViewPlugin.define((view) => new PillPlugin(view, () => cfgRef.current), {
       decorations: (plugin) => plugin.decorations,
     });
@@ -434,15 +450,8 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       }),
       EditorView.contentAttributes.of({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': placeholder }),
       Prec.highest(EditorView.domEventHandlers({
-        keydown: (e, view) => {
-          // An IME confirmation can report key code 229 after isComposing has cleared.
-          if (e.isComposing || e.keyCode === 229 || view.composing) return false;
-          const modifiers = Number(e.shiftKey) + Number(e.ctrlKey) + Number(e.metaKey);
-          if (e.key === 'Enter' && !e.altKey && modifiers === 1) {
-            return insertNewline(view);
-          }
-          return propsRef.current.onKeyDown(e);
-        },
+        keydown: (event, view) =>
+          !(mobilePanelOnMac && event.key === 'Enter') && handleKeyDown(event, view),
         paste: (e) => {
           e.preventDefault();
           const text = e.clipboardData?.getData('text/plain') ?? '';
@@ -500,7 +509,14 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       parent: containerRef.current,
     });
     viewRef.current = view;
+    const handlePanelEnter = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || !event.isTrusted || event.defaultPrevented ||
+          event.target !== view.contentDOM) return;
+      if (handleKeyDown(event, view)) event.preventDefault();
+    };
+    if (mobilePanelOnMac) view.contentDOM.addEventListener('keydown', handlePanelEnter, true);
     return () => {
+      if (mobilePanelOnMac) view.contentDOM.removeEventListener('keydown', handlePanelEnter, true);
       view.destroy();
       viewRef.current = null;
     };
@@ -572,6 +588,10 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
 
   useImperativeHandle(ref, () => ({
     focus: () => viewRef.current?.focus(),
+    insertLineBreak: () => {
+      const view = viewRef.current;
+      if (view && insertNewline(view)) view.focus();
+    },
     getValue: () => viewRef.current?.state.doc.toString() ?? '',
     getSelection: () => {
       const main = viewRef.current?.state.selection.main;
@@ -595,3 +615,5 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
 
   return <div ref={containerRef} className={className} />;
 });
+
+export { isComposerLineBreak };
