@@ -1,7 +1,6 @@
-import type { TaskPage } from '@/lib/tasks/types';
 import { useEffect } from 'react';
 import { browser } from 'wxt/browser';
-import { pendingSidePanelHandoff } from '@/lib/persistence/storage';
+import { pendingSidePanelHandoff, type SidePanelHandoff } from '@/lib/persistence/storage';
 import { isOpenSidePanelSessionMessage } from '@/lib/page-actions/types';
 
 /**
@@ -11,7 +10,10 @@ import { isOpenSidePanelSessionMessage } from '@/lib/page-actions/types';
  * 面板可能刚被打开（写标记可能晚于挂载），故既在拿到 windowId 时读一次，也 watch 后续
  * 写入。仅侧边栏 entrypoint 使用。
  */
-export function useSidePanelHandoff(onSession: (sessionId: string, taskPage?: TaskPage) => void, enabled = true): void {
+export function useSidePanelHandoff(
+  onSession: (sessionId: string, view?: Pick<SidePanelHandoff, 'taskPage' | 'historyAutomatic'>) => void,
+  enabled = true,
+): void {
   useEffect(() => {
     if (!enabled) return;
     let windowId: number | null = null;
@@ -31,7 +33,7 @@ export function useSidePanelHandoff(onSession: (sessionId: string, taskPage?: Ta
       if (handoff && handoff.windowId === windowId) {
         // 命中本窗口：先清空再跳转（清空只由命中窗口做，避免跨窗口互相擦除）。
         await pendingSidePanelHandoff.setValue(null);
-        if (!cancelled) onSession(handoff.sessionId, handoff.taskPage);
+        if (!cancelled) onSession(handoff.sessionId, handoff);
       }
     };
 

@@ -642,6 +642,7 @@ export const floatingBallPosition = storage.defineItem<FloatingBallPosition>(
  */
 export interface SidePanelHandoff {
   taskPage?: TaskPage;
+  historyAutomatic?: boolean | null;
   sessionId: string;
   windowId: number;
 }

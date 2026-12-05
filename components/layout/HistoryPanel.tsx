@@ -24,8 +24,12 @@ import { groupLabel, RunStatusLabel } from '@/components/tasks/TaskRecords';
 import { useHistorySearch } from '@/hooks/useHistorySearch';
 
 import type { TaskRun } from '@/lib/tasks/types';
+import { HeaderDisplayActions, type HeaderDisplayActionsProps } from './HeaderDisplayActions';
 
 interface HistoryPanelProps {
+  displayActions: HeaderDisplayActionsProps;
+  automatic: boolean;
+  onAutomaticChange: (automatic: boolean) => void;
   onOpenRun: (run: TaskRun) => void;
   open: boolean;
   onClose: () => void;
@@ -51,8 +55,7 @@ function formatRelativeTime(timestamp: number): string {
   return t('common.time.yearsAgo', [Math.floor(months / 12)]);
 }
 
-export function HistoryPanel({ open, onClose, onSelectSession, onOpenRun, onDeleteSession }: HistoryPanelProps) {
-  const [automatic, setAutomatic] = useState(false);
+export function HistoryPanel({ displayActions, automatic, onAutomaticChange, open, onClose, onSelectSession, onOpenRun, onDeleteSession }: HistoryPanelProps) {
   // 列表 + 删除 + 置顶/归档都走 useSessionList 持有的那一条长连接端口。列表带着后台才
   // 知道的 `isRunning`（DB 不知道哪些 agent 正在流式），所以不能直接读库。
   const ordinary = useSessionList(open);
@@ -145,15 +148,17 @@ export function HistoryPanel({ open, onClose, onSelectSession, onOpenRun, onDele
     anchorRef.current = null;
   };
 
-  // 关闭面板时退出选择模式，下次打开是干净状态（面板不卸载，状态不会自己没掉）。
+  // 面板不会卸载，窗口交接也能切换分类，所以在这里统一清理搜索和选择状态。
   useEffect(() => {
-    if (!open) {
-      setSelectedIds(null);
-      anchorRef.current = null;
-      setSearch('');
-      setCollapsedSearchBuckets([]);
-    }
-  }, [open]);
+    setSelectedIds(null);
+    anchorRef.current = null;
+    setSearch('');
+    setCollapsedSearchBuckets([]);
+  }, [open, automatic]);
+
+  useEffect(() => {
+    viewportRef.current?.scrollTo({ top: 0 });
+  }, [automatic]);
 
   // 重新搜索时先保留仍存在的选中项，搜索完成后再移除不匹配的会话。
   useEffect(() => {
@@ -259,7 +264,7 @@ export function HistoryPanel({ open, onClose, onSelectSession, onOpenRun, onDele
     >
       {/* Header — doubles as the batch action bar while selecting, rather than a floating
           bottom bar that would permanently cover part of an already narrow list. */}
-      <div className="flex items-center gap-2 px-5 py-4 border-b border-border">
+      <header className="flex shrink-0 items-center gap-2 px-5 py-4 border-b border-border">
         {selectionMode ? (
           <>
             <Button
@@ -314,19 +319,16 @@ export function HistoryPanel({ open, onClose, onSelectSession, onOpenRun, onDele
               <ArrowLeft className="size-5" />
             </Button>
             <span className="font-semibold text-sm">{t('common.history')}</span>
+            <div className="ml-auto flex shrink-0 justify-end gap-2">
+              <HeaderDisplayActions {...displayActions} />
+            </div>
           </>
         )}
-      </div>
+      </header>
 
       <nav className="automatic-tasks-tabs mx-5 border-b pt-2 text-sm font-medium" aria-label={t('common.history')}>
         {[false, true].map(auto => <button key={String(auto)} type="button" aria-pressed={automatic === auto}
-          onClick={() => {
-            if (automatic === auto) return;
-            exitSelection();
-            updateSearch('');
-            setAutomatic(auto);
-            viewportRef.current?.scrollTo({ top: 0 });
-          }}>{t(auto ? 'chat.scheduledTasks.title' : 'common.regularTasks')}</button>)}
+          onClick={() => onAutomaticChange(auto)}>{t(auto ? 'chat.scheduledTasks.title' : 'common.regularTasks')}</button>)}
       </nav>
       <div className="shrink-0 px-5 pt-3">
         <div className="relative">
