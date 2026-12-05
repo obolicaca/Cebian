@@ -10,7 +10,7 @@ import type { SessionMeta } from '@/lib/ipc/protocol';
 type RecencyBucket = 'today' | 'week' | 'month' | 'older';
 
 /** 列表里可能出现的分组。i18n 键为 `common.historyGroup.<bucket>`。 */
-export type HistoryBucket = 'pinned' | RecencyBucket | 'archived';
+export type HistoryBucket = 'pinned' | RecencyBucket | 'archived' | `day:${number}`;
 
 export interface SessionGroup {
   bucket: HistoryBucket;
@@ -65,7 +65,7 @@ function groupByRecency(sessions: SessionMeta[], now: number): SessionGroup[] {
  * 置顶与归档互斥（由 `updateSessionPlacement` 这个唯一写入点保证），这里仍按「置顶
  * 优先」判定，万一遇到脏数据也不会让一条会话同时出现在两个分组里。
  */
-export function groupSessions(sessions: SessionMeta[], now: number): SessionGroup[] {
+export function groupSessions(sessions: SessionMeta[], now: number, executionTime?: (session: SessionMeta) => number): SessionGroup[] {
   const pinned: SessionMeta[] = [];
   const archived: SessionMeta[] = [];
   const normal: SessionMeta[] = [];
@@ -78,7 +78,19 @@ export function groupSessions(sessions: SessionMeta[], now: number): SessionGrou
 
   const groups: SessionGroup[] = [];
   if (pinned.length > 0) groups.push({ bucket: 'pinned', sessions: pinned });
-  groups.push(...groupByRecency(normal, now));
+  if (executionTime) {
+    normal.sort((a, b) => executionTime(b) - executionTime(a));
+    const days = new Map<number, SessionMeta[]>();
+    for (const session of normal) {
+      const day = new Date(executionTime(session)).setHours(0, 0, 0, 0);
+      const rows = days.get(day);
+      if (rows) rows.push(session);
+      else days.set(day, [session]);
+    }
+    for (const [day, rows] of days) groups.push({ bucket: `day:${day}`, sessions: rows });
+  } else {
+    groups.push(...groupByRecency(normal, now));
+  }
   if (archived.length > 0) groups.push({ bucket: 'archived', sessions: archived });
   return groups;
 }

@@ -181,7 +181,6 @@ function harFileUrl(sessionId: string, harPath: string): string | null {
 
 /* ─── User Message ─── */
 export function UserMessageBubble({
-  taskTranscript,
   taskPageUrl,
   msg,
   turnStart,
@@ -190,7 +189,6 @@ export function UserMessageBubble({
   branch,
   sessionId,
 }: {
-  taskTranscript?: boolean;
   taskPageUrl?: string;
   msg?: Message;
   turnStart?: number;
@@ -370,9 +368,9 @@ export function UserMessageBubble({
   const hasBubble = bubbleText.length > 0 || legacyNames.length > 0 || children != null;
 
   return (
-    <div data-turn-start={turnStart} className={`group/user self-end ${taskTranscript ? 'max-w-[min(100%,590px)]' : 'max-w-[95%]'}`}>
+    <div data-turn-start={turnStart} className="group/user self-end max-w-[95%]">
       {hasBubble && (
-        <div className={`ml-auto w-fit whitespace-pre-wrap border border-border bg-card chat-text-input chat-font leading-relaxed ${taskTranscript ? 'rounded-xl rounded-br px-[13px] py-2.5 [overflow-wrap:anywhere]' : 'rounded-2xl px-4 py-3 break-all'}`}>
+        <div className="ml-auto w-fit whitespace-pre-wrap border border-border bg-card chat-text-input chat-font leading-relaxed rounded-2xl px-4 py-3 break-all">
           {legacyNames.map(({ kind, name }) => (
             <span key={`${kind}:${name}`} className="mr-1.5">
               {kind === 'skill' ? <SkillPill name={name} /> : <PromptPill name={name} />}

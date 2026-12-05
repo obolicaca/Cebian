@@ -9,6 +9,8 @@ import { findTabReferences } from '@/lib/agent/tab-references';
 // `sessionManager.cancel()` 会与 session-manager 成运行时环（session-manager 广播要经
 // viewers）。handler 层没有这个问题 —— session-manager 不 import 本文件。
 
+import { isTaskSessionOccupied } from '../tasks/scheduler';
+import { t } from '@/lib/i18n';
 import { normalizeApprovalPolicy } from '@/lib/agent/approval-policy';
 import { cancelUnviewedChat, stopChat, controlChatPermission } from '../tasks/approval';
 import { sessionManager } from './session-manager';
@@ -383,6 +385,11 @@ const chatClientHandlers: ClientHandlerMap = {
         continue;
       }
       try {
+        if (await isTaskSessionOccupied(sessionId)) {
+          failed.push(sessionId);
+          lastError = t('common.historySearch.taskStillRunning');
+          continue;
+        }
         // Cancel any pending grace timer — the session is going away.
         cancelGrace(sessionId);
         // Best-effort workspace cleanup. `vfs.rm({force:true})` already

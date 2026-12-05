@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Maximize2, Minimize2, Sun, Moon, SunMoon, Settings, SquarePen, History, CirclePlay, Pencil } from 'lucide-react';
+import { ArrowLeft, Maximize2, Minimize2, Sun, Moon, SunMoon, Settings, SquarePen, History, CirclePlay, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { InlineRenameInput } from '@/components/common/InlineRenameInput';
 import { MAX_SESSION_TITLE_LENGTH } from '@/lib/agent/session-title';
@@ -18,8 +18,7 @@ interface HeaderProps {
   onToggleTheme: () => void;
   onOpenSettings: () => void;
   onNewChat: () => void;
-  tasksUnread?: boolean;
-  tasksActive?: boolean;
+  onBackFromTasks?: () => void;
   onOpenTasks?: () => void;
   onOpenHistory: () => void;
   onExpand?: () => void;
@@ -28,7 +27,7 @@ interface HeaderProps {
   onRename?: (title: string) => void;
 }
 
-export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings, onNewChat, onOpenHistory, tasksUnread, tasksActive, onOpenTasks, onRename, onExpand, expanded }: HeaderProps) {
+export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings, onNewChat, onOpenHistory, onBackFromTasks, onOpenTasks, onRename, onExpand, expanded }: HeaderProps) {
   const [renaming, setRenaming] = useState(false);
   // 编辑途中入口被收回（切到新会话 / 设置）：退出编辑态，别让输入框悬在一个不能改名的页面上。
   useEffect(() => {
@@ -38,36 +37,41 @@ export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings,
   const expandLabel = t(expanded ? 'common.returnToSidePanel' : 'common.expandChat');
 
   return (
-    <header className={tasksActive
-      ? 'task-page-header grid min-h-[60px] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b bg-background px-[clamp(8px,3vw,20px)] py-[9px]'
-      : 'flex items-center justify-between px-5 py-4 border-b border-border bg-background/80 backdrop-blur-xl z-10'}>
+    <header className="flex shrink-0 items-center justify-between gap-2 px-5 py-4 border-b border-border bg-background/80 backdrop-blur-xl z-10">
       <div className="flex items-center gap-2">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-xs" aria-label={t('common.newChat')} onClick={onNewChat}>
-              <SquarePen className="size-4.5" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{t('common.newChat')}</TooltipContent>
-        </Tooltip>
+        {onBackFromTasks ? <>
+          <Button variant="ghost" size="icon-xs" aria-label={t('common.back')} onClick={onBackFromTasks}>
+            <ArrowLeft className="size-5" />
+          </Button>
+          <span className="font-semibold text-sm">{t('chat.scheduledTasks.title')}</span>
+        </> : <>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon-xs" aria-label={t('common.newChat')} onClick={onNewChat}>
+                <SquarePen className="size-4.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t('common.newChat')}</TooltipContent>
+          </Tooltip>
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-xs" onClick={onOpenHistory} aria-label={t('common.history')}>
-              <History className="size-4.5" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{t('common.history')}</TooltipContent>
-        </Tooltip>
-        {onOpenTasks && <Tooltip>
-          <TooltipTrigger asChild><Button variant="ghost" size="icon-xs" onClick={onOpenTasks} aria-pressed={tasksActive} aria-label={t('chat.scheduledTasks.title')}>
-            <span className="relative"><CirclePlay className="size-4.5" />{tasksUnread && <span aria-label={t('chat.scheduledTasks.unread')} className="absolute -right-1 -top-1 size-2 rounded-full bg-destructive" />}</span>
-          </Button></TooltipTrigger>
-          <TooltipContent>{t('chat.scheduledTasks.title')}</TooltipContent>
-        </Tooltip>}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon-xs" onClick={onOpenHistory} aria-label={t('common.history')}>
+                <History className="size-4.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t('common.history')}</TooltipContent>
+          </Tooltip>
+          {onOpenTasks && <Tooltip>
+            <TooltipTrigger asChild><Button variant="ghost" size="icon-xs" onClick={onOpenTasks} aria-label={t('chat.scheduledTasks.title')}>
+              <CirclePlay className="size-4.5" />
+            </Button></TooltipTrigger>
+            <TooltipContent>{t('chat.scheduledTasks.title')}</TooltipContent>
+          </Tooltip>}
+        </>}
       </div>
 
-      {renaming && title ? (
+      {!onBackFromTasks && (renaming && title ? (
         <InlineRenameInput
           initial={title}
           ariaLabel={renameLabel}
@@ -94,7 +98,7 @@ export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings,
         <span className="flex-1 text-center text-sm font-medium truncate px-2">
           {title || (isNewChat ? 'Cebian' : '')}
         </span>
-      )}
+      ))}
 
       <div className="flex justify-end gap-2">
         {onExpand && <Tooltip>
@@ -119,7 +123,7 @@ export function Header({ title, isNewChat, theme, onToggleTheme, onOpenSettings,
           <TooltipContent>{t('common.toggleTheme')}</TooltipContent>
         </Tooltip>
 
-        {!tasksActive && <Tooltip>
+        {!onBackFromTasks && <Tooltip>
           <TooltipTrigger asChild>
             <Button
               variant="ghost"

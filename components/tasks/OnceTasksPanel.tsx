@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { t } from '@/lib/i18n';
 import type { TaskDraft } from '@/lib/tools/draft-task';
-import type { TaskPage, TaskInput } from '@/lib/tasks/types';
+import type { TaskPage, TaskInput, TaskRun } from '@/lib/tasks/types';
 import { MyTasks } from './MyTasks';
 import { TaskForm } from './TaskForm';
 import { TaskRecords } from './TaskRecords';
@@ -20,7 +20,7 @@ import { TaskTemplates } from './TaskTemplates';
 interface Props {
   scheduleHint?: TaskDraft['scheduleHint'];
   onClose: () => void;
-  onOpenSession: (id: string) => void;
+  onOpenSession: (run: TaskRun) => void;
   onCreateInChat: () => void;
   page: TaskPage;
   onPageChange: (page: TaskPage) => void;
@@ -65,13 +65,19 @@ function OnceTasksPanel({
       className="automatic-tasks min-h-0 flex-1 overflow-y-auto bg-background text-foreground"
     >
       <div className="automatic-tasks-main">
-        <div className="automatic-tasks-heading">
-          <h1>{t('chat.scheduledTasks.title')}</h1>
+        <div className="automatic-tasks-toolbar">
+          <nav className="automatic-tasks-tabs" aria-label={t('chat.scheduledTasks.title')}>
+            {(['mine', 'records', 'templates'] as const).map(tab => (
+              <button type="button" key={tab} aria-pressed={page === tab} onClick={() => onPageChange(tab)}>
+                {pages[tab]}
+              </button>
+            ))}
+          </nav>
           <div className="automatic-tasks-actions">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button className="automatic-task-create">
-                  <Plus />{t('chat.taskManager.create')}<ChevronDown />
+                <Button className="automatic-task-create" aria-label={t('chat.taskManager.create')} title={t('chat.taskManager.create')}>
+                  <Plus /><span>{t('chat.taskManager.create')}</span><ChevronDown className="automatic-task-caret" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -83,18 +89,11 @@ function OnceTasksPanel({
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button variant="outline" onClick={onCreateInChat}>
-              <MessageCircleMore />{t('chat.taskManager.createChat')}
+            <Button variant="outline" aria-label={t('chat.taskManager.createChat')} title={t('chat.taskManager.createChat')} onClick={onCreateInChat}>
+              <MessageCircleMore /><span>{t('chat.taskManager.createChat')}</span>
             </Button>
           </div>
         </div>
-        <nav className="automatic-tasks-tabs" aria-label={t('chat.scheduledTasks.title')}>
-          {(['mine', 'records', 'templates'] as const).map(tab => (
-            <button type="button" key={tab} aria-pressed={page === tab} onClick={() => onPageChange(tab)}>
-              {pages[tab]}
-            </button>
-          ))}
-        </nav>
         {page === 'mine' && (
           <>
             <p className="automatic-tasks-notice"><Info />{t('chat.taskManager.localScheduleNotice')}</p>

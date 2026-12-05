@@ -3,7 +3,6 @@ import { runResult } from './run-result';
 import { buildTextPrefix, extractImages } from '@/lib/agent/attachments';
 import { wrapComposerDisplay } from '@/lib/agent/composer-display';
 import { wrapUserRequest } from '@/lib/agent/prompt-envelope';
-import { defaultSessionTitle } from '@/lib/agent/session-title';
 import { buildSelectedSkillNamesBlock } from '@/lib/ai-config/selected-skills';
 import { buildSlashPromptBlock } from '@/lib/ai-config/slash-prompt';
 import { initI18n, t } from '@/lib/i18n';
@@ -50,7 +49,7 @@ async function executeTask(task: Task, run: TaskRun): Promise<string> {
     return await withTaskPages(task, run,
       text => sessionManager.tabReferenceBudget(sessionId, run.model, text),
       async (text, attachments) => {
-        await sessionStore.create({ ...fields, title: defaultSessionTitle(text) });
+        await sessionStore.create(fields);
         sessionCreated = true;
         if ((await taskDb.runs.get(run.id))?.status !== 'running') throw new Error(t('chat.scheduledTasks.interrupted'));
         const accepted = await sessionManager.prompt(sessionId, text, attachments, { model: run.model, approvalPolicy: run.approvalPolicy },

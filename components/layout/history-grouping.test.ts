@@ -61,6 +61,19 @@ describe('groupSessions', () => {
     expect(shape(groups)).toEqual([['pinned', ['batch-a', 'batch-b', 'older-pin']]]);
   });
 
+  it('groups runs by their execution day after follow-ups and keeps placement groups separate', () => {
+    const today = new Date(NOW).setHours(0, 0, 0, 0);
+    const yesterday = new Date(today - 1).setHours(0, 0, 0, 0);
+    const groups = groupSessions([
+      session('first', NOW), session('second', NOW), session('previous', NOW),
+      session('pin', NOW, { pinnedAt: NOW }), session('archive', NOW, { archivedAt: NOW }),
+    ], NOW, row => row.id === 'previous' ? today - 1 : NOW);
+    expect(shape(groups)).toEqual([
+      ['pinned', ['pin']], [`day:${today}`, ['first', 'second']],
+      [`day:${yesterday}`, ['previous']], ['archived', ['archive']],
+    ]);
+  });
+
   it('空分组不出现', () => {
     expect(shape(groupSessions([session('a', NOW)], NOW))).toEqual([['today', ['a']]]);
     expect(groupSessions([], NOW)).toEqual([]);

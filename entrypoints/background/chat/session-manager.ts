@@ -719,7 +719,7 @@ class SessionManager {
       const { sessionId } = agentSession;
       const expected = defaultSessionTitle(source.userText);
       const before = await sessionStore.loadMeta(sessionId);
-      if (controller.signal.aborted || before?.title !== expected) return;
+      if (controller.signal.aborted || before?.origin === 'task' || before?.title !== expected) return;
 
       const target = await this.resolveAuxiliaryModel(settings.model, agentSession.agent.state.model, 'auto-title');
       if (controller.signal.aborted) return;

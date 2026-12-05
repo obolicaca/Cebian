@@ -1,9 +1,9 @@
 import { liveQuery } from 'dexie';
 import { useEffect, useMemo, useState } from 'react';
 import type { SessionMeta } from '@/lib/ipc/protocol';
-import { findMissingSearchTerms, matchesHistoryContent } from '@/lib/agent/history-search';
+import { findMissingSearchTerms, matchesHistoryContent, type HistoryScope } from '@/lib/agent/history-search';
 
-export function useHistorySearch(sessions: SessionMeta[], query: string, active: boolean) {
+export function useHistorySearch(sessions: SessionMeta[], query: string, active: boolean, scope: HistoryScope) {
   const searchCandidates = useMemo(() => {
     if (!active || !query) return [];
     const terms = query.split(' ');
@@ -32,7 +32,7 @@ export function useHistorySearch(sessions: SessionMeta[], query: string, active:
       let incomplete = false;
       for (let i = 0; i < pending.length && !cancelled; i += 4) {
         const batch = pending.slice(i, i + 4);
-        const results = await Promise.allSettled(batch.map(({ id, missing }) => matchesHistoryContent(id, missing)));
+        const results = await Promise.allSettled(batch.map(({ id, missing }) => matchesHistoryContent(id, missing, scope)));
         results.forEach((result, index) => {
           if (result.status === 'rejected') incomplete = true;
           else if (result.value) matches.add(batch[index].id);
@@ -51,7 +51,7 @@ export function useHistorySearch(sessions: SessionMeta[], query: string, active:
       window.clearTimeout(timer);
       subscription?.unsubscribe();
     };
-  }, [active, query, searchCandidates]);
+  }, [active, query, searchCandidates, scope]);
 
   const matchingIds = useMemo(() => {
     const ids = new Set(currentSearch?.matches);

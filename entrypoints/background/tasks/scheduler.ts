@@ -7,6 +7,14 @@ type Start = { task: Task; run: TaskRun; execute: boolean };
 const isActive = (run: TaskRun) => run.status === 'running' || run.status === 'waiting';
 // 执行与取消可独立收尾。终态写库后，两边都完成前仍占用该任务。
 const pendingRunWork = new Map<string, number>();
+function occupiesTask(run: TaskRun) {
+  return isActive(run) || pendingRunWork.has(run.id);
+}
+
+export async function isTaskSessionOccupied(sessionId: string) {
+  return !!await taskDb.runs.where('sessionId').equals(sessionId).filter(occupiesTask).first();
+}
+
 function webUrl(url: string) {
   try { return ['https:', 'http:'].includes(new URL(url).protocol); } catch { return false; }
 }
@@ -79,7 +87,7 @@ export class TaskScheduler {
   // All callers hold the same read/write transaction while checking and claiming this task.
   private async claim(task: Task, trigger: TaskRun['trigger'], pageUrl?: string, tabId?: number, scheduledAt?: number): Promise<Start> {
     const busy = await taskDb.runs.where('taskId').equals(task.id)
-      .filter(run => isActive(run) || pendingRunWork.has(run.id)).first();
+      .filter(occupiesTask).first();
     if (busy && trigger === 'manual') return { task, run:busy, execute:false };
     const run: TaskRun = { id:crypto.randomUUID(), taskId:task.id, sessionId:busy ? undefined : crypto.randomUUID(),
       trigger, startedAt:Date.now(), scheduledAt, pageUrl:pageUrl ?? task.targetUrl, tabId, name:task.name,

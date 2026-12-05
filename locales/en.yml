@@ -17,7 +17,9 @@ common:
   returnToSidePanel: "Return to side panel"
   send: "Send"
   history: "History"
+  regularTasks: "Regular tasks"
   historySearch:
+    taskStillRunning: "Wait for this task run to finish before deleting its conversation."
     label: "Search conversations"
     placeholder: "Search conversations"
     clear: "Clear history search"
@@ -859,7 +861,7 @@ chat:
     weeklyAt: "Every $1 at $2"
   scheduledTasks:
     backRecords: "Return to execution records"
-    chatHint: "Describe the task and when it should run."
+    creationPrompt: "Help me create an automatic task: when [something changes], help me [do the work]."
     unread: "Unread task failures"
     missing: "Task no longer exists"
     overlap: "The previous run is still active"

@@ -10,7 +10,7 @@ const parameters = Type.Object({
   name: Type.String({ minLength: 1, description: 'Task title in the user’s language. Use the requested title or derive a concise one.' }),
   instruction: Type.String({ minLength: 1, description: 'Self-contained instructions for the future agent, in the user’s language.' }),
   frequency: Type.String({ enum: ['once', 'interval', 'hourly', 'daily', 'weekly', 'monthly', 'cron', 'url'] }),
-  rule: Type.String({ minLength: 1, description: 'once: ISO timestamp with offset; interval: whole minutes; hourly/daily/weekly/monthly/cron: five numeric Cron fields; url: exact or prefix.' }),
+  rule: Type.String({ minLength: 1, description: 'once: ISO timestamp with offset; interval: whole minutes; hourly/daily/weekly/monthly/cron: five numeric Cron fields; url: use the literal "exact" for one page or "prefix" for pages under a path. The URL itself belongs in page.' }),
   zone: Type.String({ minLength: 1, description: 'IANA time zone or local for the computer’s current zone.' }),
   page: Type.String({ minLength: 1, description: 'For this page pass the numeric tab ID from the user context as a string. Otherwise pass the requested HTTP(S) URL or none for a text-only task.' }),
 }, { additionalProperties: false });
@@ -44,7 +44,8 @@ interface TaskDraft {
 
 function draftSchedule(frequency: string, rule: string, zone: string, url: string | undefined, now: number): TaskSchedule {
   if (frequency === 'url') {
-    if (!url || (rule !== 'exact' && rule !== 'prefix')) throw new Error('Ask for the trigger URL and exact or prefix matching.');
+    if (!url) throw new Error('The page field must contain the trigger URL. Use the URL in the conversation, or ask if it is missing.');
+    if (rule !== 'exact' && rule !== 'prefix') throw new Error('Invalid rule for a URL trigger. Retry with rule="exact" or rule="prefix" and the URL in page. Use the match requested in the conversation.');
     return { kind: 'url', url, match: rule };
   }
   new Intl.DateTimeFormat(undefined, { timeZone: zone });

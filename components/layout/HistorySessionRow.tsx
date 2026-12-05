@@ -1,7 +1,7 @@
 // 历史列表的一行。从 HistoryPanel 拆出来，因为多选模式让「一行长什么样」自成一档：
 // 普通态是点开会话 + 悬停操作，选择态是勾选框 + 点行即勾选。
 
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, CheckSquare, Copy, Download, Ellipsis, GitFork, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { historyMarkdownFilename, loadHistoryMarkdown } from '@/lib/agent/history-markdown';
@@ -55,6 +55,7 @@ interface HistorySessionRowProps {
   session: SessionMeta;
   /** 相对时间，由父组件统一格式化（一次渲染共用同一个「现在」）。 */
   relativeTime: string;
+  details?: ReactNode;
   /** 分叉来源会话的标题（issue #60）。仅当 `session.parentSessionId` 存在时有意义：
    *  undefined = 源会话已不在列表（被删），标记退化为不可点的提示。 */
   forkSourceTitle?: string;
@@ -118,6 +119,7 @@ function ForkSourceMarker({
 export function HistorySessionRow({
   session,
   relativeTime,
+  details,
   forkSourceTitle,
   selectionMode,
   selected,
@@ -204,9 +206,9 @@ export function HistorySessionRow({
         </div>
         <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
           {session.model && <><span className="truncate" title={session.model}>{session.model}</span><span>·</span></>}
-          <span className="shrink-0">{t('common.session.messageCount', session.messageCount)}</span>
+          {details ?? <><span className="shrink-0">{t('common.session.messageCount', session.messageCount)}</span>
           <span>·</span>
-          <span className="shrink-0">{relativeTime}</span>
+          <span className="shrink-0">{relativeTime}</span></>}
         </div>
       </div>
 

@@ -15,7 +15,9 @@ common:
   returnToSidePanel: "返回側邊欄"
   send: "傳送"
   history: "歷史記錄"
+  regularTasks: "普通任務"
   historySearch:
+    taskStillRunning: "請等待本輪任務結束後再刪除對話。"
     label: "搜尋對話"
     placeholder: "搜尋對話"
     clear: "清除歷史搜尋"
@@ -854,7 +856,7 @@ chat:
     weeklyAt: "每$1 $2"
   scheduledTasks:
     backRecords: "返回執行記錄"
-    chatHint: "描述要執行的任務，以及何時或在哪個網頁執行。"
+    creationPrompt: "幫我建立一個自動任務：當【工作發生變化】時，幫我【處理工作】。"
     unread: "有未讀的任務失敗記錄"
     missing: "任務已刪除"
     overlap: "上一輪仍在執行"

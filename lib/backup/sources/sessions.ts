@@ -23,7 +23,7 @@ import {
   type SessionBackupRecord,
   type SessionRecord,
 } from '@/lib/persistence/db';
-import { taskDb } from '@/lib/persistence/task-db';
+import { runsBySession, taskHistoryMeta } from '@/lib/persistence/task-db';
 import { projectMutationLog } from '@/lib/persistence/migrate-messages';
 import type { RestoreStrategy } from '../types';
 
@@ -231,10 +231,10 @@ export async function collectSessions(): Promise<SessionBackupRecord[]> {
   await send({ type: BACKUP_FLUSH_SESSIONS });
   const rows = await listSessions();
   // 旧任务会话的来源只记在运行索引里，导出时补上，恢复后无需依赖本机运行记录。
-  const taskSessions = new Set(await taskDb.runs.orderBy('sessionId').uniqueKeys());
+  const taskSessions = await runsBySession();
   return Promise.all(
     rows.map(async (row): Promise<SessionBackupRecord> => {
-      const record: SessionRecord = taskSessions.has(row.id) ? { ...row, origin: 'task' } : row;
+      const record: SessionRecord = taskHistoryMeta(row, taskSessions.get(row.id));
       if (row.treeMigrationFailed) return record;
       const raw = (await getSessionMutations(row.id)).map((r) => r.mutation);
       const { messages, validPrefix } = projectMutationLog(raw);

@@ -14,9 +14,15 @@ export function findMissingSearchTerms(text: string, terms: string[]): string[] 
   return terms.filter((term) => !normalized.includes(term));
 }
 
-export async function matchesHistoryContent(sessionId: string, missingTerms: string[]): Promise<boolean> {
+export type HistoryScope = 'ordinary' | 'task';
+
+export async function matchesHistoryContent(
+  sessionId: string, missingTerms: string[], scope: HistoryScope = 'ordinary',
+): Promise<boolean> {
   const session = await getSession(sessionId);
-  if (!session || session.origin === 'task' || await taskDb.runs.where('sessionId').equals(sessionId).count()) return false;
+  if (!session) return false;
+  const isTask = session.origin === 'task' || (await taskDb.runs.where('sessionId').equals(sessionId).count()) > 0;
+  if (isTask !== (scope === 'task')) return false;
 
   // Search every saved branch directly from the log. Opening a session tree can repair its log.
   const messages = session.treeMigrationFailed

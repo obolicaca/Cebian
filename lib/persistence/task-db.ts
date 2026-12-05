@@ -25,3 +25,16 @@ export function activeTaskRunForSession(sessionId: string) {
   return taskDb.runs.where('sessionId').equals(sessionId)
     .filter(run => run.status === 'running' || run.status === 'waiting').first();
 }
+
+/** 老轮次的会话标题可能是指令摘要。手动改名优先，任务快照始终保留原名。 */
+export function taskHistoryMeta<T extends { title: string; titleRenamed?: true }>(row: T, run?: TaskRun): T {
+  return run ? { ...row, origin: 'task', title: row.titleRenamed ? row.title : run.name || row.title } : row;
+}
+
+export async function runsBySession() {
+  const result = new Map<string, TaskRun>();
+  for (const run of await taskDb.runs.orderBy('sessionId').toArray()) {
+    if (run.sessionId && !result.has(run.sessionId)) result.set(run.sessionId, run);
+  }
+  return result;
+}

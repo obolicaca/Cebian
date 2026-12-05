@@ -151,6 +151,9 @@ it('keeps task transcripts readable after deletion and isolates them from ordina
     expect(ids).toContain(ordinary);
     expect(ids).not.toContain(id);
     expect(await matchesHistoryContent(id, ['shared'])).toBe(false);
+    expect(await matchesHistoryContent(id, ['content'], 'task')).toBe(true);
+    expect(await matchesHistoryContent(id, ['absent'], 'task')).toBe(false);
+    expect(await matchesHistoryContent(ordinary, ['content'], 'task')).toBe(false);
     expect(await matchesHistoryContent(ordinary, ['shared'])).toBe(true);
     expect((await loadHistoryConversation(id))?.messages).toEqual([message]);
   } finally {
@@ -189,6 +192,7 @@ it('restores task origin independently of local run rows while retaining ordinar
     expect(history.filter(id => ids.includes(id))).toEqual([ordinaryId]);
     for (const id of [legacyId, taskId]) {
       expect(await matchesHistoryContent(id, ['shared'])).toBe(false);
+      expect(await matchesHistoryContent(id, ['content'], 'task')).toBe(true);
       expect((await loadHistoryConversation(id))?.messages).toEqual([message]);
     }
     expect(await matchesHistoryContent(ordinaryId, ['shared'])).toBe(true);

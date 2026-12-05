@@ -1,4 +1,3 @@
-import { TaskTranscriptHeader } from '@/components/tasks/TaskRecords';
 import type { TaskRun } from '@/lib/tasks/types';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect, type ReactElement } from 'react';
@@ -69,11 +68,10 @@ function isCancelledToolResult(tr: ToolResultMessage): boolean {
 
 // ─── ChatPage ───
 
-export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newChatFocusRequest, onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote }: {
+export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote }: {
   taskTranscript?: boolean;
   transcriptRun?: TaskRun;
-  onBackToRecords?: () => void;
-  newChatFocusRequest: number;
+  newChatFocusRequest: { id: number; text?: string };
   onOpenSettings?: (section?: string) => void;
   onNavigateChat: (path: string, replace?: boolean) => void;
   onTitleChange?: (title: string) => void;
@@ -141,9 +139,10 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
   const [composerDispatching, setComposerDispatching] = useState(false);
   const handledFocusRequest = useRef(0);
   useEffect(() => {
-    if (!isNewChat || composerDispatching || handledFocusRequest.current === newChatFocusRequest) return;
-    handledFocusRequest.current = newChatFocusRequest;
-    inputRef.current?.focus();
+    if (!isNewChat || composerDispatching || handledFocusRequest.current === newChatFocusRequest.id || !inputRef.current) return;
+    handledFocusRequest.current = newChatFocusRequest.id;
+    if (newChatFocusRequest.text) inputRef.current?.fill(newChatFocusRequest.text);
+    else inputRef.current?.focus();
   }, [isNewChat, composerDispatching, newChatFocusRequest, inputRef]);
 
   const handledPageQuotes = useRef(new Set<string>());
@@ -395,6 +394,7 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
   const firstUser = messages.findIndex(message => message.role === 'user');
   const firstFollowUp = taskTranscript ? messages.findIndex((message, i) => i > firstUser && message.role === 'user') : -1;
   const composer = <ChatInput
+        key={newChatFocusRequest.text ? newChatFocusRequest.id : 'chat'}
         ref={inputRef}
         onSend={handleSend}
         onCancel={cancel}
@@ -426,15 +426,14 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
   }, [composer, taskTranscript, routeSessionId]);
 
   return (
-    <div className={`relative mx-auto flex min-h-0 w-full flex-1 flex-col ${taskTranscript ? 'max-w-[760px]' : 'max-w-4xl'}`} {...fileDrop.zoneProps}>
+    <div className="relative mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col" {...fileDrop.zoneProps}>
       <div className="turn-navigation-host flex-1 min-h-0 relative flex flex-col">
         {!sessionLoading && (
           <TurnNavigation key={activeSessionId} turns={turns} viewport={viewport}
             bookmarks={bookmarks} setBookmarked={setBookmarked} onNavigate={scrollToHistory} />
         )}
-        {transcriptRun && onBackToRecords && <TaskTranscriptHeader run={transcriptRun} onBack={onBackToRecords} />}
         <ScrollArea className="flex-1 min-h-0" ref={scrollRef} viewportRef={setViewport}>
-          <div ref={selectionRoot} className={`turn-navigation-transcript @container flex flex-col p-5 ${taskTranscript ? 'gap-[17px]' : 'gap-4'}`}>
+          <div ref={selectionRoot} className="turn-navigation-transcript @container flex flex-col gap-4 p-5">
             {sessionLoading && (
               <div className="text-center text-sm text-muted-foreground py-12">
                 {t('chat.session.loading')}
@@ -488,7 +487,6 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
               return (
                 <UserMessageBubble
                   key={`user-${entryId ?? idx}`}
-                  taskTranscript={originalTaskTurn}
                   taskPageUrl={transcriptRun && idx === firstUser ? transcriptRun.pageUrl : undefined}
                   turnStart={idx}
                   msg={msg}
@@ -659,10 +657,7 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
                   {thinkingBlocks.map((block, i) => (
                     <ThinkingBlock key={`t-${idx}-${i}`} content={block.thinking} isLive={isStreaming} />
                   ))}
-                  {text && (originalTaskTurn && isTurnClosing ? <section className="rounded-[9px] bg-muted px-3 py-2.5">
-                    <h3 className="mb-1 text-sm font-semibold">{t(isError ? 'chat.taskRecords.failureReason' : 'chat.taskRecords.outcome')}</h3>
-                    <AgentTextBlock content={text} streaming={isStreaming} />
-                  </section> : <AgentTextBlock content={text} streaming={isStreaming} />)}
+                  {text && <AgentTextBlock content={text} streaming={isStreaming} />}
                   {isError && (
                     <div className="text-sm text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2 mt-2 whitespace-pre-wrap break-all">
                       {assistantMsg.errorMessage ?? t('chat.session.modelError')}
@@ -849,7 +844,7 @@ export function ChatPage({ taskTranscript, transcriptRun, onBackToRecords, newCh
       <div className={taskTranscript ? 'hidden' : 'contents'} inert={taskTranscript}>
         {taskTranscript ? ordinaryComposer.current : composer}
       </div>
-      {taskTranscript && !sessionLoading && <div key={routeSessionId} className="contents">{composer}</div>}
+      {taskTranscript && !sessionLoading && <div key={`task-composer-${routeSessionId}`} className="contents">{composer}</div>}
       <ReplySelectionToolbar key={routeSessionId} root={selectionRoot} model={turnModel}
         onQuote={(text) => inputRef.current?.insertQuote(text) ?? false} />
 

@@ -12,20 +12,29 @@ import {
 import { type SessionMeta } from '@/lib/ipc/protocol';
 import type { SessionPlacement } from '@/lib/persistence/db';
 import { useSessionList } from '@/hooks/useSessionList';
-import { COLLAPSED_BUCKETS, groupSessions } from '@/components/layout/history-grouping';
+import { COLLAPSED_BUCKETS, groupSessions, type HistoryBucket } from '@/components/layout/history-grouping';
 import { rangeBetween, visibleOrder } from '@/components/layout/history-selection';
 import { HistorySessionRow } from '@/components/layout/HistorySessionRow';
 import { toast } from 'sonner';
 import { showConfirm } from '@/lib/ui/dialog';
-import { t } from '@/lib/i18n';
+import { getDisplayLanguage, t } from '@/lib/i18n';
 import { normalizeSearchText } from '@/lib/agent/history-search';
+import { useTaskHistory } from '@/hooks/useTaskHistory';
+import { groupLabel, RunStatusLabel } from '@/components/tasks/TaskRecords';
 import { useHistorySearch } from '@/hooks/useHistorySearch';
 
+import type { TaskRun } from '@/lib/tasks/types';
+
 interface HistoryPanelProps {
+  onOpenRun: (run: TaskRun) => void;
   open: boolean;
   onClose: () => void;
   onSelectSession: (sessionId: string) => void;
   onDeleteSession?: (sessionId: string) => void;
+}
+
+function isExecutionDay(bucket: HistoryBucket): bucket is `day:${number}` {
+  return bucket.startsWith('day:');
 }
 
 function formatRelativeTime(timestamp: number): string {
@@ -42,20 +51,27 @@ function formatRelativeTime(timestamp: number): string {
   return t('common.time.yearsAgo', [Math.floor(months / 12)]);
 }
 
-export function HistoryPanel({ open, onClose, onSelectSession, onDeleteSession }: HistoryPanelProps) {
+export function HistoryPanel({ open, onClose, onSelectSession, onOpenRun, onDeleteSession }: HistoryPanelProps) {
+  const [automatic, setAutomatic] = useState(false);
   // 列表 + 删除 + 置顶/归档都走 useSessionList 持有的那一条长连接端口。列表带着后台才
   // 知道的 `isRunning`（DB 不知道哪些 agent 正在流式），所以不能直接读库。
-  const { sessions, loading, remove, setPlacement, rename } = useSessionList(open);
+  const ordinary = useSessionList(open);
+  const tasks = useTaskHistory(open && automatic);
+  const { sessions, loading } = automatic ? tasks : ordinary;
+  const { remove, setPlacement, rename } = ordinary;
+  const locale = getDisplayLanguage();
 
   // 分组边界只随列表变化重算（`Date.now()` 不进依赖）；每行的相对时间则在每次渲染时
   // 现算，免得面板长时间开着而时间文案冻在最后一次列表更新的时刻。
-  const groups = useMemo(() => groupSessions(sessions, Date.now()), [sessions]);
+  const groups = useMemo(() => groupSessions(sessions, Date.now(),
+    automatic ? session => tasks.runs.get(session.id)?.startedAt ?? session.updatedAt : undefined),
+  [sessions, automatic, tasks.runs]);
   const [search, setSearch] = useState('');
   const [collapsedSearchBuckets, setCollapsedSearchBuckets] = useState<string[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const query = normalizeSearchText(search);
-  const { matchingIds, searching, incomplete } = useHistorySearch(sessions, query, open && !loading);
+  const { matchingIds, searching, incomplete } = useHistorySearch(sessions, query, open && !loading, automatic ? 'task' : 'ordinary');
   const visibleGroups = useMemo(() => {
     if (!query) return groups;
     return groups.flatMap((group) => {
@@ -188,6 +204,13 @@ export function HistoryPanel({ open, onClose, onSelectSession, onDeleteSession }
 
   const deleteSessions = async (ids: string[]) => {
     if (ids.length === 0) return;
+    if (automatic && ids.some(id => {
+      const status = tasks.runs.get(id)?.status;
+      return status === 'running' || status === 'waiting';
+    })) {
+      toast.error(t('common.historySearch.taskStillRunning'));
+      return;
+    }
     // 单条删除沿用带标题的旧文案（更具体）；批量用带数量的那套。
     const single = ids.length === 1 ? sessions.find((s) => s.id === ids[0]) : undefined;
     const ok = await showConfirm({
@@ -290,19 +313,29 @@ export function HistoryPanel({ open, onClose, onSelectSession, onDeleteSession }
             <Button variant="ghost" size="icon-xs" aria-label={t('common.back')} onClick={onClose}>
               <ArrowLeft className="size-5" />
             </Button>
-            <span className="font-semibold">{t('common.history')}</span>
+            <span className="font-semibold text-sm">{t('common.history')}</span>
           </>
         )}
       </div>
 
+      <nav className="automatic-tasks-tabs mx-5 border-b pt-2 text-sm font-medium" aria-label={t('common.history')}>
+        {[false, true].map(auto => <button key={String(auto)} type="button" aria-pressed={automatic === auto}
+          onClick={() => {
+            if (automatic === auto) return;
+            exitSelection();
+            updateSearch('');
+            setAutomatic(auto);
+            viewportRef.current?.scrollTo({ top: 0 });
+          }}>{t(auto ? 'chat.scheduledTasks.title' : 'common.regularTasks')}</button>)}
+      </nav>
       <div className="shrink-0 px-5 pt-3">
         <div className="relative">
           <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             ref={searchRef}
             type="search"
-            aria-label={t('common.historySearch.label')}
-            placeholder={t('common.historySearch.placeholder')}
+            aria-label={t(automatic ? 'chat.taskManager.search' : 'common.historySearch.label')}
+            placeholder={t(automatic ? 'chat.taskManager.search' : 'common.historySearch.placeholder')}
             value={search}
             disabled={selectionMode}
             onChange={(event) => updateSearch(event.target.value)}
@@ -333,10 +366,10 @@ export function HistoryPanel({ open, onClose, onSelectSession, onDeleteSession }
             </div>
           )}
 
-          {!loading && sessions.length === 0 && (
+          {!loading && !(automatic && tasks.failed) && sessions.length === 0 && (
             <div className="flex flex-col items-center gap-2 py-16 text-center">
               <MessageSquare className="size-8 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">{t('common.empty.history')}</p>
+              <p className="text-sm text-muted-foreground">{t(automatic ? 'chat.scheduledTasks.empty' : 'common.empty.history')}</p>
             </div>
           )}
 
@@ -346,7 +379,7 @@ export function HistoryPanel({ open, onClose, onSelectSession, onDeleteSession }
             </p>
           )}
 
-          {incomplete && (
+          {(incomplete || automatic && tasks.failed) && (
             <p role="status" className="px-2 py-3 text-center text-sm text-muted-foreground">
               {t('common.historySearch.incomplete')}
             </p>
@@ -357,29 +390,39 @@ export function HistoryPanel({ open, onClose, onSelectSession, onDeleteSession }
               {visibleGroups.map((group) => (
                 <AccordionItem key={group.bucket} value={group.bucket} className="border-b-0">
                   <AccordionTrigger className="py-2 text-xs text-muted-foreground hover:no-underline">
-                    {t(`common.historyGroup.${group.bucket}`)}
+                    {isExecutionDay(group.bucket)
+                      ? groupLabel(Number(group.bucket.slice(4)), 'day', locale)
+                      : t(`common.historyGroup.${group.bucket}`)}
                   </AccordionTrigger>
                   <AccordionContent className="pb-1">
                     <div className="flex flex-col gap-1">
-                      {group.sessions.map((session) => (
-                        <HistorySessionRow
-                          key={session.id}
-                          session={session}
-                          relativeTime={formatRelativeTime(session.updatedAt)}
-                          forkSourceTitle={
-                            session.parentSessionId ? titleById.get(session.parentSessionId) : undefined
-                          }
-                          selectionMode={selectionMode}
-                          selected={selectedIds?.has(session.id) ?? false}
-                          onOpen={onSelectSession}
-                          onToggleSelect={toggleSelect}
-                          onEnterSelection={enterSelection}
-                          onTogglePin={(s) => togglePlacement([s], 'pinned')}
-                          onToggleArchive={(s) => togglePlacement([s], 'archived')}
-                          onDelete={(id) => deleteSessions([id])}
-                          onRename={renameSession}
-                        />
-                      ))}
+                      {group.sessions.map((session) => {
+                        const run = automatic ? tasks.runs.get(session.id) : undefined;
+                        return (
+                          <HistorySessionRow
+                            key={session.id}
+                            session={session}
+                            details={run && <>
+                              <span>{t(`chat.taskRecords.${run.trigger}`)}</span><span>·</span>
+                              <time>{new Date(run.startedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</time>
+                              <RunStatusLabel status={run.status} />
+                            </>}
+                            relativeTime={formatRelativeTime(session.updatedAt)}
+                            forkSourceTitle={
+                              session.parentSessionId ? titleById.get(session.parentSessionId) : undefined
+                            }
+                            selectionMode={selectionMode}
+                            selected={selectedIds?.has(session.id) ?? false}
+                            onOpen={run ? () => onOpenRun(run) : onSelectSession}
+                            onToggleSelect={toggleSelect}
+                            onEnterSelection={enterSelection}
+                            onTogglePin={(s) => togglePlacement([s], 'pinned')}
+                            onToggleArchive={(s) => togglePlacement([s], 'archived')}
+                            onDelete={(id) => deleteSessions([id])}
+                            onRename={renameSession}
+                          />
+                        );
+                      })}
                     </div>
                   </AccordionContent>
                 </AccordionItem>

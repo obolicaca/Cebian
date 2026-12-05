@@ -3,7 +3,7 @@
 // transcript 的真相在 mutation 日志（会话树）里；`sessions` 行只承载列表元数据
 // （v1 遗留的 `messages` 影子字段仅作迁移保险，不再更新）。
 
-import { taskDb } from '@/lib/persistence/task-db';
+import { taskDb, taskHistoryMeta } from '@/lib/persistence/task-db';
 import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { uuidv7 } from '@earendil-works/pi-ai';
@@ -130,6 +130,7 @@ class SessionStore {
       this.repo.evict(id);
       row = (await getSession(id)) ?? row;
     }
+    row = taskHistoryMeta(row, await taskDb.runs.where('sessionId').equals(id).first());
     const tree = await this.repo.open({ id } as SessionTreeMeta);
     const entries = await tree.findEntriesOnBranch({ order: 'oldestFirst' });
     const { messages, entryIds } = projectEntries(entries);
@@ -149,7 +150,7 @@ class SessionStore {
     const row = await getSession(id);
     if (!row) return undefined;
     const { messages: _messages, ...meta } = row;
-    return meta;
+    return taskHistoryMeta(meta, await taskDb.runs.where('sessionId').equals(id).first());
   }
 
   /** 新会话建行（空树）。id 已存在时抛 pi 的 SessionError('already_exists')。 */

@@ -1,6 +1,6 @@
 import { composerPreview } from '@/lib/agent/composer-preview';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, MessageSquare, Play } from 'lucide-react';
+import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight, MessageSquare, Play } from 'lucide-react';
 import { liveQuery } from 'dexie';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -26,7 +26,7 @@ const colors: Record<RunStatus, string> = {
 export function taskRunStatusLabel(status: RunStatus) {
   return (status === 'running' || status === 'success' || status === 'failed') ? t(`chat.scheduledTasks.${status}`) : t(`chat.taskRecords.${status}`);
 }
-function RunStatusLabel({ status, dot = true }: { status: RunStatus; dot?: boolean }) {
+export function RunStatusLabel({ status, dot = true }: { status: RunStatus; dot?: boolean }) {
   return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap text-xs ${colors[status]}`}>
     {dot && <span aria-hidden className="size-[7px] rounded-full bg-current" />}{taskRunStatusLabel(status)}
   </span>;
@@ -38,20 +38,7 @@ function useRunModelName(model: TaskRun['model']) {
   return useMemo(() => resolveModel(model, credentials, providers)?.name || model.modelId, [model, credentials, providers]);
 }
 
-export function TaskTranscriptHeader({ run, onBack }: { run: TaskRun; onBack: () => void }) {
-  const modelName = useRunModelName(run.model);
-  return <header className="mx-5 shrink-0 border-b pt-4 pb-[13px]">
-    <Button size="sm" variant="ghost" className="pl-0" onClick={onBack}><ChevronLeft />{t('chat.scheduledTasks.backRecords')}</Button>
-    <h1 className="mt-3.5 text-[26px] leading-tight font-semibold tracking-tight [overflow-wrap:anywhere]">{run.name}</h1>
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-      <time>{new Date(run.startedAt).toLocaleString(getDisplayLanguage())}</time>
-      <span>{t(`chat.taskRecords.${run.trigger}`)}</span><span className="[overflow-wrap:anywhere]">{modelName}</span>
-      <RunStatusLabel status={run.status} />
-    </div>
-  </header>;
-}
-
-function groupLabel(timestamp: number, group: Filters['group'], locale: string) {
+export function groupLabel(timestamp: number, group: Filters['group'], locale: string) {
   const start = new Date(timestamp);
   if (group === 'month') return start.toLocaleDateString(locale, { year: 'numeric', month: 'long' });
   const today = new Date();
@@ -144,7 +131,7 @@ function RunSteps({ run, conversation, failed }: { run: TaskRun; conversation: C
 }
 
 function RunDetails({ run, task, canRerun, onOpenSession, onClose }: {
-  run: TaskRun; task?: Task; canRerun: boolean; onOpenSession: (id: string) => void; onClose: () => void;
+  run: TaskRun; task?: Task; canRerun: boolean; onOpenSession: (run: TaskRun) => void; onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -221,13 +208,20 @@ function RunDetails({ run, task, canRerun, onOpenSession, onClose }: {
         {(active(run) || task) && <Button size="sm" variant="outline" disabled={busy || !active(run) && !canRerun} onClick={() => act({ action: active(run) ? 'stop' : 'rerun', id: run.id })}>
           {!active(run) && <Play />}{active(run) ? t('chat.composer.stop') : t('chat.taskRecords.rerun')}
         </Button>}
-        {sessionId && <Button size="sm" className="bg-foreground text-background hover:bg-foreground/85" onClick={() => onOpenSession(sessionId)}><MessageSquare />{t('chat.taskRecords.open')}</Button>}
+        {sessionId && <Button size="sm" className="bg-foreground text-background hover:bg-foreground/85" onClick={() => onOpenSession(run)}><MessageSquare />{t('chat.taskRecords.open')}</Button>}
       </div>
     </DialogContent>
   </Dialog>;
 }
 
-export function TaskRecords({ onOpenSession }: { onOpenSession: (id: string) => void }) {
+function RecordFilter(props: ComponentProps<'select'>) {
+  return <div className="relative min-w-0">
+    <select {...props} className="min-h-[34px] w-full appearance-none truncate rounded-[8px] border border-border bg-card py-[5px] pl-[11px] pr-[35px] text-[length:calc(14px*var(--chat-text-scale,1))] leading-[1.5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" />
+    <ChevronDown aria-hidden className="pointer-events-none absolute right-[12px] top-1/2 size-[17px] -translate-y-1/2" />
+  </div>;
+}
+
+export function TaskRecords({ onOpenSession }: { onOpenSession: (run: TaskRun) => void }) {
   const runs = useTaskRuns();
   const tasks = useTaskList();
   const [filters, setFilters] = useState(savedFilters);
@@ -244,20 +238,19 @@ export function TaskRecords({ onOpenSession }: { onOpenSession: (id: string) => 
   const groups = useMemo(() => groupTaskRuns(runs, filters), [runs, filters]);
   const detail = runs.find(run => run.id === selected);
   const locale = getDisplayLanguage();
-  const selectClass = 'min-h-[36px] w-full min-w-0 truncate rounded-[8px] border border-border bg-card px-[10px] py-[6px] text-[length:calc(14px*var(--chat-text-scale,1))] leading-[1.5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
   return <div className="grid min-w-0 gap-4 text-sm">
     <div className="flex flex-wrap items-center justify-end gap-2 max-[410px]:justify-start">
       <div className="flex gap-0.5 rounded-[9px] bg-muted p-[3px]">{(['day', 'week', 'month'] as const).map(group =>
         <Button key={group} size="sm" variant="ghost" className="h-[29px] border border-transparent px-[9px] text-muted-foreground aria-pressed:border-border aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:shadow-sm" aria-pressed={filters.group === group}
           onClick={() => filter({ group })}>{t(`chat.taskRecords.${group}`)}</Button>)}</div>
-      <div className="grid w-full max-w-[296px] grid-cols-2 gap-2">
-        <select className={selectClass} aria-label={t('chat.taskRecords.allTasks')} value={filters.task} onChange={e => filter({ task: e.target.value })}>
+      <div className="grid w-full max-w-[calc(8.5em*2+8px)] grid-cols-2 gap-2">
+        <RecordFilter aria-label={t('chat.taskRecords.allTasks')} value={filters.task} onChange={e => filter({ task: e.target.value })}>
           <option value="">{t('chat.taskRecords.allTasks')}</option>{Array.from(names, ([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
-        <select className={selectClass} aria-label={t('chat.taskRecords.allStatuses')} value={filters.status} onChange={e => filter({ status: e.target.value })}>
+        </RecordFilter>
+        <RecordFilter aria-label={t('chat.taskRecords.allStatuses')} value={filters.status} onChange={e => filter({ status: e.target.value })}>
           <option value="">{t('chat.taskRecords.allStatuses')}</option>{(Object.keys(colors) as RunStatus[]).map(status =>
             <option key={status} value={status}>{taskRunStatusLabel(status)}</option>)}
-        </select>
+        </RecordFilter>
       </div>
     </div>
     {!groups.size && <p role="status" className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">{t('chat.taskRecords.empty')}</p>}
@@ -281,6 +274,6 @@ export function TaskRecords({ onOpenSession }: { onOpenSession: (id: string) => 
     </section>)}
     {detail && <RunDetails key={detail.id} run={detail} task={tasks.find(task => task.id === detail.taskId)}
       canRerun={!runs.some(run => run.taskId === detail.taskId && active(run))} onClose={() => setSelected(undefined)}
-      onOpenSession={id => { setSelected(undefined); onOpenSession(id); }} />}
+      onOpenSession={record => { setSelected(undefined); onOpenSession(record); }} />}
   </div>;
 }

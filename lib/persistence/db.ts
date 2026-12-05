@@ -42,6 +42,7 @@ export interface SessionRecord extends SessionRecordLike {
   approvalPolicy?: ApprovalPolicy;
   /** 自动任务执行会话。普通会话不设置来源。 */
   origin?: 'task';
+  titleRenamed?: true;
   messageCount: number;
   messages: AgentMessage[];
   /** 置顶时间；未置顶时字段不存在。非空即置顶，值用于置顶组内部排序（越新越靠前）。 */
@@ -112,6 +113,7 @@ export function toSessionRecord(input: SessionRecordLike): SessionRecord {
     ...(pinnedAt === undefined && archivedAt !== undefined ? { archivedAt } : {}),
     ...(parentSessionId !== undefined ? { parentSessionId } : {}),
     ...(s.origin === 'task' ? { origin: 'task' } : {}),
+    ...(s.titleRenamed === true ? { titleRenamed: true } : {}),
   };
 }
 
@@ -396,7 +398,7 @@ export async function updateSessionTitleIf(id: string, expectedTitle: string, ti
 export async function updateSessionTitle(id: string, title: string): Promise<boolean> {
   // Dexie 4 的 update 计数是「匹配到的行数」（Collection.modify 返回 keys.length），改成同名
   // 也计 1，故可直接据此判定行是否存在。
-  return (await db.sessions.update(id, { title })) > 0;
+  return (await db.sessions.update(id, { title, titleRenamed: true })) > 0;
 }
 
 /**
