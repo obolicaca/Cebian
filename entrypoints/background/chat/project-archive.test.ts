@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
-import { gzipSync, strToU8, zipSync } from 'fflate';
+import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { MAX_FOLDER_FILES, MAX_PROJECT_ARCHIVE_BYTES } from '@/lib/agent/folder-attachment';
+import { gzipTar, tarEntry } from '@/lib/content/tar-test-fixture';
 import { vfs } from '@/lib/persistence/vfs';
 import { bytesToBase64 } from '@/lib/utils';
 import { saveFolderAttachment } from '@/entrypoints/background/chat/folder-attachments';
@@ -42,24 +43,6 @@ describe('Code project ZIP uploads', () => {
       .rejects.toThrow(/paths conflict/);
   });
 });
-
-function tarEntry(path: string, bytes: Uint8Array, type = '0') {
-  const entry = new Uint8Array(512 + Math.ceil(bytes.length / 512) * 512);
-  entry.set(strToU8(path));
-  entry.set(strToU8(bytes.length.toString(8).padStart(11, '0')), 124);
-  entry.fill(32, 148, 156);
-  entry[156] = type.charCodeAt(0);
-  entry.set(strToU8('ustar'), 257);
-  const checksum = entry.subarray(0, 512).reduce((total, byte) => total + byte, 0);
-  entry.set(strToU8(checksum.toString(8).padStart(6, '0') + '\0 '), 148);
-  entry.set(bytes, 512);
-  return entry;
-}
-
-async function gzipTar(...entries: Uint8Array[]) {
-  const tar = new Uint8Array(await new Blob([...entries.map((entry) => entry.slice().buffer), new Uint8Array(1024)]).arrayBuffer());
-  return gzipSync(tar);
-}
 
 async function unpackTarGzip(name: string, ...entries: Uint8Array[]) {
   return unpackProjectArchive(await gzipTar(...entries), name);

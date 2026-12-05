@@ -48,7 +48,8 @@ import { CEBIAN_SKILLS_DIR, SKILL_ENTRY_FILE } from '@/lib/persistence/vfs-paths
 import { parseFrontmatter } from '@/lib/content/frontmatter';
 import { isPermissionAllowed } from '@/lib/tools/permissions';
 import { clearSkillGrant } from './skill-grants';
-import { isTarHeader, readTarEntries } from '@/lib/content/tar';
+import { isAppleDouble, isTarHeader, readTarEntries, tarEntryPath } from '@/lib/content/tar';
+import { isGzipHeader, TAR_GZIP_ACCEPT } from '@/lib/content/archive-types';
 import { readPackedSkillEntries } from './skill-packed-archive';
 
 // ─── Limits ───
@@ -101,7 +102,7 @@ export interface SkillImportOptions {
 export type SkillImportSource = Blob | readonly { path: string; file: File }[];
 
 /** Shared by the native and HTML file pickers. */
-export const SKILL_ARCHIVE_ACCEPT = '.zip,.tar,.tar.gz,.tgz,.rar,.7z';
+export const SKILL_ARCHIVE_ACCEPT = `.zip,.tar,${TAR_GZIP_ACCEPT},.rar,.7z`;
 
 export interface SkillImportResult {
   installed: Array<{ targetDirName: string; overwritten: boolean }>;
@@ -358,15 +359,16 @@ async function readArchiveEntries(blob: Blob): Promise<[string, Uint8Array][]> {
   const packed = matches([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c])
     || matches([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00])
     || matches([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0x00]);
-  const gzip = header[0] === 0x1f && header[1] === 0x8b;
+  const gzip = isGzipHeader(header);
   if (!packed && !gzip && !isTarHeader(header)) return readZipEntries(blob);
 
   const trackSize = trackEntrySizes(new Map());
   function importPath(path: string, directory: boolean): string | undefined {
-    const relative = path.replace(/^(?:\.\/)+/, '');
+    const relative = tarEntryPath(path, directory);
+    if (relative === undefined) return;
     if (directory) {
       if (relative === '.' || (relative === '' && path.startsWith('./'))) return;
-      assertSafeRelPath(relative.replace(/\/$/, ''));
+      assertSafeRelPath(relative);
       return;
     }
     assertSafeRelPath(relative);
@@ -391,10 +393,7 @@ async function readArchiveEntries(blob: Blob): Promise<[string, Uint8Array][]> {
       include(path, size, directory, prefix) {
         const relative = importPath(path, directory);
         if (relative === undefined) return;
-        const name = relative.slice(relative.lastIndexOf('/') + 1);
-        const appleDouble = name.startsWith('._')
-          && prefix[0] === 0 && prefix[1] === 5 && prefix[2] === 22 && prefix[3] === 7;
-        if (appleDouble) return;
+        if (isAppleDouble(relative, prefix)) return;
         trackSize(relative, size);
         return relative;
       },

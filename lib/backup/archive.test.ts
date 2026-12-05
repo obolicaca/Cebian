@@ -4,10 +4,12 @@ import {
   packArchive,
   unpackArchive,
   readManifest,
+  readBackupFile,
   BackupArchiveError,
   type BackupBundle,
 } from '@/lib/backup/archive';
 import { BACKUP_FORMAT_VERSION, type BackupManifest } from '@/lib/backup/types';
+import { gzipTar, tarEntry } from '@/lib/content/tar-test-fixture';
 
 const enc = new TextEncoder();
 
@@ -41,6 +43,63 @@ function sampleBundle(): BackupBundle {
     },
   };
 }
+
+describe('Local TAR.GZ backups', () => {
+  it.each([
+    { prefix: './', name: 'backup.tar.gz', password: undefined },
+    { prefix: 'exported-backup/', name: 'backup.tgz', password: 'test-password' },
+  ])('previews and restores $name from $prefix', async ({ prefix, name, password }) => {
+    const bundle = sampleBundle();
+    const zip = await packArchive(bundle, password);
+    const entries = Object.entries(unzipSync(zip)).map(([path, bytes]) => tarEntry(prefix + path, bytes));
+    const tar = await gzipTar(...entries);
+    const backup = await readBackupFile(new File([tar.slice().buffer], name));
+    expect(readManifest(backup)).toMatchObject({ name: 'Backup test', encrypted: !!password });
+    if (password) await expect(unpackArchive(backup, 'wrong')).rejects.toMatchObject({ code: 'wrongPassword' });
+    const restored = await unpackArchive(backup, password);
+    expect(restored.files).toEqual(bundle.files);
+  });
+
+  it.each(['./../manifest.json', '/manifest.json'])('rejects unsafe TAR backup path %s', async (path) => {
+    const tar = await gzipTar(tarEntry(path, strToU8(JSON.stringify(baseManifest()))));
+    await expect(readBackupFile(new File([tar.slice().buffer], 'backup.tar.gz'))).rejects.toMatchObject({ code: 'unsafePath' });
+  });
+
+  it('rejects a TAR.GZ file with no Cebian manifest', async () => {
+    const tar = await gzipTar(tarEntry('README.md', strToU8('Project')));
+    await expect(readBackupFile(new File([tar.slice().buffer], 'project.tar.gz'))).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  it('rejects TAR file and directory conflicts before showing a restore preview', async () => {
+    const manifest = strToU8(JSON.stringify(baseManifest()));
+    const bytes = strToU8('content');
+    const tar = await gzipTar(
+      tarEntry('manifest.json', manifest),
+      tarEntry('payload/vfs/prompts/a/b.md', bytes),
+      tarEntry('payload/vfs/prompts/a', bytes),
+    );
+    await expect(readBackupFile(new File([tar.slice().buffer], 'backup.tar.gz')))
+      .rejects.toThrow(/paths conflict/);
+  });
+
+  it('ignores macOS metadata around the backup but preserves it inside the payload', async () => {
+    const appleDouble = Uint8Array.of(0, 5, 22, 7, 1, 2, 3);
+    const tar = await gzipTar(
+      tarEntry('._backup', appleDouble),
+      tarEntry('backup/._manifest.json', appleDouble),
+      tarEntry('backup/manifest.json', strToU8(JSON.stringify(baseManifest()))),
+      tarEntry('backup/payload/._retained', appleDouble),
+    );
+    const backup = await readBackupFile(new File([tar.slice().buffer], 'backup.tar.gz'));
+    expect((await unpackArchive(backup)).files).toEqual({ '._retained': appleDouble });
+  });
+
+  it('continues to recognize local ZIP backups by their content', async () => {
+    const zip = await packArchive(sampleBundle());
+    const backup = await readBackupFile(new File([zip.slice().buffer], 'misnamed.tgz'));
+    expect(readManifest(backup).name).toBe('Backup test');
+  });
+});
 
 describe('archive 未加密往返', () => {
   it('pack → unpack 还原 manifest 与全部文件', async () => {

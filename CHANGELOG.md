@@ -24,11 +24,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 自动任务的执行记录可按日期、任务和状态筛选，并保留每轮启动时的输入。模型或网页预检失败时，仍可打开原始输入对话。恢复备份后，任务对话仍与普通历史和搜索分开。
 - 同一个自动任务每次只运行一轮，上一轮收尾后才能重跑。自动任务不会等待问答表单，工具授权仍可在运行中审批。
 - 聊天中的「上传文件」支持将 `.tar.gz` 和 `.tgz` 项目压缩包解压到对话工作区。
+- 本地备份恢复、提示词和记忆导入支持 `.tar.gz` 和 `.tgz`，macOS 的技能导入也可以直接点选这些压缩包。
 
 - Create scheduled and URL-triggered tasks from a form, a template, or a chat draft. Each task has its own model, thinking level, and approval settings and can run manually while paused.
 - Browse automatic task runs by date, task, and status. Each run retains the input it started with, and its original conversation can be opened after a model or webpage preflight failure. Task conversations stay out of ordinary chat history and search after restoring a backup.
 - Each automatic task runs one round at a time. It can run again once the previous round has finished cleaning up. Automatic tasks proceed without waiting for answers to forms and can still pause for tool approval.
 - Chat file uploads support extracting `.tar.gz` and `.tgz` project archives into the conversation workspace.
+- Local backup restore, prompt import, and memory import support `.tar.gz` and `.tgz`. The macOS skill importer can also select these archives directly.
 
 ### 修复 / Fixed
 
@@ -38,6 +40,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 模型提供商提示未开通或无权限时，划词动作结果和划词对话会说明该模型需要开通。
 - 统一自动任务、历史记录和设置中的操作菜单样式，缩小留白，并对齐图标与文字。
 - 修复 Vivaldi 侧栏中「从文件恢复」无法打开本地 ZIP 文件选择窗口的问题。
+- 未选择模型时也可以将 PNG、JPEG、WebP 等图片加入聊天草稿。发送图片时需选择支持图片输入的模型。
+- 聊天模型菜单中的「前往设置添加更多提供商」直接打开「AI 提供商」。
+- 在可编辑的聊天草稿中，点击上传、粘贴或截图图片的胶囊，都直接打开图片编辑器。
 
 - Clicking New Chat in the sidebar focuses the composer so you can start typing immediately.
 - Fixed Enter shortcuts in Vivaldi's web panel on macOS. Shift+Enter (and ⌘+Enter on macOS) also inserts a line break in the draft when the Send button is focused.
@@ -45,6 +50,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Selection results and selection chat identify when the provider reports that the model is unavailable to the current account.
 - Compact action menus across tasks, history, and settings use consistent icon spacing and typography.
 - Fixed the local ZIP file picker when restoring a backup from Vivaldi's sidebar.
+- PNG, JPEG, WebP, and other supported images can be attached to chat drafts before selecting a model. Sending images requires a model that supports image input.
+- The chat model menu's add-provider shortcut opens AI Providers directly.
+- In an editable chat draft, clicking an uploaded image, pasted image, or screenshot opens the image editor directly.
 
 ## 1.10.0 - 2026-12-04
 

@@ -16,10 +16,5 @@ export function isFolderRelativePath(path: string): boolean {
 
 export const MAX_FOLDER_BYTES = 300 * 1024 * 1024;
 export const MAX_PROJECT_ARCHIVE_BYTES = 4 * 1024 * 1024;
-export const PROJECT_TAR_GZIP_EXTENSIONS = ['.tar.gz', '.tgz'];
-
-export function isProjectTarGzip(name: string): boolean {
-  return PROJECT_TAR_GZIP_EXTENSIONS.some((extension) => name.toLowerCase().endsWith(extension));
-}
 export const MAX_FOLDER_FILES = 500;
 export const FOLDER_UPLOAD_DIR = 'uploads';

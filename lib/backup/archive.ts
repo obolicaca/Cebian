@@ -15,6 +15,8 @@
 
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 import { isJunkPath, isSafeRelPath } from '@/lib/persistence/vfs';
+import { hasArchivePathConflict, isGzipHeader, TAR_GZIP_ACCEPT } from '@/lib/content/archive-types';
+import { isAppleDouble, readTarEntries, tarEntryPath } from '@/lib/content/tar';
 import { encryptPayload, decryptPayload } from './crypto';
 import type { BackupManifest } from './types';
 
@@ -25,6 +27,16 @@ const PAYLOAD_ENC_NAME = 'payload.enc';
 /** 备份数据在 zip 内的目录前缀。所有 payload 文件都落在这里，与根目录的容器
  *  元信息（manifest.json / payload.enc）物理隔离。 */
 const PAYLOAD_DIR = 'payload/';
+const MAX_TAR_BACKUP_BYTES = 512 * 1024 * 1024;
+const MAX_TAR_BACKUP_ENTRIES = 100_000;
+const BACKUP_FILE_ACCEPT = `.zip,${TAR_GZIP_ACCEPT}`;
+
+interface BackupOuter {
+  entries: Record<string, Uint8Array>;
+  manifest: BackupManifest;
+}
+
+export type BackupSource = Uint8Array | BackupOuter;
 
 /**
  * 备份包的内存表示。
@@ -205,16 +217,7 @@ function parseManifest(raw: Uint8Array): BackupManifest {
 /** 读取外层 zip 并取出 manifest 字节（不解密 payload）。当 manifest 标记加密时，
  *  强制外层只含 manifest.json + payload.enc（外加可忽略的目录/垃圾条目），否则
  *  视为破坏了容器不变量的非法包。 */
-function openOuter(zipBytes: Uint8Array): {
-  entries: Record<string, Uint8Array>;
-  manifest: BackupManifest;
-} {
-  let entries: Record<string, Uint8Array>;
-  try {
-    entries = unzipSync(zipBytes);
-  } catch {
-    throw new BackupArchiveError('invalid', 'Not a valid zip archive');
-  }
+function validateOuter(entries: Record<string, Uint8Array>): BackupOuter {
   const manifestRaw = entries[MANIFEST_NAME];
   if (!manifestRaw) {
     throw new BackupArchiveError('invalid', 'Backup is missing manifest.json');
@@ -236,12 +239,74 @@ function openOuter(zipBytes: Uint8Array): {
   return { entries, manifest };
 }
 
+function openOuter(source: BackupSource): BackupOuter {
+  if (!(source instanceof Uint8Array)) return source;
+  let entries: Record<string, Uint8Array>;
+  try {
+    entries = unzipSync(source);
+  } catch {
+    throw new BackupArchiveError('invalid', 'Not a valid zip archive');
+  }
+  return validateOuter(entries);
+}
+
+/** 读取本地备份容器。TAR 和 ZIP 共用同一个 manifest 与 payload 结构。 */
+export async function readBackupFile(file: File): Promise<BackupSource> {
+  const header = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+  if (!isGzipHeader(header)) {
+    return openOuter(new Uint8Array(await file.arrayBuffer()));
+  }
+
+  const tooLarge = () => {
+    throw new BackupArchiveError('invalid', 'TAR backup exceeds the size limit');
+  };
+  if (file.size > MAX_TAR_BACKUP_BYTES) tooLarge();
+  const paths = new Map<string, boolean>();
+  let count = 0;
+  let totalBytes = 0;
+  let files: [string, Uint8Array][];
+  try {
+    files = await readTarEntries(file, {
+      gzip: true,
+      maxBytes: MAX_TAR_BACKUP_BYTES,
+      tooLarge,
+      include(name, size, directory) {
+        if (++count > MAX_TAR_BACKUP_ENTRIES) throw new BackupArchiveError('invalid', 'Too many TAR backup entries');
+        const path = tarEntryPath(name, directory);
+        if (path === undefined) return;
+        if (!isSafeRelPath(path)) throw new BackupArchiveError('unsafePath', path);
+        if (paths.has(path)) throw new BackupArchiveError('invalid', `Duplicate TAR path: ${path}`);
+        paths.set(path, directory);
+        if (directory) return;
+        totalBytes += size;
+        if (totalBytes > MAX_TAR_BACKUP_BYTES) tooLarge();
+        return path;
+      },
+    });
+    if (hasArchivePathConflict(paths)) throw new BackupArchiveError('invalid', 'TAR backup file and directory paths conflict');
+  } catch (error) {
+    if (error instanceof BackupArchiveError) throw error;
+    throw new BackupArchiveError('invalid', 'Not a valid gzip-compressed TAR backup');
+  }
+
+  // 支持从解压目录重新打包时多出一层目录。目录内的 payload 文件保留原样。
+  if (!files.some(([path]) => path === MANIFEST_NAME)) {
+    const candidates = files.filter(([path, bytes]) => !isJunkPath(path) && !isAppleDouble(path, bytes));
+    const prefix = candidates.find(([path]) => /^[^/]+\/manifest\.json$/.test(path))?.[0].slice(0, -MANIFEST_NAME.length);
+    if (prefix && candidates.every(([path]) => path.startsWith(prefix))) {
+      files = files.filter(([path]) => path.startsWith(prefix)).map(([path, bytes]) => [path.slice(prefix.length), bytes]);
+    }
+  }
+  files = files.filter(([path, bytes]) => path.startsWith(PAYLOAD_DIR) || !isAppleDouble(path, bytes));
+  return validateOuter(Object.fromEntries(files));
+}
+
 /**
  * 只读取 manifest，用于恢复前预览（展示名称 / 时间 / 各分类条目数 / 是否加密）。
  * 不解密、不需要口令——这正是 manifest 始终明文的意义。
  */
-export function readManifest(zipBytes: Uint8Array): BackupManifest {
-  return openOuter(zipBytes).manifest;
+export function readManifest(source: BackupSource): BackupManifest {
+  return openOuter(source).manifest;
 }
 
 /**
@@ -252,10 +317,10 @@ export function readManifest(zipBytes: Uint8Array): BackupManifest {
  * zip-slip 安全校验。
  */
 export async function unpackArchive(
-  zipBytes: Uint8Array,
+  source: BackupSource,
   password?: string,
 ): Promise<BackupBundle> {
-  const { entries, manifest } = openOuter(zipBytes);
+  const { entries, manifest } = openOuter(source);
 
   if (!manifest.encrypted) {
     // 未加密外层：根目录只允许 manifest.json（不应出现 payload.enc）。
@@ -289,3 +354,5 @@ export async function unpackArchive(
   const files = fromPayloadEntries(innerEntries, new Set());
   return { manifest, files };
 }
+
+export { BACKUP_FILE_ACCEPT };

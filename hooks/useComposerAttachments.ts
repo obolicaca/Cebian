@@ -42,12 +42,12 @@ async function readFileAttachment(file: File, kind: FileIntakeKind, source: File
  * 输入框的附件列表：附件的唯一事实源、文件接收管线（点击上传 / 粘贴 / 拖放）与录制成品入列。
  * 截图、元素拾取等入口留在调用方，自行用 `freeSlots()` 检查名额、用 `updateAttachments` 写入。
  *
- * - `supportsImage`：当前模型能否接收图片。变为 false 时剥离已有图片并提示；读取期间切过去的，
- *   迟到的图片静默丢弃。
+ * - `canDraftImages`：草稿可否接收图片。聊天草稿切到纯文本模型时会剥离已有图片并提示，
+ *   定时任务草稿保留已载入的图片。读档期间变为 false 时，迟到的新图片静默丢弃。
  * - `isLocked`：发送进行中时为 true，此时拒收新文件——那一刻的附件列表马上要被清空，而发送方
  *   只等待上锁前接受的文件（见 `waitForIntake`）。它只挡新文件，不挡录制入列与 `updateAttachments`。
  */
-function useComposerAttachments({ supportsImage, isLocked, initial = [], taskDraft = false, recordingComposer }: { supportsImage: boolean; initial?: Attachment[]; taskDraft?: boolean; recordingComposer?: symbol; isLocked: () => boolean }) {
+function useComposerAttachments({ canDraftImages, isLocked, initial = [], taskDraft = false, recordingComposer }: { canDraftImages: boolean; initial?: Attachment[]; taskDraft?: boolean; recordingComposer?: symbol; isLocked: () => boolean }) {
   const [attachments, setAttachments] = useState<Attachment[]>(initial);
   // 附件列表的同步副本，是「当前有哪些附件」的唯一事实源：await 之后（录制 stop、
   // 文件读取、截图）要立刻读到最新列表，不能等 React 下一次渲染。所有改动都必须走
@@ -75,8 +75,8 @@ function useComposerAttachments({ supportsImage, isLocked, initial = [], taskDra
   const waitForIntake = useCallback(() => intakeQueueRef.current, []);
 
   // 每次渲染同步赋值（不走 effect）：迟到的读取结果要读到此刻的能力 / 锁状态
-  const supportsImageRef = useRef(supportsImage);
-  supportsImageRef.current = supportsImage;
+  const canDraftImagesRef = useRef(canDraftImages);
+  canDraftImagesRef.current = canDraftImages;
   const isLockedRef = useRef(isLocked);
   isLockedRef.current = isLocked;
 
@@ -87,11 +87,11 @@ function useComposerAttachments({ supportsImage, isLocked, initial = [], taskDra
   // 切换到不支持图片的模型时，自动剥离已有的图片附件（保留文件附件），
   // 避免把图片发给纯文本模型导致请求异常。
   useEffect(() => {
-    if (supportsImage || taskDraft) return;
+    if (canDraftImages || taskDraft) return;
     if (!attachmentsRef.current.some((a) => a.type === 'image')) return;
     toast.info(t('chat.composer.imageStripped'));
     updateAttachments((prev) => prev.filter((a) => a.type !== 'image'));
-  }, [supportsImage, taskDraft, updateAttachments]);
+  }, [canDraftImages, taskDraft, updateAttachments]);
 
   // Subscribe to recorder sessions delivered by the background. Fires for
   // every finished recording (manual stop button, send-time auto-stop,
@@ -128,7 +128,7 @@ function useComposerAttachments({ supportsImage, isLocked, initial = [], taskDra
   ) => {
     if (isLockedRef.current() || files.length === 0) return;
 
-    const plan = planFileIntake(files, { remaining: freeSlots(), supportsImage: supportsImageRef.current });
+    const plan = planFileIntake(files, { remaining: freeSlots(), supportsImage: canDraftImagesRef.current });
     let warnedNoImage = false;
     for (const rejection of plan.rejected) {
       const name = rejection.file.name || t('chat.attachments.image');
@@ -170,7 +170,7 @@ function useComposerAttachments({ supportsImage, isLocked, initial = [], taskDra
         let next = prev;
         for (const att of additions) {
           // 读取期间切到了纯文本模型：迟到的图片静默丢弃（它从没出现在附件里，已有图片的移除提示由上面的 effect 负责）
-          if (att.type === 'image' && !supportsImageRef.current) continue;
+          if (att.type === 'image' && !canDraftImagesRef.current) continue;
           if (duplicateImages && att.type === 'image'
             && next.some((a) => a.type === 'image' && a.data === att.data)) { duplicated++; continue; }
           // 录制不看预占，可能已经占掉了这里预约的名额
@@ -188,7 +188,7 @@ function useComposerAttachments({ supportsImage, isLocked, initial = [], taskDra
 
   const ingestWebImages = useCallback((urls: readonly string[], draftSignal: AbortSignal) => {
     if (isLockedRef.current() || draftSignal.aborted || !urls.length) return;
-    if (!supportsImageRef.current) {
+    if (!canDraftImagesRef.current) {
       toast.warning(t('chat.composer.modelNoImage'));
       return;
     }
@@ -232,7 +232,7 @@ function useComposerAttachments({ supportsImage, isLocked, initial = [], taskDra
     draftSignal.addEventListener('abort', release, { once: true });
     const task = intakeQueueRef.current.then(async () => {
       const additions = await reads;
-      if (draftSignal.aborted || !supportsImageRef.current) return;
+      if (draftSignal.aborted || !canDraftImagesRef.current) return;
       const remaining = Math.max(0, MAX_ATTACHMENT_COUNT - getAttachments().length);
       if (additions.length > remaining) toast.warning(t('chat.composer.skippedAtLimit', additions.length - remaining));
       if (remaining && additions.length) updateAttachments((prev) => [...prev, ...additions.slice(0, remaining)]);

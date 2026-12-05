@@ -1,4 +1,5 @@
-import { isProjectTarGzip, MAX_PROJECT_ARCHIVE_BYTES, PROJECT_TAR_GZIP_EXTENSIONS, type FolderAttachment } from './folder-attachment';
+import { MAX_PROJECT_ARCHIVE_BYTES, type FolderAttachment } from './folder-attachment';
+import { isTarGzipFilename, TAR_GZIP_ACCEPT } from '@/lib/content/archive-types';
 import type { ImageContent } from '@earendil-works/pi-ai';
 import { escapeXml } from '@/lib/utils';
 import { RECORDING_SCHEMA_COMMENT } from '@/lib/recorder/schema-doc';
@@ -96,7 +97,9 @@ const TEXT_EXTENSIONS = new Set([
   '.env', '.gitignore', '.editorconfig',
 ]);
 
-const COMPOSER_FILE_EXTENSIONS = [...TEXT_EXTENSIONS, '.zip', ...PROJECT_TAR_GZIP_EXTENSIONS].join(',');
+const COMPOSER_FILE_EXTENSIONS = [...TEXT_EXTENSIONS, '.zip', TAR_GZIP_ACCEPT].join(',');
+
+const COMPOSER_IMAGE_EXTENSIONS = '.png,.jpg,.jpeg,.gif,.webp,.svg';
 
 const IMAGE_MIME_TYPES = new Set([
   'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml',
@@ -154,7 +157,7 @@ export function planFileIntake(
         continue;
       }
       kind = 'image';
-    } else if (getFileExtension(file.name) === '.zip' || isProjectTarGzip(file.name)) {
+    } else if (getFileExtension(file.name) === '.zip' || isTarGzipFilename(file.name)) {
       if (file.size > MAX_PROJECT_ARCHIVE_BYTES) {
         plan.rejected.push({ file, reason: 'too-large', maxSize: MAX_PROJECT_ARCHIVE_BYTES });
         continue;
@@ -261,5 +264,5 @@ export function extractImages(attachments: Attachment[]): ImageContent[] {
     .map(a => ({ type: 'image' as const, data: a.data, mimeType: a.mimeType }));
 }
 
-export { COMPOSER_FILE_EXTENSIONS };
+export { COMPOSER_FILE_EXTENSIONS, COMPOSER_IMAGE_EXTENSIONS };
 

@@ -144,8 +144,8 @@ class AttachmentPillWidget extends WidgetType {
       pill.addEventListener('click', (event) => {
         if (icon.contains(event.target as Node)) return;
         const edit = this.onEditImage;
-        if ((att.source === 'screenshot' || att.source === 'paste') && edit) edit(att);
-        else previewImageAttachment(att, { onEdit: edit && (() => edit(att)) });
+        if (edit) edit(att);
+        else previewImageAttachment(att);
       });
       (label as HTMLButtonElement).type = 'button';
     } else if (att.type === 'element' || att.type === 'recording') {

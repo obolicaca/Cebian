@@ -172,7 +172,7 @@ export function ModelSelector({
                 <CommandGroup>
                   <CommandItem
                     onSelect={() => {
-                      navigate('/settings');
+                      navigate('/settings/providers');
                       setOpen(false);
                     }}
                   >

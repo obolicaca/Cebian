@@ -1,6 +1,7 @@
 import { strFromU8 } from 'fflate';
-import { isFolderRelativePath, isProjectTarGzip, MAX_PROJECT_ARCHIVE_BYTES, MAX_FOLDER_FILES } from '@/lib/agent/folder-attachment';
-import { readTarEntries } from '@/lib/content/tar';
+import { isFolderRelativePath, MAX_PROJECT_ARCHIVE_BYTES, MAX_FOLDER_FILES } from '@/lib/agent/folder-attachment';
+import { hasArchivePathConflict, isTarGzipFilename } from '@/lib/content/archive-types';
+import { readTarEntries, tarEntryPath } from '@/lib/content/tar';
 
 const EOCD = 0x06054b50;
 const CENTRAL_FILE = 0x02014b50;
@@ -27,14 +28,6 @@ async function inflateEntry(compressed: Uint8Array, size: number): Promise<Uint8
   }
   if (written !== size) throw new Error('ZIP file does not match its declared byte length');
   return output;
-}
-
-function assertNoPathConflicts(paths: ReadonlyMap<string, boolean>, format: string) {
-  for (const path of paths.keys()) {
-    for (let slash = path.indexOf('/'); slash !== -1; slash = path.indexOf('/', slash + 1)) {
-      if (paths.get(path.slice(0, slash)) === false) throw new Error(`${format} file and directory paths conflict`);
-    }
-  }
 }
 
 async function unpackProjectZip(archive: Uint8Array): Promise<{ path: string; bytes: Uint8Array }[]> {
@@ -94,7 +87,7 @@ async function unpackProjectZip(archive: Uint8Array): Promise<{ path: string; by
     files.push({ path, start, compressed, size, method });
   }
   if (offset !== end || !files.length) throw new Error('ZIP has no runnable project files');
-  assertNoPathConflicts(paths, 'ZIP');
+  if (hasArchivePathConflict(paths)) throw new Error('ZIP file and directory paths conflict');
   const entries: { path: string; bytes: Uint8Array }[] = [];
   for (const { path, start, compressed, size, method } of files) {
     const stored = archive.subarray(start, start + compressed);
@@ -113,10 +106,8 @@ async function unpackProjectTarGzip(archive: Uint8Array) {
     tooLarge() { throw new Error('TAR exceeds the expanded byte limit'); },
     include(name, size, directory) {
       if (++entryCount > MAX_FOLDER_FILES) throw new Error('TAR exceeds the entry limit');
-      // tar -czf project.tar.gz . 会生成 ./ 根目录和带 ./ 前缀的条目。
-      if (directory && (name === '.' || name === './')) return;
-      const relative = name.replace(/^(?:\.\/)+/, '');
-      const path = directory ? relative.replace(/\/$/, '') : relative;
+      const path = tarEntryPath(name, directory);
+      if (path === undefined) return;
       if (!isFolderRelativePath(path) || paths.has(path)) throw new Error('TAR contains an invalid or duplicate path');
       paths.set(path, directory);
       if (directory) return;
@@ -127,11 +118,11 @@ async function unpackProjectTarGzip(archive: Uint8Array) {
     },
   });
   if (!entries.length) throw new Error('TAR has no runnable project files');
-  assertNoPathConflicts(paths, 'TAR');
+  if (hasArchivePathConflict(paths)) throw new Error('TAR file and directory paths conflict');
   return entries.map(([path, bytes]) => ({ path, bytes }));
 }
 
 export async function unpackProjectArchive(archive: Uint8Array, name: string) {
   if (archive.length > MAX_PROJECT_ARCHIVE_BYTES) throw new Error('Project archive exceeds the upload limit');
-  return isProjectTarGzip(name) ? unpackProjectTarGzip(archive) : unpackProjectZip(archive);
+  return isTarGzipFilename(name) ? unpackProjectTarGzip(archive) : unpackProjectZip(archive);
 }

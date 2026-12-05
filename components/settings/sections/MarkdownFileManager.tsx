@@ -9,7 +9,7 @@ import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-m
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { showConfirm } from '@/lib/ui/dialog';
 import {
-  getMarkdownConflicts, isMarkdownFilename, listMarkdownFilenames, readInstalledMarkdown,
+  getMarkdownConflicts, isMarkdownFilename, listMarkdownFilenames, MARKDOWN_IMPORT_ACCEPT, readInstalledMarkdown,
   readMarkdownImports, resolveMarkdownImport, writeMarkdownExport, type ConflictChoice, type MarkdownFile,
 } from '@/lib/ai-config/prompt-transfer';
 import { FileWorkspace, type FileWorkspaceAction, type FileWorkspaceHandle } from './FileWorkspace';
@@ -167,7 +167,7 @@ export function MarkdownFileManager({ section, directory, newFileTemplate, works
     { id: 'import-files', icon: Upload, label: t('settings.prompts.import'), disabled: importing, onSelect: async () => {
       if (!filePicker.showOpenFilePicker) return fileInput.current?.click();
       try {
-        const files = await pickFiles('.md,.zip', true);
+        const files = await pickFiles(MARKDOWN_IMPORT_ACCEPT, true);
         if (files.length) await prepareImport(files);
       } catch (error) {
         if (!pickerCancelled(error)) toast.error(t(`settings.${section}.importFailed`));
@@ -230,7 +230,7 @@ export function MarkdownFileManager({ section, directory, newFileTemplate, works
           <Button type="button" size="sm" variant="ghost" onClick={() => setChecked([])}>{t('settings.prompts.clearSelection')}</Button>
         </div>
       )}
-      <input ref={fileInput} type="file" multiple accept=".md,.zip,text/markdown,application/zip" className="hidden" onChange={(event) => {
+      <input ref={fileInput} type="file" multiple accept={MARKDOWN_IMPORT_ACCEPT} className="hidden" onChange={(event) => {
         const files = Array.from(event.target.files ?? []);
         event.target.value = '';
         if (files.length) void prepareImport(files);

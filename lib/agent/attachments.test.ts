@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MAX_IMAGE_SIZE, MAX_TEXT_FILE_SIZE, planFileIntake } from '@/lib/agent/attachments';
+import { COMPOSER_FILE_EXTENSIONS, COMPOSER_IMAGE_EXTENSIONS, MAX_IMAGE_SIZE, MAX_TEXT_FILE_SIZE, planFileIntake } from '@/lib/agent/attachments';
 
 /** 造一个指定体积的 File；内容无关紧要，只看 name / type / size。 */
 function makeFile(name: string, type: string, size = 10): File {
@@ -10,6 +10,19 @@ const png = (name = 'a.png', size?: number) => makeFile(name, 'image/png', size)
 const md = (name = 'a.md', size?: number) => makeFile(name, 'text/markdown', size);
 
 describe('planFileIntake', () => {
+  it.each([
+    ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'],
+    ['gif', 'image/gif'], ['webp', 'image/webp'], ['svg', 'image/svg+xml'],
+  ])('shows .%s in the picker and accepts the corresponding image in a draft', (extension, mimeType) => {
+    expect(COMPOSER_IMAGE_EXTENSIONS.split(',')).toContain('.' + extension);
+    const file = makeFile('image.' + extension, mimeType);
+    expect(planFileIntake([file], { remaining: 1, supportsImage: true }).accepted).toEqual([{ file, kind: 'image' }]);
+  });
+
+  it('includes the gzip extension required by the macOS file list filter', () => {
+    expect(COMPOSER_FILE_EXTENSIONS.split(',')).toEqual(expect.arrayContaining(['.gz', '.tar.gz', '.tgz']));
+  });
+
   it('accepts gzip-compressed TAR projects, but rejects a standalone gzip file', () => {
     const names = ['delivery.tar.gz', 'SOURCE.TGZ', 'data.gz'];
     const plan = planFileIntake(names.map((name) => makeFile(name, 'application/gzip')), {

@@ -1,6 +1,8 @@
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { parseFrontmatter, serializeFrontmatter } from '@/lib/content/frontmatter';
-import { vfs } from '@/lib/persistence/vfs';
+import { isTarGzipFilename, TAR_GZIP_ACCEPT } from '@/lib/content/archive-types';
+import { isAppleDouble, readTarEntries, tarEntryPath } from '@/lib/content/tar';
+import { isJunkPath, isSafeRelPath, vfs } from '@/lib/persistence/vfs';
 
 export interface MarkdownFile {
   filename: string;
@@ -12,6 +14,7 @@ export type ConflictChoice = 'skip' | 'overwrite' | 'rename';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_FILES = 500;
+const MARKDOWN_IMPORT_ACCEPT = `.md,.zip,${TAR_GZIP_ACCEPT},text/markdown,application/zip`;
 const key = (value: string) => value.toLowerCase();
 
 export function isMarkdownFilename(filename: string): boolean {
@@ -46,6 +49,27 @@ export async function readMarkdownImports(files: readonly File[]): Promise<Markd
         },
       });
       for (const [filename, data] of Object.entries(archive)) result.push(readMarkdown(filename, decoder.decode(data)));
+    } else if (isTarGzipFilename(file.name)) {
+      const paths = new Set<string>();
+      const archive = await readTarEntries(file, {
+        gzip: true,
+        maxBytes: MAX_BYTES,
+        tooLarge() { throw new Error('Import limit exceeded'); },
+        include(name, size, directory, prefix) {
+          const path = tarEntryPath(name, directory);
+          if (path === undefined) return;
+          if (!isSafeRelPath(path)) throw new Error(path);
+          if (directory || isJunkPath(path) || isAppleDouble(path, prefix)) return;
+          const filename = path.slice(path.lastIndexOf('/') + 1);
+          if (!isMarkdownFilename(filename) || paths.has(path)) throw new Error(path);
+          paths.add(path);
+          reserve(size);
+          return path;
+        },
+      });
+      for (const [path, data] of archive) {
+        result.push(readMarkdown(path.slice(path.lastIndexOf('/') + 1), decoder.decode(data)));
+      }
     } else {
       reserve(file.size);
       result.push(readMarkdown(file.name, decoder.decode(await file.arrayBuffer())));
@@ -112,3 +136,5 @@ export async function writeMarkdownExport(root: string, filenames: readonly stri
     : new Blob([files[0][1]], { type: 'text/markdown;charset=utf-8' });
   await blob.stream().pipeTo(await handle.createWritable());
 }
+
+export { MARKDOWN_IMPORT_ACCEPT };

@@ -3,7 +3,7 @@
 // 本文件只做版本校验 + 跨源分发，不碰后端细节。先 unpackArchive（含解密），再据
 // RestorePlan 的策略与已选分类，调各 sources/*.ts 的 restore。
 
-import { unpackArchive, readManifest, type BackupBundle } from './archive';
+import { unpackArchive, readManifest, type BackupBundle, type BackupSource } from './archive';
 import { restoreStorage, type StorageRestoreResult } from './sources/storage';
 import { restoreSessions, type ApplySessionsResult } from './sources/sessions';
 import { restoreVfs, type VfsRestoreResult } from './sources/vfs';
@@ -75,8 +75,8 @@ function assertCompatible(manifest: BackupManifest): void {
 /**
  * 只读取并校验 manifest，供恢复前预览（不解密、不需要口令）。
  */
-export function inspectBackup(zipBytes: Uint8Array): BackupManifest {
-  const manifest = readManifest(zipBytes);
+export function inspectBackup(source: BackupSource): BackupManifest {
+  const manifest = readManifest(source);
   assertCompatible(manifest);
   return manifest;
 }
@@ -89,11 +89,11 @@ export function inspectBackup(zipBytes: Uint8Array): BackupManifest {
  * （路径里带 sessionId，天然跟随对应会话）。
  */
 export async function restoreBackup(
-  zipBytes: Uint8Array,
+  source: BackupSource,
   password: string | undefined,
   plan: RestorePlan,
 ): Promise<RestoreResult> {
-  const bundle = await unpackArchive(zipBytes, password);
+  const bundle = await unpackArchive(source, password);
   assertCompatible(bundle.manifest);
 
   // 只恢复「用户勾选」且「备份确实包含」的分类——交集。挡掉「备份没有该分类、但

@@ -12,7 +12,7 @@ import { RestorePreviewDialog } from '@/components/settings/backup/RestorePrevie
 import { WebDavConnectionForm } from '@/components/settings/backup/WebDavConnectionForm';
 import { createBackup } from '@/lib/backup/collect';
 import { inspectBackup, restoreBackup, RestoreError, type RestoreResult } from '@/lib/backup/restore';
-import { BackupArchiveError } from '@/lib/backup/archive';
+import { BACKUP_FILE_ACCEPT, BackupArchiveError, readBackupFile, type BackupSource } from '@/lib/backup/archive';
 import {
   type WebDavSnapshot,
   deleteSnapshot,
@@ -117,8 +117,8 @@ export function BackupPanel() {
   // 同步重入闸：耗时操作（创建 / 恢复 / 上传 / 删除）共用。`busy` 异步落到 UI 之前，
   // 连点可能让两次操作都进来；用 ref 在事件处理首行同步挡掉。
   const busyRef = useRef(false);
-  // 选中文件 / 快照的字节与已校验的 manifest，在恢复弹窗确认时使用。
-  const pendingBytes = useRef<Uint8Array | null>(null);
+  // 选中的备份与已校验的 manifest，在恢复弹窗确认时使用。
+  const pendingBackup = useRef<BackupSource | null>(null);
   const [pendingManifest, setPendingManifest] = useState<BackupManifest | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const embeddedBrowserPanel = useEmbeddedBrowserPanel();
@@ -148,10 +148,10 @@ export function BackupPanel() {
 
   // 把字节喂给恢复预览：inspectBackup 校验格式 / 版本，通过则打开恢复弹窗。本地文件与
   // WebDAV 快照恢复都经此入口。
-  const beginRestore = useCallback((bytes: Uint8Array) => {
+  const beginRestore = useCallback((backup: BackupSource) => {
     try {
-      const manifest = inspectBackup(bytes);
-      pendingBytes.current = bytes;
+      const manifest = inspectBackup(backup);
+      pendingBackup.current = backup;
       setPendingManifest(manifest);
       setRestoreOpen(true);
     } catch (err) {
@@ -210,10 +210,10 @@ export function BackupPanel() {
     async (inputFile?: File) => {
       if (!beginBusy()) return;
       try {
-        const file = inputFile ?? (await pickFiles('.zip', false))[0];
-        if (file) beginRestore(new Uint8Array(await file.arrayBuffer()));
+        const file = inputFile ?? (await pickFiles(BACKUP_FILE_ACCEPT, false))[0];
+        if (file) beginRestore(await readBackupFile(file));
       } catch (err) {
-        toast.error(`${t('settings.backup.restore.failed')}: ${err instanceof Error ? err.message : String(err)}`);
+        toast.error(restoreErrorMessage(err));
       } finally {
         endBusy();
       }
@@ -232,8 +232,8 @@ export function BackupPanel() {
 
   const handleRestoreConfirm = useCallback(
     async (args: { categories: BackupCategory[]; strategy: RestoreStrategy; password?: string }) => {
-      const bytes = pendingBytes.current;
-      if (!bytes) return;
+      const backup = pendingBackup.current;
+      if (!backup) return;
       // 首行同步置忙，挡住重复提交（含破坏性 replace）。强确认 / 恢复全程持忙。
       if (!beginBusy()) return;
       try {
@@ -257,10 +257,10 @@ export function BackupPanel() {
           if (!ok) return;
         }
 
-        const result = await restoreBackup(bytes, args.password, { strategy: args.strategy, categories: args.categories });
+        const result = await restoreBackup(backup, args.password, { strategy: args.strategy, categories: args.categories });
         // 成功后才关闭并清理 pending（含字节）。
         setRestoreOpen(false);
-        pendingBytes.current = null;
+        pendingBackup.current = null;
         setPendingManifest(null);
         // 有跳过 → 「部分恢复完成（跳过 …）」；无跳过 → 「恢复完成」。
         const skipped = skippedSummary(result);
@@ -285,7 +285,7 @@ export function BackupPanel() {
   const handleRestoreOpenChange = useCallback((next: boolean) => {
     setRestoreOpen(next);
     if (!next) {
-      pendingBytes.current = null;
+      pendingBackup.current = null;
       setPendingManifest(null);
     }
   }, []);
@@ -396,7 +396,7 @@ export function BackupPanel() {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".zip"
+            accept={BACKUP_FILE_ACCEPT}
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];

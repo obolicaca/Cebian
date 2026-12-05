@@ -233,6 +233,17 @@ async function readSparseData(
   return data;
 }
 
+function tarEntryPath(name: string, directory: boolean): string | undefined {
+  if (directory && (name === '.' || name === './')) return;
+  const path = name.replace(/^(?:\.\/)+/, '');
+  return directory ? path.replace(/\/$/, '') : path;
+}
+
+function isAppleDouble(path: string, prefix: Uint8Array): boolean {
+  return path.slice(path.lastIndexOf('/') + 1).startsWith('._') &&
+    prefix[0] === 0 && prefix[1] === 5 && prefix[2] === 22 && prefix[3] === 7;
+}
+
 export async function readTarEntries(blob: Blob, options: TarOptions): Promise<[string, Uint8Array][]> {
   const chunks = options.gzip ? readGzip(blob) : readBlob(blob);
   // Bound decompression even when archive metadata or ignored files are skipped.
@@ -296,3 +307,5 @@ export async function readTarEntries(blob: Blob, options: TarOptions): Promise<[
     await chunks.return(undefined);
   }
 }
+
+export { isAppleDouble, tarEntryPath };

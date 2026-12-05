@@ -46,7 +46,7 @@ import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import { vfs } from '@/lib/persistence/vfs';
 import { parseFrontmatter } from '@/lib/content/frontmatter';
 import { CEBIAN_PROMPTS_DIR } from '@/lib/persistence/vfs-paths';
-import { COMPOSER_FILE_EXTENSIONS, MAX_ATTACHMENT_COUNT, type Attachment, type ImageAttachment } from '@/lib/agent/attachments';
+import { COMPOSER_FILE_EXTENSIONS, COMPOSER_IMAGE_EXTENSIONS, MAX_ATTACHMENT_COUNT, type Attachment, type ImageAttachment } from '@/lib/agent/attachments';
 import { useRecorder } from '@/hooks/useRecorder';
 import { useComposerAttachments } from '@/hooks/useComposerAttachments';
 import { releaseFolderUploads } from '@/lib/persistence/folder-uploads';
@@ -387,9 +387,13 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
 
   // 当前模型是否支持图片（多模态/VLM）输入：读 pi-ai Model.input 是否含 'image'
   const supportsImage = resolvedModel?.input?.includes('image') ?? false;
+  // 聊天可以在选模型前准备图片，定时任务仍按任务模型的能力接纳附件。
+  const canDraftImages = supportsImage || (!initialDraft && !modelUsable);
+  const canDraftImagesRef = useRef(canDraftImages);
+  canDraftImagesRef.current = canDraftImages;
 
   // 截图 await 期间用户可能切到了纯文本模型，用 ref 同步读取最新的 supportsImage，
-  // 避免迟到的截图被追加（文件读取的同类判断在 useComposerAttachments 里）。
+  // 避免迟到的截图被追加。
   const supportsImageRef = useRef(supportsImage);
   supportsImageRef.current = supportsImage;
 
@@ -406,7 +410,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   const isComposerLocked = useCallback(() => isDispatchingRef.current, []);
   const {
     attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, ingestFolder, folderMaxBytes, waitForIntake,
-  } = useComposerAttachments({ supportsImage, isLocked: isComposerLocked, initial: initialDraft?.attachments, taskDraft: !!initialDraft, recordingComposer });
+  } = useComposerAttachments({ canDraftImages, isLocked: isComposerLocked, initial: initialDraft?.attachments, taskDraft: !!initialDraft, recordingComposer });
 
   const imageEdit = useRef<AbortController | null>(null);
   const editableImages = useRef(new WeakMap<ImageAttachment, EditableImage>());
@@ -761,6 +765,10 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       });
       if (!outgoing) return;
       if (sessionIdRef.current !== dispatchSessionId) return;
+      if (!supportsImage && outgoing.some((attachment) => attachment.type === 'image')) {
+        toast.warning(t('chat.composer.modelNoImage'));
+        return;
+      }
       const composerDisplay = composerSnapshot(outgoingText, references, outgoing, attachmentIds.current);
       const result = await onSend(text, outgoing.length > 0 ? outgoing : undefined, dispatchSessionId, promptsToSend.length ? promptsToSend : undefined, approvalPending ? 'queue' : delivery, skillsToSend.length ? skillsToSend : undefined, composerDisplay);
       if (result.status !== 'dispatched') {
@@ -1001,7 +1009,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       .join(' ');
     // 提示词胶囊的 token 也要回填进文档，否则正文挂上了却没有胶囊可见。
     const suffix = [...(taken.slashPrompts ?? []).map((p) => `/${p.name}`), skillSuffix].filter(Boolean).join(' ');
-    const restored = supportsImageRef.current
+    const restored = canDraftImagesRef.current
       ? taken.attachments
       : taken.attachments.filter((att) => att.type !== 'image');
     const remapped = new Map<string, string>();
@@ -1333,7 +1341,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   };
 
   const runImageEdit = async (run: (signal: AbortSignal) => Promise<void>) => {
-    if (isDispatchingRef.current || !supportsImageRef.current) return;
+    if (isDispatchingRef.current) return;
     const session = sessionIdRef.current;
     imageEdit.current?.abort();
     const controller = new AbortController();
@@ -1356,7 +1364,8 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     result: EditorResult,
     original?: ImageAttachment,
   ) => {
-    if (signal.aborted || isDispatchingRef.current || !supportsImageRef.current) {
+    const canApply = original ? canDraftImagesRef.current : supportsImageRef.current;
+    if (signal.aborted || isDispatchingRef.current || !canApply) {
       return t('chat.composer.imageEditUnavailable');
     }
     if (original && !getAttachments().includes(original)) {
@@ -1378,6 +1387,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   };
 
   const handleScreenshot = (mode: CaptureMode) => {
+    if (!supportsImageRef.current) return;
     if (freeSlots() <= 0) {
       toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
       return;
@@ -1396,7 +1406,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   };
 
   const handleEditImage = (attachment: ImageAttachment) => {
-    if (!getAttachments().includes(attachment)) return;
+    if (!canDraftImagesRef.current || !getAttachments().includes(attachment)) return;
     if (imageEdit.current) {
       toast.info(t('chat.composer.imageEditInProgress'));
       return;
@@ -1416,7 +1426,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     let remaining = Math.max(0, freeSlots());
     for (const { id } of tokens) {
       if (restored.has(id) || remaining === 0) continue;
-      const att = validateCopiedAttachment(copied[id], supportsImage);
+      const att = validateCopiedAttachment(copied[id], canDraftImages);
       if (!att) continue;
       restored.set(id, att);
       attachmentIds.current.set(att, crypto.randomUUID());
@@ -1433,7 +1443,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   const handlePasteImages = (e: ClipboardEvent) => {
     if (isDispatchingRef.current) return;
     // 纯文本模型不接受粘贴的图片；文本粘贴由 ComposerEditor 统一插纯文本。
-    if (!supportsImage) return;
+    if (!canDraftImages) return;
     const items = e.clipboardData?.items;
     if (!items || items.length === 0) return;
 
@@ -1677,7 +1687,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         <div className="flex flex-wrap items-center gap-0.5 px-2.5 pt-2.5 pb-2">
           <ComposerUploadButton
             key={sessionId ?? "new-folder-picker"}
-            accept={`${supportsImage ? 'image/*,' : ''}${COMPOSER_FILE_EXTENSIONS}`}
+            accept={canDraftImages ? `${COMPOSER_IMAGE_EXTENSIONS},${COMPOSER_FILE_EXTENSIONS}` : COMPOSER_FILE_EXTENSIONS}
             disabled={isDispatching}
             folderMaxBytes={folderMaxBytes}
             onFiles={(files) => addDroppedFiles(files, [])}
@@ -1757,7 +1767,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
           onUpdate={handleEditorUpdate}
           tabFailures={tabFailures}
           inlineAttachments={inlineAttachments}
-          onEditImage={handleEditImage}
+          onEditImage={canDraftImages && !isDispatching ? handleEditImage : undefined}
           skills={skills}
           promptNames={promptNames}
           slashPrompts={slashPrompts}
