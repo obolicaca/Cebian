@@ -20,7 +20,10 @@ export async function pickFiles(accept: string, multiple: boolean) {
   const extensions = accept.split(',').filter((type) => type.startsWith('.'));
   const types: Record<string, string[]> = { 'application/octet-stream': extensions };
   if (accept.includes('image/*')) types['image/*'] = [];
-  const handles = await filePicker.showOpenFilePicker!({ multiple, types: [{ accept: types }] });
+  const handles = await filePicker.showOpenFilePicker!({ multiple, types: [{ accept: types }] }).catch((error: unknown) => {
+    if (pickerCancelled(error)) return [];
+    throw error;
+  });
   return Promise.all(handles.map((handle) => handle.getFile()));
 }
 

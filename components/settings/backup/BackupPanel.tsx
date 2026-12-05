@@ -22,8 +22,10 @@ import {
   webdavErrorMessage,
 } from '@/lib/backup/webdav';
 import { useStorageItem } from '@/hooks/useStorageItem';
+import { useEmbeddedBrowserPanel } from '@/hooks/useEmbeddedBrowserPanel';
 import { webdavConfig, type WebDavConfig } from '@/lib/persistence/storage';
 import { downloadFile } from '@/lib/browser/downloads';
+import { filePicker, pickFiles } from '@/lib/browser/file-picker';
 import { showConfirm } from '@/lib/ui/dialog';
 import { getUiLanguage, t } from '@/lib/i18n';
 import type {
@@ -119,6 +121,7 @@ export function BackupPanel() {
   const pendingBytes = useRef<Uint8Array | null>(null);
   const [pendingManifest, setPendingManifest] = useState<BackupManifest | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const embeddedBrowserPanel = useEmbeddedBrowserPanel();
 
   // WebDAV 连接与快照列表状态。
   const [config, setConfig] = useStorageItem<WebDavConfig | null>(webdavConfig, null);
@@ -203,13 +206,12 @@ export function BackupPanel() {
     [createTarget, config, loadSnapshots, beginBusy, endBusy],
   );
 
-  // 选文件 → 读字节 → 走 beginRestore。
-  const handleFilePicked = useCallback(
-    async (file: File) => {
+  const inspectLocalBackup = useCallback(
+    async (inputFile?: File) => {
       if (!beginBusy()) return;
       try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        beginRestore(bytes);
+        const file = inputFile ?? (await pickFiles('.zip', false))[0];
+        if (file) beginRestore(new Uint8Array(await file.arrayBuffer()));
       } catch (err) {
         toast.error(`${t('settings.backup.restore.failed')}: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
@@ -218,6 +220,15 @@ export function BackupPanel() {
     },
     [beginRestore, beginBusy, endBusy],
   );
+
+  const openLocalRestore = () => {
+    // Vivaldi 的网页面板不会为 file input 打开文件选择窗口。
+    if (embeddedBrowserPanel && filePicker.showOpenFilePicker) {
+      void inspectLocalBackup();
+    } else {
+      fileInputRef.current?.click();
+    }
+  };
 
   const handleRestoreConfirm = useCallback(
     async (args: { categories: BackupCategory[]; strategy: RestoreStrategy; password?: string }) => {
@@ -378,7 +389,7 @@ export function BackupPanel() {
             <Download className="size-4" />
             {t('settings.backup.local.create')}
           </Button>
-          <Button size="sm" variant="outline" onClick={() => fileInputRef.current?.click()} disabled={busy}>
+          <Button size="sm" variant="outline" onClick={openLocalRestore} disabled={busy || embeddedBrowserPanel === null}>
             <Upload className="size-4" />
             {t('settings.backup.local.restore')}
           </Button>
@@ -391,7 +402,7 @@ export function BackupPanel() {
               const file = e.target.files?.[0];
               // 复位 input value，使重复选同一文件也能再次触发 change。
               e.target.value = '';
-              if (file) void handleFilePicked(file);
+              if (file) void inspectLocalBackup(file);
             }}
           />
         </div>

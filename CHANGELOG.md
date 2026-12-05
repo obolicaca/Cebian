@@ -35,12 +35,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 网页划词工具条的模型不可用时会改用主聊天模型。两者都不可用时会提示重新选择模型。屏幕阅读器可读出划词结果的「已复制」状态。
 - 模型提供商提示未开通或无权限时，划词动作结果和划词对话会说明该模型需要开通。
 - 统一自动任务、历史记录和设置中的操作菜单样式，缩小留白，并对齐图标与文字。
+- 修复 Vivaldi 侧栏中「从文件恢复」无法打开本地 ZIP 文件选择窗口的问题。
 
 - Clicking New Chat in the sidebar focuses the composer so you can start typing immediately.
 - Fixed Enter shortcuts in Vivaldi's web panel on macOS. Shift+Enter (and ⌘+Enter on macOS) also inserts a line break in the draft when the Send button is focused.
 - Page selection actions fall back to the main chat model when the toolbar model is unavailable. If neither is available, they prompt you to choose a model. Screen readers can identify the copied state of selection results.
 - Selection results and selection chat identify when the provider reports that the model is unavailable to the current account.
 - Compact action menus across tasks, history, and settings use consistent icon spacing and typography.
+- Fixed the local ZIP file picker when restoring a backup from Vivaldi's sidebar.
 
 ## 1.10.0 - 2026-12-04
 

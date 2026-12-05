@@ -588,7 +588,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     lastSpeechValueRef.current = valueRef.current;
     interimSuffixRef.current = '';
     dictationRef.current = { base: valueRef.current, model: modelUsable ? currentModel ?? null : null, edited: false };
-    void speech.start({ preferLocalDownload: embeddedBrowserPanel });
+    void speech.start({ preferLocalDownload: embeddedBrowserPanel === true });
   }, [speech.start, currentModel, modelUsable, embeddedBrowserPanel]);
 
   const handleMicClick = useCallback(async () => {

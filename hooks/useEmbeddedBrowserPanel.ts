@@ -2,23 +2,21 @@ import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 
 export function useEmbeddedBrowserPanel() {
-  const [embedded, setEmbedded] = useState(false);
+  const [embedded, setEmbedded] = useState<boolean | null>(null);
   useEffect(() => {
     let disposed = false;
     const refresh = async () => {
-      const current = await browser.tabs.getCurrent();
-      if (current?.id === undefined) return;
-      // Vivaldi web panels have a tab ID that differs from the active page.
-      const [active] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
-      if (!disposed) setEmbedded(active?.id !== current.id);
+      const current = await browser.tabs.getCurrent().catch(() => undefined);
+      if (current?.id === undefined) {
+        if (!disposed) setEmbedded(false);
+        return;
+      }
+      // Vivaldi web panels have a tab ID outside their window's tab list.
+      const tabs = await browser.tabs.query({ windowId: current.windowId }).catch(() => undefined);
+      if (!disposed) setEmbedded(!tabs?.some((tab) => tab.id === current.id));
     };
-    const detect = () => { void refresh().catch(() => {}); };
-    detect();
-    document.addEventListener('visibilitychange', detect);
-    return () => {
-      disposed = true;
-      document.removeEventListener('visibilitychange', detect);
-    };
+    void refresh();
+    return () => { disposed = true; };
   }, []);
   return embedded;
 }
