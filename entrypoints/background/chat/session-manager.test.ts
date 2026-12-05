@@ -6,6 +6,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { RecordingAttachment } from '@/lib/agent/attachments';
 import type { QueuedPrompt } from '@/lib/ipc/protocol';
+import { quoteToken } from '@/lib/agent/quote-tokens';
 import { vfs } from '@/lib/persistence/vfs';
 import { taskDb } from '@/lib/persistence/task-db';
 import { createSessionTools } from '@/lib/tools';
@@ -90,6 +91,47 @@ afterEach(() => {
   internals.sessions.delete(SID);
   for (const item of sessionManager.getQueueState(SID).queue) sessionManager.removeQueued(SID, item.id);
   vi.restoreAllMocks();
+});
+
+it('dispatches a cold selection follow-up without projecting the transcript again for the existence check', async () => {
+  await sessionStore.createWithMessages({
+    id: SID, title: 'Selection', model: 'm', provider: 'p', thinkingLevel: 'off', userInstructions: '',
+  }, [{ role: 'user', content: quoteToken('passage') + '\n\nFirst question', timestamp: 1 }]);
+  vi.mocked(sessionStore.loadMeta).mockRestore();
+  const session = Object.assign(fakeSession('idle'), { thinkingLevel: 'off' });
+  vi.spyOn(internals, 'getOrCreateAgent').mockImplementation(async () => {
+    internals.sessions.set(SID, session);
+    return session;
+  });
+  const firstEvent = Promise.withResolvers<string>();
+  const release = Promise.withResolvers<void>();
+  const load = sessionStore.load.bind(sessionStore);
+  const reads = vi.spyOn(sessionStore, 'load').mockImplementation(async id => {
+    if (reads.mock.calls.length > 1) {
+      firstEvent.resolve('redundant history read');
+      await release.promise;
+    }
+    return load(id);
+  });
+  session.agent.prompt.mockImplementation(async () => {
+    firstEvent.resolve('agent prompt');
+    Object.assign(session.agent.state, { messages: [
+      { role: 'assistant', content: [{ type: 'text', text: 'Second answer' }], stopReason: 'stop' },
+    ] });
+  });
+  const onDelta = vi.fn();
+  const turn = sessionManager.runSelectionTurn(SID, 'passage', 'Second question', false, undefined,
+    'Selection prompt', new AbortController().signal, onDelta);
+  try {
+    expect(await Promise.race([firstEvent.promise, turn])).toBe('agent prompt');
+    expect(reads).toHaveBeenCalledOnce();
+    await turn;
+    expect(session.agent.prompt.mock.calls[0]).toEqual([expect.stringContaining('Second question'), undefined]);
+    expect(onDelta).toHaveBeenCalledWith('Second answer');
+  } finally {
+    release.resolve();
+    try { await turn; } finally { await sessionStore.delete(SID); }
+  }
 });
 
 it('sends a follow-up with ordinary context and restores ask_user on the same warm task session', async () => {

@@ -1293,7 +1293,8 @@ class SessionManager {
     // so `agentSession.sessionCreated` is set to true by createAgent() naturally,
     // and we don't need a second persist-and-broadcast inside this method.
     if (!this.sessions.has(sessionId)) {
-      const existing = await sessionStore.load(sessionId);
+      // 划词轮已读过历史来校验选区。此处仅复查会话是否存在，避免再次投影消息树。
+      const existing = selection ? await sessionStore.loadMeta(sessionId) : await sessionStore.load(sessionId);
       if (start?.stopped) return false;
       if (!existing) {
         if (requireExistingSession) return false;
