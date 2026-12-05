@@ -1,13 +1,20 @@
-import { officeExtension } from './office-formats';
+import { officeExtension, SPREADSHEET_EXTENSIONS } from './office-formats';
+import { readOfficeMail } from './read-office-mail';
+import { readOfficeNotebook } from './read-office-notebook';
 import { readOfficeSpreadsheet } from './read-office-spreadsheet';
 
 self.onmessage = async ({ data }: MessageEvent<{ name: string; file: Blob }>) => {
   try {
-    const bytes = new Uint8Array(await data.file.arrayBuffer());
+    const buffer = await data.file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
     const extension = officeExtension(data.name);
     let text: string;
-    if (extension === '.xlsx' || extension === '.xls' || extension === '.numbers') {
+    if (SPREADSHEET_EXTENSIONS.includes(extension)) {
       text = await readOfficeSpreadsheet(bytes, extension);
+    } else if (extension === '.eml' || extension === '.msg') {
+      text = await readOfficeMail(buffer, extension);
+    } else if (extension === '.ipynb') {
+      text = readOfficeNotebook(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     } else {
       const { default: init, formatFromPath, toMarkdownBytes } = await import('@firecrawl/anydoc-wasm');
       const { default: wasm } = await import('@firecrawl/anydoc-wasm/anydoc_wasm_bg.wasm?url');

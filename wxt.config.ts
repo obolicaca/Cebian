@@ -173,6 +173,8 @@ export default defineConfig({
     },
     resolve: {
       alias: {
+        // MSGReader 的字符集解码在浏览器 Worker 中使用 Buffer 的浏览器版本。
+        buffer: require.resolve('buffer/'),
         // Replace isomorphic-textencoder with a shim that uses native
         // TextEncoder/TextDecoder — the upstream package crashes in Chrome
         // service worker strict mode (fast-text-encoding scope detection bug).

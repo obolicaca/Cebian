@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 本地备份恢复、提示词和记忆导入支持 `.tar.gz` 和 `.tgz`，macOS 的技能导入也可以直接点选这些压缩包。
 - 聊天支持本地解析 Word、Excel、PowerPoint、Numbers、OpenDocument、文本 PDF、RTF 和 EPUB，也可以读取文件夹和压缩包内的办公文件。
 - 可以在对话中生成可编辑的 Word、Excel 和 PowerPoint 文件，并从会话工作区下载。
+- 聊天上传可解析 Excel 二进制和宏工作簿、Word 和 PowerPoint 格式变体、EML、MSG、Jupyter Notebook、FODS、ET 和 DBF。
 
 - Create scheduled and URL-triggered tasks from a form, a template, or a chat draft. Each task has its own model, thinking level, and approval settings and can run manually while paused.
 - Browse automatic task runs by date, task, and status. Each run retains the input it started with, and its original conversation can be opened after a model or webpage preflight failure. Task conversations stay out of ordinary chat history and search after restoring a backup.
@@ -35,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Local backup restore, prompt import, and memory import support `.tar.gz` and `.tgz`. The macOS skill importer can also select these archives directly.
 - Chat can parse Word, Excel, PowerPoint, Numbers, OpenDocument, text PDFs, RTF, and EPUB locally, including office files inside folders and archives.
 - Generate editable Word, Excel, and PowerPoint documents in chat and download them from the conversation workspace.
+- Chat uploads can parse binary and macro-enabled Excel workbooks, additional Word and PowerPoint formats, EML, MSG, Jupyter notebooks, FODS, ET, and DBF.
 
 ### 修复 / Fixed
 

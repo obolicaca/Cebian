@@ -18,6 +18,19 @@ describe('planFileIntake', () => {
     expect(COMPOSER_FILE_EXTENSIONS.split(',')).toEqual(expect.arrayContaining(names.map(name => name.slice(name.lastIndexOf('.')).toLowerCase())));
   });
 
+  it('accepts Office variants, email, notebooks and legacy tables in ordinary chat', () => {
+    const names = ['data.XLSM', 'data.xlsb', 'word.docm', 'slides.pptm', 'show.pps', 'show.ppsx', 'show.ppsm',
+      'template.pot', 'mail.eml', 'mail.msg', 'report.ipynb', 'table.fods', 'table.et', 'table.dbf'];
+    const files = names.map(name => makeFile(name, 'application/octet-stream'));
+    expect(planFileIntake(files, { remaining: files.length, supportsImage: false }).accepted).toEqual(
+      files.map(file => ({ file, kind: 'document' })),
+    );
+    expect(COMPOSER_FILE_EXTENSIONS.split(',')).toEqual(expect.arrayContaining(
+      names.map(name => name.slice(name.lastIndexOf('.')).toLowerCase()),
+    ));
+    expect(planFileIntake(files, { remaining: files.length, supportsImage: false, office: false }).accepted).toEqual([]);
+  });
+
   it('allows exactly 300 MiB and rejects a file one byte larger without consuming a slot', () => {
     const atLimit = makeFile('limit.pdf', 'application/pdf');
     const overLimit = makeFile('large.docx', 'application/octet-stream');
