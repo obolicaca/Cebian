@@ -99,7 +99,7 @@ const TEXT_EXTENSIONS = new Set([
 ]);
 
 const COMPOSER_TASK_FILE_EXTENSIONS = [...TEXT_EXTENSIONS, '.zip', TAR_GZIP_ACCEPT].join(',');
-const COMPOSER_FILE_EXTENSIONS = [COMPOSER_TASK_FILE_EXTENSIONS, ...OFFICE_EXTENSIONS].join(',');
+const COMPOSER_FILE_EXTENSIONS = [COMPOSER_TASK_FILE_EXTENSIONS, '.tar', '.rar', '.7z', ...OFFICE_EXTENSIONS].join(',');
 
 const COMPOSER_IMAGE_EXTENSIONS = '.png,.jpg,.jpeg,.gif,.webp,.svg';
 
@@ -159,7 +159,8 @@ export function planFileIntake(
         continue;
       }
       kind = 'image';
-    } else if (getFileExtension(file.name) === '.zip' || isTarGzipFilename(file.name)) {
+    } else if (getFileExtension(file.name) === '.zip' || isTarGzipFilename(file.name)
+      || (office && /\.(?:tar|rar|7z)$/iu.test(file.name))) {
       if (file.size > MAX_PROJECT_ARCHIVE_BYTES) {
         plan.rejected.push({ file, reason: 'too-large', maxSize: MAX_PROJECT_ARCHIVE_BYTES });
         continue;

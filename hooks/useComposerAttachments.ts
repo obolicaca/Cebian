@@ -45,6 +45,17 @@ async function readFileAttachment(file: File, kind: FileIntakeKind, source: File
   if (kind === 'text') {
     return { type: 'file', content: await readFile(file, 'text'), name: file.name, mimeType: file.type || 'text/plain', size: file.size };
   }
+  if (kind === 'archive' && /\.(?:rar|7z)$/iu.test(file.name)) {
+    const { readChatPackedArchive } = await import('@/lib/content/read-chat-packed-archive');
+    const files = await readChatPackedArchive(file);
+    signal.throwIfAborted();
+    const attachment = await stageFolderUpload(file.name, files);
+    if (signal.aborted) {
+      await releaseFolderUploads([attachment]);
+      signal.throwIfAborted();
+    }
+    return attachment;
+  }
   const data = (await readFile(file, 'dataUrl')).split(',', 2)[1] ?? '';
   if (kind === 'archive') return { type: 'folder', name: file.name, fileCount: 0, archive: data };
   return { type: 'image', source, data, mimeType: file.type || 'image/png', name: file.name || undefined };

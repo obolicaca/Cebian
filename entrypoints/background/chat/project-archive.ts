@@ -96,12 +96,12 @@ async function unpackProjectZip(archive: Uint8Array): Promise<{ path: string; by
   return entries;
 }
 
-async function unpackProjectTarGzip(archive: Uint8Array) {
+async function unpackProjectTar(archive: Uint8Array, gzip: boolean) {
   const paths = new Map<string, boolean>();
   let totalBytes = 0;
   let entryCount = 0;
   const entries = await readTarEntries(new Blob([archive.slice().buffer]), {
-    gzip: true,
+    gzip,
     maxBytes: MAX_PROJECT_ARCHIVE_BYTES,
     tooLarge() { throw new Error('TAR exceeds the expanded byte limit'); },
     include(name, size, directory) {
@@ -124,5 +124,7 @@ async function unpackProjectTarGzip(archive: Uint8Array) {
 
 export async function unpackProjectArchive(archive: Uint8Array, name: string) {
   if (archive.length > MAX_PROJECT_ARCHIVE_BYTES) throw new Error('Project archive exceeds the upload limit');
-  return isTarGzipFilename(name) ? unpackProjectTarGzip(archive) : unpackProjectZip(archive);
+  if (isTarGzipFilename(name)) return unpackProjectTar(archive, true);
+  if (name.toLowerCase().endsWith('.tar')) return unpackProjectTar(archive, false);
+  return unpackProjectZip(archive);
 }

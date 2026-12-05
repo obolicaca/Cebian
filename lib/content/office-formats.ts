@@ -4,6 +4,7 @@ export const OFFICE_EXTENSIONS = [
   '.docx', '.doc', '.docm', '.pptx', '.ppt', '.pptm', '.pps', '.ppsx', '.ppsm', '.pot',
   ...SPREADSHEET_EXTENSIONS, '.eml', '.msg', '.ipynb',
   '.pdf', '.odt', '.ods', '.odp', '.rtf', '.epub',
+  '.pages', '.key', '.ofd', '.mhtml', '.mht', '.webarchive', '.drawio', '.vsdx',
 ];
 
 export const MAX_OFFICE_BYTES = 300 * 1024 * 1024;

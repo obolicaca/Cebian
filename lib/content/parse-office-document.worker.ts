@@ -2,6 +2,10 @@ import { officeExtension, SPREADSHEET_EXTENSIONS } from './office-formats';
 import { readOfficeMail } from './read-office-mail';
 import { readOfficeNotebook } from './read-office-notebook';
 import { readOfficeSpreadsheet } from './read-office-spreadsheet';
+import { readIWork } from './read-iwork';
+import { readOfd } from './read-ofd';
+import { readDrawio, readVisio } from './read-diagram';
+import { readWebArchive } from './read-web-archive';
 
 self.onmessage = async ({ data }: MessageEvent<{ name: string; file: Blob }>) => {
   try {
@@ -15,6 +19,16 @@ self.onmessage = async ({ data }: MessageEvent<{ name: string; file: Blob }>) =>
       text = await readOfficeMail(buffer, extension);
     } else if (extension === '.ipynb') {
       text = readOfficeNotebook(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    } else if (extension === '.pages' || extension === '.key') {
+      text = await readIWork(bytes, extension);
+    } else if (extension === '.ofd') {
+      text = readOfd(bytes);
+    } else if (extension === '.drawio') {
+      text = await readDrawio(bytes);
+    } else if (extension === '.vsdx') {
+      text = readVisio(bytes);
+    } else if (extension === '.mhtml' || extension === '.mht' || extension === '.webarchive') {
+      text = await readWebArchive(buffer, extension);
     } else {
       const { default: init, formatFromPath, toMarkdownBytes } = await import('@firecrawl/anydoc-wasm');
       const { default: wasm } = await import('@firecrawl/anydoc-wasm/anydoc_wasm_bg.wasm?url');
