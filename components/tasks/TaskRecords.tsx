@@ -1,6 +1,7 @@
+import { TaskSelect } from './TaskSelect';
 import { composerPreview } from '@/lib/agent/composer-preview';
-import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, MessageSquare, Play } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight, MessageSquare, Play } from 'lucide-react';
 import { liveQuery } from 'dexie';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -214,13 +215,6 @@ function RunDetails({ run, task, canRerun, onOpenSession, onClose }: {
   </Dialog>;
 }
 
-function RecordFilter(props: ComponentProps<'select'>) {
-  return <div className="relative min-w-0">
-    <select {...props} className="min-h-[34px] w-full appearance-none truncate rounded-[8px] border border-border bg-card py-[5px] pl-[11px] pr-[35px] text-[length:calc(14px*var(--chat-text-scale,1))] leading-[1.5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" />
-    <ChevronDown aria-hidden className="pointer-events-none absolute right-[12px] top-1/2 size-[17px] -translate-y-1/2" />
-  </div>;
-}
-
 export function TaskRecords({ onOpenSession }: { onOpenSession: (run: TaskRun) => void }) {
   const runs = useTaskRuns();
   const tasks = useTaskList();
@@ -244,13 +238,13 @@ export function TaskRecords({ onOpenSession }: { onOpenSession: (run: TaskRun) =
         <Button key={group} size="sm" variant="ghost" className="h-[29px] border border-transparent px-[9px] text-muted-foreground aria-pressed:border-border aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:shadow-sm" aria-pressed={filters.group === group}
           onClick={() => filter({ group })}>{t(`chat.taskRecords.${group}`)}</Button>)}</div>
       <div className="grid w-full max-w-[calc(8.5em*2+8px)] grid-cols-2 gap-2">
-        <RecordFilter aria-label={t('chat.taskRecords.allTasks')} value={filters.task} onChange={e => filter({ task: e.target.value })}>
+        <TaskSelect aria-label={t('chat.taskRecords.allTasks')} value={filters.task} onChange={e => filter({ task: e.target.value })}>
           <option value="">{t('chat.taskRecords.allTasks')}</option>{Array.from(names, ([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </RecordFilter>
-        <RecordFilter aria-label={t('chat.taskRecords.allStatuses')} value={filters.status} onChange={e => filter({ status: e.target.value })}>
+        </TaskSelect>
+        <TaskSelect aria-label={t('chat.taskRecords.allStatuses')} value={filters.status} onChange={e => filter({ status: e.target.value })}>
           <option value="">{t('chat.taskRecords.allStatuses')}</option>{(Object.keys(colors) as RunStatus[]).map(status =>
             <option key={status} value={status}>{taskRunStatusLabel(status)}</option>)}
-        </RecordFilter>
+        </TaskSelect>
       </div>
     </div>
     {!groups.size && <p role="status" className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">{t('chat.taskRecords.empty')}</p>}

@@ -1,6 +1,5 @@
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
-import { useChatAppearance } from '@/hooks/useChatAppearance';
-import { chatAppearanceStyle } from '@/lib/ui/chat-appearance';
+import '@/components/ui/action-menu.css';
 import { Button } from '@/components/ui/button';
 import { PopoverContent } from '@/components/ui/popover';
 import { TooltipContent } from '@/components/ui/tooltip';
@@ -10,21 +9,14 @@ export const composerControlText = 'font-sans text-xs font-medium leading-4';
 
 const enabledOption = 'button[data-composer-mode-option]:not(:disabled)';
 
-export function ComposerModeMenu({ label, children, onOpenAutoFocus, fitContent }: {
+export function ComposerModeMenu({ label, children, onOpenAutoFocus }: {
   label: string;
   children: ReactNode;
-  fitContent?: boolean;
   onOpenAutoFocus?: ComponentProps<typeof PopoverContent>['onOpenAutoFocus'];
 }) {
-  const appearance = useChatAppearance();
-
   return (
     <PopoverContent
-      style={appearance ? chatAppearanceStyle(appearance) : undefined}
-      className={cn(
-        'max-w-[calc(100vw-1rem)] max-h-(--radix-popover-content-available-height) overflow-y-auto',
-        fitContent ? 'w-max min-w-36 p-1.5' : 'w-48 p-2 [&:lang(zh)]:w-[8.25rem]',
-      )}
+      className="action-menu-surface max-h-(--radix-popover-content-available-height)"
       side="top"
       collisionPadding={8}
       aria-label={label}
@@ -60,15 +52,15 @@ export function ComposerModeOption({ icon, label, trailingIcon, compact, classNa
       variant="ghost"
       size="sm"
       className={cn(
-        'flex h-auto min-h-8 w-full justify-start gap-2 py-1 text-left focus-visible:bg-accent focus-visible:ring-0 focus-visible:hover:bg-accent',
-        compact ? 'px-2 whitespace-nowrap hover:bg-accent' : 'whitespace-normal hover:bg-accent/50',
+        'action-menu-item h-auto w-full justify-start text-left hover:bg-accent focus-visible:bg-accent focus-visible:ring-0',
+        compact ? 'whitespace-nowrap' : 'whitespace-normal',
         className,
       )}
       data-composer-mode-option
       {...props}
     >
       {icon}
-      <span className={compact ? 'min-w-0 truncate text-sm font-normal' : 'chat-menu-text min-w-0 [overflow-wrap:anywhere]'}>{label}</span>
+      <span className={compact ? 'min-w-0 truncate' : 'min-w-0 [overflow-wrap:anywhere]'}>{label}</span>
       {trailingIcon}
     </Button>
   );

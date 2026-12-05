@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import {
   DropdownMenu,
-  DropdownMenuContent,
+  OverflowMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -95,7 +95,7 @@ export function ToolbarActionList({
                   <Ellipsis />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56 max-w-[calc(100vw-1rem)]">
+              <OverflowMenuContent align="end">
                 <DropdownMenuGroup>
                   <DropdownMenuItem onSelect={() => onEdit(action.id)}>
                     <Pencil />
@@ -138,7 +138,7 @@ export function ToolbarActionList({
                     </DropdownMenuGroup>
                   </>
                 )}
-              </DropdownMenuContent>
+              </OverflowMenuContent>
             </DropdownMenu>
           </li>
         ))}

@@ -1,3 +1,4 @@
+import { TaskSelect } from './TaskSelect';
 import './task-editor.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ModelSelector } from '@/components/chat/ModelSelector';
@@ -7,11 +8,14 @@ import { useChatAppearance } from '@/hooks/useChatAppearance';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { getDisplayLanguage, t } from '@/lib/i18n';
 import { customProviders, lastSelectedModel, providerCredentials } from '@/lib/persistence/storage';
+import { magpieThinkingCatalog } from '@/lib/persistence/session-storage';
+import { resolveModel } from '@/lib/providers/resolve-model';
+import { getChatThinkingLevels, type ThinkingLevel } from '@/lib/providers/thinking-levels';
 import { taskAction, type TaskContent, type TaskInput } from '@/lib/tasks/types';
 import type { TaskDraft } from '@/lib/tools/draft-task';
 import { chatAppearanceStyle } from '@/lib/ui/chat-appearance';
 import { TaskComposer } from './TaskComposer';
-import { TaskScheduleFields, selectClass } from './TaskScheduleFields';
+import { TaskScheduleFields } from './TaskScheduleFields';
 import { inspectSchedule, scheduleFields, webUrl } from './schedule-form';
 
 function scheduleError(error: unknown) {
@@ -71,6 +75,13 @@ function TaskForm({ draft, scheduleHint, id, confirmationId, requireTarget, fini
   const [providers] = useStorageItem(providerCredentials, {});
   const [custom] = useStorageItem(customProviders, []);
   const [model, setModel] = useState(draft.model ?? null);
+  const [thinkingCatalog] = useStorageItem(magpieThinkingCatalog, null);
+  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel | undefined>(draft.thinkingLevel);
+  const supportedLevels = useMemo(() => {
+    const resolved = model && resolveModel(model, providers, custom, thinkingCatalog);
+    return resolved ? getChatThinkingLevels(resolved) : [];
+  }, [model, providers, custom, thinkingCatalog]);
+  const selectedLevel = thinkingLevel && supportedLevels.includes(thinkingLevel) ? thinkingLevel : undefined;
   useEffect(() => {
     if (draft.model) return;
     let mounted = true;
@@ -157,6 +168,7 @@ function TaskForm({ draft, scheduleHint, id, confirmationId, requireTarget, fini
           name: name.trim(),
           schedule,
           model,
+          thinkingLevel: selectedLevel,
           approvalPolicy: policy,
           targetUrl: schedule.kind !== 'url' && target.trim() ? new URL(target.trim()).href : undefined,
         },
@@ -202,20 +214,35 @@ function TaskForm({ draft, scheduleHint, id, confirmationId, requireTarget, fini
             )}
           </label>
         )}
-        <div className="task-editor-pair">
+        <div className="task-editor-pair task-editor-model-settings">
           <div className="task-editor-field task-editor-model">
             <span>{t('chat.taskRecords.model')}</span>
             <ModelSelector
               activeModel={model}
               configuredProviders={providers}
               customProviders={custom}
-              onSelect={(provider, modelId) => setModel({ provider, modelId })}
+              onSelect={(provider, modelId) => {
+                const next = { provider, modelId };
+                const resolved = resolveModel(next, providers, custom, thinkingCatalog);
+                if (!resolved || (thinkingLevel && !getChatThinkingLevels(resolved).includes(thinkingLevel))) {
+                  setThinkingLevel(undefined);
+                }
+                setModel(next);
+              }}
             />
           </div>
           <label>
+            {t('chat.taskManager.thinkingLevel')}
+            <TaskSelect value={selectedLevel ?? ''} disabled={!supportedLevels.length}
+              onChange={(event) => setThinkingLevel(supportedLevels.find(level => level === event.target.value))}>
+              <option value="">{t('chat.taskManager.followChatThinking')}</option>
+              {supportedLevels.map(level => <option key={level} value={level}>{t(`chat.thinking.levels.${level}`)}</option>)}
+            </TaskSelect>
+          </label>
+          <label>
             {t('chat.taskManager.approval')}
-            <select
-              className={selectClass}
+            <TaskSelect
+
               value={policy}
               onChange={(e) => setPolicy(e.target.value as TaskInput['approvalPolicy'])}
             >
@@ -224,7 +251,7 @@ function TaskForm({ draft, scheduleHint, id, confirmationId, requireTarget, fini
                   {t(`chat.approval.${p}`)}
                 </option>
               ))}
-            </select>
+            </TaskSelect>
           </label>
         </div>
         {error && (

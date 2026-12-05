@@ -1,7 +1,7 @@
 import { ChevronRight, Ellipsis, Folder } from 'lucide-react';
 import {
   DropdownMenu,
-  DropdownMenuContent,
+  OverflowMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuTrigger,
@@ -73,7 +73,7 @@ function CollapsedMenu({ hidden }: { hidden: CrumbSegment[] }) {
           <Ellipsis size={14} />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
+      <OverflowMenuContent align="start">
         <DropdownMenuGroup>
           {hidden.map((seg) => (
             <DropdownMenuItem key={seg.path} onSelect={() => navigateTo(seg.path)}>
@@ -82,7 +82,7 @@ function CollapsedMenu({ hidden }: { hidden: CrumbSegment[] }) {
             </DropdownMenuItem>
           ))}
         </DropdownMenuGroup>
-      </DropdownMenuContent>
+      </OverflowMenuContent>
     </DropdownMenu>
   );
 }

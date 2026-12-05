@@ -20,11 +20,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
-- 在侧栏通过表单、模板或对话草稿创建定时和网址触发任务。每个任务可独立设置模型与审批权限，暂停后仍可手动试跑。
+- 在侧栏通过表单、模板或对话草稿创建定时和网址触发任务。每个任务可独立设置模型、思考强度与审批权限，暂停后仍可手动试跑。
 - 自动任务的执行记录可按日期、任务和状态筛选，并保留每轮启动时的输入。模型或网页预检失败时，仍可打开原始输入对话。恢复备份后，任务对话仍与普通历史和搜索分开。
 - 同一个自动任务每次只运行一轮，上一轮收尾后才能重跑。自动任务不会等待问答表单，工具授权仍可在运行中审批。
 
-- Create scheduled and URL-triggered tasks from a form, a template, or a chat draft. Each task has its own model and approval settings and can run manually while paused.
+- Create scheduled and URL-triggered tasks from a form, a template, or a chat draft. Each task has its own model, thinking level, and approval settings and can run manually while paused.
 - Browse automatic task runs by date, task, and status. Each run retains the input it started with, and its original conversation can be opened after a model or webpage preflight failure. Task conversations stay out of ordinary chat history and search after restoring a backup.
 - Each automatic task runs one round at a time. It can run again once the previous round has finished cleaning up. Automatic tasks proceed without waiting for answers to forms and can still pause for tool approval.
 
@@ -34,11 +34,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 修复 macOS 上 Vivaldi 网页面板的 Enter 快捷键。发送按钮获得焦点时，Shift+Enter 和 macOS 上的 ⌘+Enter 也会在草稿中换行，避免误发。
 - 网页划词工具条的模型不可用时会改用主聊天模型。两者都不可用时会提示重新选择模型。屏幕阅读器可读出划词结果的「已复制」状态。
 - 模型提供商提示未开通或无权限时，划词动作结果和划词对话会说明该模型需要开通。
+- 统一自动任务、历史记录和设置中的操作菜单样式，缩小留白，并对齐图标与文字。
 
 - Clicking New Chat in the sidebar focuses the composer so you can start typing immediately.
 - Fixed Enter shortcuts in Vivaldi's web panel on macOS. Shift+Enter (and ⌘+Enter on macOS) also inserts a line break in the draft when the Send button is focused.
 - Page selection actions fall back to the main chat model when the toolbar model is unavailable. If neither is available, they prompt you to choose a model. Screen readers can identify the copied state of selection results.
 - Selection results and selection chat identify when the provider reports that the model is unavailable to the current account.
+- Compact action menus across tasks, history, and settings use consistent icon spacing and typography.
 
 ## 1.10.0 - 2026-12-04
 

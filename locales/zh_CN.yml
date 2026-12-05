@@ -400,8 +400,8 @@ settings:
           name: "百度"
           when: "中文查询"
   prompts:
-    import: "导入…"
-    importFolder: "导入文件夹…"
+    import: "导入"
+    importFolder: "导入文件夹"
     export: "导出"
     exportAll: "导出全部"
     deleteAll: "删除全部"
@@ -467,7 +467,7 @@ settings:
     newBody: "（在此处编写技能指令）"
     create: "创建技能"
     hint: "遵循 agentskills.io 规范的多文件技能包，agent 会按需加载。"
-    import: "导入…"
+    import: "导入"
     deleteAll: "删除全部"
     confirmDeleteTitle: "确认删除？"
     confirmDeleteDescription: "以下项目及其内容将永久删除：$1"
@@ -785,6 +785,8 @@ chat:
     # $1 = number of minutes
     interval: "每隔 $1 分钟"
   taskManager:
+    thinkingLevel: "思考强度"
+    followChatThinking: "跟随聊天设置"
     localScheduleNotice: "在此电脑运行。浏览器恢复后，错过的定时任务最多补跑一次。"
     create: "创建"
     edit: "编辑任务"

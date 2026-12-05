@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import {
   DropdownMenu,
-  DropdownMenuContent,
+  OverflowMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -115,7 +115,7 @@ export function SearchEngineList({ engines, onToggle, onMove, onReset, onDelete,
                     <Ellipsis />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56 max-w-[calc(100vw-1rem)]">
+                <OverflowMenuContent align="end">
                   <DropdownMenuGroup>
                     <DropdownMenuItem onSelect={() => onEdit(engine.id)}>
                       <Pencil />
@@ -144,7 +144,7 @@ export function SearchEngineList({ engines, onToggle, onMove, onReset, onDelete,
                       </DropdownMenuItem>
                     )}
                   </DropdownMenuGroup>
-                </DropdownMenuContent>
+                </OverflowMenuContent>
               </DropdownMenu>
             </li>
           );

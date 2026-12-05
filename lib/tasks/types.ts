@@ -3,7 +3,7 @@ import type { Attachment } from '@/lib/agent/attachments';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 import type { SelectedSkill } from '@/lib/ai-config/selected-skills';
 import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
-import type { ModelIdentity } from '@/lib/persistence/storage';
+import type { ModelIdentity, ThinkingLevel } from '@/lib/persistence/storage';
 
 export type TaskPage = 'mine' | 'records' | 'templates';
 
@@ -26,6 +26,8 @@ export interface TaskInput extends TaskContent {
   name: string;
   schedule: TaskSchedule;
   model: ModelIdentity;
+  /** 未指定时，每次执行读取当时的全局思考档。 */
+  thinkingLevel?: ThinkingLevel;
   approvalPolicy: ApprovalPolicy;
   targetUrl?: string;
 }
@@ -44,6 +46,8 @@ export interface TaskRun {
   sessionId?: string;
   name: string;
   model: ModelIdentity;
+  /** 触发时的规则快照；缺省表示该次按全局设置执行。 */
+  thinkingLevel?: ThinkingLevel;
   approvalPolicy: ApprovalPolicy;
   trigger: 'schedule' | 'url' | 'manual';
   pageUrl?: string;

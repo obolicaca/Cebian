@@ -1,0 +1,36 @@
+/* Shared by compact action lists opened from a button or the context menu. */
+.action-menu-surface {
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 0;
+  max-width: min(calc(100vw - 1rem), var(--radix-popper-available-width, 100vw));
+  overflow: auto;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.action-menu-item,
+.action-menu-surface :is([data-slot="dropdown-menu-item"], [data-slot="context-menu-item"]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 5px 9px;
+  border-radius: 5px;
+  font: inherit;
+}
+.action-menu-item > svg,
+.action-menu-surface :is([data-slot="dropdown-menu-item"], [data-slot="context-menu-item"]) > svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.action-menu-surface :is([data-slot="context-menu-separator"], [data-slot="dropdown-menu-separator"]) {
+  margin-inline: -3px;
+}

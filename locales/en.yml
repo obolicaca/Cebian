@@ -405,8 +405,8 @@ settings:
           name: "Baidu"
           when: "Chinese queries"
   prompts:
-    import: "Import…"
-    importFolder: "Import folder…"
+    import: "Import"
+    importFolder: "Import folder"
     export: "Export"
     exportAll: "Export all"
     deleteAll: "Delete all"
@@ -472,7 +472,7 @@ settings:
     newBody: "(Write your skill instructions here)"
     create: "Create skill"
     hint: "Multi-file skill packs that follow the agentskills.io spec; the agent loads them on demand."
-    import: "Import…"
+    import: "Import"
     deleteAll: "Delete all"
     confirmDeleteTitle: "Delete selected items?"
     confirmDeleteDescription: "These items and their contents will be permanently deleted: $1"
@@ -790,6 +790,8 @@ chat:
     # $1 = number of minutes
     interval: "Every $1 minutes"
   taskManager:
+    thinkingLevel: "Thinking level"
+    followChatThinking: "Follow chat settings"
     localScheduleNotice: "Runs on this computer. When the browser resumes, each missed schedule runs at most once."
     create: "Create"
     edit: "Edit task"

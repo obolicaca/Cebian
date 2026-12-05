@@ -192,21 +192,21 @@ export function SkillsSection() {
             if (checkedFolders.length) void exportSkills(selectedSkillNames);
             else if (isSkill && node) void exportSkills(undefined, node.data.name);
           }}>
-            <Download className="size-3.5 mr-2" /> {t('settings.skills.exportCurrent')}
+            <Download /> {t('settings.skills.exportCurrent')}
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem onSelect={() => tree?.createFile(parent)}>
-            <FilePlus className="size-3.5 mr-2" /> {t('common.newFile')}
+            <FilePlus /> {t('common.newFile')}
           </ContextMenuItem>
           <ContextMenuItem onSelect={() => tree?.createFolder(parent)}>
-            <FolderPlus className="size-3.5 mr-2" /> {t('common.newFolder')}
+            <FolderPlus /> {t('common.newFolder')}
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem disabled={!node} onSelect={() => node?.edit()}>
-            <Pencil className="size-3.5 mr-2" /> {t('common.rename')}
+            <Pencil /> {t('common.rename')}
           </ContextMenuItem>
-          <ContextMenuItem disabled={!targets.length} onSelect={() => void deletePaths(targets)} className="text-destructive focus:text-destructive">
-            <Trash2 className="size-3.5 mr-2" /> {t('common.delete')}
+          <ContextMenuItem disabled={!targets.length} onSelect={() => void deletePaths(targets)} variant="destructive">
+            <Trash2 /> {t('common.delete')}
           </ContextMenuItem>
         </>
       );

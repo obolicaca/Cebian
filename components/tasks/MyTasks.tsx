@@ -3,8 +3,8 @@ import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Clock, Ellipsis, Pencil, Play, Search, Zap } from 'lucide-react';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Clock, Ellipsis, Pencil, Play, Search, Trash2, Zap } from 'lucide-react';
+import { DropdownMenu, OverflowMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
 import { useTaskList, useActiveTaskRuns } from '@/hooks/useTasks';
 import { getDisplayLanguage, t } from '@/lib/i18n';
@@ -164,7 +164,7 @@ function MyTasks({ onEdit }: { onEdit: (task: Task) => void }) {
                       <Button size="icon-sm" variant="ghost" aria-label={`${t('common.moreActions')} · ${task.name}`}
                         title={t('common.moreActions')} className="size-[34px] max-[410px]:w-[29px]"><Ellipsis /></Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="min-w-[150px]">
+                    <OverflowMenuContent align="end">
                       <DropdownMenuItem disabled={!!busy || active.has(task.id)} onSelect={() => void act(task.id, () => manual(task))}>
                         <Play />{runLabel(task)}
                       </DropdownMenuItem>
@@ -176,8 +176,8 @@ function MyTasks({ onEdit }: { onEdit: (task: Task) => void }) {
                           confirmText: t('common.delete'),
                           destructive: true,
                         })) await taskAction({ action: 'delete', id: task.id });
-                      })}>{t('common.delete')}</DropdownMenuItem>
-                    </DropdownMenuContent>
+                      })}><Trash2 />{t('common.delete')}</DropdownMenuItem>
+                    </OverflowMenuContent>
                   </DropdownMenu>
                 </div>
               </li>

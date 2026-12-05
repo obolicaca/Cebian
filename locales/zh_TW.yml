@@ -400,8 +400,8 @@ settings:
           name: "百度"
           when: "中文查詢"
   prompts:
-    import: "匯入…"
-    importFolder: "匯入資料夾…"
+    import: "匯入"
+    importFolder: "匯入資料夾"
     export: "匯出"
     exportAll: "匯出全部"
     deleteAll: "刪除全部"
@@ -467,7 +467,7 @@ settings:
     newBody: "（在此處撰寫技能指令）"
     create: "建立技能"
     hint: "遵循 agentskills.io 規範的多檔案技能包，agent 會按需載入。"
-    import: "匯入…"
+    import: "匯入"
     deleteAll: "刪除全部"
     confirmDeleteTitle: "確認刪除？"
     confirmDeleteDescription: "以下項目及其內容將永久刪除：$1"
@@ -785,6 +785,8 @@ chat:
     # $1 = number of minutes
     interval: "每隔 $1 分鐘"
   taskManager:
+    thinkingLevel: "思考強度"
+    followChatThinking: "跟隨聊天設定"
     localScheduleNotice: "在此電腦執行。瀏覽器恢復後，錯過的定時任務最多補跑一次。"
     create: "建立"
     edit: "編輯任務"

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu,
-  DropdownMenuContent,
+  OverflowMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -80,14 +80,14 @@ function OnceTasksPanel({
                   <Plus /><span>{t('chat.taskManager.create')}</span><ChevronDown className="automatic-task-caret" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <OverflowMenuContent align="end">
                 <DropdownMenuItem onSelect={() => setEditor({ draft: {} })}>
                   <Clock3 />{t('chat.scheduledTasks.create')}
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setEditor({ draft: { schedule: { kind: 'url', url: '', match: 'exact' } } })}>
                   <Zap />{t('chat.taskManager.createUrl')}
                 </DropdownMenuItem>
-              </DropdownMenuContent>
+              </OverflowMenuContent>
             </DropdownMenu>
             <Button variant="outline" aria-label={t('chat.taskManager.createChat')} title={t('chat.taskManager.createChat')} onClick={onCreateInChat}>
               <MessageCircleMore /><span>{t('chat.taskManager.createChat')}</span>

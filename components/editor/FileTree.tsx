@@ -221,19 +221,19 @@ function NodeRenderer({ node, style, dragHandle, tree }: NodeRendererProps<TreeN
     menuItems = (
       <>
         <ContextMenuItem onClick={runMenuAction(() => (tree.props as any).onCreateFile?.(node.id))}>
-          <FilePlus className="size-3.5 mr-2" /> {t('common.newFile')}
+          <FilePlus /> {t('common.newFile')}
         </ContextMenuItem>
         {allowNewFolder && (
           <ContextMenuItem onClick={runMenuAction(() => (tree.props as any).onCreateFolder?.(node.id))}>
-            <FolderPlus className="size-3.5 mr-2" /> {t('common.newFolder')}
+            <FolderPlus /> {t('common.newFolder')}
           </ContextMenuItem>
         )}
         <ContextMenuSeparator />
         <ContextMenuItem onClick={runMenuAction(() => node.edit())}>
-          <Pencil className="size-3.5 mr-2" /> {t('common.rename')}
+          <Pencil /> {t('common.rename')}
         </ContextMenuItem>
-        <ContextMenuItem onClick={runMenuAction(() => tree.delete(node.id))} className="text-destructive focus:text-destructive">
-          <Trash2 className="size-3.5 mr-2" /> {t('common.delete')}
+        <ContextMenuItem onClick={runMenuAction(() => tree.delete(node.id))} variant="destructive">
+          <Trash2 /> {t('common.delete')}
         </ContextMenuItem>
       </>
     );
@@ -241,10 +241,10 @@ function NodeRenderer({ node, style, dragHandle, tree }: NodeRendererProps<TreeN
     menuItems = (
       <>
         <ContextMenuItem onClick={runMenuAction(() => node.edit())}>
-          <Pencil className="size-3.5 mr-2" /> {t('common.rename')}
+          <Pencil /> {t('common.rename')}
         </ContextMenuItem>
-        <ContextMenuItem onClick={runMenuAction(() => tree.delete(node.id))} className="text-destructive focus:text-destructive">
-          <Trash2 className="size-3.5 mr-2" /> {t('common.delete')}
+        <ContextMenuItem onClick={runMenuAction(() => tree.delete(node.id))} variant="destructive">
+          <Trash2 /> {t('common.delete')}
         </ContextMenuItem>
       </>
     );

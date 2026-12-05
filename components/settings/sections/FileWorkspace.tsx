@@ -17,7 +17,7 @@ import {
 import { Search, FilePlus, FolderPlus, MoreHorizontal, ArrowLeft } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
+import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger, OverflowMenuContent } from '@/components/ui/dropdown-menu';
 import {
   ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 } from '@/components/ui/context-menu';
@@ -124,7 +124,6 @@ export const FileWorkspace = forwardRef<FileWorkspaceHandle, FileWorkspaceProps>
   const [contextId, setContextId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
-  const [overflowOpen, setOverflowOpen] = useState(false);
 
   const [panelWidth, setPanelWidth] = useStorageItem(panelWidthStorage, defaultPanelWidth);
   const [dragWidth, setDragWidth] = useState<number | null>(null);
@@ -220,7 +219,7 @@ export const FileWorkspace = forwardRef<FileWorkspaceHandle, FileWorkspaceProps>
   //
   // Hard cap: at most THREE icons in the toolbar (built-in + custom
   // combined). When the total would exceed three, the first two render
-  // inline and everything else collapses into a `⋯` Popover, so the
+  // inline and everything else collapses into a `⋯` menu, so the
   // third visible slot is always the overflow trigger. The right-click
   // context menu never collapses — it lists every action.
 
@@ -252,7 +251,6 @@ export const FileWorkspace = forwardRef<FileWorkspaceHandle, FileWorkspaceProps>
 
   const runAction = useCallback(async (a: FileWorkspaceAction) => {
     if (a.disabled) return;
-    setOverflowOpen(false);
     try { await a.onSelect(); } catch (err) { console.error('[FileWorkspace] action failed', a.id, err); }
   }, []);
 
@@ -294,32 +292,29 @@ export const FileWorkspace = forwardRef<FileWorkspaceHandle, FileWorkspaceProps>
             );
           })}
           {overflowToolbar.length > 0 && (
-            <Popover open={overflowOpen} onOpenChange={setOverflowOpen}>
-              <PopoverTrigger asChild>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon-xs" title={t('common.moreActions')}>
                   <MoreHorizontal className="size-4" />
                 </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-44 p-1">
-                <div className="flex flex-col">
-                  {overflowToolbar.map((a) => {
-                    const Icon = a.icon;
-                    return (
-                      <button
-                        key={a.id}
-                        type="button"
-                        onClick={() => runAction(a)}
-                        disabled={a.disabled}
-                        className={`flex items-center gap-2 px-2 py-1.5 rounded-sm text-[13px] hover:bg-accent text-left disabled:opacity-50 disabled:hover:bg-transparent disabled:cursor-not-allowed ${a.destructive ? 'text-destructive' : ''}`}
-                      >
-                        <Icon className="size-3.5 shrink-0" />
-                        <span className="truncate">{a.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </PopoverContent>
-            </Popover>
+              </DropdownMenuTrigger>
+              <OverflowMenuContent align="end">
+                {overflowToolbar.map((action) => {
+                  const Icon = action.icon;
+                  return (
+                    <DropdownMenuItem
+                      key={action.id}
+                      onSelect={() => void runAction(action)}
+                      disabled={action.disabled}
+                      variant={action.destructive ? 'destructive' : 'default'}
+                    >
+                      <Icon />
+                      <span className="min-w-0 break-words">{action.label}</span>
+                    </DropdownMenuItem>
+                  );
+                })}
+              </OverflowMenuContent>
+            </DropdownMenu>
           )}
         </div>
 
@@ -346,11 +341,11 @@ export const FileWorkspace = forwardRef<FileWorkspaceHandle, FileWorkspaceProps>
           <ContextMenuContent>
             {nodeActions?.contextMenu ? nodeActions.contextMenu(contextId ? fileTreeRef.current?.getNode(contextId) ?? null : null, fileTreeRef.current) : <>
             <ContextMenuItem onClick={() => fileTreeRef.current?.createFile(undefined, newFileTemplate)}>
-              <FilePlus className="size-3.5 mr-2" /> {t('common.newFile')}
+              <FilePlus /> {t('common.newFile')}
             </ContextMenuItem>
             {allowNewFolder && (
               <ContextMenuItem onClick={() => fileTreeRef.current?.createFolder()}>
-                <FolderPlus className="size-3.5 mr-2" /> {t('common.newFolder')}
+                <FolderPlus /> {t('common.newFolder')}
               </ContextMenuItem>
             )}
             {customActions.map((a) => {
@@ -358,8 +353,8 @@ export const FileWorkspace = forwardRef<FileWorkspaceHandle, FileWorkspaceProps>
               return (
                 <Fragment key={a.id}>
                   {a.separatorBefore && <ContextMenuSeparator />}
-                  <ContextMenuItem onClick={() => runAction(a)} disabled={a.disabled}>
-                    <Icon className="size-3.5 mr-2" /> {a.label}
+                  <ContextMenuItem onClick={() => runAction(a)} disabled={a.disabled} variant={a.destructive ? "destructive" : "default"}>
+                    <Icon /> {a.label}
                   </ContextMenuItem>
                 </Fragment>
               );

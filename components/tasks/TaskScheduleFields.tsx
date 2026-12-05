@@ -1,3 +1,4 @@
+import { TaskSelect } from './TaskSelect';
 import { useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -7,8 +8,6 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { getDisplayLanguage, t } from '@/lib/i18n';
 import { frequencies, type ScheduleFields } from './schedule-form';
 
-const selectClass =
-  'h-9 w-full rounded-md border border-input bg-background px-2 text-sm shadow-xs focus-visible:ring-2 focus-visible:ring-ring';
 function ZonePicker({ zone, onChange }: { zone: string; onChange: (zone: string) => void }) {
   const [open, setOpen] = useState(false);
   const label = zone === 'Asia/Shanghai' ? t('chat.taskMaterials.beijing') : zone;
@@ -26,7 +25,7 @@ function ZonePicker({ zone, onChange }: { zone: string; onChange: (zone: string)
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" title={zone} aria-label={`${t('chat.taskManager.zone')} · ${zone}`}>
+        <Button variant="outline" className="task-select-trigger" title={zone} aria-label={`${t('chat.taskManager.zone')} · ${zone}`}>
           <span className="truncate">{label}</span>
           <ChevronDown aria-hidden className="size-3.5 shrink-0" />
         </Button>
@@ -84,22 +83,22 @@ function TaskScheduleFields({
           </label>
           <label>
             {t('chat.taskManager.path')}
-            <select
-              className={selectClass}
+            <TaskSelect
+
               value={fields.match}
               onChange={(e) => patch({ match: e.target.value as ScheduleFields['match'] })}
             >
               <option value="exact">{t('chat.taskManager.exact')}</option>
               <option value="prefix">{t('chat.taskManager.prefix')}</option>
-            </select>
+            </TaskSelect>
           </label>
         </>
       ) : (
         <div className="task-editor-pair">
           <label>
             {t('chat.taskMaterials.frequency')}
-            <select
-              className={selectClass}
+            <TaskSelect
+
               aria-label={t('chat.taskMaterials.frequency')}
               value={kind}
               onChange={(e) => patch({ kind: e.target.value as ScheduleFields['kind'] })}
@@ -109,7 +108,7 @@ function TaskScheduleFields({
                   {t(`chat.taskManager.${f}`)}
                 </option>
               ))}
-            </select>
+            </TaskSelect>
           </label>
           <div className="task-editor-field">
             <span>{t('chat.taskManager.zone')}</span>
@@ -142,14 +141,14 @@ function TaskScheduleFields({
           </label>
           <label>
             {t('chat.taskManager.unit')}
-            <select
-              className={selectClass}
+            <TaskSelect
+
               value={fields.hours ? 'hours' : 'minutes'}
               onChange={(e) => patch({ hours: e.target.value === 'hours' })}
             >
               <option value="minutes">{t('chat.taskManager.minutes')}</option>
               <option value="hours">{t('chat.taskManager.hours')}</option>
-            </select>
+            </TaskSelect>
           </label>
         </div>
       )}
@@ -182,12 +181,12 @@ function TaskScheduleFields({
           <div className="task-editor-field">
             <label>
               {t('chat.taskMaterials.weekdays')}
-              <select multiple size={2} value={fields.weekdays.map(String)}
+              <TaskSelect multiple size={2} value={fields.weekdays.map(String)}
                 onChange={e => patch({ weekdays: Array.from(e.currentTarget.selectedOptions, option => Number(option.value)) })}>
                 {[1, 2, 3, 4, 5, 6, 0].map(day => (
                   <option value={day} key={day}>{dayFormat.format(Date.UTC(2023, 0, 1 + day))}</option>
                 ))}
-              </select>
+              </TaskSelect>
             </label>
             <div><Button size="xs" variant="ghost" onClick={() => patch({ weekdays: [1, 2, 3, 4, 5] })}>
               {t('chat.taskManager.workdays')}
@@ -209,4 +208,4 @@ function TaskScheduleFields({
     </>
   );
 }
-export { TaskScheduleFields, selectClass };
+export { TaskScheduleFields };

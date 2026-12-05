@@ -1,4 +1,5 @@
 import { taskDb } from '@/lib/persistence/task-db';
+import { THINKING_LEVELS } from '@/lib/providers/thinking-levels';
 import { t } from '@/lib/i18n';
 import { latestDue, matchesTaskUrl, previewSchedule } from '@/lib/tasks/schedule';
 import type { Task, TaskInput, TaskRun } from '@/lib/tasks/types';
@@ -31,6 +32,7 @@ function sameSchedule(a: TaskInput['schedule'], b: TaskInput['schedule']) {
 function validate(input: TaskInput, now: number, existing?: Task) {
   if (!input?.name?.trim() || !(input.instruction?.trim() || input.selectedSkills?.length || input.slashPrompts?.length) ||
       !input.model?.provider || !input.model.modelId || !['ask','assist','full'].includes(input.approvalPolicy) ||
+      (input.thinkingLevel !== undefined && !THINKING_LEVELS.includes(input.thinkingLevel)) ||
       (input.targetUrl && !webUrl(input.targetUrl))) throw new Error(t('chat.scheduledTasks.invalid'));
   const rule = input.schedule;
   if (rule.kind === 'url') {
@@ -91,7 +93,7 @@ export class TaskScheduler {
     if (busy && trigger === 'manual') return { task, run:busy, execute:false };
     const run: TaskRun = { id:crypto.randomUUID(), taskId:task.id, sessionId:busy ? undefined : crypto.randomUUID(),
       trigger, startedAt:Date.now(), scheduledAt, pageUrl:pageUrl ?? task.targetUrl, tabId, name:task.name,
-      model:task.model, approvalPolicy:task.approvalPolicy, status:busy ? 'skipped' : 'running' };
+      model:task.model, thinkingLevel:task.thinkingLevel, approvalPolicy:task.approvalPolicy, status:busy ? 'skipped' : 'running' };
     if (busy) { run.endedAt = run.startedAt; run.result = t('chat.scheduledTasks.overlap'); }
     await taskDb.runs.add(run);
     if (run.sessionId) {

@@ -67,7 +67,7 @@ export function ApprovalPolicySelector({ policy, onSelect, disabled }: ApprovalP
           <ChevronDown className="hidden @min-[384px]/composer:block" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
-      <ComposerModeMenu label={label} fitContent onOpenAutoFocus={event => {
+      <ComposerModeMenu label={label} onOpenAutoFocus={event => {
         if (!(event.target instanceof HTMLElement)) return;
         event.preventDefault();
         const selected = keyboardOpen.current

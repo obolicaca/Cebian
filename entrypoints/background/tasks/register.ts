@@ -11,6 +11,7 @@ import {
   lastSelectedThinkingLevel,
   providerCredentials,
   userInstructions as userInstructionsStorage,
+  type ThinkingLevel,
 } from '@/lib/persistence/storage';
 import { taskDb } from '@/lib/persistence/task-db';
 import { isUsableModel } from '@/lib/providers/usable-models';
@@ -27,6 +28,7 @@ const alarmPrefix = 'cebian:once:'; // Keep alarms from the original single-run 
 
 async function executeTask(task: Task, run: TaskRun): Promise<string> {
   const sessionId = run.sessionId!;
+  const defaultLevel: ThinkingLevel = 'medium';
   const fields = {
     id: sessionId,
     title: run.name,
@@ -34,25 +36,25 @@ async function executeTask(task: Task, run: TaskRun): Promise<string> {
     provider: run.model.provider,
     approvalPolicy: run.approvalPolicy,
     userInstructions: '',
-    thinkingLevel: 'medium',
+    thinkingLevel: run.thinkingLevel ?? defaultLevel,
     origin: 'task' as const,
   };
   let sessionCreated = false;
   try {
-    const [creds, providers] = await Promise.all([providerCredentials.getValue(), customProviders.getValue()]);
-    if (!isUsableModel(run.model, creds, providers)) throw new Error(t('errors.modelUnavailable'));
-    const [instructions, thinkingLevel] = await Promise.all([
-      userInstructionsStorage.getValue(), lastSelectedThinkingLevel.getValue(),
+    const [creds, providers, instructions, thinkingLevel] = await Promise.all([
+      providerCredentials.getValue(), customProviders.getValue(), userInstructionsStorage.getValue(),
+      run.thinkingLevel ?? lastSelectedThinkingLevel.getValue(),
     ]);
     fields.userInstructions = instructions || '';
-    fields.thinkingLevel = thinkingLevel || 'medium';
+    fields.thinkingLevel = thinkingLevel ?? defaultLevel;
+    if (!isUsableModel(run.model, creds, providers)) throw new Error(t('errors.modelUnavailable'));
     return await withTaskPages(task, run,
       text => sessionManager.tabReferenceBudget(sessionId, run.model, text),
       async (text, attachments) => {
         await sessionStore.create(fields);
         sessionCreated = true;
         if ((await taskDb.runs.get(run.id))?.status !== 'running') throw new Error(t('chat.scheduledTasks.interrupted'));
-        const accepted = await sessionManager.prompt(sessionId, text, attachments, { model: run.model, approvalPolicy: run.approvalPolicy },
+        const accepted = await sessionManager.prompt(sessionId, text, attachments, { model: run.model, thinkingLevel: fields.thinkingLevel, approvalPolicy: run.approvalPolicy },
           task.slashPrompts, undefined, task.selectedSkills, undefined, task.composerDisplay, undefined,
           { includeBrowserContext: false, requireExistingSession: true });
         if (!accepted) throw new Error(t('chat.scheduledTasks.noAnswer'));

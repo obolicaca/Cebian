@@ -101,3 +101,22 @@
 .task-editor-preview ol { padding-inline-start: 16px; margin-top: 4px; }
 .task-editor-body label > input::placeholder,
 .task-editor-composer .cm-editor .cm-placeholder { color: var(--muted-foreground); opacity: 1; }
+
+.task-editor-body .task-select-control {
+  min-height: 36px;
+  padding-block: 8px;
+  font: inherit;
+}
+.task-editor-field > .task-select-trigger,
+.task-editor-model > button {
+  position: relative;
+  justify-content: flex-start;
+  padding-right: 35px;
+}
+.task-editor-model-settings {
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.12fr) minmax(0, 1fr);
+}
+@media (max-width: 460px) {
+  .task-editor-model-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .task-editor-model-settings > .task-editor-model { grid-column: 1 / -1; }
+}

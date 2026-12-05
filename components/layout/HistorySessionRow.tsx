@@ -12,7 +12,7 @@ import { MAX_SESSION_TITLE_LENGTH } from '@/lib/agent/session-title';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   DropdownMenu,
-  DropdownMenuContent,
+  OverflowMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -243,9 +243,8 @@ export function HistorySessionRow({
                 <Ellipsis className="size-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent
+            <OverflowMenuContent
               align="end"
-              className="w-44 max-w-[calc(100vw-1rem)]"
               onCloseAutoFocus={(e) => {
                 if (renameFromMenuRef.current) {
                   renameFromMenuRef.current = false;
@@ -285,7 +284,7 @@ export function HistorySessionRow({
                 <Trash2 />
                 <span className="min-w-0 break-words">{t('common.delete')}</span>
               </DropdownMenuItem>
-            </DropdownMenuContent>
+            </OverflowMenuContent>
           </DropdownMenu>
         </div>
       )}

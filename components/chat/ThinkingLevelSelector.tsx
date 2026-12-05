@@ -1,3 +1,4 @@
+import '@/components/ui/action-menu.css';
 import { useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 
@@ -43,13 +44,13 @@ export function ThinkingLevelSelector({
           <ChevronDown data-icon />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-36 p-1" align="start">
-        <div className="flex flex-col gap-0.5">
+      <PopoverContent className="action-menu-surface" align="start">
+        <div className="flex flex-col">
           {levels.map((value) => (
             <button
               key={value}
               className={cn(
-                'flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none',
+                'action-menu-item w-full text-left select-none focus-visible:bg-accent',
                 'hover:bg-accent hover:text-accent-foreground',
                 level === value && 'bg-accent/50',
               )}

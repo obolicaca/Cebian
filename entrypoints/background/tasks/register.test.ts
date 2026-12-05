@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadHistoryConversation } from '@/lib/agent/history-reference';
 import { extractComposerDisplay, extractUserText } from '@/lib/agent/message-helpers';
+import { lastSelectedThinkingLevel, type ThinkingLevel } from '@/lib/persistence/storage';
 import { taskDb } from '@/lib/persistence/task-db';
 import type { TaskAction, TaskInput } from '@/lib/tasks/types';
 import { chatClientHandlers } from '../chat/client-handlers';
@@ -58,6 +59,7 @@ it.each(['model', 'page', 'skill'] as const)('opens the original conversation af
     instruction: 'Summarize the original input',
     targetUrl: failure === 'skill' ? undefined : 'https://example.org/task',
     approvalPolicy: 'assist',
+    thinkingLevel: 'off',
     model: { provider: 'test', modelId: 'example' },
     schedule: { kind: 'once', when: Date.now() + 60_000, zone: 'UTC' },
     attachments: [{ type: 'image', source: 'upload', data: 'YQ==', mimeType: 'image/png' }],
@@ -92,7 +94,7 @@ it.each(['model', 'page', 'skill'] as const)('opens the original conversation af
     { type: 'image', data: 'YQ==', mimeType: 'image/png' },
   ] });
   expect(await sessionStore.open(run.sessionId!)).toMatchObject({
-    record: { model: input.model.modelId, approvalPolicy: input.approvalPolicy, origin: 'task' },
+    record: { model: input.model.modelId, thinkingLevel: 'off', approvalPolicy: input.approvalPolicy, origin: 'task' },
   });
 
   const postMessage = vi.fn();
@@ -155,4 +157,52 @@ it.each([
   await vi.waitFor(async () => {
     expect(await taskDb.runs.get(started.id)).toMatchObject({ status, unread, result });
   });
+});
+
+it('snapshots the saved thinking rule and resolves follow mode anew for each message', async () => {
+  mocks.isUsableModel.mockReturnValue(true);
+  mocks.prompt.mockReset().mockResolvedValue(true);
+  mocks.getSessionState.mockReturnValue({ messages: [
+    { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Done' }] },
+  ] });
+  const send = registerActions();
+  const input: TaskInput = {
+    name: 'Thinking', instruction: 'Answer', model: { provider: 'test', modelId: 'example' },
+    approvalPolicy: 'ask', schedule: { kind: 'once', when: Date.now() + 60_000, zone: 'UTC' },
+  };
+  const saved = await send({ action: 'save', input });
+  expect(saved.ok).toBe(true);
+  async function run(expected: ThinkingLevel, rule?: ThinkingLevel) {
+    const started = await send({ action: 'run', id: saved.id });
+    expect(started.ok).toBe(true);
+    const row = await vi.waitFor(async () => {
+      const row = await taskDb.runs.get(started.id);
+      expect(row?.status).toBe('success');
+      return row!;
+    });
+    expect(row.thinkingLevel).toBe(rule);
+    expect((await taskDb.runInputs.get(row.id))?.input.thinkingLevel).toBe(rule);
+    expect((await sessionStore.open(row.sessionId!))?.record.thinkingLevel).toBe(expected);
+    expect(mocks.prompt.mock.lastCall?.[3]).toMatchObject({ model: input.model, thinkingLevel: expected });
+    return row.id;
+  }
+  const previous = await lastSelectedThinkingLevel.getValue();
+  try {
+    await lastSelectedThinkingLevel.setValue('low');
+    await run('low');
+    await lastSelectedThinkingLevel.setValue('high');
+    await run('high');
+    expect((await send({ action: 'save', id: saved.id, input: { ...input, thinkingLevel: 'ultra' } })).ok).toBe(true);
+    const fixedRunId = await run('ultra', 'ultra');
+    // 扩展消息的运行时输入可能与静态类型不符。
+    const invalid = { ...input, thinkingLevel: 'automatic' } as unknown as TaskInput;
+    expect((await send({ action: 'save', id: saved.id, input: invalid })).ok).toBe(false);
+    expect((await taskDb.tasks.get(saved.id))?.thinkingLevel).toBe('ultra');
+    expect((await send({ action: 'save', id: saved.id, input })).ok).toBe(true);
+    await run('high');
+    expect((await taskDb.runInputs.get(fixedRunId))?.input.thinkingLevel).toBe('ultra');
+    expect((await taskDb.runs.get(fixedRunId))?.thinkingLevel).toBe('ultra');
+  } finally {
+    await lastSelectedThinkingLevel.setValue(previous);
+  }
 });

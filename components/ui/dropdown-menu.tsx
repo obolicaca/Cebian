@@ -1,3 +1,4 @@
+import "./action-menu.css"
 import * as React from "react"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
@@ -47,6 +48,11 @@ function DropdownMenuContent({
       />
     </DropdownMenuPrimitive.Portal>
   )
+}
+
+/** Content-sized action menu for ellipsis triggers across the extension. */
+export function OverflowMenuContent(props: React.ComponentProps<typeof DropdownMenuContent>) {
+  return <DropdownMenuContent {...props} className={cn("action-menu-surface", props.className)} />
 }
 
 function DropdownMenuGroup({

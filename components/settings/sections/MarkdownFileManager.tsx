@@ -205,17 +205,17 @@ export function MarkdownFileManager({ section, directory, newFileTemplate, works
       return (
         <>
           <ContextMenuItem onSelect={() => tree?.createFile(root, newFileTemplate)}>
-            <FilePlus className="size-3.5 mr-2" /> {t(matchName ? 'settings.prompts.newPrompt' : 'settings.memory.newMemory')}
+            <FilePlus /> {t(matchName ? 'settings.prompts.newPrompt' : 'settings.memory.newMemory')}
           </ContextMenuItem>
           <ContextMenuItem disabled={!targets.length} onSelect={() => void exportFiles(targets)}>
-            <Download className="size-3.5 mr-2" /> {t('settings.prompts.export')}
+            <Download /> {t('settings.prompts.export')}
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem disabled={!isMarkdown} onSelect={() => node?.edit()}>
-            <Pencil className="size-3.5 mr-2" /> {t('common.rename')}
+            <Pencil /> {t('common.rename')}
           </ContextMenuItem>
-          <ContextMenuItem disabled={!targets.length} onSelect={() => void deleteFiles(targets)} className="text-destructive focus:text-destructive">
-            <Trash2 className="size-3.5 mr-2" /> {t('common.delete')}
+          <ContextMenuItem disabled={!targets.length} onSelect={() => void deleteFiles(targets)} variant="destructive">
+            <Trash2 /> {t('common.delete')}
           </ContextMenuItem>
         </>
       );
