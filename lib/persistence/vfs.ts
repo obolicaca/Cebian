@@ -33,7 +33,6 @@ const DEFAULT_DIRS = [
 let _bootstrapPromise: Promise<void> | null = null;
 
 /**
- * Ensure /home/user and /workspace directories exist.
  * Called once lazily before the first VFS operation.
  * Uses a shared promise so concurrent callers all await the same bootstrap.
  */
@@ -95,7 +94,6 @@ export function isSafeRelPath(p: string): boolean {
   if (!p) return false;
   if (p.includes('\\')) return false;
   // 控制字符与 NUL。
-  // eslint-disable-next-line no-control-regex
   if (/[\x00-\x1f]/.test(p)) return false;
   if (p.startsWith('/')) return false;
   // 拒绝形如 `C:` 的 Windows 盘符。
@@ -126,7 +124,6 @@ export function isProtectedVfsRoot(absPath: string): boolean {
   return PROTECTED_VFS_ROOTS.some((r) => normalizePath(r) === norm);
 }
 
-/** Return the parent directory of a file path. */
 function parentDir(filePath: string): string {
   const idx = filePath.lastIndexOf('/');
   return idx <= 0 ? '/' : filePath.slice(0, idx);

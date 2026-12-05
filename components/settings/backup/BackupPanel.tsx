@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Cloud, DatabaseBackup, Download, Loader2, RefreshCw, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { BrowserFilePicker } from '@/components/common/BrowserFilePicker';
 import {
   CreateBackupDialog,
   FORBIDDEN_NAME_CHARS,
@@ -22,10 +23,8 @@ import {
   webdavErrorMessage,
 } from '@/lib/backup/webdav';
 import { useStorageItem } from '@/hooks/useStorageItem';
-import { useEmbeddedBrowserPanel } from '@/hooks/useEmbeddedBrowserPanel';
 import { webdavConfig, type WebDavConfig } from '@/lib/persistence/storage';
 import { downloadFile } from '@/lib/browser/downloads';
-import { filePicker, pickFiles } from '@/lib/browser/file-picker';
 import { showConfirm } from '@/lib/ui/dialog';
 import { getUiLanguage, t } from '@/lib/i18n';
 import type {
@@ -120,8 +119,6 @@ export function BackupPanel() {
   // 选中的备份与已校验的 manifest，在恢复弹窗确认时使用。
   const pendingBackup = useRef<BackupSource | null>(null);
   const [pendingManifest, setPendingManifest] = useState<BackupManifest | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const embeddedBrowserPanel = useEmbeddedBrowserPanel();
 
   // WebDAV 连接与快照列表状态。
   const [config, setConfig] = useStorageItem<WebDavConfig | null>(webdavConfig, null);
@@ -175,7 +172,6 @@ export function BackupPanel() {
     }
   }, []);
 
-  // 创建备份：本地下载或上传到 WebDAV，由 createTarget 决定。
   const handleCreate = useCallback(
     async (options: BackupOptions) => {
       setCreateOpen(false);
@@ -207,11 +203,10 @@ export function BackupPanel() {
   );
 
   const inspectLocalBackup = useCallback(
-    async (inputFile?: File) => {
+    async (file: File) => {
       if (!beginBusy()) return;
       try {
-        const file = inputFile ?? (await pickFiles(BACKUP_FILE_ACCEPT, false))[0];
-        if (file) beginRestore(await readBackupFile(file));
+        beginRestore(await readBackupFile(file));
       } catch (err) {
         toast.error(restoreErrorMessage(err));
       } finally {
@@ -220,15 +215,6 @@ export function BackupPanel() {
     },
     [beginRestore, beginBusy, endBusy],
   );
-
-  const openLocalRestore = () => {
-    // Vivaldi 的网页面板不会为 file input 打开文件选择窗口。
-    if (embeddedBrowserPanel && filePicker.showOpenFilePicker) {
-      void inspectLocalBackup();
-    } else {
-      fileInputRef.current?.click();
-    }
-  };
 
   const handleRestoreConfirm = useCallback(
     async (args: { categories: BackupCategory[]; strategy: RestoreStrategy; password?: string }) => {
@@ -389,22 +375,21 @@ export function BackupPanel() {
             <Download className="size-4" />
             {t('settings.backup.local.create')}
           </Button>
-          <Button size="sm" variant="outline" onClick={openLocalRestore} disabled={busy || embeddedBrowserPanel === null}>
-            <Upload className="size-4" />
-            {t('settings.backup.local.restore')}
-          </Button>
-          <input
-            ref={fileInputRef}
-            type="file"
+          <BrowserFilePicker
+            kind="files"
             accept={BACKUP_FILE_ACCEPT}
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              // 复位 input value，使重复选同一文件也能再次触发 change。
-              e.target.value = '';
-              if (file) void inspectLocalBackup(file);
-            }}
-          />
+            label={t('settings.backup.local.restore')}
+            disabled={busy}
+            onSelect={([file]) => { if (file) void inspectLocalBackup(file); }}
+            onError={error => toast.error(restoreErrorMessage(error))}
+          >
+            {({ ready, picking, open }) => (
+              <Button size="sm" variant="outline" onClick={open} disabled={busy || picking || !ready}>
+                <Upload className="size-4" />
+                {t('settings.backup.local.restore')}
+              </Button>
+            )}
+          </BrowserFilePicker>
         </div>
       </section>
 

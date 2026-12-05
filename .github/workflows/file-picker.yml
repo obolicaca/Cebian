@@ -1,0 +1,27 @@
+name: Shared File Picker Check
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/file-picker.yml'
+      - 'components/chat/ComposerUploadButton.tsx'
+      - 'components/settings/backup/BackupPanel.tsx'
+      - 'scripts/check-file-picker.mjs'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+
+permissions:
+  contents: read
+
+jobs:
+  file-picker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/check-file-picker.mjs

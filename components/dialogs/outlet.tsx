@@ -10,7 +10,6 @@ export function DialogOutlet() {
 
   if (!state) return null;
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const Component = dialogRenderers[state.name] as React.ComponentType<any>;
 
   return (

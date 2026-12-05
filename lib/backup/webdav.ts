@@ -55,7 +55,6 @@ class WebDavError extends Error {
  *  用于过滤 PROPFIND 列出的 href，以及上传 / 下载 / 删除前的入参校验。 */
 function isSafeSnapshotName(name: string): boolean {
   if (!name || name === '.' || name === '..') return false;
-  // eslint-disable-next-line no-control-regex
   if (/[/\\\x00-\x1f]/.test(name)) return false;
   return name.toLowerCase().endsWith('.zip');
 }
@@ -72,7 +71,6 @@ function assertSafeName(name: string): void {
  *  逃逸或歧义的段。 */
 function assertSafeDirectory(directory: string): void {
   for (const seg of directory.split('/').filter(Boolean)) {
-    // eslint-disable-next-line no-control-regex
     if (seg === '.' || seg === '..' || /[\\\x00-\x1f]/.test(seg)) {
       throw new WebDavError('invalid', `Unsafe WebDAV directory segment: ${JSON.stringify(seg)}`);
     }

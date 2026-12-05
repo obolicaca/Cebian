@@ -21,7 +21,6 @@ const SERIF_STACK =
  * （未转义换行会截断字符串，尾部反斜杠会吃掉闭引号）。
  */
 function toCssString(value: string): string {
-  // eslint-disable-next-line no-control-regex
   const cleaned = value.replace(/[\u0000-\u001f\u007f]/g, '');
   return `"${cleaned.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }

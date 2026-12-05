@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 
-export function useEmbeddedBrowserPanel() {
+export function useEmbeddedBrowserPanel(enabled = true) {
   const [embedded, setEmbedded] = useState<boolean | null>(null);
   useEffect(() => {
+    if (!enabled) return;
     let disposed = false;
     const refresh = async () => {
       const current = await browser.tabs.getCurrent().catch(() => undefined);
@@ -17,6 +18,6 @@ export function useEmbeddedBrowserPanel() {
     };
     void refresh();
     return () => { disposed = true; };
-  }, []);
+  }, [enabled]);
   return embedded;
 }

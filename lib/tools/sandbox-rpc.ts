@@ -115,7 +115,6 @@ async function handleChromeCall(msg: {
       throw new Error(`Chrome API call not allowed: chrome.${msg.namespace}.${msg.method}`);
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const ns = (chrome as any)[msg.namespace];
     if (!ns) throw new Error(`Unknown chrome namespace: ${msg.namespace}`);
 

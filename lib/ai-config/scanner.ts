@@ -150,7 +150,6 @@ export async function scanPrompts(): Promise<PromptMeta[]> {
  * Uses an in-memory cache with 30s TTL.
  */
 export async function scanSkillIndex(): Promise<SkillMeta[]> {
-  // Return cache if still valid
   if (_skillIndex && Date.now() - _skillIndexTimestamp < CACHE_TTL_MS) {
     return _skillIndex;
   }

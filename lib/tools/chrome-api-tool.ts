@@ -420,7 +420,6 @@ export const chromeApiTool: AgentTool<typeof ChromeApiParameters> = {
     signal?.throwIfAborted();
     const { namespace, method, args = [] } = params;
 
-    // Handle help requests — return API documentation
     if (namespace === 'help') {
       if (method === 'list') {
         return { content: [{ type: 'text', text: formatHelpList() }], details: {} };
@@ -434,7 +433,6 @@ export const chromeApiTool: AgentTool<typeof ChromeApiParameters> = {
       throw new Error(`chrome.${namespace}.${method} is not allowed. Supported namespaces: ${supported}.`);
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 动态 chrome.* 取值
     let target: any = (chrome as any)[namespace];
     if (!target) {
       throw new Error(`chrome.${namespace} is not available in this environment.`);

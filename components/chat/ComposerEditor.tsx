@@ -522,7 +522,6 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       view.destroy();
       viewRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // External whole-doc writes (history / speech / fill / queue / clear).

@@ -274,7 +274,6 @@ function fillMissingById<T>(local: T[], backup: T[], idOf: (item: T) => string):
  * 类型联动，同时把异质条目收进 `BackupEntry<any>[]`。新增混合 item 时若 hook
  * 的类型与 item 不匹配，会在此处编译失败。
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function entry<T>(e: BackupEntry<T>): BackupEntry<any> {
   return e;
 }

@@ -96,7 +96,6 @@ export function supportsToolCalling(model: Model<Api>): boolean {
   return (model as { toolCalling?: boolean }).toolCalling !== false;
 }
 
-/** Get all Model objects for a custom provider */
 export function getCustomModels(config: CustomProviderConfig): Model<Api>[] {
   return config.models.map(m => toModel(config, m));
 }

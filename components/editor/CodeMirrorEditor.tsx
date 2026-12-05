@@ -87,7 +87,6 @@ export function CodeMirrorEditor({
   // Keep onChange ref current without recreating editor
   onChangeRef.current = onChange;
 
-  // Create editor on mount
   useEffect(() => {
     if (!containerRef.current) return;
 
@@ -132,7 +131,6 @@ export function CodeMirrorEditor({
       view.destroy();
       viewRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [language, templateVarScene, placeholder, labelledBy]);
 
   // Reconfigure theme without destroying editor
@@ -159,7 +157,6 @@ export function CodeMirrorEditor({
         changes: { from: 0, to: currentDoc.length, insert: value },
       });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
   return (

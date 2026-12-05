@@ -82,7 +82,6 @@ async function uniqueName(dir: string, base: string, ext?: string): Promise<stri
   const full = ext ? `${base}${ext}` : base;
   if (!(await vfs.exists(`${dir}/${full}`))) return full;
   let n = 1;
-  // eslint-disable-next-line no-constant-condition
   while (true) {
     const candidate = ext ? `${base}-${n}${ext}` : `${base}-${n}`;
     if (!(await vfs.exists(`${dir}/${candidate}`))) return candidate;

@@ -58,7 +58,6 @@ export function isValidSkillName(skill: string): boolean {
   if (FORBIDDEN_PARTS.has(skill)) return false;
   if (skill === '.' || skill === '..') return false;
   // 任何路径分隔符 / 控制字符都不允许 —— 一旦放行就会破坏 normalizePath 的不变量。
-  // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\/\\]/.test(skill)) return false;
   return true;
 }

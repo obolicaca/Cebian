@@ -1247,7 +1247,6 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     }
   };
 
-  // Handle prompt selection from slash menu
   const handlePromptSelect = async (prompt: PromptMeta) => {
     if (isDispatchingRef.current) return;
     const seq = ++slashPromptSeqRef.current;

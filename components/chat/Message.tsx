@@ -425,8 +425,6 @@ export function UserMessageBubble({
 /* ─── Compaction Divider ─── */
 /** 历史压缩分割条：标记此处之前的上下文已被折叠成摘要——发送给模型时只保留
  *  摘要，但原始消息仍完整留在消息流里供用户向上翻阅。静态、不可折叠。
- *  注：压缩前 token 估算已暂时隐藏（仍存于 compactionSummary.tokensBefore），
- *  将来可能恢复展示。
  *
  *  `dropped`：摘要没能生成、早期历史被直接丢弃的兜底（见 createDroppedHistoryMessage）。
  *  这跟压缩不是一回事——模型那边什么都没留下——所以文案与图标都要区分开，否则用户会

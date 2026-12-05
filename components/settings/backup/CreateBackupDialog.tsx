@@ -24,7 +24,6 @@ type Mode = 'full' | 'partial';
 
 /** 备份名 / 文件名里禁止的字符：文件系统 / URL 危险字符与控制符。中文 / 空格 /
  *  `-` / `_` / `.` 等均放行。输入层与文件名生成层（backupFileName）共用同一黑名单。 */
-// eslint-disable-next-line no-control-regex
 export const FORBIDDEN_NAME_CHARS = /[/\\:*?"<>|\x00-\x1f]/;
 /** 备份名长度上限（字符数）。 */
 export const MAX_BACKUP_NAME_LENGTH = 60;

@@ -26,7 +26,7 @@
     "test:run": "vitest run",
     "depcruise": "depcruise entrypoints components hooks lib --config .dependency-cruiser.cjs",
     "lint:agents": "node scripts/check-agent-config.mjs",
-    "check": "node scripts/check-agent-config.mjs && wxt prepare && tsc --noEmit && node scripts/lint-i18n.mjs && vitest run",
+    "check": "node scripts/check-agent-config.mjs && node scripts/check-file-picker.mjs && wxt prepare && tsc --noEmit && node scripts/lint-i18n.mjs && vitest run",
     "postinstall": "wxt prepare && simple-git-hooks"
   },
   "simple-git-hooks": {

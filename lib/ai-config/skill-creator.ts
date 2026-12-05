@@ -10,7 +10,6 @@ import { t } from '@/lib/i18n';
 async function uniqueName(dir: string, base: string): Promise<string> {
   if (!(await vfs.exists(`${dir}/${base}`))) return base;
   let n = 1;
-  // eslint-disable-next-line no-constant-condition
   while (true) {
     const candidate = `${base}-${n}`;
     if (!(await vfs.exists(`${dir}/${candidate}`))) return candidate;

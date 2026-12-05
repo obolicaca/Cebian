@@ -67,7 +67,6 @@ export function SettingsLayout({ basePath, showBackButton = false, showOpenInTab
     navigate('/chat/new', { replace: true });
   }, [onBack, navigate]);
 
-  // Open the current Settings path in the standalone tab page.
   const handleOpenInTab = useCallback(() => {
     const url = browser.runtime.getURL('/settings.html') + '#/' + relative;
     void browser.tabs.create({ url });
