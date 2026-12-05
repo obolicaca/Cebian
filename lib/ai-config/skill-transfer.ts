@@ -48,7 +48,7 @@ import { CEBIAN_SKILLS_DIR, SKILL_ENTRY_FILE } from '@/lib/persistence/vfs-paths
 import { parseFrontmatter } from '@/lib/content/frontmatter';
 import { isPermissionAllowed } from '@/lib/tools/permissions';
 import { clearSkillGrant } from './skill-grants';
-import { isTarHeader, readTarEntries } from './skill-tar';
+import { isTarHeader, readTarEntries } from '@/lib/content/tar';
 import { readPackedSkillEntries } from './skill-packed-archive';
 
 // ─── Limits ───

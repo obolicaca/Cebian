@@ -10,6 +10,19 @@ const png = (name = 'a.png', size?: number) => makeFile(name, 'image/png', size)
 const md = (name = 'a.md', size?: number) => makeFile(name, 'text/markdown', size);
 
 describe('planFileIntake', () => {
+  it('accepts gzip-compressed TAR projects, but rejects a standalone gzip file', () => {
+    const names = ['delivery.tar.gz', 'SOURCE.TGZ', 'data.gz'];
+    const plan = planFileIntake(names.map((name) => makeFile(name, 'application/gzip')), {
+      remaining: 10,
+      supportsImage: false,
+    });
+    expect(plan.accepted.map(({ file, kind }) => [file.name, kind])).toEqual([
+      ['delivery.tar.gz', 'archive'],
+      ['SOURCE.TGZ', 'archive'],
+    ]);
+    expect(plan.rejected.map(({ file, reason }) => [file.name, reason])).toEqual([['data.gz', 'unsupported']]);
+  });
+
   it('按传入顺序接受图片与文本文件，并标出类别', () => {
     const files = [md('1.md'), png('2.png'), md('3.md')];
     const plan = planFileIntake(files, { remaining: 10, supportsImage: true });

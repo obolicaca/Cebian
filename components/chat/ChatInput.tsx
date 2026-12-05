@@ -46,7 +46,7 @@ import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import { vfs } from '@/lib/persistence/vfs';
 import { parseFrontmatter } from '@/lib/content/frontmatter';
 import { CEBIAN_PROMPTS_DIR } from '@/lib/persistence/vfs-paths';
-import { MAX_ATTACHMENT_COUNT, type Attachment, type ImageAttachment } from '@/lib/agent/attachments';
+import { COMPOSER_FILE_EXTENSIONS, MAX_ATTACHMENT_COUNT, type Attachment, type ImageAttachment } from '@/lib/agent/attachments';
 import { useRecorder } from '@/hooks/useRecorder';
 import { useComposerAttachments } from '@/hooks/useComposerAttachments';
 import { releaseFolderUploads } from '@/lib/persistence/folder-uploads';
@@ -1677,7 +1677,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         <div className="flex flex-wrap items-center gap-0.5 px-2.5 pt-2.5 pb-2">
           <ComposerUploadButton
             key={sessionId ?? "new-folder-picker"}
-            accept={`${supportsImage ? 'image/*,' : ''}.txt,.md,.csv,.tsv,.log,.js,.ts,.jsx,.tsx,.mjs,.cjs,.py,.java,.c,.cpp,.h,.hpp,.go,.rs,.rb,.php,.sh,.bash,.sql,.yaml,.yml,.toml,.ini,.cfg,.json,.xml,.html,.htm,.css,.scss,.less,.env,.gitignore,.editorconfig,.zip`}
+            accept={`${supportsImage ? 'image/*,' : ''}${COMPOSER_FILE_EXTENSIONS}`}
             disabled={isDispatching}
             folderMaxBytes={folderMaxBytes}
             onFiles={(files) => addDroppedFiles(files, [])}

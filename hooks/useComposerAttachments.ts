@@ -7,7 +7,7 @@ import {
 } from '@/lib/agent/attachments';
 import { recordingToAttachment } from '@/lib/recorder/to-attachment';
 import { recorderChannel } from '@/lib/recorder/sidepanel-channel';
-import { MAX_FOLDER_BYTES, MAX_FOLDER_FILES, MAX_PROJECT_ZIP_BYTES, type FolderAttachment } from '@/lib/agent/folder-attachment';
+import { MAX_FOLDER_BYTES, MAX_FOLDER_FILES, MAX_PROJECT_ARCHIVE_BYTES, type FolderAttachment } from '@/lib/agent/folder-attachment';
 import { releaseFolderUploads, stageFolderUpload } from '@/lib/persistence/folder-uploads';
 import { formatBytes } from '@/lib/utils';
 import { t } from '@/lib/i18n';
@@ -243,7 +243,7 @@ function useComposerAttachments({ supportsImage, isLocked, initial = [], taskDra
     intakeQueueRef.current = task.catch((err) => console.error('[Attachments] intake failed:', err));
   }, [freeSlots, getAttachments, updateAttachments]);
 
-  const folderMaxBytes = taskDraft ? MAX_PROJECT_ZIP_BYTES : MAX_FOLDER_BYTES;
+  const folderMaxBytes = taskDraft ? MAX_PROJECT_ARCHIVE_BYTES : MAX_FOLDER_BYTES;
   const ingestFolder = useCallback((name: string, files: readonly { path: string; file: File }[], signal: AbortSignal) => {
     if (isLockedRef.current() || signal.aborted || !files.length) return;
     if (freeSlots() <= 0) {

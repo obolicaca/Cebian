@@ -25,7 +25,7 @@ const parameters = Type.Object({
   language: Type.Optional(Type.Union([Type.Literal('python'), Type.Literal('javascript')])),
   project: Type.Optional(Type.Union([
     Type.Object({ type: Type.Literal('attachment'), id: Type.String({
-      description: 'ID after uploads/ in the attached folder or ZIP workspace-relative-path.',
+      description: 'ID after uploads/ in the workspace-relative path of the attached folder or project archive.',
     }) }),
     Type.Object({ type: Type.Literal('skill'), name: Type.String() }),
     Type.Object({ type: Type.Literal('vfs'), path: Type.String({
@@ -106,7 +106,7 @@ export function createSessionRunCode(sessionId = '') {
     description:
       'Execute Python or JavaScript when the user asks to run code. Pass the exact filename for a single attachment. ' +
       'For pasted code, pass code without Markdown fences and choose language for JavaScript. ' +
-      'For project folders, ZIPs, Skills or projects written by file tools into this conversation’s virtual workspace, pass project and inspect: true to list files. ' +
+      'For project folders, project archives, Skills or projects written by file tools into this conversation’s virtual workspace, pass project and inspect: true to list files. ' +
       'For a project you create, use project: { type: "vfs", path: "my-project" } after writing its files. ' +
       'Inspect with entry set to a file or directory to read it. Prefer the entry the user specified, then use ' +
       'project documentation and source to select the entry that matches the task. Ask only if the choice is ambiguous. ' +

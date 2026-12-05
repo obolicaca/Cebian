@@ -1,5 +1,6 @@
 import { strFromU8 } from 'fflate';
-import { isFolderRelativePath, MAX_PROJECT_ZIP_BYTES, MAX_FOLDER_FILES } from '@/lib/agent/folder-attachment';
+import { isFolderRelativePath, isProjectTarGzip, MAX_PROJECT_ARCHIVE_BYTES, MAX_FOLDER_FILES } from '@/lib/agent/folder-attachment';
+import { readTarEntries } from '@/lib/content/tar';
 
 const EOCD = 0x06054b50;
 const CENTRAL_FILE = 0x02014b50;
@@ -28,8 +29,15 @@ async function inflateEntry(compressed: Uint8Array, size: number): Promise<Uint8
   return output;
 }
 
-export async function unpackProjectZip(archive: Uint8Array): Promise<{ path: string; bytes: Uint8Array }[]> {
-  if (archive.length > MAX_PROJECT_ZIP_BYTES) throw new Error('ZIP exceeds the upload limit');
+function assertNoPathConflicts(paths: ReadonlyMap<string, boolean>, format: string) {
+  for (const path of paths.keys()) {
+    for (let slash = path.indexOf('/'); slash !== -1; slash = path.indexOf('/', slash + 1)) {
+      if (paths.get(path.slice(0, slash)) === false) throw new Error(`${format} file and directory paths conflict`);
+    }
+  }
+}
+
+async function unpackProjectZip(archive: Uint8Array): Promise<{ path: string; bytes: Uint8Array }[]> {
   const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
   const u16 = (at: number) => view.getUint16(at, true);
   const u32 = (at: number) => view.getUint32(at, true);
@@ -76,7 +84,7 @@ export async function unpackProjectZip(archive: Uint8Array): Promise<{ path: str
     if (directory) continue;
 
     total += size;
-    if (total > MAX_PROJECT_ZIP_BYTES) throw new Error('ZIP exceeds the expanded byte limit');
+    if (total > MAX_PROJECT_ARCHIVE_BYTES) throw new Error('ZIP exceeds the expanded byte limit');
     if (local + 30 > central || u32(local) !== LOCAL_FILE || u16(local + 8) !== method ||
       (method !== 0 && method !== 8) || (method === 0 && compressed !== size)) {
       throw new Error('Invalid or unsupported ZIP file encoding');
@@ -86,15 +94,44 @@ export async function unpackProjectZip(archive: Uint8Array): Promise<{ path: str
     files.push({ path, start, compressed, size, method });
   }
   if (offset !== end || !files.length) throw new Error('ZIP has no runnable project files');
-  for (const path of paths.keys()) {
-    for (let slash = path.indexOf('/'); slash !== -1; slash = path.indexOf('/', slash + 1)) {
-      if (paths.get(path.slice(0, slash)) === false) throw new Error('ZIP file and directory paths conflict');
-    }
-  }
+  assertNoPathConflicts(paths, 'ZIP');
   const entries: { path: string; bytes: Uint8Array }[] = [];
   for (const { path, start, compressed, size, method } of files) {
     const stored = archive.subarray(start, start + compressed);
     entries.push({ path, bytes: method === 0 ? stored : await inflateEntry(stored, size) });
   }
   return entries;
+}
+
+async function unpackProjectTarGzip(archive: Uint8Array) {
+  const paths = new Map<string, boolean>();
+  let totalBytes = 0;
+  let entryCount = 0;
+  const entries = await readTarEntries(new Blob([archive.slice().buffer]), {
+    gzip: true,
+    maxBytes: MAX_PROJECT_ARCHIVE_BYTES,
+    tooLarge() { throw new Error('TAR exceeds the expanded byte limit'); },
+    include(name, size, directory) {
+      if (++entryCount > MAX_FOLDER_FILES) throw new Error('TAR exceeds the entry limit');
+      // tar -czf project.tar.gz . 会生成 ./ 根目录和带 ./ 前缀的条目。
+      if (directory && (name === '.' || name === './')) return;
+      const relative = name.replace(/^(?:\.\/)+/, '');
+      const path = directory ? relative.replace(/\/$/, '') : relative;
+      if (!isFolderRelativePath(path) || paths.has(path)) throw new Error('TAR contains an invalid or duplicate path');
+      paths.set(path, directory);
+      if (directory) return;
+
+      totalBytes += size;
+      if (totalBytes > MAX_PROJECT_ARCHIVE_BYTES) throw new Error('TAR exceeds the expanded byte limit');
+      return path;
+    },
+  });
+  if (!entries.length) throw new Error('TAR has no runnable project files');
+  assertNoPathConflicts(paths, 'TAR');
+  return entries.map(([path, bytes]) => ({ path, bytes }));
+}
+
+export async function unpackProjectArchive(archive: Uint8Array, name: string) {
+  if (archive.length > MAX_PROJECT_ARCHIVE_BYTES) throw new Error('Project archive exceeds the upload limit');
+  return isProjectTarGzip(name) ? unpackProjectTarGzip(archive) : unpackProjectZip(archive);
 }
