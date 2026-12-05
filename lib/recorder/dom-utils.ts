@@ -156,12 +156,6 @@ export function isSemanticContainer(el: Element): boolean {
   return false;
 }
 
-/** Bounding rect size in CSS pixels (rounded). Triggers layout. */
-export function getElementSize(el: Element): { w: number; h: number } {
-  const r = el.getBoundingClientRect();
-  return { w: Math.round(r.width), h: Math.round(r.height) };
-}
-
 /** Viewport area in CSS pixels squared. */
 export function getViewportArea(): number {
   return window.innerWidth * window.innerHeight;

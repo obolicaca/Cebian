@@ -17,31 +17,7 @@ export async function getActiveTabId(): Promise<number> {
   return tab.id;
 }
 
-/**
- * Resolve a tab ID: use the provided tabId if given, otherwise fall back to the active tab.
- */
-export async function resolveTabId(tabId?: number): Promise<number> {
-  if (tabId != null) return tabId;
-  return getActiveTabId();
-}
-
 // ─── Script execution wrappers ───
-
-/**
- * Execute a function in the active tab (or a specific frame) and return its result.
- */
-export async function executeInTab<T>(
-  tabId: number,
-  func: () => T,
-  frameId?: number,
-): Promise<T> {
-  const target = frameId != null
-    ? { tabId, frameIds: [frameId] }
-    : { tabId };
-
-  const results = await chrome.scripting.executeScript({ target, func } as any);
-  return results?.[0]?.result as T;
-}
 
 /**
  * Execute a function with serialized arguments in the active tab (or a specific frame).

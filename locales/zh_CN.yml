@@ -1331,9 +1331,6 @@ provider:
     disconnectDescription: "将移除 $1 已保存的 API Key。重新连接时需要再次输入密钥。"
     noModels: "无可用模型"
     savedUnverified: "已保存，但连通性测试未通过"
-  summary:
-    # $1 = 认证方式（OAuth / API Key），$2 = 模型数量
-    modelsAvailable: "$1 · $2 个模型可用"
   form:
     name: "名称"
     namePlaceholder: "例如：My Ollama"

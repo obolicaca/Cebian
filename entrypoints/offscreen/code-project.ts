@@ -1,3 +1,4 @@
+import quickjsWasmUrl from '@jitl/quickjs-wasmfile-release-sync/wasm?url';
 import {
   CODE_TIMEOUT_MS, MAX_CODE_ARGS, MAX_PROJECT_CAPABILITY_BYTES, codeLanguage, resolveProjectPath,
   type CodeReply, type CodeRun, type CodeRunRequest, type StagedProjectFile,
@@ -11,7 +12,7 @@ const MAX_CALL_DEPTH = 3;
 let quickjsWasm: Promise<ArrayBuffer> | undefined;
 
 function loadQuickJS() {
-  return quickjsWasm ??= fetch(chrome.runtime.getURL('quickjs/runtime.wasm')).then(response => {
+  return quickjsWasm ??= fetch(quickjsWasmUrl).then(response => {
     if (!response.ok) throw new Error('Bundled JavaScript runtime is unavailable');
     return response.arrayBuffer();
   }).catch(error => {

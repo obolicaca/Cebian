@@ -32,7 +32,6 @@ export default defineConfig({
         relativeDest: 'libarchive/libarchive-wasm-LICENSE.txt',
       });
       if (wxt.config.browser !== 'chrome') return;
-      files.push({ absoluteSrc: require.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'), relativeDest: 'quickjs/runtime.wasm' });
       files.push({
         absoluteSrc: path.resolve(path.dirname(require.resolve('@jitl/quickjs-wasmfile-release-sync/package.json')), 'LICENSE'),
         relativeDest: 'quickjs/LICENSE.txt',

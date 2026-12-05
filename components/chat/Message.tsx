@@ -1,6 +1,6 @@
 import { attachmentToken, copiedAttachmentLabel, describeAttachmentTokens, findAttachmentTokens, type CopyableAttachment, type InlineAttachment } from '@/lib/agent/attachment-tokens';
 import { ATTACHMENT_LABEL_CLASS, attachmentName, attachmentPillClass, attachAttachmentPreview, imageAttachmentSrc, previewImageAttachment } from './attachment-pill';
-import { Bot, Globe, ChevronLeft, ChevronRight, Lightbulb, CheckCircle, Crosshair, FileText, Film, FoldVertical, Network, Pencil, Scissors, ShieldAlert } from 'lucide-react';
+import { Bot, Globe, ChevronLeft, ChevronRight, Lightbulb, Crosshair, FileText, Film, FoldVertical, Network, Pencil, Scissors, ShieldAlert } from 'lucide-react';
 import { memo, useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -762,38 +762,5 @@ export function PermissionRequestBlock({
         )}
       </div>
     </div>
-  );
-}
-
-/* ─── Execution Success ─── */
-export function ExecutionResult({
-  message,
-  actions,
-}: {
-  message: string;
-  actions?: { label: string; primary?: boolean; onClick?: () => void }[];
-}) {
-  return (
-    <>
-      <p className="text-success text-[0.85rem] flex items-center gap-1.5 mt-3">
-        <CheckCircle className="size-3.5" />
-        {message}
-      </p>
-      {actions && actions.length > 0 && (
-        <div className="flex gap-2 mt-2">
-          {actions.map((a) => (
-            <Button
-              key={a.label}
-              variant={a.primary ? 'default' : 'outline'}
-              size="sm"
-              className="text-xs h-7"
-              onClick={a.onClick}
-            >
-              {a.label}
-            </Button>
-          ))}
-        </div>
-      )}
-    </>
   );
 }

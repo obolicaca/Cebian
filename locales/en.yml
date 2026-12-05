@@ -1346,9 +1346,6 @@ provider:
     disconnectDescription: "The saved API key for $1 will be removed. Enter the key again to reconnect."
     noModels: "No available models"
     savedUnverified: "Saved, but the connectivity test didn't pass"
-  summary:
-    # $1 = auth label (OAuth / API Key), $2 = model count
-    modelsAvailable: "$1 · $2 models available"
   form:
     name: "Name"
     namePlaceholder: "e.g. My Ollama"

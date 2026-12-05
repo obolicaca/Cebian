@@ -73,10 +73,6 @@ function validateAndNormalize(input: MCPServerInput): MCPServerInput {
   };
 }
 
-export async function listMCPServers(): Promise<MCPServerConfig[]> {
-  return mcpServers.getValue();
-}
-
 export async function getMCPServer(id: string): Promise<MCPServerConfig | undefined> {
   const all = await mcpServers.getValue();
   return all.find((s) => s.id === id);
