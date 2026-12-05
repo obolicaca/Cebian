@@ -9,11 +9,12 @@ import { tabTool } from './tab';
 import { screenshotTool } from './screenshot';
 import { pdfTool } from './pdf';
 import { fsCreateFileTool } from './fs-create-file';
+import { createOfficeFileTool } from './fs-create-office';
 import { fsEditFileTool } from './fs-edit-file';
 import { fsMkdirTool } from './fs-mkdir';
 import { fsRenameTool } from './fs-rename';
 import { fsDeleteTool } from './fs-delete';
-import { fsReadFileTool } from './fs-read-file';
+import { createFsReadFileTool } from './fs-read-file';
 import { fsListTool } from './fs-list';
 import { fsSearchTool } from './fs-search';
 import { fsSaveUrlTool } from './fs-save-url';
@@ -34,7 +35,7 @@ import { enabledSearchEngines } from '@/lib/search/engines';
 const sharedTools: AgentTool<any>[] = [
   executeJsTool, readPageTool, interactTool, inspectTool, tabTool, screenshotTool, pdfTool,
   fsCreateFileTool, fsEditFileTool, fsMkdirTool, fsRenameTool, fsDeleteTool,
-  fsReadFileTool, fsListTool, fsSearchTool, fsSaveUrlTool,
+  fsListTool, fsSearchTool, fsSaveUrlTool,
   chromeApiTool,
 ];
 
@@ -91,7 +92,8 @@ export async function buildSessionToolArray(
   const runSkill = ctx.runSkill.tool;
   const webSearch = createWebSearchTool(enabledSearchEngines(resolveSearchEnginesConfig(searchConfig)));
   const pythonTools = ctx.runCode ? [ctx.runCode.tool, createPackageBrowserTabsTool(ctx.sessionId)] : [];
-  return [...ctx.getInteractiveTools(), ...sharedTools, createDraftTaskTool(ctx.sessionId), runSkill, ...pythonTools, webSearch, ...mcpTools];
+  return [...ctx.getInteractiveTools(), ...sharedTools, createFsReadFileTool(ctx.sessionId), createOfficeFileTool(ctx.sessionId),
+    createDraftTaskTool(ctx.sessionId), runSkill, ...pythonTools, webSearch, ...mcpTools];
 }
 
 // Only task-created contexts can be missing this bridge. Ordinary turns reuse their registered bridge.

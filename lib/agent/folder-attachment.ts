@@ -7,6 +7,8 @@ export interface FolderAttachment {
   paths?: string[];
   archive?: string;
   workspacePath?: string;
+  office?: { preview: string; textPath: string };
+  officeEntries?: { path: string; textPath?: string; error?: string }[];
 }
 
 export function isFolderRelativePath(path: string): boolean {

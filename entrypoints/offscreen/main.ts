@@ -4,6 +4,10 @@
 import { Readability } from '@mozilla/readability';
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
+import { parseOfficeDocument } from '@/lib/content/parse-office-document';
+import { readDocumentRange, type DocumentReadRange } from '@/lib/content/office-read-range';
+import { MAX_OFFICE_BYTES } from '@/lib/content/office-formats';
+import { vfs } from '@/lib/persistence/vfs';
 import { runScriptHookInFreshSandbox, type ScriptHook } from './transform-sandbox';
 import { cancelPythonSkill, packageSkillInPython, runPythonSkill } from './python-skill';
 import { MAX_PYTHON_SOURCE_LENGTH } from '@/lib/tools/python-skill-protocol';
@@ -29,6 +33,8 @@ export type OffscreenRequest =
   | PythonSkillCancelRequest
   | { type: 'html-to-markdown'; html: string; readability?: { url: string } }
   | { type: 'crop-image'; imageData: string; crop: { x: number; y: number; width: number; height: number } }
+  | { type: 'office-read'; id: string; path: string; range: DocumentReadRange; maxChars: number }
+  | { type: 'office-cancel'; id: string }
   | { type: 'pdf-info'; url: string; approvedTargetOnly?: boolean }
   | { type: 'pdf-text'; url: string; approvedTargetOnly?: boolean; pageRange?: string; maxChars?: number }
   | {
@@ -144,6 +150,8 @@ async function cropImage(
 
 // ─── Message listener ───
 
+const officeReads = new Map<string, AbortController>();
+
 chrome.runtime.onMessage.addListener(
   (message: OffscreenRequest | SandboxRelayMessage, sender, sendResponse) => {
     // ─── Sandbox relay: forward messages to/from sandbox iframe ───
@@ -173,6 +181,30 @@ chrome.runtime.onMessage.addListener(
 
     // ─── Original offscreen handlers ───
     const req = message as OffscreenRequest;
+    if (req.type === 'office-read' || req.type === 'office-cancel') {
+      if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('background.js') || sender.tab) return false;
+      if (req.type === 'office-cancel') {
+        officeReads.get(req.id)?.abort();
+        return false;
+      }
+      const controller = new AbortController();
+      officeReads.set(req.id, controller);
+      const readBlob = async () => {
+        const stat = await vfs.stat(req.path);
+        if (!stat.isFile() || stat.size > MAX_OFFICE_BYTES) throw new Error('Office file exceeds the size limit or is unavailable.');
+        controller.signal.throwIfAborted();
+        const bytes = await vfs.readFile(req.path) as Uint8Array<ArrayBuffer>;
+        return new Blob([bytes]);
+      };
+      void parseOfficeDocument(req.path, readBlob, controller.signal).then(text => {
+        sendResponse({ result: readDocumentRange(text, req.range, req.maxChars) });
+      }).catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : 'Could not read the office file';
+        sendResponse({ error: reason === 'needsOcr' ? 'This PDF needs OCR before its text can be read.'
+          : reason === 'encrypted' ? 'The file is encrypted.' : reason });
+      }).finally(() => officeReads.delete(req.id));
+      return true;
+    }
     if (req.type === 'code:run' || req.type === 'code:cancel') {
       if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('background.js') ||
         sender.tab || typeof req.id !== 'string') return false;

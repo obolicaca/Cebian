@@ -1,5 +1,6 @@
 import { MAX_PROJECT_ARCHIVE_BYTES, type FolderAttachment } from './folder-attachment';
 import { isTarGzipFilename, TAR_GZIP_ACCEPT } from '@/lib/content/archive-types';
+import { isOfficeDocument, MAX_OFFICE_BYTES, OFFICE_EXTENSIONS } from '@/lib/content/office-formats';
 import type { ImageContent } from '@earendil-works/pi-ai';
 import { escapeXml } from '@/lib/utils';
 import { RECORDING_SCHEMA_COMMENT } from '@/lib/recorder/schema-doc';
@@ -97,7 +98,8 @@ const TEXT_EXTENSIONS = new Set([
   '.env', '.gitignore', '.editorconfig',
 ]);
 
-const COMPOSER_FILE_EXTENSIONS = [...TEXT_EXTENSIONS, '.zip', TAR_GZIP_ACCEPT].join(',');
+const COMPOSER_TASK_FILE_EXTENSIONS = [...TEXT_EXTENSIONS, '.zip', TAR_GZIP_ACCEPT].join(',');
+const COMPOSER_FILE_EXTENSIONS = [COMPOSER_TASK_FILE_EXTENSIONS, ...OFFICE_EXTENSIONS].join(',');
 
 const COMPOSER_IMAGE_EXTENSIONS = '.png,.jpg,.jpeg,.gif,.webp,.svg';
 
@@ -120,7 +122,7 @@ function isImageFile(file: File): boolean {
 
 // ─── File intake rules ───
 
-export type FileIntakeKind = 'image' | 'text' | 'archive';
+export type FileIntakeKind = 'image' | 'text' | 'archive' | 'document';
 
 export type FileIntakeRejection =
   | { file: File; reason: 'no-image-model' }
@@ -142,7 +144,7 @@ export interface FileIntakePlan {
  */
 export function planFileIntake(
   files: readonly File[],
-  { remaining, supportsImage }: { remaining: number; supportsImage: boolean },
+  { remaining, supportsImage, office = true }: { remaining: number; supportsImage: boolean; office?: boolean },
 ): FileIntakePlan {
   const plan: FileIntakePlan = { accepted: [], rejected: [], skipped: 0 };
   for (const file of files) {
@@ -163,6 +165,12 @@ export function planFileIntake(
         continue;
       }
       kind = 'archive';
+    } else if (office && isOfficeDocument(file.name)) {
+      if (file.size > MAX_OFFICE_BYTES) {
+        plan.rejected.push({ file, reason: 'too-large', maxSize: MAX_OFFICE_BYTES });
+        continue;
+      }
+      kind = 'document';
     } else if (isTextFile(file.name)) {
       if (file.size > MAX_TEXT_FILE_SIZE) {
         plan.rejected.push({ file, reason: 'too-large', maxSize: MAX_TEXT_FILE_SIZE });
@@ -187,6 +195,7 @@ export function planFileIntake(
  */
 export function buildTextPrefix(attachments: Attachment[]): string {
   const blocks: string[] = [];
+  let officePreviewBudget = 9_000;
 
   for (const a of attachments) {
     if (a.type === 'element') {
@@ -218,6 +227,24 @@ export function buildTextPrefix(attachments: Attachment[]): string {
         ...(a.workspacePath ? [['workspace-relative-path', a.workspacePath]] : []),
       ].map(([key, value]) => `${key}="${escapeXml(value, { forAttribute: true })}"`).join(' ');
       blocks.push(`<attached-folder ${attributes} />`);
+      if (a.office && a.workspacePath) {
+        const preview = a.office.preview.slice(0, officePreviewBudget);
+        officePreviewBudget -= preview.length;
+        blocks.push(`<office-preview path="${escapeXml(`${a.workspacePath}/${a.office.textPath}`, { forAttribute: true })}">\n${escapeXml(preview)}\n</office-preview>`);
+      }
+      if (a.officeEntries?.length && a.workspacePath) {
+        const entries = a.officeEntries.map(({ path, textPath, error }) => textPath
+          ? { path, textPath: `${a.workspacePath}/${textPath}` }
+          : { path, error });
+        const shown = [];
+        let manifestChars = 0;
+        for (const entry of entries) {
+          manifestChars += JSON.stringify(entry).length + 1;
+          if (manifestChars > 9_000) break;
+          shown.push(entry);
+        }
+        blocks.push(`<office-manifest>\n${escapeXml(JSON.stringify({ entries: shown, omitted: entries.length - shown.length }))}\n</office-manifest>`);
+      }
     }
 
     if (a.type === 'recording') {
@@ -264,5 +291,5 @@ export function extractImages(attachments: Attachment[]): ImageContent[] {
     .map(a => ({ type: 'image' as const, data: a.data, mimeType: a.mimeType }));
 }
 
-export { COMPOSER_FILE_EXTENSIONS, COMPOSER_IMAGE_EXTENSIONS };
+export { COMPOSER_FILE_EXTENSIONS, COMPOSER_TASK_FILE_EXTENSIONS, COMPOSER_IMAGE_EXTENSIONS };
 

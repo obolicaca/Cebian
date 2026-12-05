@@ -46,7 +46,8 @@ import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import { vfs } from '@/lib/persistence/vfs';
 import { parseFrontmatter } from '@/lib/content/frontmatter';
 import { CEBIAN_PROMPTS_DIR } from '@/lib/persistence/vfs-paths';
-import { COMPOSER_FILE_EXTENSIONS, COMPOSER_IMAGE_EXTENSIONS, MAX_ATTACHMENT_COUNT, type Attachment, type ImageAttachment } from '@/lib/agent/attachments';
+import { COMPOSER_FILE_EXTENSIONS, COMPOSER_TASK_FILE_EXTENSIONS, COMPOSER_IMAGE_EXTENSIONS, MAX_ATTACHMENT_COUNT, type Attachment, type ImageAttachment } from '@/lib/agent/attachments';
+import { isOfficeDocument } from '@/lib/content/office-formats';
 import { useRecorder } from '@/hooks/useRecorder';
 import { useComposerAttachments } from '@/hooks/useComposerAttachments';
 import { releaseFolderUploads } from '@/lib/persistence/folder-uploads';
@@ -309,7 +310,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   const sessionIdRef = useRef<string | null>(sessionId ?? null);
   sessionIdRef.current = sessionId ?? null;
   const webDropDraft = useRef<AbortController | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const draft = new AbortController();
     webDropDraft.current = draft;
     return () => draft.abort();
@@ -409,8 +410,9 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   const [recordingComposer] = useState(() => initialDraft ? Symbol('task') : undefined);
   const isComposerLocked = useCallback(() => isDispatchingRef.current, []);
   const {
-    attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, ingestFolder, folderMaxBytes, waitForIntake,
+    attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, ingestFolder, folderMaxBytes, waitForIntake, pendingOffice,
   } = useComposerAttachments({ canDraftImages, isLocked: isComposerLocked, initial: initialDraft?.attachments, taskDraft: !!initialDraft, recordingComposer });
+  const uploadExtensions = initialDraft ? COMPOSER_TASK_FILE_EXTENSIONS : COMPOSER_FILE_EXTENSIONS;
 
   const imageEdit = useRef<AbortController | null>(null);
   const editableImages = useRef(new WeakMap<ImageAttachment, EditableImage>());
@@ -1442,30 +1444,31 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
 
   const handlePasteImages = (e: ClipboardEvent) => {
     if (isDispatchingRef.current) return;
-    // 纯文本模型不接受粘贴的图片；文本粘贴由 ComposerEditor 统一插纯文本。
-    if (!canDraftImages) return;
     const items = e.clipboardData?.items;
     if (!items || items.length === 0) return;
 
-    const imageFiles: File[] = [];
+    const pastedFiles: File[] = [];
     let hasPlainText = false;
     for (const item of Array.from(items)) {
       if (item.kind === 'string' && item.type === 'text/plain') {
         hasPlainText = true;
-      } else if (item.kind === 'file' && item.type.startsWith('image/')) {
+      } else if (item.kind === 'file') {
         const f = item.getAsFile();
-        if (f) imageFiles.push(f);
+        if (f && ((canDraftImages && item.type.startsWith('image/')) || (!initialDraft && isOfficeDocument(f.name)))) {
+          pastedFiles.push(f);
+        }
       }
     }
 
-    if (imageFiles.length === 0) return;
-    ingestFiles(imageFiles, 'paste', hasPlainText ? 'quiet' : 'notify');
+    const draft = webDropDraft.current;
+    if (pastedFiles.length && draft) ingestFiles(pastedFiles, 'paste', draft.signal, hasPlainText ? 'quiet' : 'notify');
   };
 
   const addDroppedFiles = (files: readonly File[], folders: readonly string[]) => {
     if (isDispatchingRef.current) return;
     for (const name of folders) toast.error(t('errors.folderUnsupported', [name]));
-    ingestFiles(files, 'upload');
+    const draft = webDropDraft.current;
+    if (draft) ingestFiles(files, 'upload', draft.signal);
   };
 
   // 不传依赖：addDroppedFiles 每次渲染都会换新，句柄跟着重建拿到最新闭包，重建一个小对象的开销可以忽略
@@ -1683,11 +1686,17 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
             </div>
           </div>
         )}
+        {pendingOffice.length > 0 && <div className="flex flex-wrap gap-1 px-2.5 pt-2" role="status">
+          {pendingOffice.map(item => <span key={item.id} className="flex min-w-0 items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-xs">
+            <span className="truncate">{t('chat.composer.parsingOffice', [item.name])}</span>
+            <Button type="button" variant="ghost" size="xs" onClick={item.cancel}>{t('common.cancel')}</Button>
+          </span>)}
+        </div>}
         {/* Top row: tools + attachments */}
         <div className="flex flex-wrap items-center gap-0.5 px-2.5 pt-2.5 pb-2">
           <ComposerUploadButton
             key={sessionId ?? "new-folder-picker"}
-            accept={canDraftImages ? `${COMPOSER_IMAGE_EXTENSIONS},${COMPOSER_FILE_EXTENSIONS}` : COMPOSER_FILE_EXTENSIONS}
+            accept={canDraftImages ? `${COMPOSER_IMAGE_EXTENSIONS},${uploadExtensions}` : uploadExtensions}
             disabled={isDispatching}
             folderMaxBytes={folderMaxBytes}
             onFiles={(files) => addDroppedFiles(files, [])}

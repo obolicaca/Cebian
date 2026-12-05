@@ -12,6 +12,8 @@ import { releaseFolderUploads, stageFolderUpload } from '@/lib/persistence/folde
 import { formatBytes } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { DroppedImageTooLarge, droppedImageName, fetchDroppedImage, validateDroppedImage } from '@/lib/browser/dropped-images';
+import { parseOfficeDocument } from '@/lib/content/parse-office-document';
+import { isOfficeDocument } from '@/lib/content/office-formats';
 
 /** 文件附件的来源；拖放与点击上传同属「上传」（`ImageAttachment.source` 是持久化字段，不为拖放扩值）。 */
 type FileIntakeSource = Exclude<ImageAttachment['source'], 'screenshot'>;
@@ -29,7 +31,17 @@ function readFile(file: File, as: 'text' | 'dataUrl'): Promise<string> {
 }
 
 /** 读取文件内容并转成附件。读取失败时 reject，由调用方逐项提示。 */
-async function readFileAttachment(file: File, kind: FileIntakeKind, source: FileIntakeSource): Promise<Attachment> {
+async function readFileAttachment(file: File, kind: FileIntakeKind, source: FileIntakeSource, signal: AbortSignal): Promise<Attachment> {
+  if (kind === 'document') {
+    const text = await parseOfficeDocument(file.name, file, signal);
+    signal.throwIfAborted();
+    const attachment = await stageFolderUpload(file.name, [{ path: file.name, file }], text);
+    if (signal.aborted) {
+      await releaseFolderUploads([attachment]);
+      signal.throwIfAborted();
+    }
+    return attachment;
+  }
   if (kind === 'text') {
     return { type: 'file', content: await readFile(file, 'text'), name: file.name, mimeType: file.type || 'text/plain', size: file.size };
   }
@@ -49,6 +61,7 @@ async function readFileAttachment(file: File, kind: FileIntakeKind, source: File
  */
 function useComposerAttachments({ canDraftImages, isLocked, initial = [], taskDraft = false, recordingComposer }: { canDraftImages: boolean; initial?: Attachment[]; taskDraft?: boolean; recordingComposer?: symbol; isLocked: () => boolean }) {
   const [attachments, setAttachments] = useState<Attachment[]>(initial);
+  const [pendingOffice, setPendingOffice] = useState<{ id: string; name: string; cancel: () => void }[]>([]);
   // 附件列表的同步副本，是「当前有哪些附件」的唯一事实源：await 之后（录制 stop、
   // 文件读取、截图）要立刻读到最新列表，不能等 React 下一次渲染。所有改动都必须走
   // updateAttachments，同时写 ref 与 state，二者才不会出现一拍的偏差。
@@ -124,11 +137,12 @@ function useComposerAttachments({ canDraftImages, isLocked, initial = [], taskDr
   const ingestFiles = useCallback((
     files: readonly File[],
     source: FileIntakeSource,
+    signal: AbortSignal,
     duplicateImages?: 'notify' | 'quiet',
   ) => {
-    if (isLockedRef.current() || files.length === 0) return;
+    if (isLockedRef.current() || signal.aborted || files.length === 0) return;
 
-    const plan = planFileIntake(files, { remaining: freeSlots(), supportsImage: canDraftImagesRef.current });
+    const plan = planFileIntake(files, { remaining: freeSlots(), supportsImage: canDraftImagesRef.current, office: !taskDraft });
     let warnedNoImage = false;
     for (const rejection of plan.rejected) {
       const name = rejection.file.name || t('chat.attachments.image');
@@ -153,16 +167,37 @@ function useComposerAttachments({ canDraftImages, isLocked, initial = [], taskDr
 
     reservedSlotsRef.current += accepted.length;
     // 立刻开读（批内并行），提交则排在前面的批次之后
-    const reads = Promise.allSettled(accepted.map(({ file, kind }) => readFileAttachment(file, kind, source)));
+    const reads = Promise.allSettled(accepted.map(async ({ file, kind }) => {
+      if (kind !== 'document') return readFileAttachment(file, kind, source, signal);
+      const controller = new AbortController();
+      const id = crypto.randomUUID();
+      setPendingOffice(previous => [...previous, { id, name: file.name, cancel: () => controller.abort() }]);
+      try {
+        return await readFileAttachment(file, kind, source, AbortSignal.any([signal, controller.signal]));
+      } finally {
+        setPendingOffice(previous => previous.filter(item => item.id !== id));
+      }
+    }));
     const task = intakeQueueRef.current.then(async () => {
       const results = await reads;
       // 释放预占与提交在同一个同步段里完成，其他入口不会看到「两边都算 / 两边都没算」的中间态；
       // 放在最前面，后面的提示即便抛错也不会让名额一直被占着
       reservedSlotsRef.current -= accepted.length;
+      if (signal.aborted) {
+        await releaseFolderUploads(results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []));
+        return;
+      }
       const additions: Attachment[] = [];
       results.forEach((r, i) => {
         if (r.status === 'fulfilled') additions.push(r.value);
-        else toast.error(t('chat.composer.readFileFailed', [accepted[i].file.name || t('chat.attachments.image')]));
+        else {
+          if (r.reason instanceof Error && r.reason.name === 'AbortError') return;
+          const name = accepted[i].file.name || t('chat.attachments.image');
+          const reason = r.reason instanceof Error ? r.reason.message : '';
+          toast.error(reason === 'needsOcr' ? t('chat.composer.documentNeedsOcr', [name])
+            : reason === 'encrypted' ? t('chat.composer.documentEncrypted', [name])
+            : t('chat.composer.readFileFailed', [name]));
+        }
       });
       let duplicated = 0;
       let overflow = 0;
@@ -174,7 +209,7 @@ function useComposerAttachments({ canDraftImages, isLocked, initial = [], taskDr
           if (duplicateImages && att.type === 'image'
             && next.some((a) => a.type === 'image' && a.data === att.data)) { duplicated++; continue; }
           // 录制不看预占，可能已经占掉了这里预约的名额
-          if (next.length >= MAX_ATTACHMENT_COUNT) { overflow++; continue; }
+          if (next.length >= MAX_ATTACHMENT_COUNT) { overflow++; void releaseFolderUploads([att]); continue; }
           next = [...next, att];
         }
         return next;
@@ -184,7 +219,7 @@ function useComposerAttachments({ canDraftImages, isLocked, initial = [], taskDr
     });
     // 队列本身不能断：万一某批抛错，后续批次与发送等待照常进行
     intakeQueueRef.current = task.catch((err) => console.error('[Attachments] intake failed:', err));
-  }, [freeSlots, updateAttachments]);
+  }, [freeSlots, taskDraft, updateAttachments]);
 
   const ingestWebImages = useCallback((urls: readonly string[], draftSignal: AbortSignal) => {
     if (isLockedRef.current() || draftSignal.aborted || !urls.length) return;
@@ -216,7 +251,7 @@ function useComposerAttachments({ canDraftImages, isLocked, initial = [], taskDr
             continue;
           }
           await validateDroppedImage(file, signal);
-          if (!signal.aborted) additions.push(await readFileAttachment(file, 'image', 'upload'));
+          if (!signal.aborted) additions.push(await readFileAttachment(file, 'image', 'upload', signal));
         } catch (err) {
           if (draftSignal.aborted) break;
           if (err instanceof DroppedImageTooLarge) toast.error(t('chat.composer.fileTooLarge', [name, formatBytes(MAX_IMAGE_SIZE)]));
@@ -260,12 +295,26 @@ function useComposerAttachments({ canDraftImages, isLocked, initial = [], taskDr
       try {
         if (signal.aborted) return;
         // 后台已支持内联目录。任务跨浏览器重启保存文件字节，聊天继续用临时引用。
+        const officeEntries: { path: string; error?: string; text?: string }[] = [];
+        if (!taskDraft) {
+          for (const { path, file } of files) {
+            if (!isOfficeDocument(path)) continue;
+            try {
+              officeEntries.push({ path, text: await parseOfficeDocument(path, file, signal) });
+            } catch (error) {
+              if (signal.aborted) return;
+              officeEntries.push({ path, error: error instanceof Error ? error.message : 'officeParse' });
+              toast.error(t('chat.composer.readFileFailed', [path]));
+            }
+          }
+          if (signal.aborted) return;
+        }
         const attachment: FolderAttachment = taskDraft ? {
           type: 'folder', name, fileCount: files.length,
           files: await Promise.all(files.map(async ({ path, file }) => ({
             path, data: (await readFile(file, 'dataUrl')).split(',', 2)[1],
           }))),
-        } : await stageFolderUpload(name, files);
+        } : await stageFolderUpload(name, files, undefined, officeEntries);
         if (signal.aborted || getAttachments().length >= MAX_ATTACHMENT_COUNT) {
           await releaseFolderUploads([attachment]);
           if (!signal.aborted) toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
@@ -281,7 +330,7 @@ function useComposerAttachments({ canDraftImages, isLocked, initial = [], taskDr
     intakeQueueRef.current = task;
   }, [taskDraft, folderMaxBytes, freeSlots, getAttachments, updateAttachments]);
 
-  return { attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, ingestFolder, folderMaxBytes, waitForIntake };
+  return { attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, ingestFolder, folderMaxBytes, waitForIntake, pendingOffice };
 }
 
 export { useComposerAttachments };

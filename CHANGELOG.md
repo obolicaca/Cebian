@@ -25,12 +25,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 同一个自动任务每次只运行一轮，上一轮收尾后才能重跑。自动任务不会等待问答表单，工具授权仍可在运行中审批。
 - 聊天中的「上传文件」支持将 `.tar.gz` 和 `.tgz` 项目压缩包解压到对话工作区。
 - 本地备份恢复、提示词和记忆导入支持 `.tar.gz` 和 `.tgz`，macOS 的技能导入也可以直接点选这些压缩包。
+- 聊天支持本地解析 Word、Excel、PowerPoint、Numbers、OpenDocument、文本 PDF、RTF 和 EPUB，也可以读取文件夹和压缩包内的办公文件。
+- 可以在对话中生成可编辑的 Word、Excel 和 PowerPoint 文件，并从会话工作区下载。
 
 - Create scheduled and URL-triggered tasks from a form, a template, or a chat draft. Each task has its own model, thinking level, and approval settings and can run manually while paused.
 - Browse automatic task runs by date, task, and status. Each run retains the input it started with, and its original conversation can be opened after a model or webpage preflight failure. Task conversations stay out of ordinary chat history and search after restoring a backup.
 - Each automatic task runs one round at a time. It can run again once the previous round has finished cleaning up. Automatic tasks proceed without waiting for answers to forms and can still pause for tool approval.
 - Chat file uploads support extracting `.tar.gz` and `.tgz` project archives into the conversation workspace.
 - Local backup restore, prompt import, and memory import support `.tar.gz` and `.tgz`. The macOS skill importer can also select these archives directly.
+- Chat can parse Word, Excel, PowerPoint, Numbers, OpenDocument, text PDFs, RTF, and EPUB locally, including office files inside folders and archives.
+- Generate editable Word, Excel, and PowerPoint documents in chat and download them from the conversation workspace.
 
 ### 修复 / Fixed
 

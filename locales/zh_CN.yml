@@ -1038,6 +1038,9 @@ chat:
     fileTooLarge: "$1 超过 $2 限制"
     # $1 = 文件名
     readFileFailed: "读取失败：$1"
+    documentNeedsOcr: "$1 需要先做 OCR 才能读取文字。"
+    documentEncrypted: "$1 已加密。请移除密码后重新上传。"
+    parsingOffice: "正在读取 $1"
     webImageFailed: "无法读取网页图片：$1。可尝试保存图片后上传。"
     # $1 = 文件名
     unsupportedFileType: "不支持的文件类型：$1"

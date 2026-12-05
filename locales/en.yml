@@ -1043,6 +1043,9 @@ chat:
     fileTooLarge: "$1 exceeds $2"
     # $1 = file name
     readFileFailed: "Failed to read: $1"
+    documentNeedsOcr: "$1 needs OCR before its text can be read."
+    documentEncrypted: "$1 is encrypted. Remove its password and upload it again."
+    parsingOffice: "Reading $1"
     webImageFailed: "Couldn't read the web image: $1. Try saving the image and uploading it."
     # $1 = file name
     unsupportedFileType: "Unsupported file type: $1"

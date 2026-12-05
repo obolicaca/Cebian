@@ -25,6 +25,7 @@ export const TOOL_PDF = 'pdf' as const;
 
 /** Tool that creates a new file in the virtual filesystem */
 export const TOOL_FS_CREATE_FILE = 'fs_create_file' as const;
+export const TOOL_FS_CREATE_OFFICE = 'fs_create_office' as const;
 /** Tool that edits a file via precise string replacement */
 export const TOOL_FS_EDIT_FILE = 'fs_edit_file' as const;
 /** Tool that creates a directory in the virtual filesystem */

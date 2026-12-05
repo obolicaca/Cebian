@@ -325,6 +325,7 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
     case tools.TOOL_FS_SEARCH:
       return { action: { ...ordinary, permissions: [] } };
     case tools.TOOL_FS_CREATE_FILE:
+    case tools.TOOL_FS_CREATE_OFFICE:
     case tools.TOOL_FS_EDIT_FILE:
     case tools.TOOL_FS_MKDIR:
     case tools.TOOL_FS_DELETE:
@@ -346,8 +347,9 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
       const workspace = isWorkspacePath(target, sessionId);
       let action: ApprovalAction;
       switch (name) {
-        case tools.TOOL_FS_CREATE_FILE: {
-          if (targetPath.stat) return { action: blocked('The file already exists.') };
+        case tools.TOOL_FS_CREATE_FILE:
+        case tools.TOOL_FS_CREATE_OFFICE: {
+          if (targetPath.stat && name === tools.TOOL_FS_CREATE_FILE) return { action: blocked('The file already exists.') };
           action = { kind: workspace ? 'ordinary' : 'manual', title: `Create ${pathTarget(path)}`, permissions: ['vfs.write'] };
           break;
         }

@@ -17,6 +17,7 @@ import {
   TOOL_SCREENSHOT,
   TOOL_PDF,
   TOOL_FS_CREATE_FILE,
+  TOOL_FS_CREATE_OFFICE,
   TOOL_FS_EDIT_FILE,
   TOOL_FS_MKDIR,
   TOOL_FS_RENAME,
@@ -76,7 +77,8 @@ export function getToolLabel(name: string, args: Record<string, any> = {}): stri
     case TOOL_DRAFT_TASK: return t('chat.taskDraft.title');
     case TOOL_ASK_USER:
       return t('tools.askUser');
-    case TOOL_FS_CREATE_FILE: {
+    case TOOL_FS_CREATE_FILE:
+    case TOOL_FS_CREATE_OFFICE: {
       return memoryName(args.path) !== null ? t('tools.memory.save') : t('tools.fs.createFile', [truncPath(args.path)]);
     }
     case TOOL_FS_EDIT_FILE: {

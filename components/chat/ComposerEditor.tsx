@@ -153,7 +153,7 @@ class AttachmentPillWidget extends WidgetType {
         ? '<circle cx="12" cy="12" r="8"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>'
         : '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>';
       visual.innerHTML = `<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${shape}</svg>`;
-    } else if (att.type === 'folder') {
+    } else if (att.type === 'folder' && !att.office) {
       visual.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
       label.textContent = att.archive !== undefined ? name : name + ' · ' + t('chat.composer.folderSelection', att.fileCount);
     } else {
@@ -165,7 +165,9 @@ class AttachmentPillWidget extends WidgetType {
       if (view.state.sliceDoc(from, from + token.length) === token) removePillRange(view, from, from + token.length);
     }));
     pill.append(icon, label);
-    if (att.type === 'element') {
+    if (att.type === 'folder' && att.office) {
+      this.detach = attachAttachmentPreview(pill, name, att.office.preview);
+    } else if (att.type === 'element') {
       this.detach = attachPillPreview(pill, [att.selector, att.textContent].filter(Boolean).join('\n'), att.tabUrl, undefined, 'full');
     } else if (att.type === 'recording') {
       const button = label as HTMLButtonElement;

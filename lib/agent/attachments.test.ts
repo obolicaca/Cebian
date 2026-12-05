@@ -10,6 +10,23 @@ const png = (name = 'a.png', size?: number) => makeFile(name, 'image/png', size)
 const md = (name = 'a.md', size?: number) => makeFile(name, 'text/markdown', size);
 
 describe('planFileIntake', () => {
+  it('accepts office documents at the upload boundary through the file picker and intake plan', () => {
+    const names = ['contract.DOCX', 'budget.xls', 'slides.ppt', 'book.epub', 'numbers.numbers', 'article.pdf', 'memo.odt'];
+    const files = names.map(name => makeFile(name, 'application/octet-stream'));
+    const accepted = planFileIntake(files, { remaining: 10, supportsImage: false }).accepted;
+    expect(accepted).toEqual(files.map(file => ({ file, kind: 'document' })));
+    expect(COMPOSER_FILE_EXTENSIONS.split(',')).toEqual(expect.arrayContaining(names.map(name => name.slice(name.lastIndexOf('.')).toLowerCase())));
+  });
+
+  it('allows exactly 300 MiB and rejects a file one byte larger without consuming a slot', () => {
+    const atLimit = makeFile('limit.pdf', 'application/pdf');
+    const overLimit = makeFile('large.docx', 'application/octet-stream');
+    Object.defineProperty(atLimit, 'size', { value: 314_572_800 });
+    Object.defineProperty(overLimit, 'size', { value: 314_572_801 });
+    const plan = planFileIntake([overLimit, atLimit], { remaining: 1, supportsImage: false });
+    expect(plan.accepted).toEqual([{ file: atLimit, kind: 'document' }]);
+    expect(plan.rejected).toEqual([{ file: overLimit, reason: 'too-large', maxSize: 314_572_800 }]);
+  });
   it.each([
     ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'],
     ['gif', 'image/gif'], ['webp', 'image/webp'], ['svg', 'image/svg+xml'],

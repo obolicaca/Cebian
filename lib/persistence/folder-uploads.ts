@@ -1,11 +1,14 @@
 import Dexie, { type Table } from 'dexie';
 import { isFolderRelativePath, MAX_FOLDER_BYTES, MAX_FOLDER_FILES, type FolderAttachment } from '@/lib/agent/folder-attachment';
 import { isValidSessionId } from '@/lib/utils';
+import { OFFICE_PREVIEW_CHARS } from '@/lib/content/office-formats';
 
 interface FolderUpload {
   id: string;
   name: string;
   files: { path: string; blob: Blob }[];
+  officeText?: string;
+  officeEntries?: { path: string; error?: string; text?: string }[];
 }
 
 interface UploadReference {
@@ -49,17 +52,21 @@ export async function initializeFolderUploads(): Promise<void> {
 }
 
 export async function stageFolderUpload(
-  name: string, files: readonly { path: string; file: Blob }[],
+  name: string, files: readonly { path: string; file: Blob }[], officeText?: string,
+  officeEntries?: FolderUpload['officeEntries'],
 ): Promise<FolderAttachment> {
   const blobs = files.map(({ path, file }) => ({ path, blob: file.slice() }));
   validateFiles(blobs);
   await initializeFolderUploads();
   const id = crypto.randomUUID();
   await uploads.transaction('rw', folders, references, async () => {
-    await folders.add({ id, name, files: blobs });
+    await folders.add({ id, name, files: blobs, officeText, officeEntries });
     await references.add({ id, folderId: id });
   });
-  return { type: 'folder', name, fileCount: files.length, uploadId: id, paths: blobs.map(({ path }) => path) };
+  return {
+    type: 'folder', name, fileCount: files.length, uploadId: id, paths: blobs.map(({ path }) => path),
+    ...(officeText !== undefined ? { office: { preview: officeText.slice(0, OFFICE_PREVIEW_CHARS), textPath: 'parsed.md' } } : {}),
+  };
 }
 
 // 每次发送独立持有引用，确认丢失后重试也不会共用队列引用。
@@ -82,7 +89,7 @@ export async function retainFolderUploads<T extends { type: string; uploadId?: s
   });
 }
 
-export async function readFolderUpload(folder: FolderAttachment): Promise<FolderUpload['files']> {
+export async function readFolderUploadContents(folder: FolderAttachment): Promise<Pick<FolderUpload, 'files' | 'officeText' | 'officeEntries'>> {
   const { uploadId } = folder;
   if (typeof uploadId !== 'string' || !isValidSessionId(uploadId) || folder.files || folder.archive !== undefined) {
     throw new Error('Invalid folder upload reference');
@@ -95,7 +102,11 @@ export async function readFolderUpload(folder: FolderAttachment): Promise<Folder
     throw new Error('Folder upload is unavailable. Select the folder again.');
   }
   validateFiles(upload.files);
-  return upload.files;
+  return { files: upload.files, officeText: upload.officeText, officeEntries: upload.officeEntries };
+}
+
+export async function readFolderUpload(folder: FolderAttachment): Promise<FolderUpload['files']> {
+  return (await readFolderUploadContents(folder)).files;
 }
 
 export async function releaseFolderUploads(attachments: readonly { type: string; uploadId?: string }[]): Promise<void> {
