@@ -821,13 +821,10 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     }
   };
 
-  // Reset history navigation when switching sessions. Also stop any active
-  // dictation and drop the pending interim tracking so a late final from the
-  // previous session can't append into the new session's composer
+  // 会话切换保留当前草稿及已选提示词，只作废尚未落定的提示词读取和语音结果。
   useEffect(() => {
     setHistoryIndex(null);
     setDraft('');
-    if (!initialDraft) setSlashPrompts([]);
     setSlashToken(null);
     slashPromptSeqRef.current++;
     interimSuffixRef.current = '';

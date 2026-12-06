@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { ChevronRight, Loader2, Check, X, Ban } from 'lucide-react';
 import { t } from '@/lib/i18n';
+import { Button } from '@/components/ui/button';
+import { browser } from 'wxt/browser';
+import { toast } from 'sonner';
+import { downloadFile } from '@/lib/browser/downloads';
+import { vfs } from '@/lib/persistence/vfs';
+import { fileOutputHash } from '@/lib/tools/file-output';
 
 interface ToolCardImage {
   data: string;
@@ -13,10 +19,27 @@ interface ToolCardProps {
   args: string;
   result?: string;
   images?: ToolCardImage[];
+  outputFilePath?: string;
 }
 
-export function ToolCard({ label, status, args, result, images }: ToolCardProps) {
+export function ToolCard({ label, status, args, result, images, outputFilePath }: ToolCardProps) {
   const [open, setOpen] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const filename = outputFilePath?.split('/').pop();
+
+  async function downloadOutput(path: string, name: string) {
+    setDownloading(true);
+    try {
+      if (!(await vfs.stat(path)).isFile()) throw new Error('Expected a regular file');
+      const data = await vfs.readFile(path);
+      if (!(data instanceof Uint8Array)) throw new Error('Expected file bytes');
+      await downloadFile(name, new Blob([data as BlobPart]), 'application/octet-stream');
+    } catch {
+      toast.error(t('common.downloadFailed'));
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   return (
     <div className="border border-border rounded-lg overflow-hidden text-[0.8rem] min-w-0">
@@ -49,6 +72,23 @@ export function ToolCard({ label, status, args, result, images }: ToolCardProps)
           className={`size-3.5 text-muted-foreground/50 shrink-0 transition-transform duration-150 ${open ? 'rotate-90' : ''}`}
         />
       </button>
+      {outputFilePath && filename && (
+        <div className="flex items-center gap-2 border-t border-border px-3.5 py-1.5">
+          <a
+            className="min-w-0 flex-1 truncate text-info underline"
+            href={browser.runtime.getURL('/vfs.html' as never) + fileOutputHash(outputFilePath)}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={filename}
+          >
+            {filename}
+          </a>
+          <Button type="button" variant="ghost" size="sm" disabled={downloading}
+            onClick={() => void downloadOutput(outputFilePath, filename)}>
+            {t('common.download')}
+          </Button>
+        </div>
+      )}
 
       {/* Expandable body */}
       {open && (

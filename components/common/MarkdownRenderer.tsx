@@ -1,9 +1,10 @@
-import { memo, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Markdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
 import rehypeHighlight from 'rehype-highlight';
 import type { Components, Options as MarkdownOptions } from 'react-markdown';
+import { findFileLinkCorrection, fileOutputHash } from '@/lib/tools/file-output';
 import { showDialog } from '@/lib/ui/dialog';
 import { CopyButton } from './CopyButton';
 import { t } from '@/lib/i18n';
@@ -506,37 +507,70 @@ function useMathPlugins(content: string): MathPlugins | null {
   return wantsMath ? plugins : null;
 }
 
+const FileOutputPaths = createContext<readonly string[] | undefined>(undefined);
+
+async function isMissingFileLink(path: string): Promise<boolean> {
+  try {
+    await vfs.stat(path);
+    return false;
+  } catch (error) {
+    return (error as { code?: string })?.code === 'ENOENT';
+  }
+}
+
+function MarkdownLink({ href, children, node, ...props }: React.ComponentProps<'a'> & { node?: Parameters<NonNullable<MarkdownOptions['urlTransform']>>[2] }) {
+  const paths = useContext(FileOutputPaths);
+  const label = paths && node?.children.flatMap(function linkText(child): string[] {
+    if (child.type === 'text') return [child.value];
+    if (child.type === 'element') return child.children.flatMap(linkText);
+    return [];
+  }).join('');
+  const correction = paths?.length && href && label ? findFileLinkCorrection(href, label, paths) : undefined;
+  const resolved = resolveVfsHref(href);
+  function openFileLink(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (!correction || event.defaultPrevented) return;
+    event.preventDefault();
+    const active = event.button === 0 && !event.ctrlKey && !event.metaKey;
+    void isMissingFileLink(correction.requested).then(missing => {
+      const url = missing ? resolveVfsHref(fileOutputHash(correction.saved)) : resolved;
+      if (url) return chrome.tabs.create({ url, active });
+    }).catch(error => console.warn('[MarkdownRenderer] failed to open workspace file link', error));
+  }
+  // chrome:// 无法从页面内容点击导航。仅白名单本扩展详情页这一个精确地址
+  // （「允许访问文件网址」开关所在页，LLM 引导用户开启时会给出该链接），
+  // 拦截点击改经 chrome.tabs.create 打开；不放开任意 chrome:// 地址
+  const isOwnSettingsPage = resolved === extensionSettingsUrl();
+  return (
+    <a
+      href={resolved}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-info underline underline-offset-2 hover:text-info/80"
+      {...props}
+      onClick={isOwnSettingsPage
+        ? e => {
+            e.preventDefault();
+            void chrome.tabs.create({ url: resolved, active: true });
+          }
+        : e => {
+            props.onClick?.(e);
+            openFileLink(e);
+          }}
+      onAuxClick={event => {
+        props.onAuxClick?.(event);
+        if (event.button === 1) openFileLink(event);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
 const components: Components = {
-  // Images — click to preview
   img: ({ src, alt, ...props }) => (
     <VfsImage src={src} alt={alt} {...props} />
   ),
-
-  // External links open in new tab
-  a: ({ href, children, ...props }) => {
-    const resolved = resolveVfsHref(href);
-    // chrome:// 无法从页面内容点击导航。仅白名单本扩展详情页这一个精确地址
-    // （「允许访问文件网址」开关所在页，LLM 引导用户开启时会给出该链接），
-    // 拦截点击改经 chrome.tabs.create 打开；不放开任意 chrome:// 地址
-    const isOwnSettingsPage = resolved === extensionSettingsUrl();
-    return (
-      <a
-        href={resolved}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-info underline underline-offset-2 hover:text-info/80"
-        {...props}
-        onClick={isOwnSettingsPage
-          ? e => {
-              e.preventDefault();
-              void chrome.tabs.create({ url: resolved, active: true });
-            }
-          : props.onClick}
-      >
-        {children}
-      </a>
-    );
-  },
+  a: MarkdownLink,
 
   // Horizontal rule with proper spacing
   hr: (props) => (
@@ -691,6 +725,7 @@ const MarkdownDoc = memo(function MarkdownDoc({
 
 interface MarkdownRendererProps {
   content: string;
+  fileOutputPaths?: readonly string[];
   className?: string;
   /** 归一化 LLM 风格的数学定界符（\(...\) → $...$ 等，见 lib/content/math-delimiters.ts）。
    *  只对聊天等「LLM 产出的内容」开启；任意 Markdown 文件（VFS 预览）里的
@@ -706,6 +741,7 @@ interface MarkdownRendererProps {
 
 export const MarkdownRenderer = memo(function MarkdownRenderer({
   content: rawContent,
+  fileOutputPaths,
   className,
   normalizeMath = false,
   streaming = false,
@@ -715,15 +751,17 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
     : rawContent;
   const math = useMathPlugins(content);
   return (
-    <div className={`max-w-none wrap-break-word ${className ?? ''}`}>
-      {streaming ? (
-        splitMarkdownBlocks(content).map((block, idx) => (
-          // 前缀稳定（块边界不随追加移动），index 作 key 安全
-          <MarkdownDoc key={idx} content={block} math={math} />
-        ))
-      ) : (
-        <MarkdownDoc content={content} math={math} />
-      )}
-    </div>
+    <FileOutputPaths.Provider value={fileOutputPaths}>
+      <div className={`max-w-none wrap-break-word ${className ?? ''}`}>
+        {streaming ? (
+          splitMarkdownBlocks(content).map((block, idx) => (
+            // 前缀稳定（块边界不随追加移动），index 作 key 安全
+            <MarkdownDoc key={idx} content={block} math={math} />
+          ))
+        ) : (
+          <MarkdownDoc content={content} math={math} />
+        )}
+      </div>
+    </FileOutputPaths.Provider>
   );
 });

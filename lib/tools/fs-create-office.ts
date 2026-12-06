@@ -5,6 +5,7 @@ import { vfs } from '@/lib/persistence/vfs';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { TOOL_FS_CREATE_OFFICE } from './names';
 import { checkVfsPath, consumeToolApproval } from './tool-approval';
+import { fileOutputHash } from './file-output';
 
 const Text = Type.String({ maxLength: 20_000 });
 const Path = Type.String({ description: 'Absolute path of the new file inside the current conversation workspace.' });
@@ -87,7 +88,7 @@ export function createOfficeFileTool(sessionId: string): AgentTool<typeof Office
     parameters: OfficeOutput,
     async execute(callId, input, signal) {
       const root = `${workspaceRootForSession(sessionId)}/`;
-      if (!input.path.startsWith(root) || !isFolderRelativePath(input.path.slice(root.length))
+      if (!input.path.isWellFormed() || !input.path.startsWith(root) || !isFolderRelativePath(input.path.slice(root.length))
         || !input.path.toLowerCase().endsWith(`.${input.format}`)) throw new Error('Choose a matching Office filename in the current conversation workspace.');
       const approval = await consumeToolApproval(callId, input, signal);
       signal?.throwIfAborted();
@@ -103,8 +104,11 @@ export function createOfficeFileTool(sessionId: string): AgentTool<typeof Office
         if (await checkVfsPath(destination)) throw new Error('The file already exists. Retry to choose another filename.');
       });
       await vfs.flush();
-      const href = '#' + destination.split('/').map(encodeURIComponent).join('/');
-      return { content: [{ type: 'text', text: `Created ${destination}. Link to the file with [${input.format.toUpperCase()}](${href}).` }], details: {} };
+      const href = fileOutputHash(destination);
+      return {
+        content: [{ type: 'text', text: `Created ${destination}. Link to the file with [${input.format.toUpperCase()}](${href}).` }],
+        details: { writtenPath: destination },
+      };
     },
   };
 }

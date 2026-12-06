@@ -44,6 +44,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 修复 / Fixed
 
+- 切换到新对话时，保留草稿里的提示词胶囊和已加载的提示词正文。
+- 生成办公文件、Markdown、HTML 或纯文本后，可从工具卡片直接打开或下载实际写入的文件。同一轮回复中，文件名正确但目标路径不存在时，可用工具回执修正链接。
 - 点击侧栏顶部的「新开对话」后，输入框自动获得焦点，可以直接打字。
 - 修复 macOS 上 Vivaldi 网页面板的 Enter 快捷键。发送按钮获得焦点时，Shift+Enter 和 macOS 上的 ⌘+Enter 也会在草稿中换行，避免误发。
 - 网页划词工具条的模型不可用时会改用主聊天模型。两者都不可用时会提示重新选择模型。屏幕阅读器可读出划词结果的「已复制」状态。
@@ -54,6 +56,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 聊天模型菜单中的「前往设置添加更多提供商」直接打开「AI 提供商」。
 - 在可编辑的聊天草稿中，点击上传、粘贴或截图图片的胶囊，都直接打开图片编辑器。
 
+- Keep selected prompt pills and their loaded content in the draft when starting a new conversation.
+- Open or download saved Office, Markdown, HTML, and plain text files from their tool cards. When a reply names the file correctly but links to a missing path, the link uses the tool's saved path.
 - Clicking New Chat in the sidebar focuses the composer so you can start typing immediately.
 - Fixed Enter shortcuts in Vivaldi's web panel on macOS. Shift+Enter (and ⌘+Enter on macOS) also inserts a line break in the draft when the Send button is focused.
 - Page selection actions fall back to the main chat model when the toolbar model is unavailable. If neither is available, they prompt you to choose a model. Screen readers can identify the copied state of selection results.

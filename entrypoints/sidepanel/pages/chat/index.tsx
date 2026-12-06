@@ -40,6 +40,7 @@ import {
 } from '@/lib/agent/message-helpers';
 import { getToolLabel } from '@/lib/tools/labels';
 import { TOOL_RUN_CODE, TOOL_RUN_PYTHON } from '@/lib/tools/names';
+import { readFileOutput } from '@/lib/tools/file-output';
 import { uiToolRegistry } from '@/lib/tools/ui-registry';
 import { isCompactionSummary } from '@/lib/agent/compaction-summary';
 import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
@@ -306,6 +307,20 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
   const { scrollRef, isAtBottom, scrollToBottom, scrollToHistory } = useStickToBottom();
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const turns = useMemo(() => projectConversationTurns(messages), [messages]);
+  const fileOutputs = useMemo(() => {
+    const byMessage = new Map<number, readonly string[]>();
+    if (!activeSessionId) return byMessage;
+    let paths: readonly string[] = [];
+    for (const [index, message] of messages.entries()) {
+      if (message.role === 'user') paths = [];
+      if (message.role === 'toolResult') {
+        const path = readFileOutput(message, activeSessionId);
+        if (path && !paths.includes(path)) paths = [...paths, path];
+      }
+      if (message.role === 'assistant' && paths.length) byMessage.set(index, paths);
+    }
+    return byMessage;
+  }, [messages, activeSessionId]);
   const { bookmarks, setBookmarked } = useTurnBookmarks(activeSessionId);
 
   // Force-pin to bottom when switching sessions or opening a fresh chat.
@@ -657,7 +672,7 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
                   {thinkingBlocks.map((block, i) => (
                     <ThinkingBlock key={`t-${idx}-${i}`} content={block.thinking} isLive={isStreaming} />
                   ))}
-                  {text && <AgentTextBlock content={text} streaming={isStreaming} />}
+                  {text && <AgentTextBlock content={text} streaming={isStreaming} fileOutputPaths={fileOutputs.get(idx)} />}
                   {isError && (
                     <div className="text-sm text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2 mt-2 whitespace-pre-wrap break-all">
                       {assistantMsg.errorMessage ?? t('chat.session.modelError')}
@@ -754,6 +769,9 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
                         args={argsStr}
                         result={resultText}
                         images={resultImages}
+                        outputFilePath={activeSessionId && toolResult
+                          ? readFileOutput(toolResult, activeSessionId)
+                          : undefined}
                       />
                     );
                   })}
