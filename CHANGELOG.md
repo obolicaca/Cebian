@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## 1.11.0 - 2026-12-06
+
 ### 新增 / Added
 
 - 历史记录页可切换主题，也可展开到独立标签页。浏览器支持时可返回侧栏，切换视图时保留当前历史分类。
