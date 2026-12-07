@@ -2,7 +2,7 @@
 // 普通态是点开会话 + 悬停操作，选择态是勾选框 + 点行即勾选。
 
 import { type ReactNode, useRef, useState } from 'react';
-import { Archive, ArchiveRestore, CheckSquare, Copy, Download, Ellipsis, GitFork, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Bookmark, BookmarkMinus, CheckSquare, Copy, Download, Ellipsis, GitFork, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { historyMarkdownFilename, loadHistoryMarkdown } from '@/lib/agent/history-markdown';
 import { copyText } from '@/lib/ui/clipboard';
@@ -70,6 +70,9 @@ interface HistorySessionRowProps {
   onDelete: (sessionId: string) => void;
   /** 行内改名提交（已 trim 且与原标题不同）。 */
   onRename: (sessionId: string, title: string) => void;
+  favorited?: boolean;
+  favoriteDisabled?: boolean;
+  onToggleFavorite?: () => void;
 }
 
 /**
@@ -130,6 +133,9 @@ export function HistorySessionRow({
   onToggleArchive,
   onDelete,
   onRename,
+  favorited,
+  favoriteDisabled,
+  onToggleFavorite,
 }: HistorySessionRowProps) {
   const pinned = session.pinnedAt != null;
   const archived = session.archivedAt != null;
@@ -181,6 +187,7 @@ export function HistorySessionRow({
             />
           )}
           {pinned && <Pin aria-hidden className="size-3 shrink-0 text-muted-foreground" />}
+          {favorited && <Bookmark aria-label={t('chat.message.favorited')} role="img" className="size-3 shrink-0 fill-current text-muted-foreground" />}
           {session.parentSessionId && (
             <ForkSourceMarker
               parentSessionId={session.parentSessionId}
@@ -269,6 +276,12 @@ export function HistorySessionRow({
                 <Pencil />
                 <span className="min-w-0 break-words">{t('common.rename')}</span>
               </DropdownMenuItem>
+              {onToggleFavorite && (
+                <DropdownMenuItem disabled={favoriteDisabled} onSelect={onToggleFavorite}>
+                  {favorited ? <BookmarkMinus /> : <Bookmark />}
+                  <span className="min-w-0 break-words">{t(favorited ? 'vfs.library.removeFavorite' : 'vfs.library.favorite')}</span>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={() => onToggleArchive(session)}>
                 {archived ? <ArchiveRestore /> : <Archive />}
                 <span className="min-w-0 break-words">

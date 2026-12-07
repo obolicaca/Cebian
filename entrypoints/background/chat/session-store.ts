@@ -139,6 +139,10 @@ class SessionStore {
     return { record: { ...row, messages: sanitizeAgentMessages(messages) }, tree, entryIds, branchInfo };
   }
 
+  deleteEntries(id: string, entryIds: string[], mainLeafId?: string): Promise<void> {
+    return this.repo.deleteEntries(id, entryIds, mainLeafId);
+  }
+
   /** 兼容视图：只要 record（IPC `session_loaded` / 标题读取用）。 */
   async load(id: string): Promise<SessionRecord | undefined> {
     return (await this.open(id))?.record;

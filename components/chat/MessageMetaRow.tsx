@@ -39,6 +39,7 @@ export interface MessageMetaProps {
   onFork?: () => void;
   /** 分支导航放在全部消息操作之前，作为操作行最左侧内容。 */
   branchSwitcher?: ReactNode;
+  actions?: ReactNode;
 }
 
 /** 操作行里的图标按钮（重试 / 分叉）：ghost 小按钮 + tooltip，aria-label 与 tooltip 同文。 */
@@ -156,7 +157,7 @@ function ReplyCompletionTime({ timestamp, localDay }: ReplyCompletion) {
 
 export function MessageMetaRow({
   modelLabel, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, durationMs, text, getPlainText, getSpeakText, onRetry,
-  onQuote, onFork, branchSwitcher, completion,
+  onQuote, onFork, branchSwitcher, actions, completion,
 }: MessageMetaProps) {
   const rows: UsageRow[] = [];
   const uncached = inputTokens ?? 0;
@@ -174,7 +175,7 @@ export function MessageMetaRow({
     rows.push(['chat.message.usageDuration', durationMs !== undefined ? `${(durationMs / 1000).toFixed(1)} s` : '—']);
     rows.push(['chat.message.usageRate', durationMs && outputTokens !== undefined ? `${(outputTokens * 1000 / durationMs).toFixed(1)} t/s` : '—']);
   }
-  if (!rows.length && !text && !onRetry && !onQuote && !onFork && !branchSwitcher && !completion) return null;
+  if (!rows.length && !text && !onRetry && !onQuote && !onFork && !branchSwitcher && !completion && !actions) return null;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1 text-[0.7rem] text-muted-foreground/70">
       {branchSwitcher}
@@ -184,9 +185,10 @@ export function MessageMetaRow({
       {onQuote && <MetaActionButton icon={Quote} label={t('chat.quoteReply')} onClick={onQuote} />}
       {onFork && <MetaActionButton icon={GitFork} label={t('chat.message.fork')} onClick={onFork} />}
       {text && getSpeakText && <SpeakButton getText={getSpeakText} />}
-      {(rows.length > 0 || completion) && (
+      {(rows.length > 0 || completion || actions) && (
         <span className="inline-flex items-center gap-1.5">
           {rows.length > 0 && <UsageDetails rows={rows} />}
+          {actions}
           {completion && <ReplyCompletionTime {...completion} />}
         </span>
       )}

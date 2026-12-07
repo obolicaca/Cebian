@@ -283,6 +283,7 @@ export type LogItem =
   | { kind: 'entry'; seq: number; entry: Entry }
   | { kind: 'record'; seq: number; record: LaneRecord }
   | { kind: 'lane'; seq: number; lane: string; leafId: string | null }
+  | { kind: 'delete_entries'; seq: number; entryIds: string[]; mainLeafId?: string }
   | { kind: 'fact'; seq: number; fact: 'name'; name: string | undefined }
   | { kind: 'fact'; seq: number; fact: 'label'; targetId: string; label: string | undefined };
 

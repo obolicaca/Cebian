@@ -40,7 +40,7 @@ import type {
   SessionStats,
   SessionStorage,
 } from '@/lib/shims/pi-harness/session/types';
-import { SessionState, type SessionMutation } from '@/lib/shims/pi-harness/session/state';
+import { redactDeletedEntry, SessionState, type SessionMutation } from '@/lib/shims/pi-harness/session/state';
 
 // ─── 类型 ───
 
@@ -105,11 +105,12 @@ function mutationSeq(mutation: SessionMutation): number {
 
 /** 统计 mutation 日志里 message entry 的数量（= meta 行 messageCount 的口径）。 */
 function countMessageEntries(mutations: readonly SessionMutation[]): number {
-  let count = 0;
+  const messages = new Set<string>();
   for (const m of mutations) {
-    if (m.kind === 'entry' && m.entry.type === 'message') count++;
+    if (m.kind === 'entry' && m.entry.type === 'message') messages.add(m.entry.id);
+    if (m.kind === 'delete_entries') for (const id of m.entryIds) messages.delete(id);
   }
-  return count;
+  return messages.size;
 }
 
 /** 主键冲突（重复 id）——Dexie 把 IDB 的 DOMException 映射为同名 DexieError。 */
@@ -209,6 +210,43 @@ class DexieSessionStorage implements SessionStorage<SessionTreeMeta> {
       }
       for (const mutation of mutations) forked.state.applyMutation(mutation);
       return forked;
+    });
+  }
+
+  deleteEntries(entryIds: readonly string[], mainLeafId?: string): Promise<void> {
+    return this.enqueue(async () => {
+      this.assertAlive();
+      const ids = [...new Set(entryIds)];
+      if (ids.length === 0) return;
+      const removed = ids.map(id => {
+        const entry = this.state.getEntry(id);
+        if (!entry) throw new SessionError('not_found', `Entry not found: ${id}`);
+        return entry;
+      });
+      if (mainLeafId !== undefined) {
+        this.state.validateTarget(mainLeafId);
+        if (ids.includes(mainLeafId)) throw new SessionError('invalid_entry', 'Replacement leaf is being deleted');
+      }
+      const seq = this.state.nextSequence;
+      const mutation: SessionMutation = { kind: 'delete_entries', seq, entryIds: ids,
+        ...(mainLeafId === undefined ? {} : { mainLeafId }) };
+      await this.db.transaction('rw', this.db.sessions, this.db.sessionMutations, async () => {
+        // 留下结构占位供历史写入重放，删除正文（包括旧迁移留下的影子副本）。
+        const keys = removed.map((entry): [string, number] => [this.meta.id, entry.seq]);
+        const rows = await this.db.sessionMutations.bulkGet(keys);
+        const redacted = rows.map(row => {
+          if (!row || row.mutation.kind !== 'entry') throw new SessionError('storage', 'Missing deleted entry mutation');
+          return { ...row, mutation: { ...row.mutation, entry: redactDeletedEntry(row.mutation.entry) } };
+        });
+        await this.db.sessionMutations.bulkPut(redacted);
+        await this.db.sessionMutations.add({ sessionId: this.meta.id, seq, mutation });
+        await this.db.sessions.where('id').equals(this.meta.id).modify(row => {
+          delete (row as SessionTreeMeta & { messages?: unknown }).messages;
+          row.updatedAt = Date.now();
+          row.messageCount = this.state.getStats().messageCount - removed.filter(entry => entry.type === 'message').length;
+        });
+      });
+      this.state.applyMutation(mutation);
     });
   }
 
@@ -531,6 +569,10 @@ class DexieSessionRepo implements SessionRepo<SessionTreeMeta, SessionTreeCreate
     const forked = await sourceStorage.fork(meta, options);
     this.storages.set(id, Promise.resolve(forked));
     return new Session(forked);
+  }
+
+  async deleteEntries(id: string, entryIds: readonly string[], mainLeafId?: string): Promise<void> {
+    await (await this.getOrLoad(id)).deleteEntries(entryIds, mainLeafId);
   }
 
   /** 逐出单个会话的 storage 缓存（不 tombstone——数据仍有效，只是盘上日志被

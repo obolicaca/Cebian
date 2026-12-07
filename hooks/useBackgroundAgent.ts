@@ -42,6 +42,7 @@ export interface AgentPortState {
   /** 当前分支的分支点信息（稀疏，键为 entryId）。只在结构可能变化的帧下发，
    *  缺省帧保持上一次的值。 */
   branchInfo: Record<string, BranchEntryInfo>;
+  sourceAnchorResult?: Extract<ServerMessage, { type: 'source_anchor_result' }>;
   isAgentRunning: boolean;
   /** 后台正在执行发送前的上下文压缩时为 true。用于驱动一个与普通思考态不同的
    *  「压缩中」指示。 */
@@ -312,6 +313,21 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           setState(prev => ({ ...prev, messages: msg.messages }));
           break;
 
+        case 'message_entries':
+          if (!isCurrentSession(msg.sessionId)) break;
+          setState(prev => {
+            const messages = [...prev.messages];
+            let changed = false;
+            for (const { index, entryId, role, timestamp } of msg.entries) {
+              const message = messages[index];
+              if (!message || message.entryId || message.role !== role || message.timestamp !== timestamp) continue;
+              messages[index] = { ...message, entryId };
+              changed = true;
+            }
+            return changed ? { ...prev, messages } : prev;
+          });
+          break;
+
         case 'agent_end':
           if (!isCurrentSession(msg.sessionId)) break;
           setState(prev => ({
@@ -367,6 +383,14 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           // 失败与正在进行的对话无关，toast 一下即可。
           console.warn('[AgentPort] session_fork failed:', msg.error);
           toast.error(t('chat.session.forkFailed'));
+          break;
+
+        case 'source_anchor_result':
+          if (isCurrentSession(msg.sessionId)) setState(prev => ({ ...prev, sourceAnchorResult: msg }));
+          break;
+
+        case 'message_delete_result':
+          if (!msg.deleted && isCurrentSession(msg.sessionId)) toast.error(t('chat.message.deleteFailed'));
           break;
 
         case 'session_loaded': {
@@ -843,6 +867,26 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     postMessage({ type: 'switch_branch', sessionId, targetEntryId });
   }, [postMessage]);
 
+  const revealSource = useCallback((sessionId: string, anchors: string[], requestId: number) => {
+    if (!portRef.current || sessionIdRef.current !== sessionId) return false;
+    try {
+      postMessage({ type: 'reveal_source', sessionId, anchors, requestId });
+      return true;
+    } catch {
+      return false;
+    }
+  }, [postMessage]);
+
+  const deleteMessage = useCallback((sessionId: string, entryId: string) => {
+    if (sessionIdRef.current !== sessionId) return;
+    try {
+      if (!portRef.current) throw new Error('Agent port disconnected');
+      postMessage({ type: 'delete_message', sessionId, entryId });
+    } catch {
+      toast.error(t('chat.message.deleteFailed'));
+    }
+  }, [postMessage]);
+
   /** 手动压缩当前会话的上下文（issue #85）。无乐观状态：后台占住压缩后以 session_state
    *  （isCompacting）广播回来；不值得压时只补一帧 context_usage，按钮随之消失。 */
   const compact = useCallback(() => {
@@ -1061,6 +1105,8 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     retry,
     editMessage,
     switchBranch,
+    revealSource,
+    deleteMessage,
     compact,
     forkSession,
     subscribe,
