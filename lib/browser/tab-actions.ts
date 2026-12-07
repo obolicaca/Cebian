@@ -17,6 +17,19 @@ export async function getActiveTabId(): Promise<number> {
   return tab.id;
 }
 
+async function openExtensionTab(url: string, options: Pick<chrome.tabs.CreateProperties, 'windowId' | 'openerTabId'>): Promise<number> {
+  // Vivaldi can discard an extension URL supplied during tab creation.
+  const tab = await chrome.tabs.create({ ...options, active: false });
+  if (tab.id === undefined) throw new Error('Extension tab unavailable');
+  try {
+    await chrome.tabs.update(tab.id, { url, active: true });
+    return tab.id;
+  } catch (error) {
+    await chrome.tabs.remove(tab.id).catch(() => undefined);
+    throw error;
+  }
+}
+
 // ─── Script execution wrappers ───
 
 /**
@@ -177,3 +190,5 @@ export function isInjectablePage(url: string | undefined): boolean {
   // either non-injectable or don't make sense for a user-action recorder.
   return url.startsWith('http://') || url.startsWith('https://');
 }
+
+export { openExtensionTab };

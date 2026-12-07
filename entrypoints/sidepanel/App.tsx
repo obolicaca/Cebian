@@ -25,6 +25,7 @@ import { t } from '@/lib/i18n';
 import { ChatPage } from './pages/chat';
 import { useSidePanelToggle } from './useSidePanelToggle';
 import { useSidePanelHandoff } from './useSidePanelHandoff';
+import { openExtensionTab } from '@/lib/browser/tab-actions';
 import { initialLibraryView, libraryView, parseLibraryView, rememberLibraryTab } from '@/lib/library/view';
 
 // Lazy-load Settings: pulls in CodeMirror, react-arborist, lightning-fs,
@@ -229,7 +230,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
       if (historyOpen) url.searchParams.set('history', historyAutomatic ? 'automatic' : 'regular');
       if (libraryOpen) url.searchParams.set('library', JSON.stringify(library));
       if (window.state === 'normal') url.searchParams.set('restore', 'normal');
-      await browser.tabs.create({ windowId: window.id, openerTabId: opener?.id, url: url.href });
+      await openExtensionTab(url.href, { windowId: window.id, openerTabId: opener?.id });
       if (window.state === 'normal') await browser.windows.update(window.id, { state: 'maximized' });
     } catch {
       toast.error(t('errors.openTabFailed'));

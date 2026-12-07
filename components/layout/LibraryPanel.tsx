@@ -18,6 +18,7 @@ import { vfs } from '@/lib/persistence/vfs';
 import { UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
 import { getSession, getSessionLabels } from '@/lib/persistence/db';
 import { downloadFile } from '@/lib/browser/downloads';
+import { openExtensionTab } from '@/lib/browser/tab-actions';
 import { isOfficeDocument } from '@/lib/content/office-formats';
 import { fileOutputHash } from '@/lib/tools/file-output';
 import { getAssistantText, extractUserText } from '@/lib/agent/message-helpers';
@@ -271,16 +272,7 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
       if (existing?.id !== undefined && existing.windowId === window.id && existing.url?.startsWith(browser.runtime.getURL('/vfs.html'))) {
         await browser.tabs.update(existing.id, { url, active: true });
       } else {
-        // Vivaldi can discard an extension URL supplied during tab creation.
-        const tab = await browser.tabs.create({ active: false, windowId: window.id });
-        if (tab.id === undefined) throw new Error('Preview tab unavailable');
-        try {
-          await browser.tabs.update(tab.id, { url, active: true });
-          previewTab.current = tab.id;
-        } catch (error) {
-          await browser.tabs.remove(tab.id).catch(() => undefined);
-          throw error;
-        }
+        previewTab.current = await openExtensionTab(url, { windowId: window.id });
       }
     } catch {
       toast.error(t('errors.openTabFailed'));
