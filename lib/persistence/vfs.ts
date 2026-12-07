@@ -11,7 +11,7 @@
  */
 import FS from '@isomorphic-git/lightning-fs';
 import { VfsFileStore } from './vfs-file-store';
-import { CEBIAN_HOME, WORKSPACES_ROOT } from './vfs-paths';
+import { CEBIAN_HOME, UPLOADS_ROOT, WORKSPACES_ROOT } from './vfs-paths';
 
 // Lazy-initialized singleton — defers IndexedDB connection until first use.
 let _pfs: FS.PromisifiedFS | null = null;
@@ -28,7 +28,7 @@ function pfs(): FS.PromisifiedFS {
 const DEFAULT_DIRS = [
   '/home', '/home/user', CEBIAN_HOME,
   `${CEBIAN_HOME}/skills`, `${CEBIAN_HOME}/prompts`, `${CEBIAN_HOME}/memories`,
-  WORKSPACES_ROOT,
+  WORKSPACES_ROOT, UPLOADS_ROOT,
 ];
 let _bootstrapPromise: Promise<void> | null = null;
 
@@ -113,6 +113,7 @@ export function isSafeRelPath(p: string): boolean {
 export const PROTECTED_VFS_ROOTS: readonly string[] = [
   '/',
   WORKSPACES_ROOT,
+  UPLOADS_ROOT,
   `${CEBIAN_HOME}/skills`,
   `${CEBIAN_HOME}/prompts`,
 ];
@@ -473,6 +474,107 @@ async function serializeMutation<T>(mutate: () => Promise<T>): Promise<T> {
   return result;
 }
 
+export interface VfsDirectoryIdentity {
+  ino: number;
+  mtimeMs: number;
+}
+
+/** 调用方持有变更锁，逐级拒绝 symlink，防止操作经过被替换的祖先目录。 */
+async function statRealDirectory(path: string) {
+  const fs = pfs();
+  if (path === '/') return fs.lstat(path);
+  let current = '';
+  for (const segment of path.slice(1).split('/')) {
+    current += '/' + segment;
+    const stat = await fs.lstat(current);
+    if (!stat.isDirectory()) {
+      throw Object.assign(new Error(`Not a VFS directory: ${current}`), { code: 'ENOTDIR' });
+    }
+    if (current === path) return stat;
+  }
+  throw new Error(`Invalid VFS directory: ${path}`);
+}
+
+function identifyDirectory(path: string): Promise<VfsDirectoryIdentity> {
+  return serializeMutation(async () => {
+    await ensureDefaults();
+    const { ino, mtimeMs } = await statRealDirectory(normalizePath(path));
+    return { ino, mtimeMs };
+  });
+}
+
+async function readDirectoryEntries(path: string) {
+  return serializeMutation(async () => {
+    await ensureDefaults();
+    const directory = normalizePath(path);
+    await statRealDirectory(directory);
+    const names = await pfs().readdir(directory);
+    const prefix = directory === '/' ? '' : directory;
+    const entries = await Promise.all(names.filter(name => name && name !== '.' && name !== '..' && !name.includes('/')).map(async name => {
+      const path = prefix + '/' + name;
+      try {
+        const stat = await pfs().lstat(path);
+        return { path, stat };
+      } catch {
+        // 不可访问的单项不影响该目录的其余条目。
+        return undefined;
+      }
+    }));
+    return entries.filter(entry => entry !== undefined);
+  });
+}
+
+/** 在已确认的目录下独占创建一个子项，返回冲突编号后的路径。 */
+async function createUniqueEntry(
+  parent: string,
+  name: string,
+  parentIdentity: VfsDirectoryIdentity,
+  data?: Uint8Array,
+): Promise<{ path: string; directoryIdentity?: VfsDirectoryIdentity }> {
+  if (!isSafeRelPath(name) || name.includes('/')) throw new Error('Invalid VFS entry name.');
+  return serializeMutation(async () => {
+    await ensureDefaults();
+    parent = normalizePath(parent);
+    const parentStat = await statRealDirectory(parent);
+    if (parentStat.ino !== parentIdentity.ino || parentStat.mtimeMs !== parentIdentity.mtimeMs) {
+      throw new Error(`The upload folder has been replaced: ${parent}`);
+    }
+    const fs = pfs();
+    const prefix = parent === '/' ? '' : parent;
+    const dot = data !== undefined ? name.lastIndexOf('.') : -1;
+    const split = dot > 0 && dot < name.length - 1 ? dot : name.length;
+    let candidate = prefix + '/' + name;
+    for (let suffix = 2; ; suffix++) {
+      try {
+        // 断开的 symlink 仍占用名称。
+        await fs.lstat(candidate);
+      } catch (error) {
+        if ((error as { code?: string }).code !== 'ENOENT') throw error;
+        break;
+      }
+      candidate = `${prefix}/${name.slice(0, split)} (${suffix})${name.slice(split)}`;
+    }
+    let directoryIdentity: VfsDirectoryIdentity | undefined;
+    if (data === undefined) {
+      await fs.mkdir(candidate);
+      const { ino, mtimeMs } = await fs.lstat(candidate);
+      directoryIdentity = { ino, mtimeMs };
+    } else {
+      await fs.writeFile(candidate, data);
+    }
+    try {
+      // LightningFS 延迟保存目录索引，需要在广播成功前显式落盘。
+      await fs.flush();
+    } catch (error) {
+      if (data === undefined) await fs.rmdir(candidate);
+      else await fs.unlink(candidate);
+      throw error;
+    }
+    emitChange({ kind: 'write', path: candidate });
+    return { path: candidate, directoryIdentity };
+  });
+}
+
 // Typed wrappers instead of .bind() to preserve overload signatures
 export const vfs = {
   async flush(): Promise<void> {
@@ -561,6 +663,9 @@ export const vfs = {
   appendFile: (...args: Parameters<typeof appendFile>) => serializeMutation(() => appendFile(...args)),
   copyFile: (...args: Parameters<typeof copyFile>) => serializeMutation(() => copyFile(...args)),
   copyDir: (...args: Parameters<typeof copyDir>) => serializeMutation(() => copyDir(...args)),
+  identifyDirectory,
+  readDirectoryEntries,
+  createUniqueEntry,
   walkFiles,
   onChange,
 };

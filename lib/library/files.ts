@@ -1,0 +1,268 @@
+import { getSessionLabels } from '@/lib/persistence/db';
+import { isSafeRelPath, normalizePath, vfs, type VfsDirectoryIdentity } from '@/lib/persistence/vfs';
+import { UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
+
+interface LibraryFileEntry {
+  path: string;
+  name: string;
+  isDirectory: boolean;
+  size: number;
+  mtimeMs: number;
+  sessionId?: string;
+  sessionTitle?: string;
+}
+
+const LIBRARY_ROOTS = [UPLOADS_ROOT, WORKSPACES_ROOT] as const;
+
+function libraryRootForPath(path: string) {
+  return LIBRARY_ROOTS.find(root => path === root || path.startsWith(root + '/'));
+}
+
+function workspaceIdForPath(path: string) {
+  return path.startsWith(WORKSPACES_ROOT + '/') ? path.split('/')[2] : undefined;
+}
+
+function toLibraryEntry(path: string, info: Awaited<ReturnType<typeof vfs.lstat>>): LibraryFileEntry | undefined {
+  if (!info.isDirectory() && !info.isFile()) return;
+  const sessionId = workspaceIdForPath(path);
+  return {
+    path,
+    name: path.slice(path.lastIndexOf('/') + 1),
+    isDirectory: info.isDirectory(),
+    size: info.size,
+    mtimeMs: info.mtimeMs,
+    ...(sessionId ? { sessionId } : {}),
+  };
+}
+
+function isUnavailablePath(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error &&
+    ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes(String(error.code));
+}
+
+async function readEntries(path: string): Promise<LibraryFileEntry[]> {
+  const entries = await vfs.readDirectoryEntries(path).catch(error => {
+    if (isUnavailablePath(error)) return [];
+    throw error;
+  });
+  return entries.map(({ path, stat }) => toLibraryEntry(path, stat)).filter(entry => entry !== undefined);
+}
+
+async function labelEntries(entries: LibraryFileEntry[]): Promise<LibraryFileEntry[]> {
+  const ids = [...new Set(entries.flatMap(entry => entry.sessionId ? [entry.sessionId] : []))];
+  const labels = new Map((await getSessionLabels(ids)).map(row => [row.id, row.title]));
+  for (const entry of entries) {
+    const title = entry.sessionId && labels.get(entry.sessionId);
+    if (title !== undefined && entry.sessionId) entry.sessionTitle = title;
+  }
+  return entries;
+}
+
+async function listLibraryDirectory(path: string): Promise<LibraryFileEntry[]> {
+  const directory = normalizePath(path);
+  if (directory === '/') {
+    const roots = await Promise.all(LIBRARY_ROOTS.map(async root => {
+      const stat = await vfs.lstat(root).catch(error => {
+        if (!isUnavailablePath(error)) throw error;
+      });
+      return stat?.isDirectory() ? toLibraryEntry(root, stat) : undefined;
+    }));
+    return roots.filter(entry => entry !== undefined);
+  }
+  if (!libraryRootForPath(directory)) return [];
+  return labelEntries(await readEntries(directory));
+}
+
+async function readLibraryTree(): Promise<LibraryFileEntry[]> {
+  const entries = new Map<string, LibraryFileEntry>();
+  const directories = (await listLibraryDirectory('/')).map(entry => entry.path);
+  while (directories.length > 0) {
+    const directory = directories.pop()!;
+    for (const entry of await readEntries(directory)) {
+      if (entry.isDirectory) directories.push(entry.path);
+      entries.set(entry.path, entry);
+    }
+  }
+  return [...entries.values()].sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path));
+}
+
+async function listLibraryTree(): Promise<LibraryFileEntry[]> {
+  return labelEntries(await readLibraryTree());
+}
+
+async function listLibraryFiles(): Promise<LibraryFileEntry[]> {
+  return labelEntries((await readLibraryTree()).filter(entry => !entry.isDirectory));
+}
+
+/** 允许页面传入当前界面的「本地上传」文案。 */
+function filterLibraryFiles(entries: LibraryFileEntry[], query: string, uploadLabel = 'Local upload'): LibraryFileEntry[] {
+  const term = query.trim().toLowerCase();
+  if (!term) return entries;
+  return entries.filter(entry => {
+    const source = entry.sessionTitle ?? entry.sessionId ?? (libraryRootForPath(entry.path) === UPLOADS_ROOT ? uploadLabel : '');
+    return [entry.path, entry.name, source].some(value => value.toLowerCase().includes(term));
+  });
+}
+
+async function searchLibraryFiles(query: string, uploadLabel?: string): Promise<LibraryFileEntry[]> {
+  return filterLibraryFiles(await listLibraryFiles(), query, uploadLabel);
+}
+
+type LibraryUploadInput =
+  | { files: File[] }
+  | { name: string; files: { path: string; file: Blob }[]; directories?: string[] };
+
+type LibraryUploadItem = { relativePath: string; isDirectory: boolean } & (
+  | { status: 'saved'; path: string }
+  | { status: 'failed'; error: string }
+);
+
+interface LibraryUploadResult {
+  destination: string;
+  items: LibraryUploadItem[];
+  savedCount: number;
+  failedCount: number;
+}
+
+interface LibraryUploadOptions {
+  retry?: LibraryUploadResult;
+}
+
+// 保留路径的内部快照，并合并同一次失败结果触发的重复重试。
+const uploadAttempts = new WeakMap<LibraryUploadResult, {
+  destination: string;
+  items: LibraryUploadItem[];
+  plan: PlannedUpload[];
+  directories: Map<string, VfsDirectoryIdentity>;
+  retry?: Promise<LibraryUploadResult>;
+}>();
+
+async function validateUploadDestination(raw: string, destination: string): Promise<void> {
+  const root = libraryRootForPath(destination);
+  if (!raw.startsWith('/') || raw.split('/').includes('..') || !root ||
+    !isSafeRelPath(destination.slice(1)) || destination === WORKSPACES_ROOT) {
+    throw new Error('Choose a folder in Uploads or a conversation workspace.');
+  }
+  const sessionId = workspaceIdForPath(destination);
+  if (sessionId && (await getSessionLabels([sessionId])).length === 0) {
+    throw new Error('The destination conversation is unavailable.');
+  }
+}
+
+interface PlannedUpload {
+  relativePath: string;
+  valid: boolean;
+  file?: Blob;
+}
+
+function planUpload(input: LibraryUploadInput): PlannedUpload[] {
+  const validName = (name: string) => isSafeRelPath(name) && !name.includes('/');
+  if (!('name' in input)) {
+    return input.files.map(file => ({ relativePath: file.name, valid: validName(file.name), file }));
+  }
+  const { name, files } = input;
+  const rootValid = validName(name);
+  const plan: PlannedUpload[] = [{ relativePath: name, valid: rootValid }];
+  const directories = new Set<string>([name]);
+  function addDirectories(parts: string[]) {
+    let relativePath = name;
+    for (const part of parts) {
+      relativePath += '/' + part;
+      if (directories.has(relativePath)) continue;
+      directories.add(relativePath);
+      plan.push({ relativePath, valid: true });
+    }
+  }
+  for (const path of input.directories ?? []) {
+    if (rootValid && isSafeRelPath(path)) addDirectories(path.split('/'));
+    else plan.push({ relativePath: name + '/' + path, valid: false });
+  }
+  for (const { path, file } of files) {
+    const valid = rootValid && isSafeRelPath(path);
+    if (valid) addDirectories(path.split('/').slice(0, -1));
+    plan.push({ relativePath: name + '/' + path, valid, file });
+  }
+  return plan;
+}
+
+function messageForError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function saveUpload(
+  destination: string,
+  plan: PlannedUpload[],
+  destinationError: string | undefined,
+  previous: LibraryUploadItem[],
+  directories: Map<string, VfsDirectoryIdentity>,
+): Promise<LibraryUploadResult> {
+  const items: LibraryUploadItem[] = [];
+  const savedDirectories = new Map<string, string>();
+  for (const [index, { relativePath, valid, file }] of plan.entries()) {
+    const existing = previous[index];
+    if (existing?.status === 'saved') {
+      if (existing.isDirectory) savedDirectories.set(relativePath, existing.path);
+      items.push({ ...existing });
+      continue;
+    }
+    const item = { relativePath, isDirectory: file === undefined };
+    try {
+      if (!valid) throw new Error('Invalid upload path.');
+      if (destinationError !== undefined) throw new Error(destinationError);
+      const split = relativePath.lastIndexOf('/');
+      const parent = split === -1 ? destination : savedDirectories.get(relativePath.slice(0, split));
+      const identity = parent && directories.get(parent);
+      if (!parent || !identity) throw new Error('The parent directory was not saved.');
+      const bytes = file === undefined ? undefined : new Uint8Array(await file.arrayBuffer());
+      const { path, directoryIdentity } = await vfs.createUniqueEntry(parent, relativePath.slice(split + 1), identity, bytes);
+      if (directoryIdentity) directories.set(path, directoryIdentity);
+      if (item.isDirectory) savedDirectories.set(relativePath, path);
+      items.push({ ...item, status: 'saved', path });
+    } catch (error) {
+      items.push({ ...item, status: 'failed', error: messageForError(error) });
+    }
+  }
+  const savedCount = items.filter(item => item.status === 'saved').length;
+  return { destination, items, savedCount, failedCount: items.length - savedCount };
+}
+
+async function uploadLibraryItems(
+  destination: string,
+  input: LibraryUploadInput,
+  { retry }: LibraryUploadOptions = {},
+): Promise<LibraryUploadResult> {
+  const path = normalizePath(destination);
+  const plan = planUpload(input);
+  const previous = retry && uploadAttempts.get(retry);
+  if (retry && (
+    !previous || previous.destination !== path || previous.plan.length !== plan.length ||
+    previous.plan.some((item, index) =>
+      item.relativePath !== plan[index].relativePath || item.valid !== plan[index].valid || item.file !== plan[index].file)
+  )) {
+    throw new Error('Retry requires the original upload selection and destination.');
+  }
+  const attempt = previous?.retry ?? (async () => {
+    const directories = new Map(previous?.directories);
+    let destinationError: string | undefined;
+    if (plan.length > 0) {
+      try {
+        await validateUploadDestination(destination, path);
+        if (!directories.has(path)) directories.set(path, await vfs.identifyDirectory(path));
+      } catch (error) {
+        destinationError = messageForError(error);
+      }
+    }
+    const result = await saveUpload(path, plan, destinationError, previous?.items ?? [], directories);
+    uploadAttempts.set(result, { destination: path, items: result.items.map(item => ({ ...item })), plan, directories });
+    return result;
+  })();
+  if (previous) previous.retry = attempt;
+  return attempt;
+}
+
+export {
+  LIBRARY_ROOTS, UPLOADS_ROOT, WORKSPACES_ROOT,
+  filterLibraryFiles, listLibraryDirectory, listLibraryFiles, listLibraryTree, searchLibraryFiles,
+  uploadLibraryItems,
+  type LibraryFileEntry, type LibraryUploadInput, type LibraryUploadItem, type LibraryUploadOptions, type LibraryUploadResult,
+};

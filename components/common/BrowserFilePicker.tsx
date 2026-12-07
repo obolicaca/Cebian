@@ -3,7 +3,7 @@ import { useEmbeddedBrowserPanel } from '@/hooks/useEmbeddedBrowserPanel';
 import { filePicker, pickFiles, pickFolder, pickerCancelled } from '@/lib/browser/file-picker';
 
 type Picker = { ready: boolean; picking: boolean; open: () => void };
-type Folder = Awaited<ReturnType<typeof pickFolder>>;
+type Folder = Omit<Awaited<ReturnType<typeof pickFolder>>, 'directories'> & { directories?: string[] };
 type Props = { disabled?: boolean; label: string; children: (picker: Picker) => ReactNode; onError: (error: unknown) => void } & (
   | { kind: 'files'; accept: string; multiple?: boolean; onSelect: (files: File[]) => void }
   | { kind: 'folder'; onSelect: (folder: Folder) => void }
@@ -13,6 +13,7 @@ export function BrowserFilePicker(props: Props) {
   const embedded = useEmbeddedBrowserPanel(props.kind === 'files');
   const inputRef = useRef<HTMLInputElement>(null);
   const pendingInput = useRef<((files: File[]) => void) | null>(null);
+  const nativePickerDenied = useRef(false);
   const activePicker = useRef<AbortController | null>(null);
   const [picking, setPicking] = useState(false);
   const ready = props.kind === 'folder' || embedded !== null;
@@ -38,7 +39,9 @@ export function BrowserFilePicker(props: Props) {
       const value = await select();
       if (!request.signal.aborted) onSelect(value);
     } catch (error) {
-      if (!request.signal.aborted && !pickerCancelled(error)) props.onError(error);
+      if (request.signal.aborted || pickerCancelled(error)) return;
+      if (error instanceof DOMException && error.name === 'SecurityError') nativePickerDenied.current = true;
+      props.onError(error);
     } finally {
       if (activePicker.current === request) {
         activePicker.current = null;
@@ -49,11 +52,11 @@ export function BrowserFilePicker(props: Props) {
 
   function open() {
     if (!ready || props.disabled || activePicker.current) return;
-    if (props.kind === 'folder' && filePicker.showDirectoryPicker) {
+    if (props.kind === 'folder' && !nativePickerDenied.current && filePicker.showDirectoryPicker) {
       void selectWithApi(pickFolder, props.onSelect);
       return;
     }
-    if (props.kind === 'files' && embedded && filePicker.showOpenFilePicker) {
+    if (props.kind === 'files' && embedded && !nativePickerDenied.current && filePicker.showOpenFilePicker) {
       const { accept, multiple, onSelect } = props;
       void selectWithApi(() => pickFiles(accept, multiple ?? false), files => {
         if (files.length) onSelect(files);
