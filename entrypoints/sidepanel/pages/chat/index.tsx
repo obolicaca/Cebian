@@ -1,5 +1,5 @@
 import type { TaskRun } from '@/lib/tasks/types';
-import type { ComposerDisplay } from '@/lib/agent/composer-display';
+import type { ComposerDisplay, MessageEdit } from '@/lib/agent/composer-display';
 import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect, type ReactElement } from 'react';
 import { useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -378,8 +378,8 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
 
   // 编辑已发送的 user 消息（issue #44）：以新文案从该消息重新生成，同样携带本轮
   // 选中的模型 / 思考档。发送后强制回底，与 handleSend 一致。
-  const handleEdit = useCallback((entryId: string, text: string) => {
-    editMessage(entryId, text, { model: turnModel ?? undefined, thinkingLevel: turnThinking, approvalPolicy });
+  const handleEdit = useCallback((entryId: string, edit: MessageEdit) => {
+    editMessage(entryId, edit, { model: turnModel ?? undefined, thinkingLevel: turnThinking, approvalPolicy });
     scrollToBottom({ force: true });
   }, [editMessage, turnModel, turnThinking, approvalPolicy, scrollToBottom]);
 
@@ -506,7 +506,7 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
                   turnStart={idx}
                   msg={msg}
                   sessionId={activeSessionId}
-                  onEdit={canEdit && entryId ? (text) => handleEdit(entryId, text) : undefined}
+                  onEdit={canEdit && entryId ? (edit) => handleEdit(entryId, edit) : undefined}
                   branch={!originalTaskTurn && branch
                     ? {
                       index: branch.index,

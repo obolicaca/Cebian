@@ -1,3 +1,9 @@
+import { escapeXml } from '@/lib/utils';
+
+export function historyReferenceTitle(title: string): string {
+  return `“${escapeXml(title)}”`;
+}
+
 export function quoteToken(text: string): string {
   const encoded = JSON.stringify(text).replaceAll('<', '\\u003c').replaceAll('/', '\\u002f')
     .replaceAll('⟦', '\\u27e6').replaceAll('⟧', '\\u27e7');

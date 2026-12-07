@@ -16,7 +16,7 @@ import { scanSkillIndex, buildSkillsBlock } from '@/lib/ai-config/scanner';
 import { resolveSelectedSkills, buildSelectedSkillsBlock, SELECTED_SKILLS_ONLY_REQUEST, type SelectedSkill, type ResolvedSkill } from '@/lib/ai-config/selected-skills';
 import { buildSlashPromptBlock, SLASH_PROMPT_ONLY_REQUEST, type SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import { wrapUserRequest } from '@/lib/agent/prompt-envelope';
-import { findQuoteTokens } from '@/lib/agent/quote-tokens';
+import { findQuoteTokens, historyReferenceTitle } from '@/lib/agent/quote-tokens';
 import { escapeXml } from '@/lib/utils';
 import { splitTabReferenceContext } from '@/lib/agent/tab-references';
 import { MEMORY_INSTRUCTIONS, memoryLimitationLine } from '@/lib/memory/prompt';
@@ -129,7 +129,7 @@ async function composeUserMessage(
       + escapeXml(JSON.stringify(entries)) + '\n</history-references>');
   }
   const requestWithTitles = history.reverse().reduce((value, { from, to, title }) =>
-    value.slice(0, from) + `“${escapeXml(title ?? '')}”` + value.slice(to), requestText);
+    value.slice(0, from) + historyReferenceTitle(title ?? '') + value.slice(to), requestText);
 
   // ⑥ User request (always last)
   // TODO: user text is NOT sanitized — users are trusted; stripping structural tags would alter their intent.

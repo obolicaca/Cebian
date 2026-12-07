@@ -284,7 +284,7 @@ const chatClientHandlers: ClientHandlerMap = {
     // 编辑已发送的 user 消息并从该点重新生成（issue #44）。错误经 `error`
     // ServerMessage 冒泡，与 prompt / retry 一致。
     setViewing(port, msg.sessionId);
-    void sessionManager.editMessage(msg.sessionId, msg.entryId, msg.text, {
+    void sessionManager.editMessage(msg.sessionId, msg.entryId, { text: msg.text, composerDisplay: msg.composerDisplay }, {
       model: msg.model,
       thinkingLevel: msg.thinkingLevel,
       approvalPolicy: msg.approvalPolicy,

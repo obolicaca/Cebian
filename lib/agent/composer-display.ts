@@ -5,6 +5,11 @@ export interface ComposerDisplay {
   references: { kind: 'skill' | 'prompt'; name: string; from: number; to: number }[];
 }
 
+export interface MessageEdit {
+  text: string;
+  composerDisplay?: ComposerDisplay;
+}
+
 const DISPLAY_PREFIX = /^<composer-display>([^\n]*)<\/composer-display>\n\n/;
 
 export function wrapComposerDisplay(display?: ComposerDisplay): string {

@@ -1,7 +1,7 @@
 import { normalizeApprovalPolicy, type ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { PageTarget } from '@/lib/mcp/browser-sources';
 import { watchBrowserMcpConfig } from '@/lib/mcp/browser-source-store';
-import type { ComposerDisplay } from '@/lib/agent/composer-display';
+import type { ComposerDisplay, MessageEdit } from '@/lib/agent/composer-display';
 // 会话管理器（background 单例）——把 agent 绑到一个持久化的对话会话上。
 // 持有 `Map<sessionId, AgentSession>`，每个会话有自己的 Agent + SessionToolContext（每会话隔离）。
 //
@@ -2475,11 +2475,11 @@ class SessionManager {
   async editMessage(
     sessionId: string,
     entryId: string,
-    text: string,
+    edit: MessageEdit,
     turn?: TurnSettings,
     webMcpPage?: PageTarget | Promise<PageTarget | undefined>,
   ): Promise<void> {
-    return this.rewindAndResume(sessionId, turn, { entryId, text }, webMcpPage);
+    return this.rewindAndResume(sessionId, turn, { entryId, edit }, webMcpPage);
   }
 
   private async prepareRewind(
@@ -2516,11 +2516,11 @@ class SessionManager {
   /** retry / editMessage 共用的回卷 + 续跑实现。`target` 三态：
    *  - null：重试最后一轮（回卷到最后一条 user 并原样重发）；
    *  - { entryId }：重试指定轮（回卷到该 user 消息、含它，重新生成其后内容）；
-   *  - { entryId, text }：编辑指定 user 消息（回卷到它之前，以新文案重发）。 */
+   *  - { entryId, edit }：编辑指定 user 消息（回卷到它之前，以新文案重发）。 */
   private async rewindAndResume(
     sessionId: string,
     turn: TurnSettings | undefined,
-    target: { entryId: string; text?: string } | null,
+    target: { entryId: string; edit?: MessageEdit } | null,
     page?: PageTarget | Promise<PageTarget | undefined>,
     selection?: SelectionTurn,
   ): Promise<void> {
@@ -2562,14 +2562,15 @@ class SessionManager {
           // 提供编辑 / 指定轮重试入口，走到这里说明状态已漂移，诚实报错让用户重试。
           throw new Error('Target message not found');
         }
-        if (target.text !== undefined) {
+        if (target.edit) {
+          const { text, composerDisplay } = target.edit;
           // 编辑：回卷到该消息之前，以新文案重发。
           // IPC 边界防御：空文案会回卷树后空跑一轮（UI 已挡，此处兜底）
-          if (!target.text.trim()) throw new Error('Edited message text is empty');
+          if (!text.trim()) throw new Error('Edited message text is empty');
           keepCount = index;
           truncated = [
             ...messages.slice(0, index),
-            { ...replaceUserText(original as Message, target.text), timestamp: Date.now() } as AgentMessage,
+            { ...replaceUserText(original as Message, text, composerDisplay), timestamp: Date.now() } as AgentMessage,
           ];
         } else {
           // 指定轮重试：保留该 user 消息（含），重新生成其后内容
@@ -2591,7 +2592,7 @@ class SessionManager {
       // annotate(truncated) 会把 entryIds[keepCount]（旧目标 entry 的 id）误附给
       // 新文案，误导以 entryId 为键的消费者（分支导航）并翻动 React key。
       // （指定轮重试的 truncated 全部已提交，走普通 annotate。）
-      const isEdit = target?.text !== undefined;
+      const isEdit = target?.edit !== undefined;
       broadcastToViewers(sessionId, {
         type: 'session_state',
         sessionId,

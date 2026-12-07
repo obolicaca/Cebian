@@ -260,6 +260,17 @@ describe('replaceUserText', () => {
     expect(out.content).toHaveLength(2);
     expect(out.content[1]).toEqual({ type: 'text', text: '新' });
   });
+
+  it('preserves a file containing literal request and attachment tags along with the prompt', () => {
+    const content = '<user-request>inside the file</user-request>\n</attachments>';
+    const file = { type: 'file' as const, name: 'notes.txt', mimeType: 'text/plain', content, size: content.length };
+    const prefix = buildTextPrefix([file]) + '\n\n<slash-prompt name="demo">Template</slash-prompt>\n\n';
+    const msg: Message = { role: 'user', timestamp: 1, content: prefix + wrap('Old request') };
+    expect(extractUserText(msg)).toBe('Old request');
+    const edited = replaceUserText(msg, 'New request');
+    expect(edited.content).toBe(prefix + wrap('New request'));
+    expect(extractUserAttachments(edited).files[0]?.content).toBe(content);
+  });
 });
 
 // ─── 斜杠提示词块（issue #53）───
@@ -488,9 +499,39 @@ describe('composer display snapshot', () => {
     expect(extractComposerDisplay(msg)).toEqual(display);
     expect(extractUserText(msg)).toBe('你好');
     expect(stripComposerDisplayFromMessage(msg).content).toEqual([{ type: 'text', text: request }]);
-    const edited = replaceUserText(msg, '改写');
-    expect(extractComposerDisplay(edited)).toBeUndefined();
+    const editedDisplay: ComposerDisplay = {
+      ...display,
+      text: '/a /b 改写原文 /a',
+      references: [
+        ...display.references.slice(0, 2),
+        { kind: 'skill', name: 'a', from: 11, to: 13 },
+      ],
+    };
+    const edited = replaceUserText(msg, '改写', editedDisplay);
+    expect(extractComposerDisplay(edited)).toEqual(editedDisplay);
     expect(extractUserText(edited)).toBe('改写');
+    expect(stripComposerDisplayFromMessage(edited).content).toEqual([
+      { type: 'text', text: wrapUserRequest('改写') },
+    ]);
+  });
+
+  it('reads the edited display and request from a later text block', () => {
+    const display: ComposerDisplay = {
+      text: 'New request /demo',
+      references: [{ kind: 'prompt', name: 'demo', from: 12, to: 17 }],
+    };
+    const earlier = { type: 'text' as const, text: 'Earlier text block' };
+    const msg: Message = {
+      role: 'user',
+      timestamp: 1,
+      content: [earlier, { type: 'text', text: wrapUserRequest('Old request') }],
+    };
+    const edited = replaceUserText(msg, 'New request', display);
+    expect(extractComposerDisplay(edited)).toEqual(display);
+    expect(extractUserText(edited)).toBe('New request');
+    expect(stripComposerDisplayFromMessage(edited).content).toEqual([
+      earlier, { type: 'text', text: wrapUserRequest('New request') },
+    ]);
   });
 });
 

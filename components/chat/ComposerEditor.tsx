@@ -30,7 +30,7 @@ import { SKILL_PILL_CLASS, SKILL_PILL_ICON_SVG } from '@/components/chat/SkillPi
 import { PROMPT_PILL_CLASS, PROMPT_PILL_ICON_SVG } from '@/components/chat/PromptPill';
 import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import { t } from '@/lib/i18n';
-import { isApplePlatform } from '@/lib/utils';
+import { composerKeydown } from './composer-keyboard';
 
 /** Marks programmatic whole-doc writes so they don't look like user typing. */
 const externalSync = Annotation.define<boolean>();
@@ -411,15 +411,10 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
 
   useEffect(() => {
     if (!containerRef.current) return;
-    // Vivaldi's mobile web panel can report Android on a Mac. CodeMirror
-    // defers Enter in that mode and its replacement key event loses modifiers.
-    const mobilePanelOnMac = isApplePlatform() && /Android/i.test(navigator.userAgent);
-    const handleKeyDown = (event: KeyboardEvent, view: EditorView) => {
-      // An IME confirmation can report key code 229 after isComposing has cleared.
-      if (event.isComposing || event.keyCode === 229 || view.composing) return false;
+    const { keydown, listen } = composerKeydown((event, view) => {
       if (isComposerLineBreak(event)) return insertNewline(view);
       return propsRef.current.onKeyDown(event);
-    };
+    });
     const pillPlugin = ViewPlugin.define((view) => new PillPlugin(view, () => cfgRef.current), {
       decorations: (plugin) => plugin.decorations,
     });
@@ -452,8 +447,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       }),
       EditorView.contentAttributes.of({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': placeholder }),
       Prec.highest(EditorView.domEventHandlers({
-        keydown: (event, view) =>
-          !(mobilePanelOnMac && event.key === 'Enter') && handleKeyDown(event, view),
+        keydown,
         paste: (e) => {
           e.preventDefault();
           const text = e.clipboardData?.getData('text/plain') ?? '';
@@ -511,14 +505,9 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       parent: containerRef.current,
     });
     viewRef.current = view;
-    const handlePanelEnter = (event: KeyboardEvent) => {
-      if (event.key !== 'Enter' || !event.isTrusted || event.defaultPrevented ||
-          event.target !== view.contentDOM) return;
-      if (handleKeyDown(event, view)) event.preventDefault();
-    };
-    if (mobilePanelOnMac) view.contentDOM.addEventListener('keydown', handlePanelEnter, true);
+    const unlisten = listen(view);
     return () => {
-      if (mobilePanelOnMac) view.contentDOM.removeEventListener('keydown', handlePanelEnter, true);
+      unlisten?.();
       view.destroy();
       viewRef.current = null;
     };

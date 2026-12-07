@@ -11,7 +11,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { unescapeXml } from '@/lib/utils';
 import { SLASH_PROMPT_ONLY_REQUEST } from '@/lib/ai-config/slash-prompt';
 import { SELECTED_SKILLS_ONLY_REQUEST } from '@/lib/ai-config/selected-skills';
-import { readComposerDisplay, stripComposerDisplay } from '@/lib/agent/composer-display';
+import { readComposerDisplay, stripComposerDisplay, wrapComposerDisplay, type ComposerDisplay } from '@/lib/agent/composer-display';
 import { USER_REQUEST_CLOSE, USER_REQUEST_OPEN, wrapUserRequest } from '@/lib/agent/prompt-envelope';
 import type { NetworkCaptureState } from '@/lib/recorder/network-types';
 import type { ElementAttachment } from './attachments';
@@ -86,23 +86,40 @@ interface UserRequestBlock {
  * 定位信封的**末块** `<user-request>`。
  *
  * 判据是位置而非正则匹配：`composeUserMessage` 恒把请求块放在最后，所以合法的信封必然
- * 以 `</user-request>` 收尾；而开标签取**最靠前**的那个。
+ * 以 `</user-request>` 收尾；开标签取附件块之后的第一个。
  *
- * 「取最前」成立的前提是：请求块前面的各块都由本扩展生成，其中页面可控的部分已被转义
- * （模板变量，见 lib/ai-config/template.ts）或剥离（页面上下文）。所以字面量
- * `<user-request>` 基本只会出自用户敲进请求块**内部**的文本，外层开标签必然在它之前。
- * 取最后一个反而会选中用户打出来的那个内层标签，提取出半截文本、编辑时留下一个悬空的
- * 外层开标签。
+ * 附件正文可包含信封标签，先按附件边界跳过。取最后一个开标签会误选正文里的字面量。
  */
 function matchUserRequest(raw: string): UserRequestBlock | null {
   const trimmed = raw.trimEnd();
   if (!trimmed.endsWith(USER_REQUEST_CLOSE)) return null;
-  const start = trimmed.indexOf(USER_REQUEST_OPEN);
+  let start = trimmed.indexOf(USER_REQUEST_OPEN);
+  if (start < 0) return null;
+  let prefixStart = 0;
+  const attachmentsStart = trimmed.indexOf(ATTACHMENTS_OPEN);
+  if (attachmentsStart >= 0 && attachmentsStart < start) {
+    const attachmentsEnd = findAttachmentsEnd(trimmed, attachmentsStart + ATTACHMENTS_OPEN.length);
+    if (attachmentsEnd >= 0) {
+      prefixStart = attachmentsEnd + ATTACHMENTS_CLOSE.length;
+      start = trimmed.indexOf(USER_REQUEST_OPEN, prefixStart);
+    }
+  }
+  const prompts = new RegExp(SLASH_PROMPT_RE_G);
+  prompts.lastIndex = prefixStart;
+  for (const prompt of trimmed.matchAll(prompts)) {
+    if (start < 0 || prompt.index >= start) break;
+    const end = prompt.index + prompt[0].length;
+    if (end > start) start = trimmed.indexOf(USER_REQUEST_OPEN, end);
+  }
   if (start < 0) return null;
   const bodyStart = start + USER_REQUEST_OPEN.length;
   const bodyEnd = trimmed.length - USER_REQUEST_CLOSE.length;
   if (bodyEnd < bodyStart) return null;
   return { start, end: trimmed.length, text: trimmed.slice(bodyStart, bodyEnd).trim() };
+}
+
+function findRequestBlock(blocks: readonly { type?: string; text?: string }[]): number {
+  return blocks.findLastIndex(block => block.type === 'text' && typeof block.text === 'string' && matchUserRequest(block.text) !== null);
 }
 
 /** Extract the raw text string from a user message (handles string and block-array formats). */
@@ -118,7 +135,14 @@ export function getRawUserText(msg: Message): string {
 }
 
 export function extractComposerDisplay(msg: Message) {
-  return msg.role === 'user' ? readComposerDisplay(getRawUserText(msg)) : undefined;
+  if (msg.role !== 'user') return;
+  if (typeof msg.content === 'string') return readComposerDisplay(msg.content);
+  for (let i = msg.content.length - 1; i >= 0; i--) {
+    const block = msg.content[i];
+    if (block.type !== 'text') continue;
+    const display = readComposerDisplay(block.text);
+    if (display) return display;
+  }
 }
 
 export function stripComposerDisplayFromMessage(msg: Message): Message {
@@ -153,8 +177,9 @@ export function extractUserText(msg: Message): string {
   const raw = getRawUserText(msg);
   // 没有信封包裹的裸文本只剩一种来源：划词动作「在侧边栏继续」固化下来的页面文本
   //（UI 的乐观消息现在也带完整信封，见 dispatchPrompt）。那种情况整段就是用户的话。
-  const match = matchUserRequest(raw);
-  const text = match ? match.text : raw.trim();
+  const requestBlock = Array.isArray(msg.content) ? msg.content[findRequestBlock(msg.content)] : undefined;
+  const match = requestBlock?.type === 'text' ? matchUserRequest(requestBlock.text) : matchUserRequest(raw);
+  const text = match ? match.text : stripComposerDisplay(raw).trim();
   // 占位句是精确匹配。用户恰好手打出这句一模一样的英文时会被当成空文本（气泡与 ↑
   // 历史里都看不到它）——概率可以忽略，且代价只是少显示一行，不值得为它把「没打字」
   // 这个信号改成一个用户敲不出来的结构标记。
@@ -190,7 +215,25 @@ const FOLDER_RE = /<attached-folder name="([^"]*)" file-count="\d+" workspace-re
 // 属性值里的 `"` 已转义、`>` 没有转义，所以按「名="值"」逐个匹配，而不是找第一个 `>`。
 const RECORDING_RE = /<recording((?:\s+[\w-]+="[^"]*")+)\s*>\n([\s\S]*?)\n<\/recording>/g;
 const ATTRIBUTE_RE = /([\w-]+)="([^"]*)"/g;
-const ATTACHMENTS_BLOCK_RE = /<attachments>([\s\S]*?)<\/attachments>/;
+const ATTACHMENTS_OPEN = '<attachments>';
+const ATTACHMENTS_CLOSE = '</attachments>';
+
+function attachedFileEnd(text: string, start: number, length: string | undefined) {
+  const close = length === undefined ? text.indexOf('</attached-file>', start) : start + 1 + Number(length);
+  const marker = length === undefined ? '</attached-file>' : '\n</attached-file>';
+  return close >= start && text.startsWith(marker, close) ? { close, end: close + marker.length } : undefined;
+}
+
+function findAttachmentsEnd(text: string, start: number): number {
+  const markers = new RegExp(FILE_RE.source + '|' + ATTACHMENTS_CLOSE, 'g');
+  markers.lastIndex = start;
+  for (let marker = markers.exec(text); marker; marker = markers.exec(text)) {
+    if (marker[0] === ATTACHMENTS_CLOSE) return marker.index;
+    const file = attachedFileEnd(text, markers.lastIndex, marker[3]);
+    if (file) markers.lastIndex = file.end;
+  }
+  return -1;
+}
 
 export function extractFolderAttachments(msg: Message): { name: string; workspacePath: string }[] {
   if (msg.role !== 'user') return [];
@@ -206,10 +249,8 @@ export function extractFolderAttachments(msg: Message): { name: string; workspac
       folders.push({ name: unescapeXml(match[4]), workspacePath: unescapeXml(match[5]) });
       continue;
     }
-    const offset = pattern.lastIndex;
-    const close = match[3] === undefined ? text.indexOf('</attached-file>', offset) : offset + 1 + Number(match[3]);
-    const marker = match[3] === undefined ? '</attached-file>' : '\n</attached-file>';
-    if (close >= offset && text.startsWith(marker, close)) pattern.lastIndex = close + marker.length;
+    const file = attachedFileEnd(text, pattern.lastIndex, match[3]);
+    if (file) pattern.lastIndex = file.end;
   }
   return folders;
 }
@@ -238,7 +279,10 @@ export function extractUserAttachments(msg: Message): ParsedUserAttachments {
 
   // Extract element/file metadata from the <attachments> block
   const raw = getRawUserText(msg);
-  const attachBlock = raw.match(ATTACHMENTS_BLOCK_RE)?.[1] ?? '';
+  const attachmentStart = raw.indexOf(ATTACHMENTS_OPEN);
+  const attachmentBody = attachmentStart + ATTACHMENTS_OPEN.length;
+  const attachmentEnd = attachmentStart >= 0 ? findAttachmentsEnd(raw, attachmentBody) : -1;
+  const attachBlock = attachmentEnd >= 0 ? raw.slice(attachmentBody, attachmentEnd) : '';
 
   for (const m of attachBlock.matchAll(ELEMENT_RE)) {
     const body = attachBlock.slice(m.index + m[0].length).match(ELEMENT_BODY_RE);
@@ -257,16 +301,14 @@ export function extractUserAttachments(msg: Message): ParsedUserAttachments {
     const pattern = new RegExp(FILE_RE);
     for (let match = pattern.exec(files); match; match = pattern.exec(files)) {
       const start = pattern.lastIndex;
-      const length = match[3] === undefined ? undefined : Number(match[3]);
-      const close = length === undefined ? files.indexOf('</attached-file>', start) : start + 1 + length;
-      const valid = close >= start && files.startsWith(length === undefined ? '</attached-file>' : '\n</attached-file>', close);
-      const body = valid ? files.slice(start, close) : undefined;
+      const file = attachedFileEnd(files, start, match[3]);
+      const body = file ? files.slice(start, file.close) : undefined;
       result.files.push({
         name: unescapeXml(match[1]),
         type: unescapeXml(match[2]),
-        content: length === undefined ? body?.replace(/^\n|\n$/g, '') : body?.slice(1),
+        content: match[3] === undefined ? body?.replace(/^\n|\n$/g, '') : body?.slice(1),
       });
-      if (valid) pattern.lastIndex = close + '</attached-file>'.length;
+      if (file) pattern.lastIndex = file.end;
     }
   }
   for (const m of attachBlock.matchAll(RECORDING_RE)) {
@@ -329,14 +371,15 @@ export function truncateForRetry<M extends { role: string }>(messages: M[]): M[]
  * 与后台 editMessage / 前端乐观更新共用，保证多窗口收敛时两侧算出同一形状。
  * 纯函数、不改入参。
  */
-export function replaceUserText<M extends Message>(msg: M, newText: string): M {
+export function replaceUserText<M extends Message>(msg: M, newText: string, display?: ComposerDisplay): M {
   // 只替换**末尾**那个 `<user-request>`（理由见 matchUserRequest）。按下标切片而非
   // String.replace，顺带也避开了 newText 里的 `$&` / `$1` 被当特殊模式展开。
+  const displayPrefix = wrapComposerDisplay(display);
   const replaceInRaw = (raw: string): string => {
     const match = matchUserRequest(raw);
-    if (!match) return newText;
+    if (!match) return displayPrefix + newText;
     return (
-      stripComposerDisplay(raw.slice(0, match.start)) +
+      displayPrefix + stripComposerDisplay(raw.slice(0, match.start)) +
       wrapUserRequest(newText) +
       raw.slice(match.end)
     );
@@ -349,17 +392,10 @@ export function replaceUserText<M extends Message>(msg: M, newText: string): M {
     const blocks = msg.content as { type?: string; text?: string }[];
     // 从后往前找：请求块恒在信封末尾，因此带着它的必然是**最后**一个符合条件的 text
     // 块。从前往后找会被前面块里的字面量骗走，改错地方而不报错。
-    let target = -1;
-    for (let i = blocks.length - 1; i >= 0; i--) {
-      const b = blocks[i];
-      if (b.type === 'text' && typeof b.text === 'string' && matchUserRequest(b.text) !== null) {
-        target = i;
-        break;
-      }
-    }
+    let target = findRequestBlock(blocks);
     if (target < 0) target = blocks.findIndex((b) => b.type === 'text');
     if (target < 0) {
-      return { ...msg, content: [...blocks, { type: 'text', text: newText }] } as M;
+      return { ...msg, content: [...blocks, { type: 'text', text: displayPrefix + newText }] } as M;
     }
     const content = blocks.map((b, i) =>
       i === target ? { ...b, text: replaceInRaw(b.text ?? '') } : b,

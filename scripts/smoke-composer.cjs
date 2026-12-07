@@ -23,7 +23,7 @@ const polishedDictation = '今天天气不错。';
 const imageReply = 'Three images received';
 const searchReply = 'Grounded search response [1] and [99]';
 
-function serveFixture(request, response) {
+function serveFixture(request, response, onUserMessage) {
   if (request.url?.startsWith('/toolbar-search?')) {
     response.writeHead(200, { 'content-type': 'text/html' });
     response.end('<a id="result" href="/fixture">Toolbar source</a>');
@@ -50,6 +50,7 @@ function serveFixture(request, response) {
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     const request = JSON.parse(body);
     const latestUser = request.messages.findLast((message) => message.role === 'user');
+    onUserMessage?.(latestUser);
     const latestRequest = JSON.stringify(latestUser?.content ?? '').split('<user-request>').at(-1);
     if (latestRequest.includes(heldPrompt)) {
       response.flushHeaders();
@@ -797,6 +798,142 @@ async function verifyWebImageDrop(context, origin) {
   await page.close();
 }
 
+async function verifySentMessageEdit(context, origin, userMessages, mobilePanelOnMac) {
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  await configureWorker(worker, origin);
+  const source = await context.newPage();
+  await source.goto(origin + '/fixture');
+  const tab = await worker.evaluate(async url => (await chrome.tabs.query({ url }))[0], source.url());
+  const page = await context.newPage();
+  await page.addInitScript(({ tab, mobilePanelOnMac }) => {
+    if (mobilePanelOnMac) {
+      Object.defineProperty(navigator, 'userAgent', {
+        value: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36',
+      });
+    }
+    const connect = chrome.runtime.connect.bind(chrome.runtime);
+    chrome.runtime.connect = (...args) => {
+      const port = connect(...args);
+      if (port.name !== 'cebian-client') return port;
+      const post = port.postMessage.bind(port);
+      port.postMessage = message => {
+        if (message.type !== 'prompt' || message.text !== 'Edit fixture') return post(message);
+        const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoUBAAAAHUALHaPvjCAAAAAElFTkSuQmCC';
+        const attachments = [
+          { type: 'image', name: 'before.png', mimeType: 'image/png', data: image, source: 'upload' },
+          { type: 'file', name: 'notes.txt', mimeType: 'text/plain', content: 'Original file content', size: 21 },
+          { type: 'image', name: 'after.png', mimeType: 'image/png', data: image, source: 'upload' },
+        ];
+        const materials = attachments.map(({ name, type }) => ({ name, type, id: crypto.randomUUID() }));
+        const [before, file, after] = materials.map(({ id }) => `⟦cebian-attachment:${id}⟧`);
+        const webpage = '⟦cebian-tab:' + encodeURIComponent(JSON.stringify({
+          id: crypto.randomUUID(), tabId: tab.id, url: tab.url, title: tab.title,
+        })) + '⟧';
+        const quote = '⟦cebian-history:' + encodeURIComponent(JSON.stringify(['Prior chat', 'Original history content'])) + '⟧';
+        const display = `${before} Old text /find-skills ${webpage} ${file} /template ${quote} ${after}`;
+        const references = [['skill', 'find-skills'], ['prompt', 'template']].map(([kind, name]) => {
+          const from = display.indexOf('/' + name);
+          return { kind, name, from, to: from + name.length + 1 };
+        });
+        return post({
+          ...message, attachments, text: `Old text ${webpage} ${quote}`,
+          selectedSkills: [{ name: 'find-skills', filePath: '~/.cebian/skills/find-skills/SKILL.md' }],
+          slashPrompts: [{ name: 'template', body: 'Original template content' }],
+          composerDisplay: { text: display, references, attachments: materials },
+        });
+      };
+      return port;
+    };
+  }, { tab, mobilePanelOnMac });
+  await page.goto('chrome-extension://' + new URL(worker.url()).host + '/sidepanel.html');
+  const composer = page.locator('footer .cm-content');
+  await composer.click();
+  await page.keyboard.insertText('Edit fixture');
+  await page.locator('footer').getByRole('button', { name: 'Send', exact: true }).click();
+
+  const bubble = page.locator('[data-turn-start]').filter({ has: page.getByText('before.png', { exact: true }) });
+  const editor = page.getByRole('textbox', { name: 'Edit', exact: true });
+  const pills = '.chat-inline-pill';
+  const pillLabels = field => field.locator(pills).evaluateAll(elements =>
+    elements.map(element => element.querySelector('.truncate')?.textContent ?? element.textContent.trim()));
+  const verifyHistoryIcon = async field => {
+    const metrics = await field.evaluate(element => {
+      const history = element.querySelector('[data-history-reference]');
+      const reference = element.querySelector('[data-tab-reference] svg');
+      const icon = history.querySelector('svg.lucide-clock');
+      if (!icon || !reference) return null;
+      const { width, height, y } = icon.getBoundingClientRect();
+      const { width: referenceWidth, height: referenceHeight } = reference.getBoundingClientRect();
+      const label = history.querySelector('.truncate').getBoundingClientRect();
+      return { width, height, referenceWidth, referenceHeight, centerOffset: y + height / 2 - (label.y + label.height / 2) };
+    });
+    assert.ok(metrics, 'The history pill should use the Lucide clock icon');
+    assert.equal(metrics.width, metrics.referenceWidth);
+    assert.equal(metrics.height, metrics.referenceHeight);
+    assert.ok(Math.abs(metrics.centerOffset) <= 0.5, 'The history icon must share the text’s vertical center');
+  };
+  const openEdit = async () => {
+    const edit = bubble.getByRole('button', { name: 'Edit', exact: true });
+    await edit.waitFor({ timeout: 15000 });
+    await bubble.hover();
+    await edit.click();
+    await editor.locator(pills).nth(6).waitFor({ timeout: 2500 });
+  };
+  await bubble.locator(pills).nth(6).waitFor({ timeout: 10000 }).catch(async error => {
+    throw new Error(await page.locator('body').innerText(), { cause: error });
+  });
+  const originalLabels = await pillLabels(bubble);
+  assert.deepEqual(originalLabels, ['before.png', 'find-skills', fixture, 'notes.txt', 'template', 'Prior chat', 'after.png']);
+  await verifyHistoryIcon(bubble);
+
+  await openEdit();
+  assert.deepEqual(await pillLabels(editor), originalLabels);
+  await verifyHistoryIcon(editor);
+  await editor.getByRole('button', { name: 'before.png', exact: true }).click();
+  const preview = page.getByRole('dialog').locator('img[alt="before.png"]');
+  await preview.waitFor();
+  await page.keyboard.press('Escape');
+  await preview.waitFor({ state: 'hidden' });
+  await editor.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('Change then cancel');
+  await editor.getByText('Change then cancel', { exact: false }).waitFor();
+  assert.deepEqual(await pillLabels(editor), originalLabels);
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.insertText('Second line');
+  await editor.locator('.cm-line').nth(1).getByText('Second line', { exact: false }).waitFor();
+  await page.keyboard.press('Escape');
+  await bubble.getByText('Old text', { exact: false }).waitFor();
+
+  await openEdit();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  for (const _ of 'Old text') await page.keyboard.press('Shift+ArrowRight');
+  await page.waitForFunction(() => document.getSelection()?.toString() === 'Old text');
+  await page.keyboard.insertText('Edited message');
+  await editor.getByText('Edited message', { exact: false }).waitFor();
+  await page.keyboard.press('Enter');
+  await bubble.getByText('Edited message', { exact: false }).waitFor();
+  assert.deepEqual(await pillLabels(bubble), originalLabels);
+  await verifyHistoryIcon(bubble);
+  await bubble.getByRole('button', { name: 'Edit', exact: true }).waitFor();
+
+  const requestText = parts => parts.find(({ type }) => type === 'text').text;
+  const turns = userMessages.filter(message => Array.isArray(message?.content)
+    && message.content.some(part => part.type === 'image_url'));
+  assert.equal(turns.length, 2);
+  const [original, edited] = turns.map(({ content }) => content);
+  for (const block of ['attachments', 'selected-skills', 'slash-prompt', 'tab-reference-data', 'history-references']) {
+    assert.match(requestText(edited), new RegExp(`<${block}[ >]`));
+  }
+  assert.equal(requestText(edited), requestText(original).replace('Old text', 'Edited message'));
+  assert.equal(requestText(edited).includes('<composer-display>'), false);
+  assert.deepEqual(edited.filter(({ type }) => type === 'image_url'), original.filter(({ type }) => type === 'image_url'));
+  console.log(`PASS (${mobilePanelOnMac ? 'Vivaldi mobile-panel user agent' : 'Chromium'}): sent-message edit preserves seven pills, their previews, and original media and context`);
+  await page.close();
+  await source.close();
+}
+
 async function verifyDictation(context) {
   const page = await context.newPage();
   const extensionPage = context.pages().find((candidate) => candidate.url().endsWith('/sidepanel.html'));
@@ -952,7 +1089,10 @@ async function verifyDictation(context) {
 async function main() {
   assert.ok(existsSync(path.join(extension, 'manifest.json')), 'Build the Chrome extension with pnpm build first.');
   const { chromium } = require(process.env.PLAYWRIGHT_CORE_PATH || playwright);
-  const server = createServer(serveFixture);
+  const userMessages = [];
+  const sentMessageEditOnly = process.argv.includes('--sent-message-edit');
+  const server = createServer((request, response) => serveFixture(request, response,
+    sentMessageEditOnly ? message => userMessages.push(message) : undefined));
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
@@ -969,6 +1109,13 @@ async function main() {
         args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
       });
       try {
+        if (sentMessageEditOnly) {
+          const mobilePanelOnMac = process.platform === 'darwin' && hasExistingTurn;
+          if (hasExistingTurn && !mobilePanelOnMac) break;
+          userMessages.length = 0;
+          await verifySentMessageEdit(context, origin, userMessages, mobilePanelOnMac);
+          continue;
+        }
         await verifyComposer(context, origin, hasExistingTurn, theme);
         console.log(`PASS (${process.platform}): ${hasExistingTurn ? 'existing' : 'new'} chat verifies reconnect, upload, and shortcuts`);
         if (!hasExistingTurn) {

@@ -1,4 +1,4 @@
-import { wrapComposerDisplay, type ComposerDisplay } from '@/lib/agent/composer-display';
+import { wrapComposerDisplay, type ComposerDisplay, type MessageEdit } from '@/lib/agent/composer-display';
 import { normalizeApprovalPolicy, type ApprovalPolicy } from '@/lib/agent/approval-policy';
 import { findTabReferences } from '@/lib/agent/tab-references';
 
@@ -804,7 +804,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   /** 编辑一条已发送的 user 消息并从该点重新生成（issue #44）。乐观更新：本地按
    *  entryId 截断到该消息之前、放入换好文案的 user 气泡（复用后台同款
    *  replaceUserText，附件徽标不闪），随后的权威广播完成收敛。 */
-  const editMessage = useCallback((entryId: string, text: string, turn?: TurnSettings) => {
+  const editMessage = useCallback((entryId: string, { text, composerDisplay }: MessageEdit, turn?: TurnSettings) => {
     const sessionId = sessionIdRef.current;
     if (!sessionId || approvalWriteRef.current) return;
     if (!portRef.current) {
@@ -817,7 +817,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       // 剥掉旧 entryId：编辑产生的是尚未落树的新消息，保留旧 id 会与后台
       // 广播帧的「未提交消息无 id」约定冲突
       const { entryId: _stale, ...edited } = {
-        ...replaceUserText(prev.messages[index] as Message, text),
+        ...replaceUserText(prev.messages[index] as Message, text, composerDisplay),
         timestamp: Date.now(),
       } as BroadcastMessage;
       return {
@@ -828,7 +828,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
         lastError: null,
       };
     });
-    postMessage({ type: 'edit_message', sessionId, entryId, text, model: turn?.model, thinkingLevel: turn?.thinkingLevel, approvalPolicy: turn?.approvalPolicy === undefined ? undefined : confirmedApprovalPolicy.current });
+    postMessage({ type: 'edit_message', sessionId, entryId, text, composerDisplay, model: turn?.model, thinkingLevel: turn?.thinkingLevel, approvalPolicy: turn?.approvalPolicy === undefined ? undefined : confirmedApprovalPolicy.current });
   }, [postMessage]);
 
   /** 切换到分支点上的另一个兄弟版本。后台 moveLane + 重投影后以 session_state

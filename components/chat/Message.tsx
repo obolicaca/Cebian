@@ -1,16 +1,17 @@
 import { attachmentToken, copiedAttachmentLabel, describeAttachmentTokens, findAttachmentTokens, type CopyableAttachment, type InlineAttachment } from '@/lib/agent/attachment-tokens';
 import { ATTACHMENT_LABEL_CLASS, attachmentName, attachmentPillClass, attachAttachmentPreview, imageAttachmentSrc, previewImageAttachment } from './attachment-pill';
-import { Bot, Globe, ChevronLeft, ChevronRight, Lightbulb, Crosshair, FileText, Film, FoldVertical, Network, Pencil, Scissors, ShieldAlert } from 'lucide-react';
+import { Bot, Globe, ChevronLeft, ChevronRight, Clock, Lightbulb, Crosshair, FileText, Film, FoldVertical, Network, Pencil, Scissors, ShieldAlert } from 'lucide-react';
 import { memo, useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CopyButton } from '@/components/common/CopyButton';
 import { MarkdownRenderer } from '@/components/common/MarkdownRenderer';
 import { MessageMetaRow, type MessageMetaProps } from '@/components/chat/MessageMetaRow';
-import { extractUserText, extractUserAttachments, extractSlashPrompts, extractSelectedSkillNames, extractComposerDisplay, type ParsedRecording } from '@/lib/agent/message-helpers';
+import { extractUserText, extractUserAttachments, extractFolderAttachments, extractSlashPrompts, extractSelectedSkillNames, extractComposerDisplay, type ParsedRecording } from '@/lib/agent/message-helpers';
+import type { ComposerDisplay, MessageEdit } from '@/lib/agent/composer-display';
 import { compactTabText, describeTabReferences, findTabReferences, tabLink, type TabReference } from '@/lib/agent/tab-references';
 import { attachPillPreview, attachTabPreview, handleTabLinkClick, QUOTE_PILL_STYLE, TAB_TITLE_LINK_CLASS } from './tab-preview';
-import { displayQuotedText, findQuoteTokens } from '@/lib/agent/quote-tokens';
+import { displayQuotedText, findQuoteTokens, historyReferenceTitle } from '@/lib/agent/quote-tokens';
 import { RECORDING_MIME, type ElementAttachment } from '@/lib/agent/attachments';
 import { t } from '@/lib/i18n';
 import { describePermission } from '@/lib/agent/tool-permissions';
@@ -19,6 +20,7 @@ import { downloadFile } from '@/lib/browser/downloads';
 import { recordingMetaText, recordingTitle } from '@/components/chat/recording-meta';
 import { PromptPill } from '@/components/chat/PromptPill';
 import { SkillPill } from '@/components/chat/SkillPill';
+import { SentMessageEditor, type SentMessagePill } from './SentMessageEditor';
 import { RECORDING_HAR_DIR } from '@/lib/recorder/constants';
 import { browser } from 'wxt/browser';
 import type { Message } from '@earendil-works/pi-ai';
@@ -91,7 +93,11 @@ function HistoryQuotePill({ quote, title }: { quote: string; title?: string }) {
   }, [quote, title]);
   return (
     <span ref={ref} data-quote-pill="true" data-history-reference={title === undefined ? undefined : true} className={`${QUOTE_PILL_STYLE} ${HISTORY_REFERENCE_PILL_LAYOUT}`}>
-      <span className="grid size-3.5 shrink-0 place-items-center" aria-hidden="true">{title === undefined ? '❝' : '◷'}</span>
+      {title === undefined ? (
+        <span className="grid size-3.5 shrink-0 place-items-center" aria-hidden="true">❝</span>
+      ) : (
+        <Clock className="size-3.5 shrink-0" aria-hidden="true" />
+      )}
       <span className="min-w-0 truncate">{compactTabText(title ?? quote, 28)}</span>
     </span>
   );
@@ -197,7 +203,7 @@ export function UserMessageBubble({
   sessionId?: string | null;
   /** 编辑已发送消息（issue #44）：以新文案从此消息重新生成。仅当消息已落树
    *  （广播带 entryId）且 agent 空闲时由上层传入；缺省不显示编辑入口。 */
-  onEdit?: (text: string) => void;
+  onEdit?: (edit: MessageEdit) => void;
   /** 当前消息存在并列版本时，在固定操作区展示分支导航。 */
   branch?: BranchSwitcherProps;
 }) {
@@ -208,64 +214,12 @@ export function UserMessageBubble({
   const attachments = useMemo(() => msg ? extractUserAttachments(msg) : null, [msg]);
 
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState('');
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (editing) textareaRef.current?.focus();
-  }, [editing]);
   // 编辑入口在编辑途中被收回（如另一窗口开始了新一轮）：退出编辑态，
   // 避免「点发送却静默丢弃草稿」的假成功
   const canEdit = onEdit !== undefined;
   useEffect(() => {
     if (!canEdit) setEditing(false);
   }, [canEdit]);
-
-  const commitEdit = () => {
-    const next = draft.trim();
-    setEditing(false);
-    // 空文案或没改不发——避免误触把消息清空 / 空跑一轮
-    if (next && next !== text) onEdit?.(next);
-  };
-
-  if (editing) {
-    return (
-      <div data-turn-start={turnStart} className="self-end w-[95%]">
-        <div className="bg-card border border-border rounded-2xl p-2 flex flex-col gap-2">
-          <textarea
-            ref={textareaRef}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              // IME 组词中的 Enter 是「选字确认」，不能触发发送（对齐 ChatInput）
-              if (e.nativeEvent.isComposing) return;
-              // Enter 发送（Shift+Enter 换行），Esc 取消——对齐 ChatInput 的习惯
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                commitEdit();
-              } else if (e.key === 'Escape') {
-                e.preventDefault();
-                setEditing(false);
-              }
-            }}
-            aria-label={t('common.edit')}
-            rows={Math.min(8, Math.max(2, draft.split('\n').length))}
-            className="w-full resize-y bg-transparent chat-text-body chat-font leading-relaxed outline-none px-2 py-1"
-          />
-          <div className="flex items-center justify-end gap-2 px-1">
-            <span className="text-[0.7rem] text-muted-foreground mr-auto">
-              {t('chat.message.editHint')}
-            </span>
-            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setEditing(false)}>
-              {t('common.cancel')}
-            </Button>
-            <Button size="sm" className="h-6 px-2 text-xs" onClick={commitEdit} disabled={!draft.trim()}>
-              {t('common.send')}
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   const images = attachments?.images ?? [];
   const files = attachments?.files ?? [];
@@ -294,6 +248,7 @@ export function UserMessageBubble({
   }
   // Older messages have attachment data without inline positions.
   const trailingTokens: string[] = [];
+  const attachmentRefs: NonNullable<ComposerDisplay['attachments']> = [...(composerDisplay?.attachments ?? [])];
   const unpositioned: InlineAttachment[] = [
     ...images.slice(imageIndex).map((image): InlineAttachment =>
       ({ ...image, type: 'image', source: 'upload', name: t('chat.attachments.image') })),
@@ -304,15 +259,27 @@ export function UserMessageBubble({
     const id = `00000000-0000-0000-0000-${index.toString(16).padStart(12, '0')}`;
     displayAttachments.set(id, attachment);
     trailingTokens.push(attachmentToken(id));
+    attachmentRefs.push({ id, type: attachment.type, name: attachmentName(attachment) });
   });
   [...elements.slice(elementIndex), ...recordings.slice(recordingIndex)].forEach((capture, index) => {
     const id = `00000000-0000-0001-0000-${index.toString(16).padStart(12, '0')}`;
     captures.set(id, capture);
     trailingTokens.push(attachmentToken(id));
+    const element = 'selector' in capture;
+    attachmentRefs.push({ id, type: element ? 'element' : 'recording', name: element ? capture.selector : capture.name });
   });
+  if (!composerDisplay && msg) {
+    extractFolderAttachments(msg).forEach(({ name }, index) => {
+      const id = `00000000-0000-0002-0000-${index.toString(16).padStart(12, '0')}`;
+      folders.set(id, name);
+      trailingTokens.push(attachmentToken(id));
+      attachmentRefs.push({ id, type: 'folder', name });
+    });
+  }
   const bubbleText = [composerDisplay?.text ?? text ?? '', ...trailingTokens].filter(Boolean).join(' ');
-  const sentTabs = new Map(findTabReferences(text ?? '').map(({ ref }) => [ref.id, ref]));
-  const inlineParts = [
+  const requestText = text ?? '';
+  const sentTabs = new Map(findTabReferences(requestText).map(({ ref, from, to }) => [ref.id, { ref, token: requestText.slice(from, to) }]));
+  const inlineParts: (Omit<SentMessagePill, 'display'> & { from: number; to: number })[] = [
     ...findAttachmentTokens(bubbleText).map(({ id, from, to }) => {
       const attachment = displayAttachments.get(id);
       const capture = captures.get(id);
@@ -326,30 +293,57 @@ export function UserMessageBubble({
         : capture && ('selector' in capture ? <HistoryCapturePill key={from} selector={capture.selector} />
           : <HistoryCapturePill key={from} recording={capture} sessionId={sessionId} />) };
     }),
-    ...findQuoteTokens(bubbleText).map(({ quote, title, from, to }) => ({
-      from, to, node: <HistoryQuotePill key={from} quote={quote} title={title} />,
-    })),
+    ...findQuoteTokens(bubbleText).map(({ quote, title, from, to }) => {
+      const token = bubbleText.slice(from, to);
+      return {
+        from, to, node: <HistoryQuotePill key={from} quote={quote} title={title} />,
+        request: title !== undefined && !requestText.includes(token) ? historyReferenceTitle(title) : token,
+      };
+    }),
     ...findTabReferences(bubbleText).map(({ ref, from, to }) => ({
-      from, to, node: <HistoryTabPill key={from} reference={sentTabs.get(ref.id) ?? ref} />,
+      from, to, node: <HistoryTabPill key={from} reference={sentTabs.get(ref.id)?.ref ?? ref} />,
+      request: sentTabs.get(ref.id)?.token ?? bubbleText.slice(from, to),
     })),
     ...(composerDisplay?.references ?? []).map(({ kind, name, from, to }) => ({
       from, to,
       node: kind === 'skill' ? <SkillPill key={from} name={name} /> : <PromptPill key={from} name={name} />,
+      reference: { kind, name },
     })),
   ].sort((a, b) => a.from - b.from);
   let cursor = 0;
-  const bubbleParts = inlineParts.flatMap(({ from, to, node }) => {
+  const bubbleParts = inlineParts.flatMap<string | SentMessagePill>(({ from, to, ...pill }) => {
     if (from < cursor) return [];
     const preceding = bubbleText.slice(cursor, from);
     cursor = to;
-    return [preceding, node];
+    return [preceding, { ...pill, display: bubbleText.slice(from, to) }];
   });
   bubbleParts.push(bubbleText.slice(cursor));
   // Older messages contain the selected names but do not record their positions.
-  const legacyNames = composerDisplay ? [] : [
-    ...selectedSkillNames.map((name) => ({ kind: 'skill', name })),
-    ...slashPrompts.map(({ name }) => ({ kind: 'prompt', name })),
+  const legacyPills = composerDisplay ? [] : [
+    ...selectedSkillNames.map((name) => ({ kind: 'skill' as const, name })),
+    ...slashPrompts.map(({ name }) => ({ kind: 'prompt' as const, name })),
   ];
+
+  if (editing && onEdit) {
+    const parts = legacyPills.flatMap<string | SentMessagePill>(reference => [{
+      reference,
+      display: '/' + reference.name,
+      node: reference.kind === 'skill' ? <SkillPill name={reference.name} /> : <PromptPill name={reference.name} />,
+    }, ' ']).concat(bubbleParts);
+    return (
+      <div data-turn-start={turnStart} className="self-end w-[95%]">
+        <SentMessageEditor
+          parts={parts}
+          attachments={attachmentRefs}
+          onCancel={() => setEditing(false)}
+          onSend={(edit) => {
+            setEditing(false);
+            onEdit(edit);
+          }}
+        />
+      </div>
+    );
+  }
   const copiedAttachments = new Map<string, CopyableAttachment>(displayAttachments);
   for (const [id, capture] of captures) {
     if ('selector' in capture) {
@@ -360,23 +354,23 @@ export function UserMessageBubble({
       sizeBytes: new Blob([capture.json]).size, eventCount: capture.eventCount, durationMs: capture.durationMs,
       truncatedAttachment: capture.truncated });
   }
-  const copySource = [...legacyNames.map(({ name }) => `/${name}`), bubbleText].filter(Boolean).join(' ');
+  const copySource = [...legacyPills.map(({ name }) => `/${name}`), bubbleText].filter(Boolean).join(' ');
   const copyText = displayQuotedText(describeAttachmentTokens(describeTabReferences(copySource), new Map(
     [...folders, ...[...copiedAttachments].map(([id, att]): [string, string] =>
       [id, att.type === 'image' || att.type === 'file' ? attachmentName(att) : copiedAttachmentLabel(att)])],
   )));
-  const hasBubble = bubbleText.length > 0 || legacyNames.length > 0 || children != null;
+  const hasBubble = bubbleText.length > 0 || legacyPills.length > 0 || children != null;
 
   return (
     <div data-turn-start={turnStart} className="group/user self-end max-w-[95%]">
       {hasBubble && (
         <div className="ml-auto w-fit whitespace-pre-wrap border border-border bg-card chat-text-input chat-font leading-relaxed rounded-2xl px-4 py-3 break-all">
-          {legacyNames.map(({ kind, name }) => (
+          {legacyPills.map(({ kind, name }) => (
             <span key={`${kind}:${name}`} className="mr-1.5">
               {kind === 'skill' ? <SkillPill name={name} /> : <PromptPill name={name} />}
             </span>
           ))}
-          {bubbleText.length > 0 ? bubbleParts : children}
+          {bubbleText.length > 0 ? bubbleParts.map(part => typeof part === 'string' ? part : part.node) : children}
           {taskPageUrl && !bubbleText.includes(taskPageUrl) && <p className="mt-2 text-xs text-muted-foreground">{taskPageUrl}</p>}
         </div>
       )}
@@ -403,10 +397,7 @@ export function UserMessageBubble({
                     size="icon"
                     className="size-7 text-muted-foreground hover:text-foreground"
                     aria-label={t('common.edit')}
-                    onClick={() => {
-                      setDraft(text);
-                      setEditing(true);
-                    }}
+                    onClick={() => setEditing(true)}
                   >
                     <Pencil />
                   </Button>

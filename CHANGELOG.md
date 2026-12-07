@@ -44,6 +44,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 修复 / Fixed
 
+- 编辑已发送的消息时，图片、技能、提示词、网页引用等胶囊会按原顺序显示，修改正文后重新发送也会保留胶囊和对应内容。
+- 历史会话引用胶囊的时钟图标与文字居中对齐，尺寸和其他胶囊图标一致。
 - 切换到新对话时，保留草稿里的提示词胶囊和已加载的提示词正文。
 - 生成办公文件、Markdown、HTML 或纯文本后，可从工具卡片直接打开或下载实际写入的文件。同一轮回复中，文件名正确但目标路径不存在时，可用工具回执修正链接。
 - 点击侧栏顶部的「新开对话」后，输入框自动获得焦点，可以直接打字。
@@ -56,6 +58,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 聊天模型菜单中的「前往设置添加更多提供商」直接打开「AI 提供商」。
 - 在可编辑的聊天草稿中，点击上传、粘贴或截图图片的胶囊，都直接打开图片编辑器。
 
+- Show image, skill, prompt, webpage, and other pills in their original order when editing a sent message. Resending the edited text preserves the pills and their contents.
+- Align the history reference clock icon with its label and match the size of other pill icons.
 - Keep selected prompt pills and their loaded content in the draft when starting a new conversation.
 - Open or download saved Office, Markdown, HTML, and plain text files from their tool cards. When a reply names the file correctly but links to a missing path, the link uses the tool's saved path.
 - Clicking New Chat in the sidebar focuses the composer so you can start typing immediately.

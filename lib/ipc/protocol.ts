@@ -1,5 +1,5 @@
 import type { PageTarget } from '@/lib/mcp/browser-sources';
-import type { ComposerDisplay } from '@/lib/agent/composer-display';
+import type { ComposerDisplay, MessageEdit } from '@/lib/agent/composer-display';
 // Client ↔ background 的端口通信协议。
 // Client = 一个 UI 实例（侧边栏，或独立标签页里打开的同一套界面）。
 //
@@ -132,7 +132,7 @@ export type ClientMessage =
    *  消息的树 entry id（随广播的 BroadcastMessage 下发；未落树的乐观消息没有，
    *  UI 不给它显示编辑入口）。语义 = 回卷到该消息之前 + 以新文案重发：原分支
    *  完整保留为 sibling。`model` / `thinkingLevel` 同 prompt / retry。 */
-  | ({ type: 'edit_message'; sessionId: string; entryId: string; text: string } & TurnSettings)
+  | ({ type: 'edit_message'; sessionId: string; entryId: string } & MessageEdit & TurnSettings)
   /** 切换到某个分支：`targetEntryId` 是分支点上的目标兄弟 entry（取自
    *  `branchInfo[...].siblings`）。后台把 main lane 移到该兄弟子树的最深叶并
    *  重投影广播。仅 agent 空闲时受理。 */
