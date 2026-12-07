@@ -50,6 +50,15 @@ export function getAssistantText(msg: AssistantMessage): string {
     .join('');
 }
 
+/** 旧回复可用最后一次模型调用的开始时间和耗时还原完成时间。 */
+export function getAssistantCompletionTime(msg: AssistantMessage & { completedAt?: number }): number | undefined {
+  if (msg.stopReason !== 'stop' && msg.stopReason !== 'length') return;
+  if (msg.completedAt !== undefined && Number.isFinite(msg.completedAt)) return msg.completedAt;
+  const duration = msg.durationMs;
+  if (!Number.isFinite(msg.timestamp) || duration === undefined || !Number.isFinite(duration) || duration < 0) return;
+  return msg.timestamp + duration;
+}
+
 /** Extract thinking blocks from an AssistantMessage (skips empty summaries) */
 export function getThinkingBlocks(msg: AssistantMessage): ThinkingContent[] {
   return msg.content.filter(

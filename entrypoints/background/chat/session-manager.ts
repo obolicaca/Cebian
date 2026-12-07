@@ -1047,6 +1047,11 @@ class SessionManager {
         // 消息已定稿：待发的流式帧必须丢弃，否则晚到的 trailing 帧会用
         // 过期 partial 覆盖下面这条包含最终内容的广播
         dropStreamBroadcast(sessionId);
+        const { message } = event;
+        if (message.role === 'assistant' && (message.stopReason === 'stop' || message.stopReason === 'length')) {
+          // 事件引用与转录中的消息相同，先写入时刻，再广播和落树。
+          Object.assign(message, { completedAt: Date.now() });
+        }
         const messages = [...agent.state.messages];
         broadcastToViewers(sessionId, { type: 'message_end', sessionId, messages: this.annotate(agentSession, messages) });
         void this.syncTail(agentSession);

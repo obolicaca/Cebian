@@ -6,7 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CopyButton } from '@/components/common/CopyButton';
 import { SpeakButton } from '@/components/common/SpeakButton';
-import { t } from '@/lib/i18n';
+import { getDisplayLanguage, t } from '@/lib/i18n';
+
+interface ReplyCompletion {
+  timestamp: number;
+  localDay: number;
+}
 
 export interface MessageMetaProps {
   modelLabel?: string;
@@ -14,6 +19,7 @@ export interface MessageMetaProps {
   inputTokens?: number;
   outputTokens?: number;
   durationMs?: number;
+  completion?: ReplyCompletion;
   /** Tokens served from prompt cache (pi-ai `usage.cacheRead`). */
   cacheReadTokens?: number;
   /** Tokens written to prompt cache (pi-ai `usage.cacheWrite`). */
@@ -132,9 +138,25 @@ function UsageDetails({ rows }: { rows: UsageRow[] }) {
   );
 }
 
+function ReplyCompletionTime({ timestamp, localDay }: ReplyCompletion) {
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return null;
+  const locale = getDisplayLanguage() || undefined;
+  const day = new Date(timestamp).setHours(0, 0, 0, 0);
+  const today = new Date(localDay);
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1).getTime();
+  const full = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' }).format(date);
+  let label = full;
+  if (day === localDay || day === yesterday) {
+    const time = new Intl.DateTimeFormat(locale, { timeStyle: 'short', hourCycle: 'h23' }).format(date);
+    label = t(day === localDay ? 'chat.message.completedToday' : 'chat.message.completedYesterday', [time]);
+  }
+  return <time dateTime={date.toISOString()} title={full} className="whitespace-nowrap tabular-nums text-muted-foreground">{label}</time>;
+}
+
 export function MessageMetaRow({
   modelLabel, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, durationMs, text, getPlainText, getSpeakText, onRetry,
-  onQuote, onFork, branchSwitcher,
+  onQuote, onFork, branchSwitcher, completion,
 }: MessageMetaProps) {
   const rows: UsageRow[] = [];
   const uncached = inputTokens ?? 0;
@@ -152,9 +174,9 @@ export function MessageMetaRow({
     rows.push(['chat.message.usageDuration', durationMs !== undefined ? `${(durationMs / 1000).toFixed(1)} s` : '—']);
     rows.push(['chat.message.usageRate', durationMs && outputTokens !== undefined ? `${(outputTokens * 1000 / durationMs).toFixed(1)} t/s` : '—']);
   }
-  if (!rows.length && !text && !onRetry && !onQuote && !onFork && !branchSwitcher) return null;
+  if (!rows.length && !text && !onRetry && !onQuote && !onFork && !branchSwitcher && !completion) return null;
   return (
-    <div className="mt-2 flex items-center gap-1 text-[0.7rem] text-muted-foreground/70">
+    <div className="mt-2 flex flex-wrap items-center gap-1 text-[0.7rem] text-muted-foreground/70">
       {branchSwitcher}
       {text && <CopyButton text={getPlainText ?? text} label={t('chat.copyPlainText')} />}
       {text && <CopyButton text={text} label={t('chat.copySelectionMarkdown')} icon={Files} />}
@@ -162,7 +184,12 @@ export function MessageMetaRow({
       {onQuote && <MetaActionButton icon={Quote} label={t('chat.quoteReply')} onClick={onQuote} />}
       {onFork && <MetaActionButton icon={GitFork} label={t('chat.message.fork')} onClick={onFork} />}
       {text && getSpeakText && <SpeakButton getText={getSpeakText} />}
-      {rows.length > 0 && <UsageDetails rows={rows} />}
+      {(rows.length > 0 || completion) && (
+        <span className="inline-flex items-center gap-1.5">
+          {rows.length > 0 && <UsageDetails rows={rows} />}
+          {completion && <ReplyCompletionTime {...completion} />}
+        </span>
+      )}
     </div>
   );
 }

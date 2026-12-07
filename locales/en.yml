@@ -1249,6 +1249,10 @@ chat:
     usageOutput: "Output"
     usageDuration: "Duration"
     usageRate: "Average output rate"
+    # $1 = local time, such as 13:48.
+    completedToday: "Today $1"
+    # $1 = local time, such as 13:48.
+    completedYesterday: "Yesterday $1"
     # Tooltip/aria-label for the retry button on the latest assistant turn.
     retry: "Retry"
     # Hint shown while editing a sent user message (issue #44).

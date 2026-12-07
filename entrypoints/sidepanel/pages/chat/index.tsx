@@ -33,13 +33,14 @@ import type { AssistantMessage, ToolResultMessage, UserMessage } from '@earendil
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import {
   getAssistantText,
+  getAssistantCompletionTime,
   getThinkingBlocks,
   getToolCalls,
   findToolResult,
   extractUserText,
 } from '@/lib/agent/message-helpers';
 import { getToolLabel } from '@/lib/tools/labels';
-import { TOOL_RUN_CODE, TOOL_RUN_PYTHON } from '@/lib/tools/names';
+import { TOOL_DRAFT_TASK, TOOL_RUN_CODE, TOOL_RUN_PYTHON } from '@/lib/tools/names';
 import { readFileOutput } from '@/lib/tools/file-output';
 import { uiToolRegistry } from '@/lib/tools/ui-registry';
 import { isCompactionSummary } from '@/lib/agent/compaction-summary';
@@ -81,6 +82,22 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
 }) {
   const { sessionId: routeSessionId } = useParams<{ sessionId?: string }>();
   const isNewChat = !routeSessionId || routeSessionId === 'new';
+  const [localDay, setLocalDay] = useState(() => new Date().setHours(0, 0, 0, 0));
+  useEffect(() => {
+    let timer: number;
+    const updateLocalDay = () => {
+      window.clearTimeout(timer);
+      const now = new Date();
+      setLocalDay(new Date(now).setHours(0, 0, 0, 0));
+      timer = window.setTimeout(updateLocalDay, now.setHours(24, 0, 0, 0) - Date.now());
+    };
+    updateLocalDay();
+    document.addEventListener('visibilitychange', updateLocalDay);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', updateLocalDay);
+    };
+  }, []);
 
   // 本窗口 / 本对话「当前选中的模型 / 思考档」本地草稿。发送 / 重试时随消息带出作
   // turn；新对话从全局种子 seed、已有会话从会话行（onSessionLoaded）seed。不直连全局
@@ -558,14 +575,17 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
                 break;
               }
 
-              // Meta row: show only on the assistant message that *closes*
-              // the turn (stopReason !== 'toolUse'), so multi-tool-round
-              // turns get one consolidated meta at the very end instead of
-              // one per intermediate model call. The closing message is
-              // also the only one whose timing represents the whole turn.
+              // 中间工具调用不显示用量行。成功的任务草稿会以工具卡片直接收尾，完成时间取工具回执。
               const turnEnded = !isLast || !isAgentRunning;
               const isTurnClosing =
                 turnEnded && assistantMsg.stopReason !== 'toolUse';
+              const draft = assistantMsg.stopReason === 'toolUse'
+                ? toolCalls.filter(call => call.name === TOOL_DRAFT_TASK)
+                  .map(call => findToolResult(messages, call.id))
+                  .find(result => result?.details && !result.isError)
+                : undefined;
+              const draftCompletedAt = draft && (!isAgentRunning || messages.some((m, i) => i > idx && m.role === 'user'))
+                ? draft.timestamp : undefined;
               const plainText = getAssistantText(assistantMsg).trim();
               const copyText = isTurnClosing && plainText.length > 0 ? plainText : undefined;
 
@@ -573,7 +593,7 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
               // (walk back to the most recent user message). Each tool round
               // is its own LLM call with its own usage; users want the sum.
               let meta: Parameters<typeof AgentMessage>[0]['meta'];
-              if (isTurnClosing) {
+              if (isTurnClosing || draftCompletedAt !== undefined) {
                 let inputTokens = 0;
                 let outputTokens = 0;
                 let hasInput = true;
@@ -598,11 +618,13 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
                       : undefined;
                   }
                 }
+                const completedAt = draftCompletedAt ?? getAssistantCompletionTime(assistantMsg);
                 meta = {
                   modelLabel: assistantMsg.model,
                   inputTokens: hasInput ? inputTokens : undefined,
                   outputTokens: hasOutput ? outputTokens : undefined,
                   durationMs,
+                  completion: completedAt === undefined ? undefined : { timestamp: completedAt, localDay },
                   cacheReadTokens: hasInput ? cacheReadTokens : undefined,
                   cacheWriteTokens: hasInput ? cacheWriteTokens : undefined,
                 };

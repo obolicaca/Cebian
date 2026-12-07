@@ -22,6 +22,7 @@ const rawDictation = '今天嗯天气不错';
 const polishedDictation = '今天天气不错。';
 const imageReply = 'Three images received';
 const searchReply = 'Grounded search response [1] and [99]';
+const draftCompletionPrompt = 'Draft a task for the completion-time fixture';
 
 function serveFixture(request, response, onUserMessage) {
   if (request.url?.startsWith('/toolbar-search?')) {
@@ -68,7 +69,14 @@ function serveFixture(request, response, onUserMessage) {
     const answer = isToolbarSearch ? searchReply
       : isDictation && userText === rawDictation ? polishedDictation : imageCount === 3 ? imageReply
         : isSelectionChat ? `## ${reply}\n\n- **Formatted item**` : reply;
-    for (const [delta, finish_reason] of [[{ role: 'assistant', content: answer }, null], [{}, 'stop']]) {
+    const draft = latestRequest.includes(draftCompletionPrompt) && request.tools?.some(tool => tool.function.name === 'draft_task');
+    const output = draft
+      ? [[{ tool_calls: [{
+          index: 0, id: 'call_completion_draft', type: 'function',
+          function: { name: 'draft_task', arguments: JSON.stringify({ name: 'Completion fixture', instruction: 'Summarize the news', frequency: 'daily', rule: '0 9 * * *', zone: 'local', page: 'none' }) },
+        }] }, null], [{}, 'tool_calls']]
+      : [[{ role: 'assistant', content: answer }, null], [{}, 'stop']];
+    for (const [delta, finish_reason] of output) {
       response.write(`data: ${JSON.stringify({
         id: 'smoke', object: 'chat.completion.chunk', created: 1, model: 'smoke-model',
         choices: [{ index: 0, delta, finish_reason }],
@@ -78,8 +86,8 @@ function serveFixture(request, response, onUserMessage) {
   });
 }
 
-async function configureWorker(worker, origin) {
-  await worker.evaluate(async ({ origin, testDisconnect }) => {
+async function configureWorker(worker, origin, { language = 'en', toolCalling = false } = {}) {
+  await worker.evaluate(async ({ origin, testDisconnect, language, toolCalling }) => {
     let composerPort;
     chrome.runtime.onConnect.addListener((port) => {
       if (port.name === 'cebian-client') composerPort = port;
@@ -88,15 +96,15 @@ async function configureWorker(worker, origin) {
       if (message.type === testDisconnect) composerPort?.disconnect();
     });
     await chrome.storage.local.set({
-      language: 'en',
+      language,
       customProviders: [{
         id: 'smoke', name: 'Smoke test', baseUrl: origin + '/v1',
-        models: [{ modelId: 'smoke-model', name: 'Smoke model', reasoning: false, image: true, toolCalling: false }],
+        models: [{ modelId: 'smoke-model', name: 'Smoke model', reasoning: false, image: true, toolCalling }],
       }],
       activeModel: { provider: 'custom:smoke', modelId: 'smoke-model' },
       providerCredentials: { 'custom:smoke': { authType: 'apiKey', apiKey: 'local-test-key' } },
     });
-  }, { origin, testDisconnect });
+  }, { origin, testDisconnect, language, toolCalling });
 }
 
 async function verifyCaret(page, composer, theme) {
@@ -934,6 +942,111 @@ async function verifySentMessageEdit(context, origin, userMessages, mobilePanelO
   await source.close();
 }
 
+async function verifyReplyCompletionTime(context, origin) {
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  await configureWorker(worker, origin, { language: 'zh_CN', toolCalling: true });
+  const url = 'chrome-extension://' + new URL(worker.url()).host + '/sidepanel.html';
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const connect = chrome.runtime.connect.bind(chrome.runtime);
+    chrome.runtime.connect = (...args) => {
+      const port = connect(...args);
+      if (port.name === 'cebian-client') port.onMessage.addListener(message => {
+        if (message.type === 'agent_end') {
+          globalThis.replyCompletedAt = message.messages.findLast(item => item.role === 'assistant')?.completedAt;
+          globalThis.draftCompletedAt = message.messages.findLast(item => item.role === 'toolResult' && item.toolName === 'draft_task')?.timestamp;
+        }
+      });
+      return port;
+    };
+  });
+  await page.goto(url);
+  const composer = page.locator('footer .cm-content');
+  const stop = page.locator('footer button:has(svg.lucide-square)');
+  const timestamp = page.locator('time[datetime]');
+  const send = async text => {
+    await composer.click();
+    await page.keyboard.insertText(text);
+    await page.locator('footer').getByRole('button', { name: '发送', exact: true }).click();
+  };
+
+  await send(heldPrompt);
+  await stop.waitFor();
+  assert.equal(await timestamp.count(), 0, 'An in-progress turn should not show a completion time');
+  await stop.click();
+  await stop.waitFor({ state: 'hidden' });
+
+  const beforeSend = Date.now();
+  await send('Completion time fixture');
+  await timestamp.waitFor({ timeout: 12000 });
+  const completedAt = Date.parse(await timestamp.getAttribute('datetime'));
+  assert.ok(completedAt >= beforeSend && completedAt <= Date.now());
+  assert.equal(await page.evaluate(() => globalThis.replyCompletedAt), completedAt);
+  const details = page.getByRole('button', { name: '模型与用量', exact: true }).last();
+  const timePrecededByUsage = await timestamp.evaluate(time =>
+    Boolean(time.previousElementSibling?.querySelector('svg.lucide-activity')));
+  assert.ok(timePrecededByUsage, 'The completion time should follow the usage icon');
+  await page.setViewportSize({ width: 320, height: 680 });
+  const sharesLineWithUsage = await timestamp.evaluate(time => {
+    const icon = time.previousElementSibling.getBoundingClientRect();
+    const label = time.getBoundingClientRect();
+    return label.left >= icon.right && Math.abs(label.top + label.height / 2 - icon.top - icon.height / 2) < 1;
+  });
+  assert.ok(sharesLineWithUsage, 'The time and usage icon should stay together in a narrow panel');
+  await details.click();
+  await page.getByText('耗时', { exact: true }).waitFor();
+  const expected = await timestamp.evaluate(time => {
+    const date = new Date(time.dateTime);
+    const clock = date.toLocaleTimeString('zh-CN', { timeStyle: 'short', hourCycle: 'h23' });
+    const full = date.toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' });
+    const next = new Date(date);
+    next.setDate(date.getDate() + 1);
+    const later = new Date(date);
+    later.setDate(date.getDate() + 3);
+    return { clock, full, next: +next, later: +later, midnight: new Date(date).setHours(24, 0, 0, 0) };
+  });
+  assert.equal(await timestamp.innerText(), '今天 ' + expected.clock);
+  await page.keyboard.press('Escape');
+
+  const sessionId = await page.evaluate(() => new Promise((resolve, reject) => {
+    const database = indexedDB.open('cebian');
+    database.onerror = () => reject(database.error);
+    database.onsuccess = () => {
+      const db = database.result;
+      const keys = db.transaction('sessions').objectStore('sessions').getAllKeys();
+      keys.onerror = () => reject(keys.error);
+      keys.onsuccess = () => {
+        db.close();
+        resolve(keys.result[0]);
+      };
+    };
+  }));
+  assert.ok(sessionId);
+  const historyUrl = url + '?session=' + encodeURIComponent(sessionId);
+  await page.clock.install({ time: expected.midnight - 3000 });
+  await page.clock.pauseAt(expected.midnight - 2500);
+  await page.goto(historyUrl);
+  await timestamp.waitFor();
+  assert.equal(await timestamp.innerText(), '今天 ' + expected.clock);
+  await page.clock.runFor(3000);
+  await page.waitForFunction(() => document.querySelector('time[datetime]')?.textContent.startsWith('昨天 '));
+
+  for (const [now, label] of [[expected.next, '昨天 ' + expected.clock], [expected.later, expected.full]]) {
+    await page.clock.setFixedTime(now);
+    await page.goto(historyUrl);
+    await timestamp.waitFor();
+    assert.equal(await timestamp.getAttribute('datetime'), new Date(completedAt).toISOString());
+    assert.equal(await timestamp.innerText(), label);
+  }
+  await page.clock.setFixedTime(Date.now());
+  await send(draftCompletionPrompt);
+  await page.getByRole('heading', { name: '自动任务草稿', exact: true }).waitFor();
+  await timestamp.nth(1).waitFor();
+  assert.equal(await timestamp.count(), 2, 'A successful draft card should close its turn with one completion time');
+  assert.equal(Date.parse(await timestamp.nth(1).getAttribute('datetime')), await page.evaluate(() => globalThis.draftCompletedAt));
+  console.log('PASS: completed replies retain their local completion time after reopening, with Today, Yesterday, and full dates; duration stays in usage details');
+}
+
 async function verifyDictation(context) {
   const page = await context.newPage();
   const extensionPage = context.pages().find((candidate) => candidate.url().endsWith('/sidepanel.html'));
@@ -1091,6 +1204,7 @@ async function main() {
   const { chromium } = require(process.env.PLAYWRIGHT_CORE_PATH || playwright);
   const userMessages = [];
   const sentMessageEditOnly = process.argv.includes('--sent-message-edit');
+  const replyCompletionOnly = process.argv.includes('--reply-completion-time');
   const server = createServer((request, response) => serveFixture(request, response,
     sentMessageEditOnly ? message => userMessages.push(message) : undefined));
   await new Promise((resolve, reject) => {
@@ -1106,9 +1220,14 @@ async function main() {
         ...(executablePath ? { executablePath } : { channel: 'chromium' }),
         headless: !process.argv.includes('--headed'),
         colorScheme: theme,
+        ...(replyCompletionOnly ? { timezoneId: 'America/Los_Angeles' } : {}),
         args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
       });
       try {
+        if (replyCompletionOnly) {
+          await verifyReplyCompletionTime(context, origin);
+          break;
+        }
         if (sentMessageEditOnly) {
           const mobilePanelOnMac = process.platform === 'darwin' && hasExistingTurn;
           if (hasExistingTurn && !mobilePanelOnMac) break;

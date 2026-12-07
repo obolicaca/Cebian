@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 每轮回复结束后，在回复操作栏显示本地完成时间。
 - 历史记录页可切换主题，也可展开到独立标签页。浏览器支持时可返回侧栏，切换视图时保留当前历史分类。
 - 在侧栏通过表单、模板或对话草稿创建定时和网址触发任务。每个任务可独立设置模型、思考强度与审批权限，暂停后仍可手动试跑。
 - 自动任务的执行记录可按日期、任务和状态筛选，并保留每轮启动时的输入。模型或网页预检失败时，仍可打开原始输入对话。恢复备份后，任务对话仍与普通历史和搜索分开。
@@ -31,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 聊天上传可解析 Excel 二进制和宏工作簿、Word 和 PowerPoint 格式变体、EML、MSG、Jupyter Notebook、FODS、ET 和 DBF。
 - 聊天上传可读取 Pages、Keynote、OFD、MHTML、Safari 网页归档、draw.io 和 Visio（VSDX）的内容，并可将 RAR、7z 和 TAR 解压到对话工作区。
 
+- See the local completion time beside the actions below each finished reply.
 - Change the theme or open History in a browser tab from the History header. Return to the sidebar where supported, with the selected history category preserved across views.
 - Create scheduled and URL-triggered tasks from a form, a template, or a chat draft. Each task has its own model, thinking level, and approval settings and can run manually while paused.
 - Browse automatic task runs by date, task, and status. Each run retains the input it started with, and its original conversation can be opened after a model or webpage preflight failure. Task conversations stay out of ordinary chat history and search after restoring a backup.

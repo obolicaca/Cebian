@@ -1240,6 +1240,10 @@ chat:
     usageOutput: "输出"
     usageDuration: "耗时"
     usageRate: "平均输出速率"
+    # $1 = 本地时间，例如 13:48。
+    completedToday: "今天 $1"
+    # $1 = 本地时间，例如 13:48。
+    completedYesterday: "昨天 $1"
     # 最新一轮 assistant 消息左下角重试按钮的 tooltip / aria-label
     retry: "重试"
     # 编辑已发送 user 消息时的提示（issue #44）
