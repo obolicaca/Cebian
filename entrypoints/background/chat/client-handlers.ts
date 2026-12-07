@@ -322,6 +322,28 @@ const chatClientHandlers: ClientHandlerMap = {
     void controlChatPermission(msg.sessionId, msg.toolCallId, msg.decision, msg.requestId).catch(console.error);
   },
 
+  async reveal_source(port, msg) {
+    if (!port.sender || !isExtensionPageSender(port.sender) || !isViewing(port, msg.sessionId)) return;
+    const { sessionId, anchors, requestId } = msg;
+    if (!Array.isArray(anchors) || !anchors.every(id => typeof id === 'string') || !Number.isSafeInteger(requestId)) return;
+    const result = await sessionManager.revealSource(sessionId, anchors).catch(error => {
+      console.warn('[chat] source anchor lookup failed', error);
+      return { status: 'missing' } as const;
+    });
+    post(port, { type: 'source_anchor_result', sessionId, requestId, ...result });
+  },
+
+  async delete_message(port, msg) {
+    if (!port.sender || !isExtensionPageSender(port.sender) || !isViewing(port, msg.sessionId)) return;
+    if (typeof msg.entryId !== 'string' || !msg.entryId) return;
+    const deleted = await isTaskSessionOccupied(msg.sessionId)
+      .then(occupied => !occupied && sessionManager.deleteMessage(msg.sessionId, msg.entryId)).catch(error => {
+      console.warn('[chat] deleting message failed', error);
+      return false;
+    });
+    post(port, { type: 'message_delete_result', sessionId: msg.sessionId, deleted });
+  },
+
   switch_branch(port, msg) {
     // 切换分支：后台 moveLane + 重投影，结果经 session_state（带 branchInfo）广播。
     setViewing(port, msg.sessionId);

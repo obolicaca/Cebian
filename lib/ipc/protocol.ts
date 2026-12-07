@@ -137,6 +137,8 @@ export type ClientMessage =
    *  `branchInfo[...].siblings`）。后台把 main lane 移到该兄弟子树的最深叶并
    *  重投影广播。仅 agent 空闲时受理。 */
   | { type: 'switch_branch'; sessionId: string; targetEntryId: string }
+  | { type: 'reveal_source'; sessionId: string; anchors: string[]; requestId: number }
+  | { type: 'delete_message'; sessionId: string; entryId: string }
   /** 手动压缩上下文（issue #85）：用户点「立即压缩」。仅 agent 空闲且后台判定值得压缩时
    *  受理（见 `planManualCompaction`），否则只补发一帧 `context_usage` 纠正界面。进度与结果
    *  经 `session_state`（isCompacting）广播，失败经 `error` 回发起端口。 */
@@ -210,6 +212,8 @@ export const CLIENT_MESSAGE_TYPES = [
   'cancel_tool',
   'resolve_permission',
   'switch_branch',
+  'reveal_source',
+  'delete_message',
   'compact',
   'session_list',
   'session_delete',
@@ -281,7 +285,14 @@ export type SessionMeta = Omit<SessionRecord, 'messages'> & {
   isRunning?: boolean;
 };
 
+export type SourceAnchorResult = { status: 'found'; entryId: string } | { status: 'missing' | 'busy' };
+
 export type ServerMessage =
+  | ({ type: 'source_anchor_result'; sessionId: string; requestId: number } & SourceAnchorResult)
+  | { type: 'message_delete_result'; sessionId: string; deleted: boolean }
+  | { type: 'message_entries'; sessionId: string; entries: {
+      index: number; entryId: string; role: string; timestamp: number;
+    }[] }
   | { type: 'connected' }
   | { type: 'approval_policy_updated'; sessionId: string; approvalPolicy: ApprovalPolicy; requestId: string; failed?: true }
   | { type: 'prompt_ack'; requestId: string; accepted: boolean; error?: string; tabFailure?: { ids: string[]; reason: string } }

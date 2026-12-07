@@ -25,8 +25,14 @@ export type SessionMutation =
   | { kind: 'entry'; lane?: string; entry: Entry }
   | { kind: 'record'; record: LaneRecord }
   | { kind: 'lane'; seq: number; lane: string; leafId: string | null }
+  | { kind: 'delete_entries'; seq: number; entryIds: string[]; mainLeafId?: string }
   | { kind: 'fact'; seq: number; fact: 'name'; name: string }
   | { kind: 'fact'; seq: number; fact: 'label'; targetId: string; label: string | undefined };
+
+function redactDeletedEntry(entry: Entry): Entry {
+  const { id, parentId, seq, timestamp } = entry;
+  return { id, parentId, seq, timestamp, type: 'custom', customType: 'deletedMessage', data: null };
+}
 
 type InvalidMutation = (message: string) => never;
 
@@ -162,6 +168,46 @@ export class SessionState {
         this.lanes.set(mutation.lane, mutation.leafId);
         this.log.push({ kind: 'lane', seq, lane: mutation.lane, leafId: mutation.leafId });
         break;
+      case 'delete_entries': {
+        if (!Array.isArray(mutation.entryIds) || !mutation.entryIds.length) invalid('has no deleted entries');
+        const removed = new Set(mutation.entryIds);
+        for (const id of removed) {
+          if (!this.entriesById.has(id)) invalid(`references missing deleted entry ${id}`);
+        }
+        const leaf = mutation.mainLeafId;
+        if (leaf !== undefined && (!this.entriesById.has(leaf) || removed.has(leaf))) {
+          invalid(`references invalid replacement leaf ${leaf}`);
+        }
+        const survivingParent = new Map<string, string | null>();
+        let kept = 0;
+        for (const entry of this.entries) {
+          const replacementParent = entry.parentId === null ? undefined : survivingParent.get(entry.parentId);
+          const parentId = replacementParent === undefined ? entry.parentId : replacementParent;
+          if (removed.has(entry.id)) {
+            survivingParent.set(entry.id, parentId);
+            this.entriesById.delete(entry.id);
+            this.labels.delete(entry.id);
+            if (entry.type === 'message') this.stats.messageCount--;
+          } else {
+            const next = parentId === entry.parentId ? entry : { ...entry, parentId };
+            this.entries[kept++] = next;
+            this.entriesById.set(entry.id, next);
+          }
+        }
+        this.entries.length = kept;
+        for (const [lane, leafId] of this.lanes) {
+          if (leafId !== null && removed.has(leafId)) this.lanes.set(lane, survivingParent.get(leafId) ?? null);
+        }
+        if (leaf !== undefined) this.lanes.set('main', leaf);
+        for (const [index, item] of this.log.entries()) {
+          if (item.kind === 'entry' && removed.has(item.entry.id)) {
+            this.log[index] = { ...item, entry: redactDeletedEntry(item.entry) };
+          }
+        }
+        this.sequence = seq;
+        this.log.push(mutation);
+        break;
+      }
       case 'fact':
         if (mutation.fact === 'label' && !this.entriesById.has(mutation.targetId)) {
           invalid(`references missing label target ${mutation.targetId}`);
@@ -347,3 +393,5 @@ export class SessionState {
     );
   }
 }
+
+export { redactDeletedEntry };

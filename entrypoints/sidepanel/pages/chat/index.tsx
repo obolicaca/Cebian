@@ -1,6 +1,6 @@
 import type { TaskRun } from '@/lib/tasks/types';
 import type { ComposerDisplay, MessageEdit } from '@/lib/agent/composer-display';
-import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect, type ReactElement } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArrowDown, Paperclip } from 'lucide-react';
@@ -15,6 +15,7 @@ import { ChatInput, type ChatInputHandle } from '@/components/chat/ChatInput';
 import { TurnNavigation } from '@/components/chat/TurnNavigation';
 import { useTurnBookmarks } from '@/hooks/useTurnBookmarks';
 import { projectConversationTurns } from '@/lib/agent/conversation-turns';
+import { MessageFavoriteDialog, selectableMessageIds } from '@/components/chat/MessageFavoriteDialog';
 import { ReplySelectionToolbar } from '@/components/chat/ReplySelectionToolbar';
 import { WelcomeScreen } from '@/components/chat/WelcomeScreen';
 import {
@@ -58,6 +59,7 @@ import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import type { SelectedSkill } from '@/lib/ai-config/selected-skills';
 import type { SessionSnapshot } from '@/lib/ipc/protocol';
 import { t } from '@/lib/i18n';
+import { showConfirm } from '@/lib/ui/dialog';
 
 /**
  * 交互式工具（如 ask_user）被用户取消时，结果的 `details` 带 `cancelled: true`。
@@ -70,7 +72,7 @@ function isCancelledToolResult(tr: ToolResultMessage): boolean {
 
 // ─── ChatPage ───
 
-export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote }: {
+export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote, onOpenLibrary, sourceAnchor }: {
   taskTranscript?: boolean;
   transcriptRun?: TaskRun;
   newChatFocusRequest: { id: number; text?: string };
@@ -79,6 +81,8 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
   onTitleChange?: (title: string) => void;
   pageQuoteTabId?: number;
   onPageQuote?: () => void;
+  onOpenLibrary?: (favoriteId: string) => void;
+  sourceAnchor?: { sessionId: string; anchors: string[]; requestId: number };
 }) {
   const { sessionId: routeSessionId } = useParams<{ sessionId?: string }>();
   const isNewChat = !routeSessionId || routeSessionId === 'new';
@@ -236,6 +240,8 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
     retry,
     editMessage,
     switchBranch,
+    revealSource,
+    deleteMessage,
     compact,
     forkSession,
     subscribe: portSubscribe,
@@ -250,13 +256,14 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
     }, [onNavigateChat, onTitleChange]),
     onSessionLoaded: useCallback((session: SessionSnapshot | null) => {
       if (!session) {
+        if (sourceAnchor?.sessionId === routeSessionId) toast.error(t('vfs.library.sourceMissing'));
         onNavigateChat('/chat/new', true);
         return;
       }
       // 已有会话：本地草稿 seed 自会话行自己存的选择（而非全局）。模型 / provider
       // 为空（旧会话 / 旧备份）时置 null，让发送门禄拦下来提示用户重选。
       seedTurnFromSession(session.provider, session.model, session.thinkingLevel);
-    }, [onNavigateChat, seedTurnFromSession]),
+    }, [onNavigateChat, routeSessionId, seedTurnFromSession, sourceAnchor?.sessionId]),
     // 重新订阅一个仍有活 agent 的会话时，后台走 session_state（不带完整会话行），
     // 由它单独回传该会话的模型 / 思考档来 seed——与 onSessionLoaded 同样的逻辑。
     onSessionSettings: useCallback((provider: string, model: string, thinkingLevel: string) => {
@@ -323,6 +330,28 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
   // effect needed here.
   const { scrollRef, isAtBottom, scrollToBottom, scrollToHistory } = useStickToBottom();
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const [favoriteTarget, setFavoriteTarget] = useState<{ sessionId: string; entryId: string } | null>(null);
+  const eligibleFavorites = useMemo(() => selectableMessageIds(messages), [messages]);
+  useEffect(() => setFavoriteTarget(null), [routeSessionId]);
+
+  const quoteMessage = (text: string) => inputRef.current?.insertQuote(text);
+  const confirmDeleteMessage = async (sessionId: string, entryId: string) => {
+    const confirmed = await showConfirm({
+      title: t('chat.message.deleteConfirmTitle'),
+      description: t('chat.message.deleteConfirmDescription'),
+      confirmText: t('common.delete'),
+      destructive: true,
+    });
+    if (confirmed) deleteMessage(sessionId, entryId);
+  };
+  const taskRunActive = transcriptRun?.status === 'running' || transcriptRun?.status === 'waiting';
+  const messageActions = (entryId: string | undefined) => ({
+    onFavorite: activeSessionId && entryId && eligibleFavorites.has(entryId)
+      ? () => setFavoriteTarget({ sessionId: activeSessionId, entryId }) : undefined,
+    onDelete: activeSessionId && entryId && !isAgentRunning && !isCompacting && !taskRunActive
+      ? () => void confirmDeleteMessage(activeSessionId, entryId) : undefined,
+  });
+
   const turns = useMemo(() => projectConversationTurns(messages), [messages]);
   const fileOutputs = useMemo(() => {
     const byMessage = new Map<number, readonly string[]>();
@@ -344,6 +373,47 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
   useEffect(() => {
     scrollToBottom({ force: true });
   }, [activeSessionId, isNewChat, scrollToBottom]);
+
+  const consumedSource = useRef<string | null>(null);
+  useEffect(() => {
+    if (!sourceAnchor?.anchors.length || sourceAnchor.sessionId !== routeSessionId ||
+      sourceAnchor.sessionId !== activeSessionId || !state.connected) return;
+    const { sessionId, anchors, requestId } = sourceAnchor;
+    const key = `${sessionId}:${requestId}`;
+    if (consumedSource.current === key) return;
+    const submit = () => revealSource(sessionId, anchors, requestId);
+    if (!submit()) {
+      const retry = window.setInterval(() => { if (submit()) window.clearInterval(retry); }, 250);
+      return () => window.clearInterval(retry);
+    }
+  }, [activeSessionId, revealSource, routeSessionId, sourceAnchor, state.connected]);
+
+  useEffect(() => {
+    const result = state.sourceAnchorResult;
+    if (!sourceAnchor || !result || result.requestId !== sourceAnchor.requestId ||
+      result.sessionId !== sourceAnchor.sessionId || result.sessionId !== routeSessionId ||
+      result.sessionId !== activeSessionId || !state.connected) return;
+    const key = `${result.sessionId}:${result.requestId}`;
+    if (consumedSource.current === key) return;
+    if (result.status === 'busy') {
+      if (isAgentRunning) return;
+      const timeout = window.setTimeout(() => revealSource(result.sessionId, sourceAnchor.anchors, result.requestId), 250);
+      return () => window.clearTimeout(timeout);
+    }
+    if (result.status === 'missing') {
+      consumedSource.current = key;
+      toast.info(t('chat.message.sourceMissing'));
+      return;
+    }
+    if (!viewport || !('entryId' in result)) return;
+    const target = viewport.querySelector<HTMLElement>(`[data-message-entry-id="${CSS.escape(result.entryId)}"]`);
+    consumedSource.current = key;
+    if (target) {
+      const top = viewport.scrollTop + target.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+      scrollToHistory(top - 12);
+    }
+  }, [activeSessionId, isAgentRunning, messages, revealSource, routeSessionId, scrollToHistory, sourceAnchor,
+    state.connected, state.sourceAnchorResult, viewport]);
 
   // Force-pin when the user sends a new message — sending is an explicit
   // intent to see the latest output.
@@ -476,7 +546,9 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
             const originalTaskTurn = taskTranscript && (firstFollowUp < 0 || idx < firstFollowUp);
             if (isCompactionSummary(msg)) {
               return (
-                <CompactionDivider key={`compact-${idx}`} dropped={msg.dropped} />
+                <div key={`compact-${idx}`} data-message-entry-id={msg.entryId}>
+                  <CompactionDivider dropped={msg.dropped} />
+                </div>
               );
             }
 
@@ -486,7 +558,7 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
               const liveRequest = pendingPermissions.get(msg.toolCallId);
               const isLive = !!liveRequest && liveRequest.requestId === msg.requestId;
               return (
-                <div key={`perm-${msg.requestId ?? msg.toolCallId}`}>
+                <div key={`perm-${msg.requestId ?? msg.toolCallId}`} data-message-entry-id={msg.entryId}>
                   <PermissionRequestBlock
                     title={msg.title}
                     permissions={msg.permissions}
@@ -521,6 +593,9 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
                   key={`user-${entryId ?? idx}`}
                   taskPageUrl={transcriptRun && idx === firstUser ? transcriptRun.pageUrl : undefined}
                   turnStart={idx}
+                  entryId={entryId}
+                  onQuote={quoteMessage}
+                  {...messageActions(entryId)}
                   msg={msg}
                   sessionId={activeSessionId}
                   onEdit={canEdit && entryId ? (edit) => handleEdit(entryId, edit) : undefined}
@@ -671,11 +746,13 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
                 <AgentMessage
                   key={`asst-${msg.entryId ?? idx}`}
                   isStreaming={isStreaming}
+                  entryId={msg.entryId}
+                  {...messageActions(msg.entryId)}
                   showHeader={showHeader}
                   meta={meta}
                   copyText={copyText}
                   onRetry={onRetry}
-                  onQuote={copyText && !isError && !isAborted ? (quote) => inputRef.current?.insertQuote(quote) : undefined}
+                  onQuote={copyText && !isError && !isAborted ? quoteMessage : undefined}
                   onFork={onFork}
                   branch={!originalTaskTurn && branch
                     ? {
@@ -703,13 +780,17 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
                   {/* Generic tool rendering */}
                   {toolCalls.map((tc) => {
                     const uiInfo = uiToolRegistry.get(tc.name);
+                    const toolResult = messages.find((candidate, index): candidate is ToolResultMessage & { entryId?: string } =>
+                      index > idx && candidate.role === 'toolResult' && (candidate as ToolResultMessage).toolCallId === tc.id);
+                    const renderTool = (card: ReactNode) => (
+                      <div key={tc.id} data-message-entry-id={toolResult?.entryId}>{card}</div>
+                    );
 
                     // Interactive tool — render via UI registry
                     if (uiInfo) {
                       const pending = pendingTools.get(tc.name);
                       const isPending = !!pending && pending.toolCallId === tc.id;
-                      const toolResult = findToolResult(messages, tc.id);
-                      return (
+                      return renderTool(
                         <uiInfo.Component
                           key={`tool-${tc.id}`}
                           toolCallId={tc.id}
@@ -722,7 +803,6 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
                     }
 
                     // Non-interactive tool — render as ToolCard
-                    const toolResult = findToolResult(messages, tc.id);
 
                     // MCP App branch: if the tool result carries a UI
                     // resource reference (set by `createMCPAgentTool`
@@ -750,7 +830,7 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
                           : {}),
                         isError: toolResult.isError,
                       };
-                      return (
+                      return renderTool(
                         <ToolCardWithUI
                           key={`tool-${tc.id}`}
                           label={getToolLabel(tc.name, tc.arguments)}
@@ -783,7 +863,7 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
                       ? toolResult.content
                           .filter((b): b is { type: 'image'; data: string; mimeType: string } => b.type === 'image')
                       : undefined;
-                    return (
+                    return renderTool(
                       <ToolCard
                         key={`tool-${tc.id}`}
                         label={label}
@@ -818,7 +898,7 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
                   .join('');
                 if (text) {
                   return (
-                    <UserMessageBubble key={`tr-${idx}`}>
+                    <UserMessageBubble key={`tr-${idx}`} entryId={msg.entryId}>
                       {text}
                     </UserMessageBubble>
                   );
@@ -887,6 +967,14 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
       {taskTranscript && !sessionLoading && <div key={`task-composer-${routeSessionId}`} className="contents">{composer}</div>}
       <ReplySelectionToolbar key={routeSessionId} root={selectionRoot} model={turnModel}
         onQuote={(text) => inputRef.current?.insertQuote(text) ?? false} />
+
+      {favoriteTarget && favoriteTarget.sessionId === activeSessionId && !sessionLoading && (
+        <MessageFavoriteDialog key={favoriteTarget.entryId}
+          sessionId={favoriteTarget.sessionId} sessionTitle={sessionTitle} messages={messages}
+          initialEntryId={favoriteTarget.entryId} eligible={eligibleFavorites}
+          onClose={() => setFavoriteTarget(current => current === favoriteTarget ? null : current)}
+          onOpenLibrary={onOpenLibrary} />
+      )}
 
       {fileDrop.isOver && (
         // 纯视觉提示：pointer-events-none 让拖放事件照常落到下面的区域上

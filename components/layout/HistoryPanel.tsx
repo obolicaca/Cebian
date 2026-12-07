@@ -23,6 +23,7 @@ import { useTaskHistory } from '@/hooks/useTaskHistory';
 import { groupLabel, RunStatusLabel } from '@/components/tasks/TaskRecords';
 import { useHistorySearch } from '@/hooks/useHistorySearch';
 
+import { listLibraryFavorites, removeLibraryFavorite, saveConversationFavorite, subscribeLibraryFavorites } from '@/lib/library/favorites';
 import type { TaskRun } from '@/lib/tasks/types';
 import { HeaderDisplayActions, type HeaderDisplayActionsProps } from './HeaderDisplayActions';
 
@@ -35,6 +36,7 @@ interface HistoryPanelProps {
   onClose: () => void;
   onSelectSession: (sessionId: string) => void;
   onDeleteSession?: (sessionId: string) => void;
+  onOpenLibrary?: (favoriteId: string) => void;
 }
 
 function isExecutionDay(bucket: HistoryBucket): bucket is `day:${number}` {
@@ -55,7 +57,7 @@ function formatRelativeTime(timestamp: number): string {
   return t('common.time.yearsAgo', [Math.floor(months / 12)]);
 }
 
-export function HistoryPanel({ displayActions, automatic, onAutomaticChange, open, onClose, onSelectSession, onOpenRun, onDeleteSession }: HistoryPanelProps) {
+export function HistoryPanel({ displayActions, automatic, onAutomaticChange, open, onClose, onSelectSession, onOpenRun, onDeleteSession, onOpenLibrary }: HistoryPanelProps) {
   // 列表 + 删除 + 置顶/归档都走 useSessionList 持有的那一条长连接端口。列表带着后台才
   // 知道的 `isRunning`（DB 不知道哪些 agent 正在流式），所以不能直接读库。
   const ordinary = useSessionList(open);
@@ -63,6 +65,59 @@ export function HistoryPanel({ displayActions, automatic, onAutomaticChange, ope
   const { sessions, loading } = automatic ? tasks : ordinary;
   const { remove, setPlacement, rename } = ordinary;
   const locale = getDisplayLanguage();
+  const [favoriteIds, setFavoriteIds] = useState<ReadonlyMap<string, string>>(new Map());
+  const [favoritesReady, setFavoritesReady] = useState(false);
+  const [savingFavorites, setSavingFavorites] = useState<ReadonlySet<string>>(new Set());
+
+  useEffect(() => {
+    if (!open) {
+      setFavoritesReady(false);
+      return;
+    }
+    let generation = 0;
+    const refresh = async () => {
+      const current = ++generation;
+      try {
+        const favorites = await listLibraryFavorites();
+        if (generation !== current) return;
+        setFavoriteIds(new Map(favorites.flatMap(favorite =>
+          favorite.kind === 'conversation' ? [[favorite.sessionId, favorite.id] as const] : [],
+        )));
+        setFavoritesReady(true);
+      } catch (error) {
+        console.warn('[history] reading favorites failed', error);
+        if (generation === current) setFavoritesReady(false);
+      }
+    };
+    const unsubscribe = subscribeLibraryFavorites(() => void refresh());
+    void refresh();
+    return () => { generation++; unsubscribe(); };
+  }, [open]);
+
+  const toggleFavorite = async (sessionId: string) => {
+    if (!favoritesReady || savingFavorites.has(sessionId)) return;
+    const existingId = favoriteIds.get(sessionId);
+    setSavingFavorites(current => new Set(current).add(sessionId));
+    try {
+      if (existingId) {
+        await removeLibraryFavorite(existingId);
+      } else {
+        const favorite = await saveConversationFavorite(sessionId);
+        toast.success(t('vfs.library.saved'), {
+          action: onOpenLibrary ? { label: t('vfs.library.viewFavorite'), onClick: () => onOpenLibrary(favorite.id) } : undefined,
+        });
+      }
+    } catch (error) {
+      console.warn('[history] updating favorite failed', error);
+      toast.error(t('vfs.library.actionFailed'));
+    } finally {
+      setSavingFavorites(current => {
+        const next = new Set(current);
+        next.delete(sessionId);
+        return next;
+      });
+    }
+  };
 
   // 分组边界只随列表变化重算（`Date.now()` 不进依赖）；每行的相对时间则在每次渲染时
   // 现算，免得面板长时间开着而时间文案冻在最后一次列表更新的时刻。
@@ -422,6 +477,9 @@ export function HistoryPanel({ displayActions, automatic, onAutomaticChange, ope
                             onToggleArchive={(s) => togglePlacement([s], 'archived')}
                             onDelete={(id) => deleteSessions([id])}
                             onRename={renameSession}
+                            favorited={favoriteIds.has(session.id)}
+                            favoriteDisabled={!favoritesReady || savingFavorites.has(session.id)}
+                            onToggleFavorite={() => void toggleFavorite(session.id)}
                           />
                         );
                       })}

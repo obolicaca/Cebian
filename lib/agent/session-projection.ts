@@ -25,6 +25,7 @@
  * - `model_change` / `thinking_level_change` / `active_tools_change` /
  *   `branch_summary` → 不进消息流（分支摘要的呈现由分支导航子任务另行处理）。
  */
+import type { AssistantMessage, ToolResultMessage } from '@earendil-works/pi-ai';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import type { Entry } from '@/lib/shims/pi-harness/session/types';
 import { getRetainedTail, isCompactionSummary, type CompactionSummaryMessage } from './compaction-summary';
@@ -200,7 +201,68 @@ function buildBranchInfo(
   return info;
 }
 
+/** 从目标版本沿最近写入的后续分支走到叶子。 */
+function latestBranchLeaf(entries: readonly Entry[], entryId: string): string {
+  const latestChild = new Map<string, string>();
+  for (const entry of entries) {
+    if (entry.parentId !== null) latestChild.set(entry.parentId, entry.id);
+  }
+  let leaf = entryId;
+  for (let child = latestChild.get(leaf); child !== undefined; child = latestChild.get(leaf)) leaf = child;
+  return leaf;
+}
+
+/** 关联结果按祖先中的实际调用匹配；其他分支可能合法地复用同一个 toolCallId。 */
+function planMessageDeletion(entries: readonly Entry[], entryId: string) {
+  const target = entries.find(entry => entry.id === entryId);
+  if (target?.type !== 'message' || (target.message.role !== 'user' && target.message.role !== 'assistant')) return;
+  const entryIds = new Set([entryId]);
+  const callsByEntry = new Map<string, ReadonlySet<string>>();
+  const targetCalls = target.message.role === 'assistant'
+    ? ((target.message as AssistantMessage).content ?? []).flatMap(block => block.type === 'toolCall' ? [block.id] : [])
+    : [];
+  callsByEntry.set(entryId, new Set(targetCalls));
+  for (const entry of entries) {
+    const inherited = entry.parentId === null ? undefined : callsByEntry.get(entry.parentId);
+    if (!inherited) continue;
+    let calls = inherited;
+    if (inherited.size && entry.type === 'message' && entry.message.role === 'assistant') {
+      const repeated = new Set(((entry.message as AssistantMessage).content ?? []).flatMap(
+        block => block.type === 'toolCall' ? [block.id] : [],
+      ));
+      calls = new Set([...inherited].filter(id => !repeated.has(id)));
+    }
+    callsByEntry.set(entry.id, calls);
+    const toolCallId = entry.type === 'message' && entry.message.role === 'toolResult'
+      ? (entry.message as ToolResultMessage).toolCallId
+      : entry.type === 'custom' && (entry.customType === PERMISSION_REQUEST_CUSTOM_TYPE || entry.customType === PERMISSION_DECISION_CUSTOM_TYPE)
+        ? (entry.data as PermissionRequestEntryData | undefined)?.toolCallId
+        : undefined;
+    // 下游摘要可能包含被删正文，清除派生摘要，让模型以后从保留的消息重新归纳。
+    if (entry.type === 'compaction' || entry.type === 'branch_summary' || (toolCallId && calls.has(toolCallId))) {
+      entryIds.add(entry.id);
+    }
+  }
+  const byId = new Map(entries.map(entry => [entry.id, entry]));
+  let node: Entry | undefined = target;
+  while (node) {
+    if (node.type === 'message') {
+      if (node.message.role === 'user' && node !== target) break;
+      if (node.message.role === target.message.role) {
+        const { parentId } = node;
+        const siblings = entries.filter(entry => entry.type === 'message' &&
+          entry.message.role === target.message.role && entry.parentId === parentId);
+        const index = siblings.indexOf(node);
+        const replacement = siblings[index - 1] ?? siblings[index + 1];
+        if (replacement) return { entryIds: [...entryIds], mainLeafId: latestBranchLeaf(entries, replacement.id) };
+      }
+    }
+    node = node.parentId === null ? undefined : byId.get(node.parentId);
+  }
+  return { entryIds: [...entryIds], mainLeafId: undefined };
+}
+
 // ─── Public API ───
 
-export { buildBranchInfo, entriesToMessages, messageToEntryBody, projectEntries };
+export { buildBranchInfo, entriesToMessages, isProjectableEntry, latestBranchLeaf, messageToEntryBody, planMessageDeletion, projectEntries };
 export type { BranchEntryInfo, EntryBody, ProjectedBranch };

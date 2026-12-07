@@ -3,6 +3,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import type { AssistantMessage } from '@earendil-works/pi-ai';
 import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { RecordingAttachment } from '@/lib/agent/attachments';
 import type { QueuedPrompt } from '@/lib/ipc/protocol';
@@ -12,7 +13,7 @@ import { taskDb } from '@/lib/persistence/task-db';
 import { createSessionTools } from '@/lib/tools';
 import { TOOL_ASK_USER } from '@/lib/tools/names';
 import { sessionManager } from './session-manager';
-import { sessionStore } from './session-store';
+import { appendSessionMessage, sessionStore } from './session-store';
 import { composeSystemPrompt, composeUserMessage } from '../agent/prompt-composer';
 
 vi.mock('../agent/prompt-composer', () => ({
@@ -91,6 +92,75 @@ afterEach(() => {
   internals.sessions.delete(SID);
   for (const item of sessionManager.getQueueState(SID).queue) sessionManager.removeQueued(SID, item.id);
   vi.restoreAllMocks();
+});
+
+describe('persisted chat source and deletion', () => {
+  const answer = (text: string, toolId?: string): AssistantMessage => ({
+    role: 'assistant', timestamp: 2, provider: 'openai', api: 'openai-completions', model: 'old-model',
+    content: [
+      { type: 'text', text },
+      ...(toolId ? [{ type: 'toolCall' as const, id: toolId, name: 'write', arguments: {} }] : []),
+    ],
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    stopReason: toolId ? 'toolUse' : 'stop',
+  });
+
+  async function versionedSession() {
+    await sessionStore.createWithMessages({
+      id: SID, title: 'Older chat', model: 'old-model', provider: '', thinkingLevel: 'off', userInstructions: '',
+    }, [{ role: 'user', content: 'Question', timestamp: 1 }]);
+    const loaded = (await sessionStore.open(SID))!;
+    const question = loaded.entryIds[0];
+    const old = await appendSessionMessage(loaded.tree, answer('Original response'));
+    await loaded.tree.moveLane('main', question);
+    return { tree: loaded.tree, old };
+  }
+
+  it('opens the first surviving anchor in its exact version even when the current version has a later anchor', async () => {
+    try {
+      const { tree, old } = await versionedSession();
+      const current = await appendSessionMessage(tree, answer('Latest response'));
+      await expect(sessionManager.revealSource(SID, ['deleted-anchor', old, current]))
+        .resolves.toEqual({ status: 'found', entryId: old });
+      expect((await sessionStore.open(SID))?.entryIds[1]).toBe(old);
+      await expect(sessionManager.revealSource(SID, ['missing-anchor'])).resolves.toEqual({ status: 'missing' });
+      expect((await sessionStore.open(SID))?.entryIds[1]).toBe(old);
+    } finally {
+      await sessionStore.delete(SID);
+    }
+  });
+
+  it('refuses deletion during a run, then removes only the chosen version and its results while retaining its output file and later messages', async () => {
+    const output = `/workspaces/${SID}/report.txt`;
+    try {
+      const { tree, old } = await versionedSession();
+      const chosen = await appendSessionMessage(tree, answer('Sensitive reply', 'output'));
+      const result = await appendSessionMessage(tree, {
+        role: 'toolResult', toolCallId: 'output', toolName: 'write', content: [{ type: 'text', text: 'Sensitive result' }],
+        isError: false, timestamp: 3,
+      });
+      const later = await appendSessionMessage(tree, answer('Later message'));
+      await vfs.mkdir(`/workspaces/${SID}`, { recursive: true });
+      await vfs.writeFile(output, 'file contents');
+      const session = Object.assign(fakeSession('running'), { tree, treeChain: Promise.resolve() });
+      internals.sessions.set(SID, session);
+      await expect(sessionManager.deleteMessage(SID, chosen)).resolves.toBe(false);
+      expect((await sessionStore.open(SID))?.entryIds).toContain(chosen);
+      internals.sessions.delete(SID);
+      await expect(sessionManager.deleteMessage(SID, chosen)).resolves.toBe(true);
+      const reopened = (await sessionStore.open(SID))!;
+      expect(reopened.entryIds[1]).toBe(old);
+      expect(await reopened.tree.getEntry(chosen)).toBeUndefined();
+      expect(await reopened.tree.getEntry(result)).toBeUndefined();
+      expect(JSON.stringify(await reopened.tree.getLog())).not.toContain('Sensitive');
+      await expect(sessionManager.revealSource(SID, [chosen, later])).resolves.toEqual({ status: 'found', entryId: later });
+      expect((await sessionStore.open(SID))?.entryIds.slice(1)).toEqual([later]);
+      expect(await vfs.readFile(output, 'utf8')).toBe('file contents');
+    } finally {
+      await sessionStore.delete(SID);
+    }
+  });
 });
 
 it('dispatches a cold selection follow-up without projecting the transcript again for the existence check', async () => {

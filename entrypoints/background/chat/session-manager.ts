@@ -17,7 +17,7 @@ import type { ComposerDisplay, MessageEdit } from '@/lib/agent/composer-display'
 import { Agent, type AgentEvent, type AgentMessage } from '@earendil-works/pi-agent-core';
 import type { AgentContext, AgentLoopTurnUpdate } from '@earendil-works/pi-agent-core';
 import type { Session } from '@/lib/shims/pi-harness/session/session';
-import { SessionError } from '@/lib/shims/pi-harness/session/types';
+import { SessionError, type Entry } from '@/lib/shims/pi-harness/session/types';
 import type { Api, AssistantMessage, Message, Model } from '@earendil-works/pi-ai';
 import { clampChatThinkingLevel, sdkThinkingLevel, ultraRequestModel } from '@/lib/providers/thinking-levels';
 import { createCebianAgent, requestPreamble, type AgentPreamble } from '../agent/factory';
@@ -46,6 +46,9 @@ import { appendSessionMessage, sessionStore } from './session-store';
 import type { SessionTreeMeta } from '@/lib/persistence/session-tree';
 import {
   buildBranchInfo,
+  latestBranchLeaf,
+  planMessageDeletion,
+  isProjectableEntry,
   projectEntries,
   type BranchEntryInfo,
 } from '@/lib/agent/session-projection';
@@ -68,6 +71,7 @@ import {
 } from '@/lib/agent/tool-permissions';
 import type {
   BroadcastMessage,
+  SourceAnchorResult,
   ContextUsage,
   QueuedPrompt,
   QueuedPromptView,
@@ -259,6 +263,7 @@ class SessionManager {
   private selectionTurns = new Map<string, SelectionTurn>();
   /** Guards against concurrent getOrCreateAgent calls for the same session. */
   private creating = new Map<string, Promise<AgentSession>>();
+  private transcriptEdits = new Map<string, Promise<unknown>>();
   /**
    * 各会话运行中发送的消息队列（issue #96）。独立于 `sessions`：停止任务会把 AgentSession
    * 出表，而队列要留下等用户处理。纯内存，空了就删；会话被删除时一并丢弃。
@@ -398,7 +403,10 @@ class SessionManager {
 
   /** 等全部会话的树操作链落定。备份采集前的 flush 信号（backup-handler）调用。 */
   async flushAll(): Promise<void> {
-    await Promise.all([...this.sessions.values()].map((s) => s.treeChain));
+    await Promise.allSettled([
+      ...[...this.sessions.values()].map(session => session.treeChain),
+      ...this.transcriptEdits.values(),
+    ]);
   }
 
   /** 计算某个活会话当前分支的分支点信息（订阅快照 / agent_end / 切换分支后携带）。
@@ -410,67 +418,99 @@ class SessionManager {
     return buildBranchInfo(all, agentSession.entryIds);
   }
 
-  /**
-   * 切换到某个分支：把 main lane 移到 `targetEntryId` 兄弟子树的最深叶（沿「最新
-   * 子节点」下行——每个分叉处走 seq 最大的孩子，即该分支最近活跃的路径），重投影
-   * 灌回 agent，并广播带最新分支信息的快照。仅 agent 空闲时受理（运行中切分支会
-   * 拽走在途轮的上下文）。
-   */
-  async switchBranch(sessionId: string, targetEntryId: string): Promise<void> {
-    const agentSession = await this.getOrCreateAgent(sessionId);
-    if (agentSession.phase !== 'idle') {
-      console.debug('[session-manager] switch_branch: phase not idle, ignored', sessionId, agentSession.phase);
-      return;
+  /** 空闲编辑可直接使用存储中的树：打开旧会话无需解析模型或启动 agent。 */
+  private async withTranscriptEdit<T>(
+    sessionId: string,
+    edit: (tree: Session<SessionTreeMeta>, live?: AgentSession) => Promise<T>,
+  ): Promise<T | undefined> {
+    const previous = this.transcriptEdits.get(sessionId);
+    const run = (async () => {
+      await previous?.catch(() => undefined);
+      await this.creating.get(sessionId)?.catch(() => undefined);
+      const live = this.sessions.get(sessionId);
+      if (live) {
+        await this.flushTree(live);
+        if (live.tree) return edit(live.tree, live);
+      }
+      const loaded = await sessionStore.open(sessionId);
+      if (loaded) return edit(loaded.tree, live);
+    })();
+    this.transcriptEdits.set(sessionId, run);
+    try {
+      return await run;
+    } finally {
+      if (this.transcriptEdits.get(sessionId) === run) this.transcriptEdits.delete(sessionId);
     }
-    if (!agentSession.sessionCreated || !agentSession.tree) return;
-    const tree = agentSession.tree;
-    let branchInfo: Record<string, BranchEntryInfo> | undefined;
-    let switched = false;
-    await this.enqueueTreeOp(agentSession, async () => {
-      // 复检 phase：等链 + 读库的窗口里可能有 prompt 抢跑（另一个窗口 / 快速连点），
-      // 此刻整体替换 state 会撕碎在途轮的上下文——静默放弃，切换点已被新轮甩开。
-      if (agentSession.phase !== 'idle') {
-        console.debug('[session-manager] switch_branch: run started mid-switch, abandoned', sessionId);
-        return;
-      }
-      const all = await tree.findEntries({ order: 'oldestFirst' });
-      const byId = new Map(all.map((e) => [e.id, e]));
-      if (!byId.has(targetEntryId)) throw new Error(`Branch target not found: ${targetEntryId}`);
-      // 沿子节点下行到叶：all 是 seq 序，正序扫描时后写的孩子覆盖先写的，
-      // latestChild 最终存的即「seq 最大的孩子」
-      const latestChild = new Map<string, string>();
-      for (const e of all) {
-        if (e.parentId !== null) latestChild.set(e.parentId, e.id);
-      }
-      let leaf = targetEntryId;
-      for (let next = latestChild.get(leaf); next !== undefined; next = latestChild.get(leaf)) {
-        leaf = next;
-      }
-      await tree.moveLane('main', leaf);
-      const entries = await tree.findEntriesOnBranch({ order: 'oldestFirst' });
-      const { messages, entryIds } = projectEntries(entries);
-      agentSession.agent.state.messages = sanitizeAgentMessages(messages);
-      agentSession.entryIds = entryIds;
-      agentSession.committedCount = messages.length;
-      // op 内已有全树，就地算分支信息，免二次扫树
-      branchInfo = buildBranchInfo(all, entryIds);
-      switched = true;
-    });
-    // 广播前再确认：切换真的发生了、且没有新轮接管（接管者的广播才是权威）
-    if (!switched || agentSession.phase !== 'idle') return;
+  }
+
+  private async publishTranscriptEdit(
+    sessionId: string,
+    tree: Session<SessionTreeMeta>,
+    live?: AgentSession,
+    all?: Entry[],
+  ): Promise<void> {
+    const { messages, entryIds } = projectEntries(await tree.findEntriesOnBranch({ order: 'oldestFirst' }));
+    const clean = sanitizeAgentMessages(messages);
+    const branchInfo = buildBranchInfo(all ?? await tree.findEntries({ order: 'oldestFirst' }), entryIds);
+    if (live && this.sessions.get(sessionId) === live) {
+      live.agent.state.messages = clean;
+      live.entryIds = entryIds;
+      live.committedCount = clean.length;
+    }
     broadcastToViewers(sessionId, {
       type: 'session_state',
       sessionId,
-      messages: this.annotate(agentSession, agentSession.agent.state.messages),
+      messages: clean.map((message, index) => ({ ...message, entryId: entryIds[index] })),
+      branchInfo,
       isRunning: false,
       isCompacting: false,
-      pendingTools: this.getPendingToolSnapshot(agentSession),
-      pendingPermissions: this.getPendingPermissions(agentSession),
-      ...(branchInfo !== undefined ? { branchInfo } : {}),
+      pendingTools: [],
+      pendingPermissions: [],
     });
-    // 换了分支就是换了一整条消息序列，占用随之变化；这条路径不跑 agent，没有后续
-    // message_end 会来纠正，不补的话环会一直停在另一条分支的数字上。
-    this.pushContextUsage(sessionId);
+    if (live && this.sessions.get(sessionId) === live) this.pushContextUsage(sessionId);
+    else {
+      const meta = await sessionStore.loadMeta(sessionId);
+      if (meta) this.pushStoredContextUsage(sessionId, { ...meta, messages: clean });
+    }
+  }
+
+  async revealSource(sessionId: string, anchors: readonly string[]): Promise<SourceAnchorResult> {
+    return await this.withTranscriptEdit<SourceAnchorResult>(sessionId, async (tree, live) => {
+      const all = await tree.findEntries({ order: 'oldestFirst' });
+      const candidates = new Set(all.filter(isProjectableEntry).map(entry => entry.id));
+      const entryId = anchors.find(id => candidates.has(id));
+      if (!entryId) return { status: 'missing' };
+      const active = await tree.findEntriesOnBranch();
+      if (!active.some(entry => entry.id === entryId)) {
+        if (this.isBusy(sessionId)) return { status: 'busy' };
+        await tree.moveLane('main', latestBranchLeaf(all, entryId));
+        await this.publishTranscriptEdit(sessionId, tree, live, all);
+      }
+      return { status: 'found', entryId };
+    }) ?? { status: 'missing' };
+  }
+
+  async switchBranch(sessionId: string, targetEntryId: string): Promise<void> {
+    await this.withTranscriptEdit(sessionId, async (tree, live) => {
+      const all = await tree.findEntries({ order: 'oldestFirst' });
+      if (this.isBusy(sessionId)) return;
+      if (!all.some(entry => entry.id === targetEntryId)) return;
+      await tree.moveLane('main', latestBranchLeaf(all, targetEntryId));
+      await this.publishTranscriptEdit(sessionId, tree, live, all);
+    });
+  }
+
+  async deleteMessage(sessionId: string, entryId: string): Promise<boolean> {
+    return await this.withTranscriptEdit(sessionId, async (tree, live) => {
+      const all = await tree.findEntries({ order: 'oldestFirst' });
+      const active = await tree.findEntriesOnBranch({ type: 'message' });
+      if (this.isBusy(sessionId) || !active.some(entry => entry.id === entryId)) return false;
+      const deletion = planMessageDeletion(all, entryId);
+      if (!deletion) return false;
+      await sessionStore.deleteEntries(sessionId, deletion.entryIds, deletion.mainLeafId);
+      await this.publishTranscriptEdit(sessionId, tree, live);
+      return true;
+    }) ?? false;
   }
 
   /**
@@ -766,6 +806,11 @@ class SessionManager {
     turnModel?: ModelIdentity,
   ): Promise<AgentSession> {
     for (;;) {
+      const edit = this.transcriptEdits.get(sessionId);
+      if (edit) {
+        await edit.catch(() => undefined);
+        if (this.transcriptEdits.get(sessionId) !== edit) continue;
+      }
       const existing = this.sessions.get(sessionId);
       if (existing) return existing;
 
@@ -1054,7 +1099,17 @@ class SessionManager {
         }
         const messages = [...agent.state.messages];
         broadcastToViewers(sessionId, { type: 'message_end', sessionId, messages: this.annotate(agentSession, messages) });
-        void this.syncTail(agentSession);
+        const committedBefore = agentSession.committedCount;
+        void this.syncTail(agentSession).then(() => {
+          // 补上新落树的 ID，保留此间已到达的流式内容。
+          if (this.sessions.get(sessionId) !== agentSession) return;
+          const entries = messages.flatMap((committed, index) => {
+            const entryId = agentSession.entryIds[index];
+            return index >= committedBefore && entryId && agent.state.messages[index] === committed
+              ? [{ index, entryId, role: committed.role, timestamp: committed.timestamp }] : [];
+          });
+          if (entries.length) broadcastToViewers(sessionId, { type: 'message_entries', sessionId, entries });
+        }).catch(() => undefined);
         // 占用指示：单独一帧异步补发，不让读设置 + 估算挡住上面这条定稿广播。
         this.pushContextUsage(sessionId);
         break;

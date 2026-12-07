@@ -1,11 +1,12 @@
 import { attachmentToken, copiedAttachmentLabel, describeAttachmentTokens, findAttachmentTokens, type CopyableAttachment, type InlineAttachment } from '@/lib/agent/attachment-tokens';
 import { ATTACHMENT_LABEL_CLASS, attachmentName, attachmentPillClass, attachAttachmentPreview, imageAttachmentSrc, previewImageAttachment } from './attachment-pill';
-import { Bot, Globe, ChevronLeft, ChevronRight, Clock, Lightbulb, Crosshair, FileText, Film, FoldVertical, Network, Pencil, Scissors, ShieldAlert } from 'lucide-react';
+import { Bot, Globe, ChevronLeft, ChevronRight, Clock, Lightbulb, Crosshair, FileText, Film, FoldVertical, Network, Pencil, Quote, Scissors, ShieldAlert } from 'lucide-react';
 import { memo, useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CopyButton } from '@/components/common/CopyButton';
 import { MarkdownRenderer } from '@/components/common/MarkdownRenderer';
+import { MessageActions } from './MessageActions';
 import { MessageMetaRow, type MessageMetaProps } from '@/components/chat/MessageMetaRow';
 import { extractUserText, extractUserAttachments, extractFolderAttachments, extractSlashPrompts, extractSelectedSkillNames, extractComposerDisplay, type ParsedRecording } from '@/lib/agent/message-helpers';
 import type { ComposerDisplay, MessageEdit } from '@/lib/agent/composer-display';
@@ -191,6 +192,10 @@ export function UserMessageBubble({
   msg,
   turnStart,
   children,
+  entryId,
+  onQuote,
+  onFavorite,
+  onDelete,
   onEdit,
   branch,
   sessionId,
@@ -199,6 +204,10 @@ export function UserMessageBubble({
   msg?: Message;
   turnStart?: number;
   children?: ReactNode;
+  entryId?: string;
+  onQuote?: (text: string) => void;
+  onFavorite?: () => void;
+  onDelete?: () => void;
   /** 当前会话 id，用来拼录制 HAR 的打开地址；缺省时不显示 HAR 入口。 */
   sessionId?: string | null;
   /** 编辑已发送消息（issue #44）：以新文案从此消息重新生成。仅当消息已落树
@@ -331,7 +340,7 @@ export function UserMessageBubble({
       node: reference.kind === 'skill' ? <SkillPill name={reference.name} /> : <PromptPill name={reference.name} />,
     }, ' ']).concat(bubbleParts);
     return (
-      <div data-turn-start={turnStart} className="self-end w-[95%]">
+      <div data-turn-start={turnStart} data-message-entry-id={entryId} className="self-end w-[95%]">
         <SentMessageEditor
           parts={parts}
           attachments={attachmentRefs}
@@ -362,7 +371,7 @@ export function UserMessageBubble({
   const hasBubble = bubbleText.length > 0 || legacyPills.length > 0 || children != null;
 
   return (
-    <div data-turn-start={turnStart} className="group/user self-end max-w-[95%]">
+    <div data-turn-start={turnStart} data-message-entry-id={entryId} className="group/user self-end max-w-[95%]">
       {hasBubble && (
         <div className="ml-auto w-fit whitespace-pre-wrap border border-border bg-card chat-text-input chat-font leading-relaxed rounded-2xl px-4 py-3 break-all">
           {legacyPills.map(({ kind, name }) => (
@@ -389,6 +398,17 @@ export function UserMessageBubble({
               quotedText: copyText !== copySource ? copySource : undefined,
               attachments: copiedAttachments.size ? Object.fromEntries(copiedAttachments) : undefined,
             }} />}
+            {onQuote && copyText.trim() && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground"
+                    aria-label={t('chat.message.quoteUser')} onClick={() => onQuote(copyText)}>
+                    <Quote />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{t('chat.message.quoteUser')}</TooltipContent>
+              </Tooltip>
+            )}
             {onEdit && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -406,6 +426,7 @@ export function UserMessageBubble({
               </Tooltip>
             )}
           </div>
+          {(onFavorite || onDelete) && <MessageActions onFavorite={onFavorite} onDelete={onDelete} />}
           {branch && <BranchSwitcher {...branch} />}
         </div>
       )}
@@ -516,6 +537,9 @@ export function AgentMessage({
   children,
   isStreaming,
   showHeader = true,
+  entryId,
+  onFavorite,
+  onDelete,
   meta,
   copyText,
   onRetry,
@@ -526,6 +550,9 @@ export function AgentMessage({
   children?: ReactNode;
   isStreaming?: boolean;
   showHeader?: boolean;
+  entryId?: string;
+  onFavorite?: () => void;
+  onDelete?: () => void;
   /** Meta is rendered as soon as `!isStreaming`; the copy button inside the
    * row is gated on `copyText` (skipped for pure tool-call turns). */
   meta?: Omit<MessageMetaProps, 'text' | 'getPlainText' | 'onRetry' | 'onQuote' | 'onFork' | 'branchSwitcher'>;
@@ -542,7 +569,7 @@ export function AgentMessage({
   // 朗读按钮惰性读取这个容器的 DOM 文本（见 extractSpeakText），避免提前求值。
   const contentRef = useRef<HTMLDivElement>(null);
   return (
-    <div className={`self-start w-full ${showHeader ? '' : '-mt-1'}`}>
+    <div data-message-entry-id={entryId} className={`self-start w-full ${showHeader ? '' : '-mt-1'}`}>
       {showHeader && (
         <div className="flex items-center gap-2 mb-2 text-xs text-muted-foreground font-medium">
           <Bot className="size-3.5 text-primary" />
@@ -558,7 +585,7 @@ export function AgentMessage({
           />
         )}
       </div>
-      {!isStreaming && (meta || copyText || onRetry || onQuote || onFork || branch) && (
+      {!isStreaming && (meta || copyText || onRetry || onQuote || onFork || branch || onFavorite || onDelete) && (
         <MessageMetaRow
           {...(meta ?? {})}
           text={copyText}
@@ -567,6 +594,7 @@ export function AgentMessage({
           onRetry={onRetry}
           onQuote={onQuote && copyText ? () => onQuote(copyText) : undefined}
           onFork={onFork}
+          actions={onFavorite || onDelete ? <MessageActions onFavorite={onFavorite} onDelete={onDelete} /> : undefined}
           branchSwitcher={branch ? <BranchSwitcher {...branch} /> : undefined}
         />
       )}

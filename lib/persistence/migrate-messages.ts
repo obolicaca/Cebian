@@ -134,6 +134,7 @@ function validateMutationLog(mutations: unknown): mutations is SessionMutation[]
         mutation.kind !== 'entry' &&
         mutation.kind !== 'record' &&
         mutation.kind !== 'lane' &&
+        mutation.kind !== 'delete_entries' &&
         mutation.kind !== 'fact'
       ) {
         return false;

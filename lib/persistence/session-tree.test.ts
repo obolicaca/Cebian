@@ -84,6 +84,27 @@ describe('DexieSessionRepo · durability', () => {
     await db2.delete();
   });
 
+  it('删除当前版本后重开会话，保留其他版本、后续消息及其原始 ID', async () => {
+    const db = createDb(dbName);
+    const repo = new DexieSessionRepo(db);
+    const session = await repo.create({ id: 'delete-version' });
+    const root = await session.appendMessage(userMessage('问题'));
+    const other = await session.appendMessage(userMessage('旧版本'));
+    await session.moveLane('main', root);
+    const deleted = await session.appendMessage(userMessage('删除这条'));
+    const followUp = await session.appendMessage(userMessage('保留后续'));
+    await repo.deleteEntries('delete-version', [deleted], other);
+
+    const reopened = await new DexieSessionRepo(db).open({ id: 'delete-version' } as SessionTreeMeta);
+    expect(await reopened.getEntry(deleted)).toBeUndefined();
+    expect(await reopened.getEntry(followUp)).toMatchObject({ id: followUp, parentId: root });
+    expect(await reopened.getLeafId()).toBe(other);
+    await reopened.moveLane('main', followUp);
+    expect((await reopened.findEntriesOnBranch({ order: 'oldestFirst' })).map(entry => entry.id))
+      .toEqual([root, followUp]);
+    await db.delete();
+  });
+
   it('坏尾截断：日志尾部出现非法 mutation 时丢弃坏尾、保留一致前缀，且能继续写', async () => {
     const db1 = createDb(dbName);
     const repo1 = new DexieSessionRepo(db1);
