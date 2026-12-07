@@ -270,7 +270,12 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
       const window = await browser.windows.getCurrent();
       const existing = previewTab.current === undefined ? undefined : await browser.tabs.get(previewTab.current).catch(() => undefined);
       if (existing?.id !== undefined && existing.windowId === window.id && existing.url?.startsWith(browser.runtime.getURL('/vfs.html'))) {
-        await browser.tabs.update(existing.id, { url, active: true });
+        if (existing.url === url) {
+          await browser.tabs.reload(existing.id);
+          await browser.tabs.update(existing.id, { active: true });
+        } else {
+          await browser.tabs.update(existing.id, { url, active: true });
+        }
       } else {
         previewTab.current = await openExtensionTab(url, { windowId: window.id });
       }
