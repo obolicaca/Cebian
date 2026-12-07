@@ -1,0 +1,104 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, expect, test, vi } from 'vitest';
+import { createBackup } from './collect';
+import { inspectBackup, restoreBackup } from './restore';
+import type { RestorePlan } from './types';
+import { packArchive, unpackArchive } from './archive';
+import {
+  listLibraryFavorites, removeLibraryFavorite, saveFileFavorite, saveMessageFavorite,
+} from '@/lib/library/favorites';
+import { vfs } from '@/lib/persistence/vfs';
+
+const options = { name: 'Library', description: '', includeWorkspaces: false } as const;
+const replace: RestorePlan = { strategy: 'replace', categories: ['library'] };
+
+beforeEach(() => {
+  vi.spyOn(chrome.runtime, 'getManifest').mockReturnValue({ version: '1.11.0' } as chrome.runtime.Manifest);
+});
+
+test('library-only backup restores uploads, references and snapshots with missing original sources', async () => {
+  const upload = '/uploads/library-backup/upload.bin';
+  const output = '/workspaces/library-backup/output.txt';
+  const uploadDirectory = '/uploads/library-backup/empty';
+  await vfs.mkdir(uploadDirectory, { recursive: true });
+  await vfs.writeFile(upload, new Uint8Array([0, 9, 255]));
+  await vfs.writeFile(output, 'original output');
+  const reference = await saveFileFavorite(output);
+  const snapshot = await saveMessageFavorite({
+    sessionId: 'library-backup', title: 'Snapshot', anchors: ['reply'],
+    messages: [{
+      role: 'toolResult', toolName: 'fs_create_file', toolCallId: 'id', timestamp: 2, isError: false,
+      content: [{ type: 'text', text: 'Created /workspaces/library-backup/output.txt (15 bytes)' }],
+    }],
+  });
+  const backup = await createBackup({ ...options, categories: ['library'] });
+  expect(inspectBackup(backup).categories.library).toMatchObject({ included: true, count: 2, fileCount: 1 });
+  await vfs.rm('/uploads/library-backup', { recursive: true });
+  await vfs.unlink(output);
+  await removeLibraryFavorite(snapshot.id);
+  await removeLibraryFavorite(reference.id);
+
+  await restoreBackup(backup, undefined, replace);
+  const restored = await listLibraryFavorites();
+  expect(restored).toContainEqual(reference);
+  expect(await vfs.exists(output)).toBe(false);
+  expect((await vfs.lstat(uploadDirectory)).isDirectory()).toBe(true);
+  expect(Array.from(await vfs.readFile(upload) as unknown as Uint8Array)).toEqual([0, 9, 255]);
+  const restoredSnapshot = restored.find(row => row.id === snapshot.id);
+  expect(restoredSnapshot?.messages).toEqual(snapshot.messages);
+  expect(await vfs.readFile(restoredSnapshot!.files![output], 'utf8')).toBe('original output');
+
+  const localPath = '/uploads/library-backup/new-local.txt';
+  await vfs.writeFile(localPath, 'local');
+  const local = await saveFileFavorite(localPath);
+  await restoreBackup(backup, undefined, { strategy: 'merge', categories: ['library'] });
+  expect(await listLibraryFavorites()).toContainEqual(local);
+  expect(await vfs.readFile(localPath, 'utf8')).toBe('local');
+
+  const damaged = await unpackArchive(backup);
+  for (const key of Object.keys(damaged.files)) {
+    if (key.endsWith('/output.txt')) delete damaged.files[key];
+  }
+  await expect(restoreBackup(await packArchive(damaged), undefined, replace)).rejects.toMatchObject({ code: 'corruptBackup' });
+  expect(await listLibraryFavorites()).toContainEqual(local);
+  expect(await vfs.readFile(localPath, 'utf8')).toBe('local');
+  await restoreBackup(backup, undefined, replace);
+  expect(await vfs.exists(localPath)).toBe(false);
+  expect((await listLibraryFavorites()).some(row => row.id === local.id)).toBe(false);
+  await removeLibraryFavorite(snapshot.id);
+  await removeLibraryFavorite(reference.id);
+  await vfs.rm('/uploads/library-backup', { recursive: true });
+});
+
+test('legacy omitted library scope preserves data and an explicitly empty scope clears it', async () => {
+  const legacy = await createBackup({ ...options, categories: [] });
+  const empty = await createBackup({ ...options, categories: ['library'] });
+  const path = '/uploads/legacy-library-test.txt';
+  await vfs.writeFile(path, 'local');
+  const favorite = await saveFileFavorite(path);
+  await restoreBackup(legacy, undefined, replace);
+  expect(await listLibraryFavorites()).toContainEqual(favorite);
+  expect(await vfs.readFile(path, 'utf8')).toBe('local');
+
+  await restoreBackup(empty, undefined, replace);
+  expect(await listLibraryFavorites()).toEqual([]);
+  expect(await vfs.exists(path)).toBe(false);
+});
+
+test('merging library uploads preserves local file conflicts and never writes through VFS symlinks', async () => {
+  const root = '/uploads/library-conflicts';
+  const other = '/workspaces/other-library-test';
+  await vfs.writeFile(`${root}/file-parent/from-backup.txt`, 'uploaded');
+  await vfs.writeFile(`${root}/linked-dir/from-backup.txt`, 'uploaded');
+  const backup = await createBackup({ ...options, categories: ['library'] });
+  await vfs.rm(root, { recursive: true });
+  await vfs.writeFile(`${root}/file-parent`, 'kept');
+  await vfs.mkdir(other, { recursive: true });
+  await vfs.symlink(other, `${root}/linked-dir`);
+  await restoreBackup(backup, undefined, { strategy: 'merge', categories: ['library'] });
+  expect(await vfs.readFile(`${root}/file-parent`, 'utf8')).toBe('kept');
+  expect(await vfs.readlink(`${root}/linked-dir`)).toBe(other);
+  expect(await vfs.readdir(other)).toEqual([]);
+  await vfs.rm(root, { recursive: true });
+  await vfs.rm(other, { recursive: true });
+});

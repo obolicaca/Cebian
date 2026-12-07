@@ -169,6 +169,7 @@ export async function restoreVfs(
   backupMtimes: VfsIndex,
   targetRoots: string[],
   strategy: RestoreStrategy,
+  checkWrite?: (path: string) => Promise<void>,
 ): Promise<VfsRestoreResult> {
   const normRoots = targetRoots.map(normalizePath);
   const targetKeys = Object.keys(files).filter(
@@ -194,7 +195,8 @@ export async function restoreVfs(
     if (await clearDirContents(root)) cleared++;
   }
   for (const key of plan.toWrite) {
-    await vfs.writeFile(vfsKeyToPath(key), files[key]);
+    const path = vfsKeyToPath(key);
+    await vfs.writeFile(path, files[key], undefined, checkWrite && (() => checkWrite(path)));
   }
 
   return { written: plan.toWrite.length, skipped: plan.toSkip.length, cleared };

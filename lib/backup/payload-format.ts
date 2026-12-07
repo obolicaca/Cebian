@@ -5,7 +5,7 @@
 // VFS 源（sources/vfs.ts）只认路径前缀、不认分类，分类知识收敛在这里。
 
 import { normalizePath } from '@/lib/persistence/vfs';
-import { CEBIAN_SKILLS_DIR, CEBIAN_PROMPTS_DIR, CEBIAN_MEMORIES_DIR } from '@/lib/persistence/vfs-paths';
+import { CEBIAN_SKILLS_DIR, CEBIAN_PROMPTS_DIR, CEBIAN_MEMORIES_DIR, UPLOADS_ROOT } from '@/lib/persistence/vfs-paths';
 import { isValidSessionId } from '@/lib/utils';
 
 /** payload 内各分类数据的文件名（裸路径，archive 会再套 `payload/` 前缀）。 */
@@ -16,6 +16,7 @@ export const PAYLOAD_FILES = {
   credentials: 'credentials.json',
   /** VFS 文件的 mtime 索引。 */
   vfsIndex: 'vfs-index.json',
+  library: 'library.json',
 } as const;
 
 /** 会话目录前缀（payload 内，裸路径）。每个会话单独存为 `sessions/{id}.json`，
@@ -46,6 +47,7 @@ export const SKILLS_PROMPTS_ROOTS = [
 
 /** 「跨对话记忆」分类对应的 VFS 绝对根目录。 */
 export const MEMORIES_ROOTS = [normalizePath(CEBIAN_MEMORIES_DIR)];
+export const LIBRARY_ROOTS = [UPLOADS_ROOT];
 
 // ─── VFS 在 bundle 里的命名空间映射（collect / restore / vfs 源共用） ───
 

@@ -14,6 +14,8 @@
 // VFS 与 storage.local 在扩展页面同源可直接读写，不经 background——因此本文件
 // 只处理会话这一条线。
 
+// 注册后台的 VFS 重命名监听，无打开的资料库页面时也能跟随路径。
+import '@/lib/library/favorites';
 import { sessionStore } from './session-store';
 import { sessionManager } from './session-manager';
 import {

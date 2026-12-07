@@ -8,6 +8,7 @@ import { restoreStorage, type StorageRestoreResult } from './sources/storage';
 import { restoreSessions, type ApplySessionsResult } from './sources/sessions';
 import { restoreVfs, type VfsRestoreResult } from './sources/vfs';
 import { PAYLOAD_FILES, sessionIdFromFileKey, SKILLS_PROMPTS_ROOTS, MEMORIES_ROOTS } from './payload-format';
+import { restoreLibrary, validateLibrary, type LibraryBackup } from './sources/library';
 import { WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
 import {
   BACKUP_FORMAT_VERSION,
@@ -103,6 +104,14 @@ export async function restoreBackup(
     plan.categories.filter((c) => summaries[c]?.included),
   );
   const result: RestoreResult = {};
+  let library: LibraryBackup | undefined;
+  if (cats.has('library') && summaries.library) {
+    const records = parseJsonBytes<unknown>(requirePayload(bundle, PAYLOAD_FILES.library), PAYLOAD_FILES.library);
+    if (!validateLibrary(records, bundle.files, summaries.library)) {
+      throw new RestoreError('corruptBackup', 'Library records or snapshot assets are incomplete');
+    }
+    library = records;
+  }
 
   // ─ storage ─
   if (cats.has('settings') || cats.has('credentials')) {
@@ -161,10 +170,18 @@ export async function restoreBackup(
   if (cats.has('sessions') && summaries.sessions.workspaces) {
     roots.push(WORKSPACES_ROOT);
   }
-  if (roots.length > 0) {
+  if (roots.length || library) {
     const index = parseJson<Record<string, number>>(bundle, PAYLOAD_FILES.vfsIndex) ?? {};
-    result.vfs = await restoreVfs(bundle.files, index, roots, plan.strategy);
+    if (roots.length) result.vfs = await restoreVfs(bundle.files, index, roots, plan.strategy);
+    if (library) {
+      const restored = await restoreLibrary(library, bundle.files, index, plan.strategy);
+      const other = result.vfs;
+      result.vfs = other ? {
+        written: other.written + restored.written,
+        skipped: other.skipped + restored.skipped,
+        cleared: other.cleared + restored.cleared,
+      } : restored;
+    }
   }
-
   return result;
 }

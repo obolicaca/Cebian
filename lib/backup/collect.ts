@@ -6,12 +6,14 @@
 import { packArchive, type BackupBundle } from './archive';
 import { collectStorage } from './sources/storage';
 import { collectSessions } from './sources/sessions';
+import { collectLibrary } from './sources/library';
 import { collectVfs } from './sources/vfs';
 import {
   PAYLOAD_FILES,
   sessionFileKey,
   SKILLS_PROMPTS_ROOTS,
   MEMORIES_ROOTS,
+  LIBRARY_ROOTS,
   vfsKeyToPath,
   isUnderAnyRoot,
 } from './payload-format';
@@ -47,6 +49,7 @@ export async function createBackup(options: BackupOptions): Promise<Uint8Array> 
   const wantSessions = cats.has('sessions');
   const wantSkillsPrompts = cats.has('skillsPrompts');
   const wantMemories = cats.has('memories');
+  const wantLibrary = cats.has('library');
   const wantWorkspaces = wantSessions && options.includeWorkspaces;
 
   const files: Record<string, Uint8Array> = {};
@@ -73,6 +76,18 @@ export async function createBackup(options: BackupOptions): Promise<Uint8Array> 
     }
   }
 
+  let favoriteCount = 0;
+  let uploadsFileCount = 0;
+  const vfsIndex: Record<string, number> = {};
+  if (wantLibrary) {
+    const { data, files: assets, uploads } = await collectLibrary();
+    favoriteCount = data.favorites.length;
+    files[PAYLOAD_FILES.library] = encoder.encode(JSON.stringify(data));
+    uploadsFileCount = Object.keys(uploads.files).length;
+    Object.assign(files, assets, uploads.files);
+    Object.assign(vfsIndex, uploads.index);
+  }
+
   // ─ vfs ─
   // 工作区按已备份会话 id 过滤，只打包这些会话的 /workspaces/{id}/，避免把已删
   // 会话残留的孤儿工作区也带进备份。
@@ -86,12 +101,14 @@ export async function createBackup(options: BackupOptions): Promise<Uint8Array> 
   if (roots.length > 0) {
     const { files: vfsFiles, index } = await collectVfs(roots);
     Object.assign(files, vfsFiles);
-    if (Object.keys(index).length > 0) {
-      files[PAYLOAD_FILES.vfsIndex] = encoder.encode(JSON.stringify(index));
-    }
+    Object.assign(vfsIndex, index);
     skillsPromptsFileCount = wantSkillsPrompts ? countUnder(vfsFiles, SKILLS_PROMPTS_ROOTS) : 0;
     memoriesFileCount = wantMemories ? countUnder(vfsFiles, MEMORIES_ROOTS) : 0;
     workspacesFileCount = wantWorkspaces ? countUnder(vfsFiles, [WORKSPACES_ROOT]) : 0;
+  }
+
+  if (Object.keys(vfsIndex).length > 0) {
+    files[PAYLOAD_FILES.vfsIndex] = encoder.encode(JSON.stringify(vfsIndex));
   }
 
   // ─ manifest（明文；packArchive 会覆盖 encrypted/encryption） ─
@@ -109,8 +126,10 @@ export async function createBackup(options: BackupOptions): Promise<Uint8Array> 
       credentials: { included: wantCredentials },
       skillsPrompts: { included: wantSkillsPrompts, fileCount: skillsPromptsFileCount },
       memories: { included: wantMemories, fileCount: memoriesFileCount },
+      ...(wantLibrary && { library: { included: true, count: favoriteCount, fileCount: uploadsFileCount } }),
     },
     vfs: {
+      ...(wantLibrary && { library: { roots: LIBRARY_ROOTS, fileCount: uploadsFileCount } }),
       ...(wantSkillsPrompts
         ? { skillsPrompts: { roots: SKILLS_PROMPTS_ROOTS, fileCount: skillsPromptsFileCount } }
         : {}),

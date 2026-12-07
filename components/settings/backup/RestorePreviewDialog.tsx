@@ -35,6 +35,7 @@ function includedCategories(manifest: BackupManifest): BackupCategory[] {
   if (c.settings.included) out.push('settings');
   if (c.skillsPrompts.included) out.push('skillsPrompts');
   if (c.memories.included) out.push('memories');
+  if (c.library?.included) out.push('library');
   if (c.credentials.included) out.push('credentials');
   return out;
 }
@@ -44,6 +45,7 @@ const CATEGORY_LABEL: Record<BackupCategory, () => string> = {
   settings: () => t('settings.backup.restore.catSettings'),
   skillsPrompts: () => t('settings.backup.restore.catSkillsPrompts'),
   memories: () => t('settings.backup.restore.catMemories'),
+  library: () => t('settings.backup.catLibrary'),
   credentials: () => t('settings.backup.restore.catCredentials'),
 };
 

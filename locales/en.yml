@@ -588,6 +588,7 @@ settings:
       bearerTokenPlaceholder: "Paste bearer token"
       headers: "Custom headers"
   backup:
+    catLibrary: "Library (uploads and favorites)"
     title: "Backup & Restore"
     local:
       title: "Local backup"

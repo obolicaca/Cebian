@@ -13,7 +13,7 @@
 export const BACKUP_FORMAT_VERSION = 1;
 
 /** 用户可见的备份分类。 */
-export type BackupCategory = 'sessions' | 'settings' | 'skillsPrompts' | 'credentials' | 'memories';
+export type BackupCategory = 'sessions' | 'settings' | 'skillsPrompts' | 'credentials' | 'memories' | 'library';
 
 /** 恢复语义：merge = 只增不减；replace = 清空后照搬。 */
 export type RestoreStrategy = 'merge' | 'replace';
@@ -72,6 +72,7 @@ export interface BackupCategorySummaries {
   credentials: CredentialsCategorySummary;
   skillsPrompts: SkillsPromptsCategorySummary;
   memories: MemoriesCategorySummary;
+  library?: { included: boolean; count?: number; fileCount?: number };
 }
 
 /** 一个 VFS 分类的归属：一组根目录前缀 + 该分类下的文件数。单根分类（如
@@ -89,6 +90,7 @@ export interface BackupVfsManifest {
   skillsPrompts?: VfsRootGroup;
   workspaces?: VfsRootGroup;
   memories?: VfsRootGroup;
+  library?: VfsRootGroup;
 }
 
 /** 备份包的明文 manifest。 */

@@ -583,6 +583,7 @@ settings:
       bearerTokenPlaceholder: "粘贴 bearer token"
       headers: "自定义 Headers"
   backup:
+    catLibrary: "资料库（上传文件和收藏）"
     title: "备份与恢复"
     local:
       title: "本地备份"
