@@ -1,0 +1,499 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Bookmark, ChevronRight, Copy, Download, Ellipsis,
+  Folder, History, Search, Upload, X,
+} from 'lucide-react';
+import { browser } from 'wxt/browser';
+import { toast } from 'sonner';
+import { HeaderDisplayActions, type HeaderDisplayActionsProps } from './HeaderDisplayActions';
+import { LibraryUpload } from './LibraryUpload';
+import { LibrarySnapshot } from './LibrarySnapshot';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger, OverflowMenuContent } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { t } from '@/lib/i18n';
+import { copyText } from '@/lib/ui/clipboard';
+import { formatBytes } from '@/lib/utils';
+import { vfs } from '@/lib/persistence/vfs';
+import { UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
+import { getSession, getSessionLabels } from '@/lib/persistence/db';
+import { downloadFile } from '@/lib/browser/downloads';
+import { isOfficeDocument } from '@/lib/content/office-formats';
+import { fileOutputHash } from '@/lib/tools/file-output';
+import { getAssistantText, extractUserText } from '@/lib/agent/message-helpers';
+import { zipDirectory, zipNameFor } from '@/lib/persistence/vfs-download';
+import { fileExtension, parentOf, pickFileIcon } from '@/lib/ui/vfs-file-display';
+import { LIBRARY_ROOTS, listLibraryDirectory, listLibraryFiles, listLibraryTree, type LibraryFileEntry } from '@/lib/library/files';
+import {
+  listLibraryFavorites, removeLibraryFavorite, saveFileFavorite, subscribeLibraryFavorites, type LibraryFavorite,
+} from '@/lib/library/favorites';
+import { libraryFileAnchors } from '@/lib/library/source';
+import { libraryView, rememberLibraryTab, libraryTabs, librarySorts, type LibrarySort, type LibraryTab, type LibraryView } from '@/lib/library/view';
+import './library-panel.css';
+
+interface LibraryPanelProps {
+  view: LibraryView;
+  onView: (view: LibraryView) => void;
+  onClose: () => void;
+  onSource: (sessionId: string, anchors: string[]) => void;
+  displayActions: HeaderDisplayActionsProps;
+}
+
+interface LibraryRow {
+  id: string;
+  name: string;
+  source: string;
+  type: string;
+  time?: number;
+  size?: number;
+  file?: LibraryFileEntry;
+  favorite?: LibraryFavorite;
+}
+
+const noExtension = ':none';
+const messageType = ':message';
+const folderType = ':folder';
+
+function displayName(path: string, fallback: string): string {
+  if (path === UPLOADS_ROOT) return t('vfs.library.uploads');
+  if (path === WORKSPACES_ROOT) return t('vfs.library.workspaces');
+  return fallback;
+}
+
+function formatType(type: string): string {
+  if (type === noExtension) return t('vfs.library.noExtension');
+  if (type === messageType) return t('vfs.library.message');
+  if (type === folderType) return t('vfs.library.folder');
+  return type;
+}
+
+function sortLabel(sort: LibrarySort, tab: LibraryTab): string {
+  if (sort === 'time') return t(tab === 'favorites' ? 'vfs.library.savedAt' : 'vfs.library.modifiedAt');
+  return t(`vfs.library.sort.${sort}`);
+}
+
+function fileSource(file: LibraryFileEntry): string {
+  return file.sessionTitle || (file.path === UPLOADS_ROOT || file.path.startsWith(UPLOADS_ROOT + '/')
+    ? t('vfs.library.localUpload') : '');
+}
+
+function fileType(file: LibraryFileEntry): string {
+  if (file.isDirectory) return folderType;
+  const extension = fileExtension(file.name);
+  return extension && !file.name.match(/^\.[^.]+$/u) ? '.' + extension : noExtension;
+}
+
+function toFileRow(file: LibraryFileEntry, favorite?: LibraryFavorite, inFavorites = false): LibraryRow {
+  const name = file.isDirectory && parentOf(file.path) === WORKSPACES_ROOT ? file.sessionTitle || file.name : file.name;
+  return {
+    id: inFavorites ? favorite?.id ?? file.path : file.path, name: displayName(file.path, name), source: fileSource(file), type: fileType(file),
+    time: inFavorites ? favorite?.savedAt ?? file.mtimeMs : file.mtimeMs, size: file.isDirectory ? undefined : file.size, file, favorite,
+  };
+}
+
+function toFavoriteRow(favorite: LibraryFavorite, files: Map<string, LibraryFileEntry>, titles: Map<string, string>): LibraryRow {
+  const file = favorite.path ? files.get(favorite.path) : undefined;
+  if (file) return toFileRow(file, favorite, true);
+  const extension = fileExtension(favorite.title);
+  return {
+    id: favorite.id, name: favorite.title, source: favorite.sessionId ? titles.get(favorite.sessionId) ?? '' : '',
+    time: favorite.savedAt, favorite,
+    type: favorite.kind === 'file' ? (extension ? '.' + extension : noExtension) : messageType,
+  };
+}
+
+function compareRows(left: LibraryRow, right: LibraryRow, view: LibraryView): number {
+  if (view.tab === 'directory' && view.directory === '/' && !view.query.trim() && !view.type) {
+    const order = [...LIBRARY_ROOTS];
+    return order.findIndex(path => path === left.id) - order.findIndex(path => path === right.id);
+  }
+  if (view.tab === 'directory' && view.sort === 'name' && Boolean(left.file?.isDirectory) !== Boolean(right.file?.isDirectory)) {
+    return left.file?.isDirectory ? -1 : 1;
+  }
+  const a = left[view.sort];
+  const b = right[view.sort];
+  if ((a === undefined || a === '') !== (b === undefined || b === '')) {
+    return a === undefined || a === '' ? 1 : -1;
+  }
+  const sign = view.direction === 'asc' ? 1 : -1;
+  const comparison = typeof a === 'number' && typeof b === 'number'
+    ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+  return comparison * sign || left.name.localeCompare(right.name) || left.id.localeCompare(right.id);
+}
+
+function rowMatches(row: LibraryRow, view: LibraryView): boolean {
+  if (view.type && row.type !== view.type) return false;
+  const query = view.query.trim().toLocaleLowerCase();
+  if (!query) return true;
+  if ([row.name, row.source, row.file?.path ?? ''].some(value => value.toLocaleLowerCase().includes(query))) return true;
+  return row.favorite?.messages?.some(message => {
+    const text = message.role === 'user' ? extractUserText(message)
+      : message.role === 'assistant' ? getAssistantText(message) : '';
+    return text.toLocaleLowerCase().includes(query);
+  }) ?? false;
+}
+
+function dateLabel(time: number | undefined, dateOnly = false): string {
+  if (time === undefined) return '—';
+  const date = new Date(time);
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const day = date.toDateString();
+  const relative = day === today.toDateString() ? t('common.historyGroup.today')
+    : day === yesterday.toDateString() ? t('vfs.library.yesterday') : '';
+  if (dateOnly) return relative || date.toLocaleDateString();
+  return relative ? relative + ' ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : date.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+}
+
+function useLibraryRows(view: LibraryView) {
+  const [data, setData] = useState<{ files: LibraryFileEntry[]; favorites: LibraryFavorite[]; titles: Map<string, string>; pending: boolean; failed: boolean }>(
+    { files: [], favorites: [], titles: new Map(), pending: true, failed: false },
+  );
+  const [revision, setRevision] = useState(0);
+  const lastScope = useRef('');
+  const acrossDirectories = Boolean(view.query.trim());
+  const scopedFilter = Boolean(view.type);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setRevision(value => value + 1), 80);
+    };
+    const stopVfs = vfs.onChange(refresh);
+    const stopFavorites = subscribeLibraryFavorites(refresh);
+    return () => { clearTimeout(timer); stopVfs(); stopFavorites(); };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const direct = view.tab === 'directory' && !acrossDirectories && !scopedFilter;
+    const scope = direct ? view.directory : view.tab === 'directory' ? 'tree' : 'files';
+    if (lastScope.current !== scope) {
+      setData(previous => ({ ...previous, pending: true, failed: false }));
+    }
+    const read = direct ? listLibraryDirectory(view.directory)
+      : view.tab === 'directory' ? listLibraryTree() : listLibraryFiles();
+    void Promise.all([
+      read,
+      listLibraryFavorites(),
+    ]).then(async ([files, favorites]) => {
+      const sessionIds = [...new Set(favorites.flatMap(item => item.sessionId ? [item.sessionId] : []))];
+      const titles = new Map((await getSessionLabels(sessionIds)).map(row => [row.id, row.title]));
+      if (active) {
+        lastScope.current = scope;
+        setData({ files, favorites, titles, pending: false, failed: false });
+      }
+    }).catch(() => {
+      if (active) setData(previous => ({ ...previous, pending: false, failed: true }));
+    });
+    return () => { active = false; };
+  }, [view.tab, view.directory, acrossDirectories, scopedFilter, revision]);
+  return data;
+}
+
+function LibraryPanel({ view, onView, onClose, onSource, displayActions }: LibraryPanelProps) {
+  const { files, favorites, titles, pending, failed } = useLibraryRows(view);
+  const [upload, setUpload] = useState<'files' | 'folder'>();
+  const previewTab = useRef<number | undefined>(undefined);
+  const scroll = useRef<HTMLDivElement>(null);
+  const opened = useRef(false);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const selected = favorites.find(item => item.id === view.selected && item.kind !== 'file');
+
+  useLayoutEffect(() => {
+    if (!pending && scroll.current && !opened.current) {
+      scroll.current.scrollTop = view.scroll;
+      opened.current = true;
+    }
+  }, [pending, view.scroll]);
+
+  const filesByPath = useMemo(() => new Map(files.map(file => [file.path, file])), [files]);
+  const favoritesByPath = useMemo(() => new Map(favorites.flatMap(favorite => favorite.path ? [[favorite.path, favorite] as const] : [])), [favorites]);
+  const available = useMemo(() => {
+    if (view.tab === 'favorites') return favorites.map(favorite => toFavoriteRow(favorite, filesByPath, titles));
+    return files.filter(file => {
+      if (view.tab === 'latest') return !file.isDirectory;
+      if (view.query.trim()) return true;
+      if (view.type) return view.directory === '/' || file.path.startsWith(view.directory + '/');
+      return parentOf(file.path) === view.directory;
+    }).map(file => toFileRow(file, favoritesByPath.get(file.path)));
+  }, [favorites, favoritesByPath, files, filesByPath, titles, view.tab, view.query, view.type, view.directory]);
+  const types = [...new Set([...(view.type ? [view.type] : []), ...available.map(row => row.type)])].sort();
+  const rows = available.filter(row => rowMatches(row, view)).sort((a, b) => compareRows(a, b, view));
+  const groups: { name: string; rows: LibraryRow[] }[] = [];
+  for (const row of rows) {
+    const name = view.tab === 'latest' && view.sort === 'time' ? dateLabel(row.time, true) : '';
+    if (groups.at(-1)?.name === name) groups.at(-1)?.rows.push(row);
+    else groups.push({ name, rows: [row] });
+  }
+
+  function change(next: LibraryView, restore = false) {
+    if (scroll.current) scroll.current.scrollTop = restore ? next.scroll : 0;
+    onView(next);
+  }
+
+  function selectTab(tab: LibraryTab) {
+    rememberLibraryTab(tab);
+    change(libraryView(tab));
+  }
+
+  function showFavorite(id: string, filePath?: string) {
+    const next = { ...libraryView('favorites'), selected: id };
+    rememberLibraryTab('favorites');
+    change(next);
+    if (filePath) void preview(filePath);
+  }
+
+  function showLatest(path?: string) {
+    rememberLibraryTab('latest');
+    const next = libraryView('latest');
+    if (path) next.selected = path;
+    change(next);
+  }
+
+  function openDirectory(path: string) {
+    rememberLibraryTab('directory');
+    change({ ...libraryView('directory'), directory: path });
+  }
+
+  async function preview(path: string) {
+    if (isOfficeDocument(path) && fileExtension(path) !== 'pdf') {
+      await download(path, path.split('/').at(-1) ?? path);
+      return;
+    }
+    const url = browser.runtime.getURL('/vfs.html') + fileOutputHash(path);
+    try {
+      const window = await browser.windows.getCurrent();
+      const existing = previewTab.current === undefined ? undefined : await browser.tabs.get(previewTab.current).catch(() => undefined);
+      if (existing?.id !== undefined && existing.windowId === window.id && existing.url?.startsWith(browser.runtime.getURL('/vfs.html'))) {
+        await browser.tabs.update(existing.id, { url, active: true });
+      } else {
+        // Vivaldi can discard an extension URL supplied during tab creation.
+        const tab = await browser.tabs.create({ active: false, windowId: window.id });
+        if (tab.id === undefined) throw new Error('Preview tab unavailable');
+        try {
+          await browser.tabs.update(tab.id, { url, active: true });
+          previewTab.current = tab.id;
+        } catch (error) {
+          await browser.tabs.remove(tab.id).catch(() => undefined);
+          throw error;
+        }
+      }
+    } catch {
+      toast.error(t('errors.openTabFailed'));
+    }
+  }
+
+  async function jump(row: LibraryRow) {
+    const sessionId = row.favorite?.sessionId || row.file?.sessionId;
+    if (!sessionId) return;
+    try {
+      if (!await getSession(sessionId)) {
+        toast.error(t('vfs.library.sourceMissing'));
+        return;
+      }
+      const anchors = row.favorite?.anchors?.length ? row.favorite.anchors
+        : row.file && !row.file.isDirectory ? await libraryFileAnchors(sessionId, row.file.path) : [];
+      onSource(sessionId, anchors);
+    } catch {
+      toast.error(t('vfs.library.sourceMissing'));
+    }
+  }
+
+  async function download(path: string, name: string, isDirectory = false) {
+    try {
+      const bytes = isDirectory ? await zipDirectory(path) : await vfs.readFile(path);
+      const blob = new Blob([bytes as BlobPart], { type: isDirectory ? 'application/zip' : 'application/octet-stream' });
+      await downloadFile(isDirectory ? zipNameFor(path) : name, blob, blob.type);
+    } catch {
+      toast.error(t('vfs.library.actionFailed'));
+    }
+  }
+
+  async function toggleFavorite(row: LibraryRow) {
+    try {
+      if (row.favorite) {
+        await removeLibraryFavorite(row.favorite.id);
+        if (selected?.id === row.favorite.id) change({ ...view, selected: undefined }, true);
+        return;
+      }
+      if (!row.file) return;
+      const favorite = await saveFileFavorite(row.file.path);
+      toast.success(t('vfs.library.saved'), {
+        action: { label: t('vfs.library.viewFavorite'), onClick: () => showFavorite(favorite.id, row.file?.path) },
+      });
+    } catch {
+      toast.error(t('vfs.library.actionFailed'));
+    }
+  }
+
+  function openRow(row: LibraryRow) {
+    if (row.file?.isDirectory) openDirectory(row.file.path);
+    else if (row.file) {
+      onView({ ...view, selected: row.id, scroll: scroll.current?.scrollTop ?? view.scroll });
+      void preview(row.file.path);
+    } else if (row.favorite?.kind === 'file') toast.error(t('vfs.library.fileMissing'));
+    else if (row.favorite) onView({ ...view, selected: row.id, scroll: scroll.current?.scrollTop ?? view.scroll });
+  }
+
+  function closeDetail() {
+    opened.current = false;
+    onView({ ...view, selected: undefined });
+  }
+
+  function rowMenu(row: LibraryRow): ReactNode {
+    const source = row.favorite?.sessionId || row.file?.sessionId;
+    return <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button size="icon-xs" variant="ghost"
+        className={row.favorite ? 'text-primary' : 'text-muted-foreground'}
+        aria-label={t('vfs.library.rowMore', [row.name])}><Ellipsis /></Button></DropdownMenuTrigger>
+      <OverflowMenuContent align="end">
+        {source && <DropdownMenuItem onSelect={() => void jump(row)}><History />{t('vfs.library.viewSource')}</DropdownMenuItem>}
+        {(row.favorite || (row.file && !row.file.isDirectory)) && <DropdownMenuItem onSelect={() => void toggleFavorite(row)}>
+          <Bookmark />{t(row.favorite ? 'vfs.library.removeFavorite' : 'vfs.library.favorite')}
+        </DropdownMenuItem>}
+        {row.file && <>
+          {row.file.path !== WORKSPACES_ROOT && <DropdownMenuItem onSelect={() => void download(row.file!.path, row.file!.name, row.file!.isDirectory)}>
+            <Download />{t(row.file.isDirectory ? 'vfs.library.downloadFolder' : 'common.download')}</DropdownMenuItem>}
+          <DropdownMenuItem onSelect={() => { void copyText(row.file!.path).then(ok => {
+            if (ok) toast.success(t('vfs.library.pathCopied'));
+          }); }}><Copy />{t('vfs.library.copyPath')}</DropdownMenuItem>
+          {!row.file.isDirectory && <DropdownMenuItem onSelect={() => {
+            const next = libraryView('directory');
+            rememberLibraryTab('directory');
+            change({ ...next, directory: parentOf(row.file!.path), selected: row.file!.path });
+          }}><Folder />{t('vfs.library.locate')}</DropdownMenuItem>}
+        </>}
+      </OverflowMenuContent>
+    </DropdownMenu>;
+  }
+
+  useEffect(() => {
+    if (pending || !view.selected) return;
+    const row = Array.from(scroll.current?.querySelectorAll<HTMLElement>('[data-library-row]') ?? [])
+      .find(element => element.dataset.libraryRow === view.selected);
+    row?.scrollIntoView({ block: 'nearest' });
+  }, [pending, rows.length, view.selected, view.tab]);
+
+  return <section aria-label={t('vfs.library.title')} className="absolute inset-0 z-40 flex flex-col bg-background text-foreground library-panel">
+    <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-border px-5 py-4">
+      <Button size="icon-xs" variant="ghost" aria-label={t('common.back')} onClick={selected ? closeDetail : onClose}>
+        <ArrowLeft className="size-5" />
+      </Button>
+      <h1 className="flex-1 truncate text-sm font-semibold">{t(selected ? 'vfs.library.savedContent' : 'vfs.library.title')}</h1>
+      <HeaderDisplayActions {...displayActions} />
+    </header>
+    {selected ? <div key={selected.id} className="min-h-0 flex-1 overflow-auto px-5">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border py-4">
+        <h2 className="flex-1 break-words font-semibold">{selected.title}</h2>
+        {selected.sessionId && <Button size="sm" variant="ghost" onClick={() => void jump(toFavoriteRow(selected, filesByPath, titles))}>
+          <History />{t('vfs.library.viewSource')}
+        </Button>}
+      </div>
+      <LibrarySnapshot favorite={selected} onPreview={path => void preview(path)}
+        onDownload={(path, name) => void download(path, name)} />
+    </div> : <>
+      <div className="mx-5 flex items-center justify-between gap-2 border-b border-border">
+        <nav aria-label={t('vfs.library.title')} className="automatic-tasks-tabs pt-2 text-sm font-medium">
+          {libraryTabs.map(tab => <button key={tab} type="button" aria-pressed={view.tab === tab} onClick={() => selectTab(tab)}>
+            {t(`vfs.library.tab.${tab}`)}
+          </button>)}
+        </nav>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button size="sm" variant="outline"><Upload />{t('vfs.library.upload')}</Button></DropdownMenuTrigger>
+          <OverflowMenuContent align="end">
+            <DropdownMenuItem onSelect={() => setUpload('files')}><Upload />{t('chat.composer.uploadFile')}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setUpload('folder')}><Folder />{t('chat.composer.uploadFolder')}</DropdownMenuItem>
+          </OverflowMenuContent>
+        </DropdownMenu>
+      </div>
+      <div className="flex items-center gap-2 px-5 py-3">
+        <div className="relative min-w-0 flex-1">
+          <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input type="search" value={view.query} aria-label={t('vfs.library.search')} placeholder={t('vfs.library.search')}
+            className="h-8 pl-8 pr-8 [&::-webkit-search-cancel-button]:appearance-none"
+            onChange={event => change({ ...view, query: event.target.value, selected: undefined, scroll: 0 })} />
+          {view.query && <Button size="icon-xs" variant="ghost" className="absolute right-1 top-1/2 -translate-y-1/2"
+            aria-label={t('vfs.library.clearSearch')} onClick={() => change({ ...view, query: '', scroll: 0 })}><X /></Button>}
+        </div>
+        <select className="library-select" aria-label={t('vfs.library.allTypes')} value={view.type}
+          onChange={event => change({ ...view, type: event.target.value, scroll: 0 })}>
+          <option value="">{t('vfs.library.allTypes')}</option>
+          {types.map(type => <option value={type} key={type}>{formatType(type)}</option>)}
+        </select>
+        <label className="library-sort-select relative inline-grid size-8 place-items-center rounded-md border border-input">
+          <ArrowUpDown className="size-4" aria-hidden />
+          <select className="absolute inset-0 size-full cursor-pointer opacity-0" value={view.sort + ':' + view.direction}
+            aria-label={t('vfs.library.sort.title')} onChange={event => {
+              const [sort, direction] = event.target.value.split(':') as [LibrarySort, LibraryView['direction']];
+              change({ ...view, sort, direction, scroll: 0 });
+            }}>
+            {librarySorts.flatMap(sort => (['asc', 'desc'] as const).map(direction =>
+              <option key={sort + direction} value={sort + ':' + direction}>{sortLabel(sort, view.tab)} · {t(`vfs.library.sort.${direction}`)}</option>))}
+          </select>
+        </label>
+      </div>
+      <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto px-5 pb-5" onScroll={event => {
+        const top = event.currentTarget.scrollTop;
+        if (top !== viewRef.current.scroll) onView({ ...viewRef.current, scroll: top });
+      }}>
+        {view.tab === 'directory' && view.directory !== '/' && !view.query.trim() && <nav aria-label={t('vfs.library.path')}
+          className="mb-2 flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
+          <Button size="sm" variant="ghost" onClick={() => openDirectory('/')}>{t('vfs.library.tab.directory')}</Button>
+          {view.directory.split('/').filter(Boolean).map((name, index, parts) => {
+            const path = '/' + parts.slice(0, index + 1).join('/');
+            const label = displayName(path, index === 1 && parts[0] === 'workspaces' ? filesByPath.get(path)?.sessionTitle || files.find(file => file.sessionId === name)?.sessionTitle || name : name);
+            return <span key={path} className="inline-flex items-center gap-1"><ChevronRight className="size-3" />
+              {path === view.directory ? <span aria-current="location">{label}</span>
+                : <Button size="sm" variant="ghost" onClick={() => openDirectory(path)}>{label}</Button>}
+            </span>;
+          })}
+        </nav>}
+        {pending ? <p className="py-10 text-center text-sm text-muted-foreground" role="status">{t('common.loading')}</p>
+          : failed ? <p className="py-10 text-center text-sm text-muted-foreground" role="alert">{t('vfs.library.actionFailed')}</p>
+          : !rows.length ? <p className="py-10 text-center text-sm text-muted-foreground">{t('vfs.library.empty')}</p> : <>
+            <div className="library-columns library-grid pb-2 text-xs text-muted-foreground">
+              {librarySorts.map(sort => {
+                const Glyph = view.sort === sort ? (view.direction === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
+                return <Button key={sort} size="xs" variant="ghost" className="justify-self-start px-1"
+                  aria-pressed={view.sort === sort} onClick={() => change({ ...view, sort, scroll: 0,
+                    direction: view.sort === sort ? (view.direction === 'asc' ? 'desc' : 'asc') : sort === 'time' || sort === 'size' ? 'desc' : 'asc',
+                  })}>{sortLabel(sort, view.tab)}<Glyph /></Button>;
+              })}
+            </div>
+            <div className={view.tab === 'directory' && !view.query && !view.type ? 'rounded-lg border border-border' : 'border-b border-border'}>
+              {groups.map(group => <section key={group.name}>
+                {group.name && <h2 className="border-t border-border py-2 text-xs font-medium text-muted-foreground">{group.name}</h2>}
+                {group.rows.map(row => {
+                  const Glyph = row.file?.isDirectory ? Folder : row.type === messageType ? Bookmark : pickFileIcon(fileExtension(row.name));
+                  const path = row.file?.path;
+                  const metadata = path === UPLOADS_ROOT || path === WORKSPACES_ROOT ? path
+                    : [formatType(row.type), row.source, row.time === undefined ? '' : dateLabel(row.time)].filter(Boolean).join(' · ');
+                  return <div key={row.id} data-library-row={row.id} className={`library-grid library-row group items-center border-border px-2 hover:bg-accent/40 ${view.selected === row.id ? 'bg-accent/50' : ''}`}>
+                    <button type="button" title={row.name} className="flex min-w-0 items-center gap-3 rounded-md px-1 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring"
+                      onClick={() => openRow(row)}>
+                      <Glyph className={`size-[18px] shrink-0 ${row.file?.isDirectory ? 'text-primary/80' : 'text-muted-foreground'}`} strokeWidth={1.5} />
+                      <span className="min-w-0"><span className="block truncate text-sm font-medium">{row.name}</span>
+                        <span className="library-narrow-meta block truncate pt-0.5 text-xs text-muted-foreground">{metadata}</span></span>
+                    </button>
+                    <span className="library-cell truncate text-xs text-muted-foreground" title={row.file?.path}>{row.source || row.file?.path || '—'}</span>
+                    <span className="library-cell truncate text-xs text-muted-foreground">{formatType(row.type)}</span>
+                    <span className="library-cell truncate text-xs tabular-nums text-muted-foreground">{dateLabel(row.time)}</span>
+                    <span className="library-cell truncate text-xs tabular-nums text-muted-foreground">{row.size === undefined ? '—' : formatBytes(row.size)}</span>
+                    {rowMenu(row)}
+                  </div>;
+                })}
+              </section>)}
+            </div>
+          </>}
+      </div>
+    </>}
+    {upload && <LibraryUpload kind={upload} initial={view.tab === 'directory' ? view.directory : '/'}
+      onClose={() => setUpload(undefined)} onLatest={showLatest} />}
+  </section>;
+}
+
+export { LibraryPanel };

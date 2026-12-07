@@ -7,7 +7,7 @@ import { vfs } from '@/lib/persistence/vfs';
  *  的 VFS 子树。
  *
  *  文件发现（含 symlink 跟随 / 循环防护、坏条目静默跳过）委托给 `vfs.walkFiles`。 */
-export async function zipDirectory(rootPath: string): Promise<Uint8Array> {
+async function zipDirectory(rootPath: string): Promise<Uint8Array> {
   const files = await vfs.walkFiles(rootPath);
   const entries: Record<string, Uint8Array> = {};
   for (const { relPath, absPath } of files) {
@@ -25,8 +25,10 @@ export async function zipDirectory(rootPath: string): Promise<Uint8Array> {
 /** Returns the filename to use when downloading `path` as a zip. Strips
  *  the trailing slash and uses the basename; root `/` falls back to a
  *  branded name so users don't end up with a nameless `.zip`. */
-export function zipNameFor(path: string): string {
+function zipNameFor(path: string): string {
   if (path === '/') return 'cebian-vfs.zip';
   const base = path.split('/').filter(Boolean).pop() ?? 'cebian-vfs';
   return `${base}.zip`;
 }
+
+export { zipDirectory, zipNameFor };

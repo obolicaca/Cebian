@@ -131,6 +131,51 @@ describe('persisted chat source and deletion', () => {
     }
   });
 
+  it('removes a final reply’s preceding tool rounds while retaining shared tools, alternate versions, and other turns', async () => {
+    const output = `/workspaces/${SID}/selected.txt`;
+    const user = (content: string) => ({ role: 'user' as const, content, timestamp: 1 });
+    const receipt = (toolCallId: string, text: string) => ({
+      role: 'toolResult' as const, toolCallId, toolName: 'write',
+      content: [{ type: 'text' as const, text }], isError: false, timestamp: 3,
+    });
+    try {
+      await sessionStore.createWithMessages({
+        id: SID, title: 'Versioned tool replies', model: 'old-model', provider: '', thinkingLevel: 'off', userInstructions: '',
+      }, [user('Earlier question'), answer('Earlier tool', 'reused'), receipt('reused', 'Earlier output'), answer('Earlier answer')]);
+      const { tree, entryIds: earlier } = (await sessionStore.open(SID))!;
+      const question = await appendSessionMessage(tree, user('Current question'));
+      const sharedAction = await appendSessionMessage(tree, answer('Shared tool', 'shared'));
+      const sharedResult = await appendSessionMessage(tree, receipt('shared', 'Shared output'));
+      const alternateAction = await appendSessionMessage(tree, answer('Alternate tool', 'reused'));
+      const alternateResult = await appendSessionMessage(tree, receipt('reused', 'Alternate output'));
+      const alternate = await appendSessionMessage(tree, answer('Alternate final reply'));
+      await tree.moveLane('main', sharedResult);
+      const chosenAction = await appendSessionMessage(tree, answer('Selected tool', 'reused'));
+      const chosenResult = await appendSessionMessage(tree, receipt('reused', 'Selected output'));
+      const secondAction = await appendSessionMessage(tree, answer('Selected second tool', 'second'));
+      const secondResult = await appendSessionMessage(tree, receipt('second', 'Selected second output'));
+      const chosen = await appendSessionMessage(tree, answer('Selected final reply'));
+      const later = await appendSessionMessage(tree, user('Later question'));
+      const laterAction = await appendSessionMessage(tree, answer('Later tool', 'reused'));
+      const laterResult = await appendSessionMessage(tree, receipt('reused', 'Later output'));
+      await vfs.mkdir(`/workspaces/${SID}`, { recursive: true });
+      await vfs.writeFile(output, 'preserved file');
+
+      await expect(sessionManager.deleteMessage(SID, chosen)).resolves.toBe(true);
+      const opened = (await sessionStore.open(SID))!;
+      const common = [...earlier, question, sharedAction, sharedResult];
+      expect(opened.entryIds).toEqual([...common, alternateAction, alternateResult, alternate]);
+      for (const removed of [chosenAction, chosenResult, secondAction, secondResult, chosen]) {
+        expect(await opened.tree.getEntry(removed)).toBeUndefined();
+      }
+      await expect(sessionManager.revealSource(SID, [later])).resolves.toEqual({ status: 'found', entryId: later });
+      expect((await sessionStore.open(SID))?.entryIds).toEqual([...common, later, laterAction, laterResult]);
+      expect(await vfs.readFile(output, 'utf8')).toBe('preserved file');
+    } finally {
+      await sessionStore.delete(SID);
+    }
+  });
+
   it('refuses deletion during a run, then removes only the chosen version and its results while retaining its output file and later messages', async () => {
     const output = `/workspaces/${SID}/report.txt`;
     try {

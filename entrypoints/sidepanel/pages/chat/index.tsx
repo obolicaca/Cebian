@@ -407,11 +407,10 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
     }
     if (!viewport || !('entryId' in result)) return;
     const target = viewport.querySelector<HTMLElement>(`[data-message-entry-id="${CSS.escape(result.entryId)}"]`);
+    if (!target) return;
     consumedSource.current = key;
-    if (target) {
-      const top = viewport.scrollTop + target.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-      scrollToHistory(top - 12);
-    }
+    const top = viewport.scrollTop + target.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    scrollToHistory(top - 12);
   }, [activeSessionId, isAgentRunning, messages, revealSource, routeSessionId, scrollToHistory, sourceAnchor,
     state.connected, state.sourceAnchorResult, viewport]);
 

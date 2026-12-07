@@ -21,11 +21,12 @@ interface HeaderProps {
   onBackFromTasks?: () => void;
   onOpenTasks?: () => void;
   onOpenHistory: () => void;
+  onOpenLibrary?: () => void;
   /** 提供时标题可点击进入行内改名（仅已有会话且标题非空时由 App 传入）。 */
   onRename?: (title: string) => void;
 }
 
-export function Header({ title, isNewChat, displayActions, onOpenSettings, onNewChat, onOpenHistory, onBackFromTasks, onOpenTasks, onRename }: HeaderProps) {
+export function Header({ title, isNewChat, displayActions, onOpenSettings, onNewChat, onOpenHistory, onOpenLibrary, onBackFromTasks, onOpenTasks, onRename }: HeaderProps) {
   const [renaming, setRenaming] = useState(false);
   // 编辑途中入口被收回（切到新会话 / 设置）：退出编辑态，别让输入框悬在一个不能改名的页面上。
   useEffect(() => {
@@ -64,6 +65,17 @@ export function Header({ title, isNewChat, displayActions, onOpenSettings, onNew
               <CirclePlay className="size-4.5" />
             </Button></TooltipTrigger>
             <TooltipContent>{t('chat.scheduledTasks.title')}</TooltipContent>
+          </Tooltip>}
+          {onOpenLibrary && <Tooltip>
+            <TooltipTrigger asChild><Button variant="ghost" size="icon-xs" onClick={onOpenLibrary} aria-label={t('vfs.library.title')}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
+                className="size-4.5" aria-hidden="true">
+                <path d="M9.3 5.7c.6-2.1 2-3 4.2-2.7l4.8.7c2.4.4 3.4 1.9 3 4.3l-1.1 7.1c-.3 1.9-1.3 3-3.1 3.1" />
+                <path d="m5.6 6.7 4.1-.6c1.1-.2 2 .1 2.9.8l2.4 2c.8.7 1.2 1.5 1.4 2.6l.8 5.2c.4 2.4-.7 3.8-3.1 4.2l-6.3 1c-2.4.4-3.8-.7-4.2-3.1l-1.1-7.9c-.3-2.3.7-3.8 3.1-4.2Z" />
+                <path d="m10.1 6.1.6 3.4a1.7 1.7 0 0 0 1.9 1.4l3.4-.5" />
+              </svg>
+            </Button></TooltipTrigger>
+            <TooltipContent>{t('vfs.library.title')}</TooltipContent>
           </Tooltip>}
         </>}
       </div>

@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 从资料库查看最近生成和上传的文件，按 VFS 目录浏览，在浏览器内容区预览，并收藏文件、消息和历史会话。收藏可以跳回仍存在的原对话，上传文件和收藏快照可以随备份恢复。
+- 可以引用自己的消息，也可以在确认后删除单条消息或当前回复版本。对话生成的实体文件仍保存在工作区。
 - 每轮回复结束后，在回复操作栏显示本地完成时间。
 - 历史记录页可切换主题，也可展开到独立标签页。浏览器支持时可返回侧栏，切换视图时保留当前历史分类。
 - 在侧栏通过表单、模板或对话草稿创建定时和网址触发任务。每个任务可独立设置模型、思考强度与审批权限，暂停后仍可手动试跑。
@@ -32,6 +34,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 聊天上传可解析 Excel 二进制和宏工作簿、Word 和 PowerPoint 格式变体、EML、MSG、Jupyter Notebook、FODS、ET 和 DBF。
 - 聊天上传可读取 Pages、Keynote、OFD、MHTML、Safari 网页归档、draw.io 和 Visio（VSDX）的内容，并可将 RAR、7z 和 TAR 解压到对话工作区。
 
+- Use Library to browse recent files and VFS folders, upload or preview files, and save files, messages, and conversations. Saved items can open available source conversations, and backups can include uploads and saved snapshots.
+- Quote your own messages, or confirm deletion of a message or the current reply version. Generated files stay in the workspace.
 - See the local completion time beside the actions below each finished reply.
 - Change the theme or open History in a browser tab from the History header. Return to the sidebar where supported, with the selected history category preserved across views.
 - Create scheduled and URL-triggered tasks from a form, a template, or a chat draft. Each task has its own model, thinking level, and approval settings and can run manually while paused.

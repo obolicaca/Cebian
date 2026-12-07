@@ -264,5 +264,5 @@ export {
   LIBRARY_ROOTS, UPLOADS_ROOT, WORKSPACES_ROOT,
   filterLibraryFiles, listLibraryDirectory, listLibraryFiles, listLibraryTree, searchLibraryFiles,
   uploadLibraryItems,
-  type LibraryFileEntry, type LibraryUploadInput, type LibraryUploadItem, type LibraryUploadOptions, type LibraryUploadResult,
+  type LibraryFileEntry, type LibraryUploadInput, type LibraryUploadResult,
 };

@@ -25,6 +25,7 @@ import { t } from '@/lib/i18n';
 import { ChatPage } from './pages/chat';
 import { useSidePanelToggle } from './useSidePanelToggle';
 import { useSidePanelHandoff } from './useSidePanelHandoff';
+import { initialLibraryView, libraryView, parseLibraryView, rememberLibraryTab } from '@/lib/library/view';
 
 // Lazy-load Settings: pulls in CodeMirror, react-arborist, lightning-fs,
 // all provider/MCP forms, etc. — a large chunk that's only needed once
@@ -32,6 +33,9 @@ import { useSidePanelHandoff } from './useSidePanelHandoff';
 // bundle is the single biggest first-paint win.
 const SettingsRoutes = lazy(() =>
   import('./pages/settings').then(m => ({ default: m.SettingsRoutes })),
+);
+const LibraryPanel = lazy(() =>
+  import('@/components/layout/LibraryPanel').then(m => ({ default: m.LibraryPanel })),
 );
 
 /** Resolve 'system' to the actual theme based on OS preference (defaults to 'light'). */
@@ -76,6 +80,10 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
   const [initialHistory] = useState(() => new URLSearchParams(globalThis.location.search).get('history'));
   const [historyOpen, setHistoryOpen] = useState(initialHistory === 'regular' || initialHistory === 'automatic');
   const [historyAutomatic, setHistoryAutomatic] = useState(initialHistory === 'automatic');
+  const [initialLibrary] = useState(() => parseLibraryView(new URLSearchParams(globalThis.location.search).get('library')));
+  const [libraryOpen, setLibraryOpen] = useState(!!initialLibrary);
+  const [library, setLibrary] = useState(() => initialLibrary ?? initialLibraryView());
+  const [sourceAnchor, setSourceAnchor] = useState<{ sessionId: string; anchors: string[]; requestId: number }>();
   const [chatTitle, setChatTitle] = useState('');
   const [newChatFocusRequest, setNewChatFocusRequest] = useState<{ id: number; text?: string }>({ id: 0 });
 
@@ -87,7 +95,11 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
 
   // 「在侧边栏继续」交接：仅当 handoff 的 windowId 命中本窗口时跳转（多窗口不误跳）。
   const goToSession = useCallback(
-    (sessionId: string, { taskPage, historyAutomatic }: Pick<SidePanelHandoff, 'taskPage' | 'historyAutomatic'> = {}) => {
+    (sessionId: string, { taskPage, historyAutomatic, libraryView: serializedLibrary }:
+      Pick<SidePanelHandoff, 'taskPage' | 'historyAutomatic' | 'libraryView'> = {}) => {
+      const restoredLibrary = parseLibraryView(serializedLibrary);
+      setLibraryOpen(!!restoredLibrary);
+      if (restoredLibrary) setLibrary(restoredLibrary);
       setTasksOpen(!!taskPage);
       if (taskPage) {
         setDraft(undefined);
@@ -157,6 +169,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
   const handleSelectSession = useCallback((sessionId: string) => {
     setHistoryOpen(false);
     setTasksOpen(false);
+    setLibraryOpen(false);
     // If we're already viewing this session, do nothing — clearing chatTitle
     // and navigate-to-same-path would wipe the header without triggering a
     // resubscribe/IPC roundtrip to repopulate it.
@@ -164,6 +177,21 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
     setChatTitle('');
     navigate(`/chat/${sessionId}`);
   }, [location.pathname, navigate]);
+
+  const openLibrary = useCallback((favoriteId?: string) => {
+    if (favoriteId) {
+      rememberLibraryTab('favorites');
+      setLibrary({ ...libraryView('favorites'), selected: favoriteId });
+    }
+    setHistoryOpen(false);
+    setTasksOpen(false);
+    setLibraryOpen(true);
+  }, []);
+
+  const openLibrarySource = useCallback((sessionId: string, anchors: string[]) => {
+    setSourceAnchor(previous => ({ sessionId, anchors, requestId: (previous?.requestId ?? 0) + 1 }));
+    handleSelectSession(sessionId);
+  }, [handleSelectSession]);
 
   function openRunConversation(record: TaskRun) {
     if (!record.sessionId) return;
@@ -199,6 +227,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
       if (currentSessionId && currentSessionId !== 'new') url.searchParams.set('session', currentSessionId);
       if (tasksOpen) url.searchParams.set('tasks', tasksPage);
       if (historyOpen) url.searchParams.set('history', historyAutomatic ? 'automatic' : 'regular');
+      if (libraryOpen) url.searchParams.set('library', JSON.stringify(library));
       if (window.state === 'normal') url.searchParams.set('restore', 'normal');
       await browser.tabs.create({ windowId: window.id, openerTabId: opener?.id, url: url.href });
       if (window.state === 'normal') await browser.windows.update(window.id, { state: 'maximized' });
@@ -219,6 +248,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
         sessionId: currentSessionId ?? 'new',
         taskPage: tasksOpen ? tasksPage : undefined,
         historyAutomatic: historyOpen ? historyAutomatic : null,
+        libraryView: libraryOpen ? JSON.stringify(library) : null,
       });
       const candidates = (await browser.tabs.query({ windowId })).filter((tab) => tab.id !== standaloneTab.id);
       const target = candidates.find((tab) => tab.id === standaloneTab.openerTabId) ?? candidates[0];
@@ -269,7 +299,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex flex-col h-screen overflow-hidden relative" style={chatAppearanceStyle(appearance)}>
-        <div className="contents" inert={historyOpen}>
+        <div className="contents" inert={historyOpen || libraryOpen}>
           {!inSettings && (
             <Header
               title={tasksOpen ? 'Cebian' : chatTitle || currentRun?.name}
@@ -281,6 +311,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
               onBackFromTasks={tasksOpen ? () => setTasksOpen(false) : undefined}
               onOpenTasks={() => openTasks('mine')}
               onOpenHistory={() => setHistoryOpen(true)}
+              onOpenLibrary={() => openLibrary()}
             />
           )}
 
@@ -296,6 +327,8 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
                 onOpenSettings={(section) => navigate(section ? `/settings/${section}` : '/settings')}
                 onNavigateChat={handleChatNavigation}
                 onTitleChange={setChatTitle}
+                onOpenLibrary={openLibrary}
+                sourceAnchor={sourceAnchor}
               />} />
               <Route path="*" element={<Navigate to="/chat/new" replace />} />
             </Routes>
@@ -328,7 +361,13 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
           onOpenRun={openRunConversation}
           onSelectSession={handleSelectSession}
           onDeleteSession={handleDeleteSession}
+          onOpenLibrary={openLibrary}
         />
+        {libraryOpen && <Suspense fallback={<div className="absolute inset-0 z-40 grid place-items-center bg-background text-sm text-muted-foreground"
+          role="status">{t('common.loading')}</div>}>
+          <LibraryPanel view={library} onView={setLibrary} displayActions={displayActions}
+            onClose={() => setLibraryOpen(false)} onSource={openLibrarySource} />
+        </Suspense>}
 
         <Toaster theme={resolveTheme(theme)} />
         <DialogOutlet />

@@ -10,7 +10,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { t } from '@/lib/i18n';
 import { applyTheme, resolveTheme } from './lib/theme';
 import { dualViewTypeOf, getHashPath, navigateTo, sessionUuidOf, workspaceUuidOf } from './lib/path-utils';
-import { zipDirectory, zipNameFor } from './lib/download';
+import { zipDirectory, zipNameFor } from '@/lib/persistence/vfs-download';
 import { buildCrumbs } from './lib/breadcrumb';
 import { loadView, releaseView } from './lib/load-view';
 import { Breadcrumbs } from './ui/Breadcrumbs';

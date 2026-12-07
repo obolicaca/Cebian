@@ -216,21 +216,46 @@ function latestBranchLeaf(entries: readonly Entry[], entryId: string): string {
 function planMessageDeletion(entries: readonly Entry[], entryId: string) {
   const target = entries.find(entry => entry.id === entryId);
   if (target?.type !== 'message' || (target.message.role !== 'user' && target.message.role !== 'assistant')) return;
+  const byId = new Map(entries.map(entry => [entry.id, entry]));
+  const children = new Map<string | null, Entry[]>();
+  for (const entry of entries) {
+    const siblings = children.get(entry.parentId);
+    if (siblings) siblings.push(entry);
+    else children.set(entry.parentId, [entry]);
+  }
+
   const entryIds = new Set([entryId]);
+  if (target.message.role === 'assistant' && (target.message as AssistantMessage).stopReason !== 'toolUse') {
+    // 收尾回复之前可能有多轮工具调用。只回溯此版本独占的调用，遇到共享分支、
+    // 用户消息或上一个已结束的回复就停下。
+    let parent = target.parentId === null ? undefined : byId.get(target.parentId);
+    while (parent && children.get(parent.id)?.length === 1) {
+      if (parent.type === 'message') {
+        const message = parent.message;
+        if (message.role === 'assistant' && (message as AssistantMessage).stopReason === 'toolUse') {
+          entryIds.add(parent.id);
+        } else if (message.role !== 'toolResult') {
+          break;
+        }
+      }
+      parent = parent.parentId === null ? undefined : byId.get(parent.parentId);
+    }
+  }
+
   const callsByEntry = new Map<string, ReadonlySet<string>>();
-  const targetCalls = target.message.role === 'assistant'
-    ? ((target.message as AssistantMessage).content ?? []).flatMap(block => block.type === 'toolCall' ? [block.id] : [])
-    : [];
-  callsByEntry.set(entryId, new Set(targetCalls));
+  const emptyCalls = new Set<string>();
   for (const entry of entries) {
     const inherited = entry.parentId === null ? undefined : callsByEntry.get(entry.parentId);
-    if (!inherited) continue;
-    let calls = inherited;
-    if (inherited.size && entry.type === 'message' && entry.message.role === 'assistant') {
-      const repeated = new Set(((entry.message as AssistantMessage).content ?? []).flatMap(
+    if (!inherited && !entryIds.has(entry.id)) continue;
+    let calls = inherited ?? emptyCalls;
+    if (entry.type === 'message' && entry.message.role === 'assistant') {
+      const own = new Set(((entry.message as AssistantMessage).content ?? []).flatMap(
         block => block.type === 'toolCall' ? [block.id] : [],
       ));
-      calls = new Set([...inherited].filter(id => !repeated.has(id)));
+      if (entryIds.has(entry.id)) calls = new Set([...calls, ...own]);
+      else if (own.size && calls.size) calls = new Set([...calls].filter(id => !own.has(id)));
+    } else if (entry.type === 'message' && entry.message.role === 'user') {
+      calls = emptyCalls;
     }
     callsByEntry.set(entry.id, calls);
     const toolCallId = entry.type === 'message' && entry.message.role === 'toolResult'
@@ -243,15 +268,13 @@ function planMessageDeletion(entries: readonly Entry[], entryId: string) {
       entryIds.add(entry.id);
     }
   }
-  const byId = new Map(entries.map(entry => [entry.id, entry]));
   let node: Entry | undefined = target;
   while (node) {
     if (node.type === 'message') {
       if (node.message.role === 'user' && node !== target) break;
       if (node.message.role === target.message.role) {
-        const { parentId } = node;
-        const siblings = entries.filter(entry => entry.type === 'message' &&
-          entry.message.role === target.message.role && entry.parentId === parentId);
+        const siblings = (children.get(node.parentId) ?? []).filter(entry => entry.type === 'message' &&
+          entry.message.role === target.message.role);
         const index = siblings.indexOf(node);
         const replacement = siblings[index - 1] ?? siblings[index + 1];
         if (replacement) return { entryIds: [...entryIds], mainLeafId: latestBranchLeaf(entries, replacement.id) };

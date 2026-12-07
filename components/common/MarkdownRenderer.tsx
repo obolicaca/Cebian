@@ -508,6 +508,20 @@ function useMathPlugins(content: string): MathPlugins | null {
 }
 
 const FileOutputPaths = createContext<readonly string[] | undefined>(undefined);
+const ArchivedFilePaths = createContext<Readonly<Record<string, string>> | undefined>(undefined);
+
+function archivedFileHref(href: string | undefined, archives: Readonly<Record<string, string>> | undefined) {
+  if (!archives || !href) return;
+  const hash = href.startsWith('#/') ? href :
+    /^chrome-extension:\/\/[^/]+\/vfs\.html(?:\?[^#]*)?(#\/.*)$/i.exec(href)?.[1];
+  if (!hash) return;
+  try {
+    const path = decodeURIComponent(hash.slice(1));
+    return Object.hasOwn(archives, path) ? fileOutputHash(archives[path]) : undefined;
+  } catch {
+    return;
+  }
+}
 
 async function isMissingFileLink(path: string): Promise<boolean> {
   try {
@@ -520,15 +534,18 @@ async function isMissingFileLink(path: string): Promise<boolean> {
 
 function MarkdownLink({ href, children, node, ...props }: React.ComponentProps<'a'> & { node?: Parameters<NonNullable<MarkdownOptions['urlTransform']>>[2] }) {
   const paths = useContext(FileOutputPaths);
+  const archives = useContext(ArchivedFilePaths);
   const label = paths && node?.children.flatMap(function linkText(child): string[] {
     if (child.type === 'text') return [child.value];
     if (child.type === 'element') return child.children.flatMap(linkText);
     return [];
   }).join('');
   const correction = paths?.length && href && label ? findFileLinkCorrection(href, label, paths) : undefined;
-  const resolved = resolveVfsHref(href);
+  const archived = archivedFileHref(href, archives)
+    ?? archivedFileHref(correction ? fileOutputHash(correction.saved) : undefined, archives);
+  const resolved = resolveVfsHref(archived ?? href);
   function openFileLink(event: React.MouseEvent<HTMLAnchorElement>) {
-    if (!correction || event.defaultPrevented) return;
+    if (archived || !correction || event.defaultPrevented) return;
     event.preventDefault();
     const active = event.button === 0 && !event.ctrlKey && !event.metaKey;
     void isMissingFileLink(correction.requested).then(missing => {
@@ -726,6 +743,7 @@ const MarkdownDoc = memo(function MarkdownDoc({
 interface MarkdownRendererProps {
   content: string;
   fileOutputPaths?: readonly string[];
+  archivedFilePaths?: Readonly<Record<string, string>>;
   className?: string;
   /** 归一化 LLM 风格的数学定界符（\(...\) → $...$ 等，见 lib/content/math-delimiters.ts）。
    *  只对聊天等「LLM 产出的内容」开启；任意 Markdown 文件（VFS 预览）里的
@@ -742,6 +760,7 @@ interface MarkdownRendererProps {
 export const MarkdownRenderer = memo(function MarkdownRenderer({
   content: rawContent,
   fileOutputPaths,
+  archivedFilePaths,
   className,
   normalizeMath = false,
   streaming = false,
@@ -751,17 +770,19 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
     : rawContent;
   const math = useMathPlugins(content);
   return (
-    <FileOutputPaths.Provider value={fileOutputPaths}>
-      <div className={`max-w-none wrap-break-word ${className ?? ''}`}>
-        {streaming ? (
-          splitMarkdownBlocks(content).map((block, idx) => (
-            // 前缀稳定（块边界不随追加移动），index 作 key 安全
-            <MarkdownDoc key={idx} content={block} math={math} />
-          ))
-        ) : (
-          <MarkdownDoc content={content} math={math} />
-        )}
-      </div>
-    </FileOutputPaths.Provider>
+    <ArchivedFilePaths.Provider value={archivedFilePaths}>
+      <FileOutputPaths.Provider value={fileOutputPaths}>
+        <div className={`max-w-none wrap-break-word ${className ?? ''}`}>
+          {streaming ? (
+            splitMarkdownBlocks(content).map((block, idx) => (
+              // 前缀稳定（块边界不随追加移动），index 作 key 安全
+              <MarkdownDoc key={idx} content={block} math={math} />
+            ))
+          ) : (
+            <MarkdownDoc content={content} math={math} />
+          )}
+        </div>
+      </FileOutputPaths.Provider>
+    </ArchivedFilePaths.Provider>
   );
 });

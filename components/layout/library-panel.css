@@ -1,0 +1,51 @@
+.library-panel {
+  container-type: inline-size;
+}
+
+.library-select {
+  height: 2rem;
+  border: 1px solid var(--input);
+  border-radius: .5rem;
+  background-color: var(--background);
+  padding-inline: .5rem;
+  color: var(--foreground);
+  font-size: .8125rem;
+}
+
+.library-select:focus-visible,
+.library-sort-select:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.library-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .5rem;
+}
+
+.library-row + .library-row {
+  border-top-width: 1px;
+}
+
+.library-columns, .library-cell {
+  display: none;
+}
+
+@container (min-width: 660px) {
+  .library-grid {
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) 4.25rem 7.5rem 4rem 1.5rem;
+  }
+  .library-columns, .library-cell {
+    display: grid;
+  }
+  .library-narrow-meta, .library-sort-select {
+    display: none;
+  }
+}
+
+@container (max-width: 340px) {
+  .library-panel .automatic-tasks-tabs {
+    gap: .375rem;
+  }
+}
