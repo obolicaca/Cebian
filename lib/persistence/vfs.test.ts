@@ -7,13 +7,14 @@ import { PROTECTED_VFS_ROOTS, isProtectedVfsRoot, vfs } from '@/lib/persistence/
 // 前半部分：受保护根是 VFS 层的结构不变量，恢复 / 清空必须保证它们恒为目录，只覆盖
 // 纯谓词。后半部分（copyDir）驱动真实 lightning-fs。
 describe('PROTECTED_VFS_ROOTS', () => {
-  it('涵盖 VFS 根、工作区、技能、提示词四个结构根', () => {
+  it('涵盖 VFS 根、工作区、上传、技能、提示词结构根', () => {
     expect([...PROTECTED_VFS_ROOTS].sort()).toEqual(
       [
         '/',
         '/home/user/.cebian/prompts',
         '/home/user/.cebian/skills',
         '/workspaces',
+        '/uploads',
       ].sort(),
     );
   });
@@ -26,6 +27,11 @@ describe('isProtectedVfsRoot', () => {
     expect(isProtectedVfsRoot('/workspaces/')).toBe(true); // 尾斜杠归一化
     expect(isProtectedVfsRoot('~/.cebian/skills')).toBe(true); // ~ 归一化
     expect(isProtectedVfsRoot('/home/user/.cebian/prompts')).toBe(true);
+  });
+
+  it('initializes /uploads as a protected directory', async () => {
+    expect(isProtectedVfsRoot('/uploads/')).toBe(true);
+    expect((await vfs.stat('/uploads')).isDirectory()).toBe(true);
   });
 
   it('受保护根的子孙 / 无关路径 → false', () => {

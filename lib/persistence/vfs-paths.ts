@@ -7,6 +7,9 @@ export const CEBIAN_HOME = '/home/user/.cebian';
  *  根之一——作单一事实源，供 vfs 的受保护根清单与备份布局共用。 */
 export const WORKSPACES_ROOT = '/workspaces';
 
+/** 本地上传文件的结构性根目录。 */
+export const UPLOADS_ROOT = '/uploads';
+
 /** Tilde-prefixed path to prompts directory (used by scanner / agent). */
 export const CEBIAN_PROMPTS_DIR = '~/.cebian/prompts';
 
