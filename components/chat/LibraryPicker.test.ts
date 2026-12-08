@@ -11,6 +11,7 @@ const entries = vi.hoisted(() => [
   { path: '/uploads/project', name: 'project', isDirectory: true },
   { path: '/uploads/project/note.md', name: 'note.md', isDirectory: false },
   { path: '/uploads/note.md', name: 'note.md', isDirectory: false },
+  { path: '/workspaces/11111111-1111-4111-8111-111111111111/uploads/.library-imports/22222222-2222-4222-8222-222222222222/copy.md', name: 'copy.md', isDirectory: false },
 ]);
 vi.mock('@/lib/library/files', () => ({
   listLatestLibraryEntries: async () => [entries[0], entries[2]], listLibraryTree: async () => entries,
@@ -87,4 +88,16 @@ it('preserves saved text from tool results with its original role', async () => 
   await click(box('Tool output'));
   await click(button('chat.libraryPicker.confirm'));
   expect(confirm).toHaveBeenCalledWith([{ kind: 'snippet', title: 'Tool output', text: 'Tool (read): Saved result' }]);
+});
+
+it('hides imported snapshot copies from Latest search but not File directory search', async () => {
+  async function search() {
+    const input = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => { input.value = '.md'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+  }
+  await search();
+  expect(document.querySelectorAll('[role="checkbox"][aria-label="note.md"]')).toHaveLength(2);
+  expect(box('copy.md')).toBeNull();
+  await click(button('vfs.library.tab.directory')); await search();
+  expect(box('copy.md')).not.toBeNull();
 });

@@ -73,7 +73,7 @@ function LibraryPicker({ onClose, onConfirm }: LibraryPickerProps) {
         </div>
         {preview?.pick.kind === 'snippet' ? <><Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setPreview(undefined)}>{t('common.back')}</Button>
           <strong className="truncate text-sm">{preview.label}</strong><div className="max-h-[45dvh] overflow-auto whitespace-pre-wrap break-words text-sm">{preview.pick.text}</div></> : <>
-          <Input type="search" value={query} onChange={e => setQuery(e.target.value)} aria-label={t('vfs.library.search')} placeholder={t('vfs.library.search')} />
+          <Input type="search" value={query} onInput={e => setQuery(e.currentTarget.value)} aria-label={t('vfs.library.search')} placeholder={t('vfs.library.search')} />
           {trail.length > 0 && <nav aria-label={t('vfs.library.path')} className="flex items-center gap-1 overflow-x-auto text-xs">
             {[{ path: '', label: t(`vfs.library.tab.${tab}`) }, ...trail].map((c, i) => <span key={c.path} className="flex shrink-0 items-center gap-1">{i > 0 && <ChevronRight className="size-3"/>}<button type="button" className="max-w-40 truncate" onClick={() => navigate(trail.slice(0, i))}>{c.label}</button></span>)}
           </nav>}

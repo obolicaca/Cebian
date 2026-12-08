@@ -1,3 +1,4 @@
+import { isLibraryImportSnapshotPath } from '@/lib/agent/folder-attachment';
 import { extractUserText, getAssistantText } from '@/lib/agent/message-helpers';
 import { displayQuotedText } from '@/lib/agent/quote-tokens';
 import { describeTabReferences } from '@/lib/agent/tab-references';
@@ -42,7 +43,10 @@ async function loadItems(tab: Tab, directory: string, searching: boolean): Promi
     });
   }
   const files = searching ? await listLibraryTree() : tab === 'latest' && !directory ? await listLatestLibraryEntries() : await listLibraryDirectory(directory || '/');
-  return files.filter(f => tab !== 'favorites' || !searching || f.path.startsWith(directory + '/')).map(fileItem);
+  return files.filter(f => {
+    if (tab === 'latest' && isLibraryImportSnapshotPath(f.path)) return false;
+    return tab !== 'favorites' || !searching || f.path.startsWith(directory + '/');
+  }).map(fileItem);
 }
 function covers(item: Item, child: Item) {
   return item.pick.kind === 'folder' && child.pick.kind !== 'snippet' && child.pick.path.startsWith(item.pick.path + '/');
