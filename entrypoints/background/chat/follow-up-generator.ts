@@ -58,8 +58,10 @@ async function readRelevantMemory(exchange: string) {
   const ranked = index.filter(note => !note.filePath.endsWith(`/${USER_PROFILE_FILE}`)).map(note => {
     const terms = topicWords(`${note.name.slice(0, 120)} ${note.description.slice(0, 500)}`);
     const score = [...terms].filter(term => topics.has(term)).length;
-    return { note, score };
-  }).filter(item => item.score > 0).sort((a, b) => b.score - a.score);
+    const titleTopics = topicWords(note.name);
+    const titleMatches = titleTopics.size > 0 && [...titleTopics].every(term => topics.has(term));
+    return { note, score, titleMatches };
+  }).filter(item => item.score >= 2 || item.titleMatches).sort((a, b) => b.score - a.score);
   const excerpts = await Promise.all(ranked.slice(0, 3).map(async ({ note }) => {
     try {
       const raw = await vfs.readFile(note.filePath, 'utf8');

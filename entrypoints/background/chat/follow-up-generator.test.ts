@@ -144,3 +144,10 @@ it('does not read an unrelated note that shares only a Chinese question word', a
   await generateFollowUpSuggestion({ ...options, memoryEnabled: true, messages: [user('\u5982\u4f55 configure Redis?'), reply('Set a TTL.')] });
   expect(vfs.readFile).not.toHaveBeenCalled();
 });
+
+
+it('requires corroboration before disclosing a note matched by one incidental word', async () => {
+  vi.mocked(scanMemoryIndex).mockResolvedValue([{ name: 'Orchids need water', description: 'Gardening notes', filePath: 'orchids.md', mtimeMs: 0 }]);
+  await generateFollowUpSuggestion({ ...options, memoryEnabled: true, messages: [user('Does Redis need a TTL?'), reply('Set an expiry.')] });
+  expect(vfs.readFile).not.toHaveBeenCalled();
+});
