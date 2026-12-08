@@ -1,5 +1,5 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
-import { FOLDER_UPLOAD_DIR, isFolderRelativePath } from '@/lib/agent/folder-attachment';
+import { LIBRARY_IMPORT_DIR, FOLDER_UPLOAD_DIR, isFolderRelativePath } from '@/lib/agent/folder-attachment';
 import { extractFolderAttachments } from '@/lib/agent/message-helpers';
 import { validateSkillName } from '@/lib/ai-config/skill-validator';
 import { parseFrontmatter } from '@/lib/content/frontmatter';
@@ -18,9 +18,9 @@ function attachmentRoot(sessionId: string, id: string, messages: readonly AgentM
   if (!isValidSessionId(sessionId) || !isValidSessionId(id)) throw new Error('Invalid project attachment ID');
   const relative = `${FOLDER_UPLOAD_DIR}/${id}`;
   const attached = messages.flatMap(message => message.role === 'user' ? extractFolderAttachments(message) : [])
-    .find(attachment => attachment.workspacePath === relative);
+    .find(attachment => attachment.workspacePath === relative || attachment.workspacePath === `${LIBRARY_IMPORT_DIR}/${id}`);
   if (!attached) throw new Error('This project attachment is unavailable in this conversation');
-  return { root: `${workspaceRootForSession(sessionId)}/${relative}`, name: attached.name };
+  return { root: `${workspaceRootForSession(sessionId)}/${attached.workspacePath}`, name: attached.name };
 }
 
 export function projectLocation(reference: ProjectReference, sessionId: string, messages: readonly AgentMessage[]) {

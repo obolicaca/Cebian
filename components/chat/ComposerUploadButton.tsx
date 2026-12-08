@@ -1,5 +1,6 @@
 import { ComposerToolTooltip } from './ComposerToolTooltip';
-import { FileUp, FolderUp, Upload } from 'lucide-react';
+import { BookOpen, FileUp, FolderUp, Upload } from 'lucide-react';
+import { LibraryPicker, type LibraryPick } from './LibraryPicker';
 import { useState } from 'react';
 import { BrowserFilePicker } from '@/components/common/BrowserFilePicker';
 import { Button } from '@/components/ui/button';
@@ -10,15 +11,18 @@ import { isFolderRelativePath } from '@/lib/agent/folder-attachment';
 import { t } from '@/lib/i18n';
 import { toast } from 'sonner';
 
-export function ComposerUploadButton({ disabled, accept, folderMaxBytes, onFiles, onFolder }: {
+export function ComposerUploadButton({ disabled, accept, folderMaxBytes, onFiles, onFolder, onLibrary, focusEditor }: {
   disabled: boolean;
   accept: string;
   folderMaxBytes?: number;
+  onLibrary: (picks: LibraryPick[]) => Promise<void>;
+  focusEditor: () => void;
   onFiles: (files: File[]) => void;
   onFolder: (selection: FolderSelection) => void;
 }) {
   const label = t('chat.composer.upload');
   const [open, setOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [selection, setSelection] = useState<FolderSelection>();
 
   const reviewFolder = (folder: FolderSelection) => {
@@ -65,12 +69,20 @@ export function ComposerUploadButton({ disabled, accept, folderMaxBytes, onFiles
                     setOpen(false);
                     folder.open();
                   }} />
+                  <ComposerModeOption icon={<BookOpen className="size-4" aria-hidden="true" />} label={t('chat.libraryPicker.title')} onClick={() => {
+                    setOpen(false);
+                    setLibraryOpen(true);
+                  }} />
                 </ComposerModeMenu>
               </Popover>
             )}
           </BrowserFilePicker>
         )}
       </BrowserFilePicker>
+      {libraryOpen && <LibraryPicker onConfirm={onLibrary} onClose={() => {
+        setLibraryOpen(false);
+        requestAnimationFrame(focusEditor);
+      }} />}
       {selection && <ComposerFolderReview selection={selection} maxBytes={folderMaxBytes} onClose={() => setSelection(undefined)} onConfirm={(folder) => {
         setSelection(undefined);
         if (!disabled) onFolder(folder);

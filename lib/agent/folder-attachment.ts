@@ -1,5 +1,8 @@
+import { isValidSessionId } from '@/lib/utils';
+
 export interface FolderAttachment {
   type: 'folder';
+  libraryImport?: true;
   name: string;
   fileCount: number;
   files?: { path: string; data: string }[];
@@ -20,3 +23,11 @@ export const MAX_FOLDER_BYTES = 300 * 1024 * 1024;
 export const MAX_PROJECT_ARCHIVE_BYTES = 4 * 1024 * 1024;
 export const MAX_FOLDER_FILES = 500;
 export const FOLDER_UPLOAD_DIR = 'uploads';
+
+export const LIBRARY_IMPORT_DIR = `${FOLDER_UPLOAD_DIR}/.library-imports`;
+/** Reserved snapshot namespace. Only Latest (including its search) should filter it. */
+export function isLibraryImportSnapshotPath(path: string): boolean {
+  const [, root, session, uploads, marker, copy] = path.split('/');
+  return path.startsWith('/') && root === 'workspaces' && isValidSessionId(session) &&
+    `${uploads}/${marker}` === LIBRARY_IMPORT_DIR && (copy === undefined || isValidSessionId(copy));
+}

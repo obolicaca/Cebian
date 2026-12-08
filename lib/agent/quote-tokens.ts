@@ -16,6 +16,11 @@ export function historyQuoteToken(title: string, transcript: string, sessionId?:
   return `⟦cebian-history:${encodeURIComponent(JSON.stringify([title, transcript, sessionId]))}⟧`;
 }
 
+/** Saved selections are already bounded by the favorite, not the rolling chat excerpt budget. */
+export function snippetQuoteToken(title: string, text: string): string {
+  return `⟦cebian-snippet:${encodeURIComponent(JSON.stringify([title, text]))}⟧`;
+}
+
 interface QuoteToken {
   from: number;
   to: number;
@@ -25,13 +30,13 @@ interface QuoteToken {
 }
 
 export function findQuoteTokens(text: string): QuoteToken[] {
-  return Array.from(text.matchAll(/⟦cebian-(?:quote:("(?:[^"\\]|\\.)*")|history:([^⟧\s]+))⟧/gu)).flatMap<QuoteToken>((match) => {
+  return Array.from(text.matchAll(/⟦cebian-(?:quote:("(?:[^"\\]|\\.)*")|(history|snippet):([^⟧\s]+))⟧/gu)).flatMap<QuoteToken>((match) => {
     const range = { from: match.index, to: match.index + match[0].length };
     try {
       if (match[2]) {
-        const value: unknown = JSON.parse(decodeURIComponent(match[2]));
+        const value: unknown = JSON.parse(decodeURIComponent(match[3]));
         if (Array.isArray(value) && typeof value[0] === 'string' && typeof value[1] === 'string'
-          && value[0].length <= 512 && value[1].length <= MAX_HISTORY_REFERENCE_LENGTH) {
+          && (match[2] === 'snippet' || (value[0].length <= 512 && value[1].length <= MAX_HISTORY_REFERENCE_LENGTH))) {
           return [{ ...range, title: value[0], quote: value[1], sessionId: typeof value[2] === 'string' ? value[2] : undefined }];
         }
         return [];

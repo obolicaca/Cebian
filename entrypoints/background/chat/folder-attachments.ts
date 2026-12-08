@@ -1,4 +1,4 @@
-import { FOLDER_UPLOAD_DIR, MAX_PROJECT_ARCHIVE_BYTES, MAX_FOLDER_FILES, isFolderRelativePath, type FolderAttachment } from '@/lib/agent/folder-attachment';
+import { LIBRARY_IMPORT_DIR, FOLDER_UPLOAD_DIR, MAX_PROJECT_ARCHIVE_BYTES, MAX_FOLDER_FILES, isFolderRelativePath, type FolderAttachment } from '@/lib/agent/folder-attachment';
 import { readFolderUploadContents } from '@/lib/persistence/folder-uploads';
 import { vfs } from '@/lib/persistence/vfs';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
@@ -36,7 +36,7 @@ export async function saveFolderAttachment(sessionId: string, folder: FolderAtta
   const { files, officeText, officeEntries } = folder.uploadId === undefined
     ? { files: await decodeFiles(folder), officeText: undefined, officeEntries: undefined }
     : await readFolderUploadContents(folder);
-  const workspacePath = `${FOLDER_UPLOAD_DIR}/${crypto.randomUUID()}`;
+  const workspacePath = `${folder.libraryImport ? LIBRARY_IMPORT_DIR : FOLDER_UPLOAD_DIR}/${crypto.randomUUID()}`;
   const root = `${workspaceRootForSession(sessionId)}/${workspacePath}`;
   try {
     for (const file of files) {

@@ -7,7 +7,7 @@ import { vfs } from '@/lib/persistence/vfs';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { isValidSessionId, randomId } from '@/lib/utils';
 import { sessionStore } from './session-store';
-import { FOLDER_UPLOAD_DIR } from '@/lib/agent/folder-attachment';
+import { LIBRARY_IMPORT_DIR, FOLDER_UPLOAD_DIR } from '@/lib/agent/folder-attachment';
 import { saveFolderAttachment } from './folder-attachments';
 
 /** 发送准备结果：替换后的附件及本次新建的工作区绝对路径。 */
@@ -109,7 +109,8 @@ async function discardTurnAttachmentPaths(sessionId: string, written: string[]):
   const dir = `${root}/${RECORDING_HAR_DIR}/`;
   const paths = written.filter((path) => path.startsWith(dir) && !path.slice(dir.length).includes('/'));
   const uploads = `${root}/${FOLDER_UPLOAD_DIR}/`;
-  const folders = written.filter((path) => path.startsWith(uploads) && isValidSessionId(path.slice(uploads.length)));
+  const imports = `${root}/${LIBRARY_IMPORT_DIR}/`;
+  const folders = written.filter(path => [uploads, imports].some(prefix => path.startsWith(prefix) && isValidSessionId(path.slice(prefix.length))));
   try {
     await Promise.all([
       ...paths.map((path) => vfs.rm(path, { force: true })),

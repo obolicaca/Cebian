@@ -586,6 +586,17 @@ export const vfs = {
     await ensureDefaults();
     await pfs().flush();
   },
+  // Check the complete path and copy its bytes under the same mutation lock.
+  async readRegularFile(path: string, maxBytes: number) {
+    return serializeMutation(async () => {
+      await ensureDefaults();
+      const full = normalizePath(path);
+      await statRealDirectory(full.slice(0, full.lastIndexOf('/')) || '/');
+      const stat = await pfs().lstat(full);
+      if (!stat.isFile() || stat.size > maxBytes) throw new Error(`Unavailable file: ${full}`);
+      return pfs().readFile(full);
+    });
+  },
   async readFile(path: string, opts?: 'utf8' | { encoding?: 'utf8' }) {
     await ensureDefaults();
     return pfs().readFile(normalizePath(path), opts);

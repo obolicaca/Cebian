@@ -2,6 +2,7 @@ import { TabIdentity } from './TabIdentity';
 import { ConversationWebPages } from './ConversationWebPages';
 import { composeInstruction, composerSnapshot } from './composer-content';
 import type { TaskContent } from '@/lib/tasks/types';
+import { prepareLibraryDraft } from './library-import';
 import { ComposerUploadButton } from './ComposerUploadButton';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useImperativeHandle, forwardRef, type KeyboardEvent, type Ref } from 'react';
@@ -317,6 +318,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   }, []);
   const sessionIdRef = useRef<string | null>(sessionId ?? null);
   sessionIdRef.current = sessionId ?? null;
+  const libraryDraftGeneration = useRef(0);
   const webDropDraft = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
     const draft = new AbortController();
@@ -753,6 +755,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     const { text, skillsToSend, promptsToSend, references } = composeInstruction(outgoingText, skills, promptNames, slashPrompts);
 
     imageEdit.current?.abort();
+    libraryDraftGeneration.current++;
     isDispatchingRef.current = true;
     setIsDispatching(true);
     setTabMenu(null);
@@ -1746,6 +1749,28 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
             accept={canDraftImages ? `${COMPOSER_IMAGE_EXTENSIONS},${uploadExtensions}` : uploadExtensions}
             disabled={isDispatching}
             folderMaxBytes={folderMaxBytes}
+            focusEditor={() => editorRef.current?.focus()}
+            onLibrary={async picks => {
+              const signal = webDropDraft.current?.signal;
+              const editor = editorRef.current;
+              const generation = libraryDraftGeneration.current;
+              if (!signal || !editor || isDispatchingRef.current) throw Error(t('chat.composer.folderReadFailed'));
+              const batch = await prepareLibraryDraft(picks, { slots: freeSlots(), images: canDraftImagesRef.current, taskDraft: !!initialDraft, signal });
+              try {
+                signal.throwIfAborted();
+                if (editor !== editorRef.current || generation !== libraryDraftGeneration.current || isDispatchingRef.current) throw Error(t('chat.composer.folderReadFailed'));
+                if (batch.attachments.length > freeSlots()) throw Error(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
+                if (!canDraftImagesRef.current && batch.attachments.some(a => a.type === 'image')) throw Error(t('chat.composer.modelNoImage'));
+                if (batch.tokens.length) {
+                  const text = editor.getValue();
+                  editor.replaceRange(text.length, text.length, (text && !/\s$/u.test(text) ? ' ' : '') + batch.tokens.join(' ') + ' ');
+                }
+                if (batch.attachments.length) updateAttachments(prev => [...prev, ...batch.attachments]);
+              } catch (error) {
+                await releaseFolderUploads(batch.attachments);
+                throw error;
+              }
+            }}
             onFiles={(files) => addDroppedFiles(files, [])}
             onFolder={({ name, files }) => {
               const draft = webDropDraft.current;

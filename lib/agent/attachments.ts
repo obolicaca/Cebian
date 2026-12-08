@@ -116,7 +116,9 @@ function isTextFile(name: string): boolean {
   return TEXT_EXTENSIONS.has(getFileExtension(name));
 }
 
-function isImageFile(file: File): boolean {
+type IntakeMetadata = Pick<File, 'type' | 'size' | 'name'>;
+
+function isImageFile(file: IntakeMetadata): boolean {
   return IMAGE_MIME_TYPES.has(file.type);
 }
 
@@ -124,16 +126,16 @@ function isImageFile(file: File): boolean {
 
 export type FileIntakeKind = 'image' | 'text' | 'archive' | 'document';
 
-export type FileIntakeRejection =
-  | { file: File; reason: 'no-image-model' }
-  | { file: File; reason: 'too-large'; maxSize: number }
-  | { file: File; reason: 'unsupported' };
+export type FileIntakeRejection<F = File> =
+  | { file: F; reason: 'no-image-model' }
+  | { file: F; reason: 'too-large'; maxSize: number }
+  | { file: F; reason: 'unsupported' };
 
-export interface FileIntakePlan {
+export interface FileIntakePlan<F = File> {
   /** 通过校验、且占到了名额的文件，保持传入顺序。 */
-  accepted: Array<{ file: File; kind: FileIntakeKind }>;
+  accepted: Array<{ file: F; kind: FileIntakeKind }>;
   /** 类型 / 大小 / 模型能力不合格的文件（不占名额）。 */
-  rejected: FileIntakeRejection[];
+  rejected: FileIntakeRejection<F>[];
   /** 本身合格、但名额已满而没有加入的文件数。 */
   skipped: number;
 }
@@ -142,11 +144,11 @@ export interface FileIntakePlan {
  * 判定一批文件（点击上传 / 粘贴 / 拖放共用）能加入哪些附件。纯规则，不读文件内容。
  * 按传入顺序逐个判定，只有合格的文件占名额——前面一个不支持的文件不会挤掉后面合格的。
  */
-export function planFileIntake(
-  files: readonly File[],
+export function planFileIntake<F extends IntakeMetadata>(
+  files: readonly F[],
   { remaining, supportsImage, office = true }: { remaining: number; supportsImage: boolean; office?: boolean },
-): FileIntakePlan {
-  const plan: FileIntakePlan = { accepted: [], rejected: [], skipped: 0 };
+): FileIntakePlan<F> {
+  const plan: FileIntakePlan<F> = { accepted: [], rejected: [], skipped: 0 };
   for (const file of files) {
     let kind: FileIntakeKind;
     if (isImageFile(file)) {
