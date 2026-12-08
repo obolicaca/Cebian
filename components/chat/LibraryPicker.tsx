@@ -1,0 +1,102 @@
+import { useEffect, useRef, useState } from 'react';
+import { ChevronRight, Folder, History } from 'lucide-react';
+import { browser } from 'wxt/browser';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { t } from '@/lib/i18n';
+import { openExtensionTab } from '@/lib/browser/tab-actions';
+import { fileOutputHash } from '@/lib/tools/file-output';
+import { fileExtension, pickFileIcon } from '@/lib/ui/vfs-file-display';
+import { covers, loadItems, rootLabel, toggle, type Item, type LibraryPick, type Tab } from './library-picker-items';
+
+const tabs: Tab[] = ['latest', 'favorites', 'directory'];
+type Crumb = { path: string; label: string };
+interface LibraryPickerProps { onClose: () => void; onConfirm: (picks: LibraryPick[]) => Promise<void> }
+function LibraryPicker({ onClose, onConfirm }: LibraryPickerProps) {
+  const [tab, setTab] = useState<Tab>('latest');
+  const [trails, setTrails] = useState<Record<Tab, Crumb[]>>({ latest: [], favorites: [], directory: [] });
+  const [query, setQuery] = useState('');
+  const [selection, setSelection] = useState<Item[]>([]);
+  const [preview, setPreview] = useState<Item>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const trail = trails[tab], directory = trail.at(-1)?.path || '';
+  const term = query.trim().toLocaleLowerCase(), searching = !!term;
+  const scope = JSON.stringify([tab, directory, searching]);
+  const [data, setData] = useState<{ scope: string; items: Item[]; failed?: boolean }>();
+  useEffect(() => {
+    let active = true;
+    void loadItems(tab, directory, searching).then(items => { if (active) setData({ scope, items }); },
+      () => { if (active) setData({ scope, items: [], failed: true }); });
+    return () => { active = false; };
+  }, [tab, directory, searching, scope]);
+  function navigate(crumbs: Crumb[]) {
+    setTrails(current => ({ ...current, [tab]: crumbs })); setQuery(''); setPreview(undefined); setError('');
+  }
+  function switchTab(next: Tab) { setTab(next); setQuery(''); setPreview(undefined); setError(''); }
+  async function open(item: Item) {
+    const pick = item.pick;
+    if (pick.kind === 'snippet') { setPreview(item); return; }
+    if (pick.kind === 'folder') {
+      // A search hit can be anywhere. Anchor navigation at the hit, not at an unrelated previous directory.
+      navigate([...(searching ? [] : trail), { path: pick.path, label: item.label }]); return;
+    }
+    try { await openExtensionTab(browser.runtime.getURL('/vfs.html') + fileOutputHash(pick.path), {}); }
+    catch { setError(`${item.label}: ${t('errors.openTabFailed')}`); }
+  }
+  async function confirm() {
+    if (pending.current || !selection.length) return;
+    pending.current = true; setBusy(true); setError('');
+    try { await onConfirm(selection.map(item => item.pick)); onClose(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : t('vfs.library.actionFailed')); }
+    finally { pending.current = false; setBusy(false); }
+  }
+  const items = data?.scope === scope ? data.items.filter(({ label, source, pick }) => !term ||
+    [label, source, pick.kind === 'snippet' ? pick.text : pick.path].some(v => v?.toLocaleLowerCase().includes(term))) : undefined;
+  return <Dialog open onOpenChange={open => { if (!open && !pending.current) onClose(); }}>
+    <DialogContent className="flex max-h-[85dvh] w-[36rem] min-w-0 flex-col gap-3 overflow-hidden p-4" aria-describedby={undefined}
+      onKeyDown={e => e.stopPropagation()} onCloseAutoFocus={e => {
+        const editor = document.querySelector<HTMLElement>('footer .cm-content[contenteditable="true"]');
+        if (editor) { e.preventDefault(); editor.focus(); }
+      }}>
+      <DialogTitle className="pr-6">{t('chat.libraryPicker.title')}</DialogTitle>
+      <fieldset disabled={busy} className="flex min-h-0 min-w-0 flex-col gap-2">
+        <div className="flex gap-3 border-b" role="tablist" aria-label={t('vfs.library.title')}>
+          {tabs.map((value, i) => <button key={value} type="button" role="tab" aria-selected={tab === value} tabIndex={tab === value ? 0 : -1}
+            className="truncate border-b-2 border-transparent py-1.5 text-sm text-muted-foreground aria-selected:border-primary aria-selected:text-foreground" onClick={() => switchTab(value)}
+            onKeyDown={e => { const n = e.key === 'ArrowRight' ? (i + 1) % 3 : e.key === 'ArrowLeft' ? (i + 2) % 3 : e.key === 'Home' ? 0 : e.key === 'End' ? 2 : -1;
+              if (n !== -1) { e.preventDefault(); switchTab(tabs[n]); e.currentTarget.parentElement?.querySelectorAll('button')[n]?.focus(); } }}>
+            {t(`vfs.library.tab.${value}`)}</button>)}
+        </div>
+        {preview?.pick.kind === 'snippet' ? <><Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setPreview(undefined)}>{t('common.back')}</Button>
+          <strong className="truncate text-sm">{preview.label}</strong><div className="max-h-[45dvh] overflow-auto whitespace-pre-wrap break-words text-sm">{preview.pick.text}</div></> : <>
+          <Input type="search" value={query} onChange={e => setQuery(e.target.value)} aria-label={t('vfs.library.search')} placeholder={t('vfs.library.search')} />
+          {trail.length > 0 && <nav aria-label={t('vfs.library.path')} className="flex items-center gap-1 overflow-x-auto text-xs">
+            {[{ path: '', label: t(`vfs.library.tab.${tab}`) }, ...trail].map((c, i) => <span key={c.path} className="flex shrink-0 items-center gap-1">{i > 0 && <ChevronRight className="size-3"/>}<button type="button" className="max-w-40 truncate" onClick={() => navigate(trail.slice(0, i))}>{c.label}</button></span>)}
+          </nav>}
+          <div role="tabpanel" className="min-h-0 max-h-[48dvh] overflow-auto rounded-md border divide-y">
+            {items?.map(item => {
+              const pick = item.pick, inherited = selection.some(i => covers(i, item)), checked = inherited || selection.some(i => i.id === item.id);
+              const Icon = pick.kind === 'snippet' ? History : pick.kind === 'folder' ? Folder : pickFileIcon(fileExtension(pick.name));
+              return <div key={item.id} className="flex min-w-0 items-center gap-2 px-2 py-1 hover:bg-muted/50">
+                {pick.kind !== 'snippet' && rootLabel(pick.path) ? <span className="w-4"/> : <Checkbox checked={checked} aria-label={item.label} disabled={inherited || (pick.kind === 'snippet' && !pick.text)}
+                  onCheckedChange={() => setSelection(current => toggle(current, item))} />}
+                <Icon size={18} strokeWidth={1.5} className="shrink-0 text-muted-foreground"/>
+                <div className="min-w-0 flex-1"><button type="button" title={item.label} className="block w-full truncate text-start text-sm font-medium" onClick={() => void open(item)}>{item.label}</button>
+                  <div className="truncate text-xs text-muted-foreground" title={pick.kind === 'snippet' ? item.source : pick.path}>{pick.kind === 'snippet' ? item.source : pick.path}</div></div>
+              </div>;
+            })}
+            {!items?.length && <p role="status" className="p-3 text-sm text-muted-foreground">{!items ? t('common.loading') : data?.failed ? t('vfs.library.actionFailed') : t('vfs.library.empty')}</p>}
+          </div></>}
+      </fieldset>
+      {error && <p role="alert" className="max-h-16 overflow-auto break-words text-xs text-destructive">{error}</p>}
+      <div className="flex flex-wrap items-center justify-end gap-2"><span aria-live="polite" className="mr-auto text-xs text-muted-foreground">{t('common.selectedCount', selection.length)}</span>
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+        <Button type="button" size="sm" disabled={busy || !selection.length} onClick={() => void confirm()}>{t('chat.libraryPicker.confirm')}</Button></div>
+    </DialogContent></Dialog>;
+}
+export { LibraryPicker };
+export type { LibraryPick };

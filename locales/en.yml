@@ -723,6 +723,9 @@ settings:
 
 # ─── Chat surface ───
 chat:
+  libraryPicker:
+    title: "Add from library"
+    confirm: "Add to composer"
   taskMaterials:
     beijing: "Beijing time"
     weekdays: "Weekdays"
