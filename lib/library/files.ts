@@ -27,7 +27,7 @@ uploads.version(1).stores({ roots: 'path' });
 
 async function listLatestLibraryEntries(): Promise<LibraryFileEntry[]> {
   const entries = await readLibraryTree('latest');
-  const folders = new Map((await uploads.roots.toArray()).map(root => [root.path, root]));
+  const folders = new Map((await uploads.roots.toArray().catch(() => [])).map(root => [root.path, root]));
   const visibleRoots = new Set<string>();
   const members = new Set<string>();
   for (const entry of entries) {
@@ -307,6 +307,10 @@ async function uploadLibraryItems(
           if (members.length !== ancestor.members.length) await uploads.roots.update(ancestor.path, { members });
         }
       }
+    }).catch(error => {
+      // Indexing is a presentation optimization. The VFS writes already committed;
+      // reporting them as failed would invite a second, numbered copy on retry.
+      console.warn('[library] Latest provenance update failed', error);
     });
     uploadAttempts.set(result, { destination: path, items: result.items.map(item => ({ ...item })), plan, directories });
     return result;

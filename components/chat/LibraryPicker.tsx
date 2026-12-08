@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronRight, Folder, History } from 'lucide-react';
+import { ChevronRight, Folder, History, X } from 'lucide-react';
 import { browser } from 'wxt/browser';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,7 @@ function LibraryPicker({ onClose, onConfirm }: LibraryPickerProps) {
   const [selection, setSelection] = useState<Item[]>([]);
   const [preview, setPreview] = useState<Item>();
   const [error, setError] = useState('');
+  const [confirmFailed, setConfirmFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const trail = trails[tab], directory = trail.at(-1)?.path || '';
@@ -51,7 +52,7 @@ function LibraryPicker({ onClose, onConfirm }: LibraryPickerProps) {
     if (pending.current || !selection.length) return;
     pending.current = true; setBusy(true); setError('');
     try { await onConfirm(selection.map(item => item.pick)); onClose(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : t('vfs.library.actionFailed')); }
+    catch (cause) { setConfirmFailed(true); setError(cause instanceof Error ? cause.message : t('vfs.library.actionFailed')); }
     finally { pending.current = false; setBusy(false); }
   }
   const items = data?.scope === scope ? data.items.filter(({ label, source, pick }) => !term ||
@@ -72,7 +73,7 @@ function LibraryPicker({ onClose, onConfirm }: LibraryPickerProps) {
             {t(`vfs.library.tab.${value}`)}</button>)}
         </div>
         {preview?.pick.kind === 'snippet' ? <><Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setPreview(undefined)}>{t('common.back')}</Button>
-          <strong className="truncate text-sm">{preview.label}</strong><div className="max-h-[45dvh] overflow-auto whitespace-pre-wrap break-words text-sm">{preview.pick.text}</div></> : <>
+          <strong className="truncate text-sm">{preview.label}</strong><div className="max-h-[45dvh] overflow-auto whitespace-pre-wrap break-words text-sm">{preview.unsupported ? t('chat.libraryPicker.unsupportedSnippet') : preview.pick.text}</div></> : <>
           <Input type="search" value={query} onInput={e => setQuery(e.currentTarget.value)} aria-label={t('vfs.library.search')} placeholder={t('vfs.library.search')} />
           {trail.length > 0 && <nav aria-label={t('vfs.library.path')} className="flex items-center gap-1 overflow-x-auto text-xs">
             {[{ path: '', label: t(`vfs.library.tab.${tab}`) }, ...trail].map((c, i) => <span key={c.path} className="flex shrink-0 items-center gap-1">{i > 0 && <ChevronRight className="size-3"/>}<button type="button" className="max-w-40 truncate" onClick={() => navigate(trail.slice(0, i))}>{c.label}</button></span>)}
@@ -86,13 +87,21 @@ function LibraryPicker({ onClose, onConfirm }: LibraryPickerProps) {
                   onCheckedChange={() => setSelection(current => toggle(current, item))} />}
                 <Icon size={18} strokeWidth={1.5} className="shrink-0 text-muted-foreground"/>
                 <div className="min-w-0 flex-1"><button type="button" title={item.label} className="block w-full truncate text-start text-sm font-medium" onClick={() => void open(item)}>{item.label}</button>
-                  <div className="truncate text-xs text-muted-foreground" title={pick.kind === 'snippet' ? item.source : pick.path}>{pick.kind === 'snippet' ? item.source : pick.path}</div></div>
+                  <div className="truncate text-xs text-muted-foreground" title={pick.kind === 'snippet' ? item.source : pick.path}>{item.unsupported ? t('chat.libraryPicker.unsupportedSnippet') : pick.kind === 'snippet' ? item.source : pick.path}</div></div>
               </div>;
             })}
             {!items?.length && <p role="status" className="p-3 text-sm text-muted-foreground">{!items ? t('common.loading') : data?.failed ? t('vfs.library.actionFailed') : t('vfs.library.empty')}</p>}
           </div></>}
       </fieldset>
       {error && <p role="alert" className="max-h-16 overflow-auto break-words text-xs text-destructive">{error}</p>}
+      {confirmFailed && selection.length > 0 && <ul className="max-h-28 shrink-0 overflow-y-auto rounded-md border text-xs">
+        {selection.map(item => {
+          const label = item.pick.kind === 'snippet' ? item.label : item.pick.path;
+          return <li key={item.id} className="flex items-center justify-between gap-2 px-2"><span className="truncate" title={label}>{label}</span>
+            <Button type="button" variant="ghost" size="icon-xs" disabled={busy} title={label} aria-label={t('chat.libraryPicker.removePick', [label])}
+              onClick={() => setSelection(current => current.filter(pick => pick.id !== item.id))}><X /></Button></li>;
+        })}
+      </ul>}
       <div className="flex flex-wrap items-center justify-end gap-2"><span aria-live="polite" className="mr-auto text-xs text-muted-foreground">{t('common.selectedCount', selection.length)}</span>
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
         <Button type="button" size="sm" disabled={busy || !selection.length} onClick={() => void confirm()}>{t('chat.libraryPicker.confirm')}</Button></div>

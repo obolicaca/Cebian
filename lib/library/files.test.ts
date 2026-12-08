@@ -261,3 +261,21 @@ it('excludes import copies from Latest and its search, but not the file director
   expect((await listLibraryDirectory(root, 'latest')).map(entry => entry.path)).not.toContain(marker);
   expect((await listLibraryTree()).map(entry => entry.path)).toContain(snapshot);
 });
+
+it('keeps committed uploads visible and retries without extra copies when provenance is unavailable', async () => {
+  const { listLatestLibraryEntries } = await import('./files');
+  await listLatestLibraryEntries(); // Open the store before simulating a quota error.
+  const put = IDBObjectStore.prototype.put;
+  const failure = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function(this: IDBObjectStore, ...args) {
+    if (this.name === 'roots') throw new DOMException('index unavailable', 'QuotaExceededError');
+    return put.apply(this, args);
+  });
+  try {
+    const input = { name: 'index-offline', files: [{ path: 'child.txt', file: new Blob(['written']) }] };
+    const saved = await uploadLibraryItems('/uploads', input);
+    expect(saved.failedCount).toBe(0);
+    expect((await listLatestLibraryEntries()).map(f => f.path)).toContain('/uploads/index-offline/child.txt');
+    expect(await uploadLibraryItems('/uploads', input, { retry: saved })).toEqual(saved);
+    expect(await vfs.exists('/uploads/index-offline (2)')).toBe(false);
+  } finally { failure.mockRestore(); }
+});

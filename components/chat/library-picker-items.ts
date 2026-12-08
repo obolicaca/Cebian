@@ -1,7 +1,5 @@
 import { isLibraryImportSnapshotPath } from '@/lib/agent/folder-attachment';
-import { extractUserText, getAssistantText } from '@/lib/agent/message-helpers';
-import { displayQuotedText } from '@/lib/agent/quote-tokens';
-import { describeTabReferences } from '@/lib/agent/tab-references';
+import { extractComposerDisplay, extractUserText, getAssistantText, getRawUserText } from '@/lib/agent/message-helpers';
 import { getSessionLabels } from '@/lib/persistence/db';
 import { listLatestLibraryEntries, listLibraryDirectory, listLibraryTree, type LibraryFileEntry } from '@/lib/library/files';
 import { listLibraryFavorites } from '@/lib/library/favorites';
@@ -10,7 +8,7 @@ import { t } from '@/lib/i18n';
 
 type LibraryPick = { kind: 'file' | 'folder'; path: string; name: string } | { kind: 'snippet'; title: string; text: string };
 type Tab = 'latest' | 'favorites' | 'directory';
-interface Item { id: string; label: string; source?: string; pick: LibraryPick }
+interface Item { id: string; label: string; source?: string; unsupported?: boolean; pick: LibraryPick }
 function rootLabel(path: string) {
   if (path === UPLOADS_ROOT) return t('vfs.library.uploads');
   if (path === WORKSPACES_ROOT) return t('vfs.library.workspaces');
@@ -29,17 +27,23 @@ async function loadItems(tab: Tab, directory: string, searching: boolean): Promi
       const source = f.sessionId ? titles.get(f.sessionId) : undefined;
       if (f.kind === 'file') return [fileItem({ path: f.path, name: f.path.split('/').at(-1)!, isDirectory: 'isDirectory' in f && f.isDirectory === true, sessionTitle: source })];
       if (f.kind !== 'messages') return [];
-      const text = f.messages.flatMap(m => {
-        if (m.role === 'toolResult') {
-          const text = m.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
-          return text.trim() ? [`Tool (${m.toolName}): ${text}`] : [];
+      // The import contract is text-only. Reject the entire selection rather than
+      // quietly forwarding only the turns/blocks that happen to have text.
+      const lines = f.messages.map(m => {
+        if (m.role !== 'user' && m.role !== 'assistant' && m.role !== 'toolResult') return;
+        if (Array.isArray(m.content) && m.content.some(block => block.type !== 'text')) return;
+        if (m.role === 'user') {
+          const raw = getRawUserText(m);
+          if (extractComposerDisplay(m)?.attachments?.length || /<(attachments|history-references|tab-reference-data)\b|⟦(?:cebian-|page \d+:cebian-)/u.test(raw)) return;
+          const text = extractUserText(m);
+          return text.trim() ? `User: ${text}` : undefined;
         }
-        if (m.role !== 'user' && m.role !== 'assistant') return [];
-        const raw = m.role === 'user' ? extractUserText(m) : getAssistantText(m);
-        const content = displayQuotedText(describeTabReferences(raw));
-        return content.trim() ? [(m.role === 'user' ? 'User: ' : 'Assistant: ') + content] : [];
-      }).join('\n\n');
-      return [{ id: f.id, label: f.title, source, pick: { kind: 'snippet', title: f.title, text } }];
+        const text = m.role === 'assistant' ? getAssistantText(m) : m.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
+        return text.trim() ? `${m.role === 'assistant' ? 'Assistant' : `Tool (${m.toolName})`}: ${text}` : undefined;
+      });
+      const unsupported = !lines.length || lines.includes(undefined) || !!Object.keys(f.files ?? {}).length;
+      return [{ id: f.id, label: f.title, source, unsupported,
+        pick: { kind: 'snippet', title: f.title, text: unsupported ? '' : lines.join('\n\n') } }];
     });
   }
   const files = searching ? await listLibraryTree() : tab === 'latest' && !directory ? await listLatestLibraryEntries() : await listLibraryDirectory(directory || '/');

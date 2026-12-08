@@ -719,6 +719,9 @@ settings:
 # ─── 聊天 ───
 chat:
   libraryPicker:
+    unsupportedSnippet: "此选集无法完整转为文本。请重新收藏纯文本消息，或单独添加相关文件。"
+    # $1 = selected path or snippet title
+    removePick: "移除已选项 $1"
     title: "从资料库添加"
     confirm: "添加到输入框"
   taskMaterials:
