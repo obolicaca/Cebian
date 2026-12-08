@@ -21,8 +21,12 @@ vi.mock('@/lib/library/files', () => ({
 vi.mock('@/lib/library/favorites', () => ({ listLibraryFavorites: async () => [
   { id: 'f', kind: 'file', path: '/uploads/note.md', title: 'note.md' },
   { id: 's', kind: 'messages', title: 'Excerpt', messages: [{ role: 'user', content: 'question' }, { role: 'assistant', content: [{ type: 'text', text: 'answer' }] }] },
+  { id: 'magpie', kind: 'messages', title: 'Magpie', messages: [{ role: 'assistant', content: [
+    { type: 'thinking', thinking: 'private reasoning' }, { type: 'text', text: 'Visible ' },
+    { type: 'redacted_thinking', data: 'private payload' }, { type: 'text', text: 'reply' },
+  ] }] },
   { id: 'tool', kind: 'messages', title: 'Tool output', messages: [{ role: 'toolResult', toolName: 'read', content: [{ type: 'text', text: 'Saved result' }] }] },
-  ...[{ role: 'user', content: [{ type: 'image', data: 'AA==' }] }, { role: 'user', content: '<attachments>file</attachments>\n<user-request>\nread\n</user-request>' }, { role: 'assistant', content: [{ type: 'toolCall' }] }].map((message, i) => ({ id: 'unsupported'+i, kind: 'messages', title: 'Mixed'+i, messages: [{ role: 'user', content: 'plain' }, message] })),
+  ...[{ role: 'user', content: [{ type: 'image', data: 'AA==' }] }, { role: 'user', content: '<attachments>file</attachments>\n<user-request>\nread\n</user-request>' }, { role: 'assistant', content: [{ type: 'toolCall' }] }, { role: 'assistant', content: [{ type: 'thinking' }, { type: 'text', text: 'caption' }, { type: 'audio' }] }].map((message, i) => ({ id: 'unsupported'+i, kind: 'messages', title: 'Mixed'+i, messages: [{ role: 'user', content: 'plain' }, message] })),
   { id: 'c', kind: 'conversation', title: 'Whole chat' },
 ] }));
 vi.mock('@/lib/persistence/db', () => ({ getSessionLabels: async () => [] }));
@@ -105,7 +109,7 @@ it('hides imported snapshot copies from Latest search but not File directory sea
 
 it('rejects the entire mixed snippet and explains how to import a text-only selection', async () => {
   await click(button('vfs.library.tab.favorites'));
-  for (const name of ['Mixed0','Mixed1','Mixed2']) {
+  for (const name of ['Mixed0','Mixed1','Mixed2','Mixed3']) {
     expect(box(name).hasAttribute('disabled')).toBe(true);
     await click(button(name));
     expect(document.body.textContent).toContain('chat.libraryPicker.unsupportedSnippet');
@@ -119,4 +123,14 @@ it('removes an unavailable pick directly after failure while keeping another tab
   await click(document.querySelector<HTMLButtonElement>('button[title="/uploads/note.md"]')!);
   await click(button('chat.libraryPicker.confirm'));
   expect(confirm).toHaveBeenLastCalledWith([{kind:'snippet', title:'Excerpt', text:'User: question\n\nAssistant: answer'}]);
+});
+
+it('previews and imports only the visible text of a Magpie reply with reasoning metadata', async () => {
+  await click(button('vfs.library.tab.favorites'));
+  await click(button('Magpie'));
+  expect(document.body.textContent).toContain('Assistant: Visible reply');
+  expect(document.body.textContent).not.toMatch(/private reasoning|private payload/);
+  await click(button('common.back')); await click(box('Magpie'));
+  await click(button('chat.libraryPicker.confirm'));
+  expect(confirm).toHaveBeenCalledWith([{ kind: 'snippet', title: 'Magpie', text: 'Assistant: Visible reply' }]);
 });

@@ -31,7 +31,10 @@ async function loadItems(tab: Tab, directory: string, searching: boolean): Promi
       // quietly forwarding only the turns/blocks that happen to have text.
       const lines = f.messages.map(m => {
         if (m.role !== 'user' && m.role !== 'assistant' && m.role !== 'toolResult') return;
-        if (Array.isArray(m.content) && m.content.some(block => block.type !== 'text')) return;
+        // Private reasoning is not part of the visible assistant reply. All other
+        // non-text blocks still prevent a text-only import of the selection.
+        if (Array.isArray(m.content) && m.content.some(block => block.type !== 'text' &&
+          !(m.role === 'assistant' && ['thinking', 'redacted_thinking'].includes(block.type)))) return;
         if (m.role === 'user') {
           const raw = getRawUserText(m);
           if (extractComposerDisplay(m)?.attachments?.length || /<(attachments|history-references|tab-reference-data)\b|⟦(?:cebian-|page \d+:cebian-)/u.test(raw)) return;
