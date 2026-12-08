@@ -245,3 +245,19 @@ it('keeps a subsequent standalone upload visible even at a former folder member 
   const { listLatestLibraryEntries } = await import('./files');
   expect((await listLatestLibraryEntries()).map(entry => entry.path)).toContain(root + '/notes.md');
 });
+
+it('excludes import copies from Latest and its search, but not the file directory', async () => {
+  const root = '/workspaces/11111111-1111-4111-8111-111111111111/uploads';
+  const marker = root + '/.library-imports';
+  const snapshot = marker + '/22222222-2222-4222-8222-222222222222/quote.md';
+  const original = root + '/quote.md';
+  await vfs.writeFile(snapshot, 'copy');
+  await vfs.writeFile(original, 'original');
+  const { listLatestLibraryEntries } = await import('./files');
+  for (const entries of [await listLatestLibraryEntries(), await listLibraryTree('latest')]) {
+    expect(entries.map(entry => entry.path)).toContain(original);
+    expect(entries.filter(entry => entry.path.startsWith(marker))).toEqual([]);
+  }
+  expect((await listLibraryDirectory(root, 'latest')).map(entry => entry.path)).not.toContain(marker);
+  expect((await listLibraryTree()).map(entry => entry.path)).toContain(snapshot);
+});

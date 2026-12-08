@@ -1,3 +1,4 @@
+import { isLibraryImportSnapshotPath } from '@/lib/agent/folder-attachment';
 import Dexie, { type EntityTable } from 'dexie';
 import { getSessionLabels } from '@/lib/persistence/db';
 import { isSafeRelPath, normalizePath, vfs, type VfsDirectoryIdentity } from '@/lib/persistence/vfs';
@@ -25,7 +26,7 @@ const uploads = new Dexie('cebian-library-uploads') as Dexie & { roots: EntityTa
 uploads.version(1).stores({ roots: 'path' });
 
 async function listLatestLibraryEntries(): Promise<LibraryFileEntry[]> {
-  const entries = await readLibraryTree();
+  const entries = await readLibraryTree('latest');
   const folders = new Map((await uploads.roots.toArray()).map(root => [root.path, root]));
   const visibleRoots = new Set<string>();
   const members = new Set<string>();
@@ -86,7 +87,7 @@ async function labelEntries(entries: LibraryFileEntry[]): Promise<LibraryFileEnt
   return entries;
 }
 
-async function listLibraryDirectory(path: string): Promise<LibraryFileEntry[]> {
+async function listLibraryDirectory(path: string, scope?: 'latest'): Promise<LibraryFileEntry[]> {
   const directory = normalizePath(path);
   if (directory === '/') {
     const roots = await Promise.all(LIBRARY_ROOTS.map(async root => {
@@ -98,10 +99,14 @@ async function listLibraryDirectory(path: string): Promise<LibraryFileEntry[]> {
     return roots.filter(entry => entry !== undefined);
   }
   if (!libraryRootForPath(directory)) return [];
-  return labelEntries(await readEntries(directory));
+  return labelEntries(forScope(await readEntries(directory), scope));
 }
 
-async function readLibraryTree(): Promise<LibraryFileEntry[]> {
+function forScope(entries: LibraryFileEntry[], scope?: 'latest') {
+  return scope === 'latest' ? entries.filter(entry => !isLibraryImportSnapshotPath(entry.path)) : entries;
+}
+
+async function readLibraryTree(scope?: 'latest'): Promise<LibraryFileEntry[]> {
   const entries = new Map<string, LibraryFileEntry>();
   const directories = (await listLibraryDirectory('/')).map(entry => entry.path);
   while (directories.length > 0) {
@@ -111,11 +116,11 @@ async function readLibraryTree(): Promise<LibraryFileEntry[]> {
       entries.set(entry.path, entry);
     }
   }
-  return [...entries.values()].sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path));
+  return forScope([...entries.values()], scope).sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path));
 }
 
-async function listLibraryTree(): Promise<LibraryFileEntry[]> {
-  return labelEntries(await readLibraryTree());
+async function listLibraryTree(scope?: 'latest'): Promise<LibraryFileEntry[]> {
+  return labelEntries(await readLibraryTree(scope));
 }
 
 async function listLibraryFiles(): Promise<LibraryFileEntry[]> {

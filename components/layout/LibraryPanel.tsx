@@ -155,6 +155,7 @@ function useLibraryRows(view: LibraryView) {
   const [revision, setRevision] = useState(0);
   const lastScope = useRef('');
   const scope = browsingScope(view);
+  const latest = view.tab === 'latest' ? 'latest' : undefined;
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -173,7 +174,7 @@ function useLibraryRows(view: LibraryView) {
       setData(previous => ({ ...previous, pending: true, failed: false }));
     }
     const read = scope === 'latest' ? listLatestLibraryEntries()
-      : scope === 'tree' || scope === 'favorites' ? listLibraryTree() : listLibraryDirectory(scope);
+      : scope === 'tree' || scope === 'favorites' ? listLibraryTree(latest) : listLibraryDirectory(scope, latest);
     void Promise.all([
       read,
       listLibraryFavorites(),
@@ -188,7 +189,7 @@ function useLibraryRows(view: LibraryView) {
       if (active) setData(previous => ({ ...previous, pending: false, failed: true }));
     });
     return () => { active = false; };
-  }, [scope, revision]);
+  }, [scope, latest, revision]);
   return data;
 }
 
