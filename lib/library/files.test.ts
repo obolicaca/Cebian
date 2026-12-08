@@ -226,3 +226,22 @@ it('withholds success during a failed index commit and retries at the same path'
     unsubscribe();
   }
 });
+
+it('Latest lists the allocated upload root, not its descendants or a guessed legacy root', async () => {
+  const base = '/uploads/latest-test';
+  await vfs.writeFile(`${base}/project/legacy.txt`, 'keep');
+  await uploadLibraryItems(base, { name: 'project', files: [{ path: 'plans/a.pdf', file: new Blob(['a']) }] });
+  await uploadLibraryItems(base, { files: [new File(['b'], 'notes.md')] });
+  const { listLatestLibraryEntries } = await import('./files');
+  const paths = (await listLatestLibraryEntries()).map(entry => entry.path).filter(path => path.startsWith(base + '/'));
+  expect(paths.sort()).toEqual([`${base}/notes.md`, `${base}/project (2)`, `${base}/project/legacy.txt`]);
+});
+
+it('keeps a subsequent standalone upload visible even at a former folder member path', async () => {
+  const root = '/uploads/reused-member';
+  await uploadLibraryItems('/uploads', { name: 'reused-member', files: [{ path: 'notes.md', file: new Blob(['old']) }] });
+  await vfs.unlink(root + '/notes.md');
+  await uploadLibraryItems(root, { files: [new File(['new'], 'notes.md')] });
+  const { listLatestLibraryEntries } = await import('./files');
+  expect((await listLatestLibraryEntries()).map(entry => entry.path)).toContain(root + '/notes.md');
+});

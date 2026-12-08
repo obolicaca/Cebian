@@ -24,12 +24,13 @@ import { fileOutputHash } from '@/lib/tools/file-output';
 import { getAssistantText, extractUserText } from '@/lib/agent/message-helpers';
 import { zipDirectory, zipNameFor } from '@/lib/persistence/vfs-download';
 import { fileExtension, parentOf, pickFileIcon } from '@/lib/ui/vfs-file-display';
-import { LIBRARY_ROOTS, listLibraryDirectory, listLibraryFiles, listLibraryTree, type LibraryFileEntry } from '@/lib/library/files';
+import { LIBRARY_ROOTS, listLibraryDirectory, listLatestLibraryEntries, listLibraryTree, type LibraryFileEntry } from '@/lib/library/files';
 import {
   listLibraryFavorites, removeLibraryFavorite, saveFileFavorite, subscribeLibraryFavorites, type LibraryFavorite,
 } from '@/lib/library/favorites';
 import { libraryFileAnchors } from '@/lib/library/source';
 import { libraryView, rememberLibraryTab, libraryTabs, librarySorts, type LibrarySort, type LibraryTab, type LibraryView } from '@/lib/library/view';
+import { browsingScope, directoryCrumbs, openLibraryDirectory } from './LibraryBrowsing';
 import './library-panel.css';
 
 interface LibraryPanelProps {
@@ -99,7 +100,7 @@ function toFavoriteRow(favorite: LibraryFavorite, files: Map<string, LibraryFile
   return {
     id: favorite.id, name: favorite.title, source: favorite.sessionId ? titles.get(favorite.sessionId) ?? '' : '',
     time: favorite.savedAt, favorite,
-    type: favorite.kind === 'file' ? (extension ? '.' + extension : noExtension) : messageType,
+    type: favorite.kind === 'file' ? (favorite.isDirectory ? folderType : extension ? '.' + extension : noExtension) : messageType,
   };
 }
 
@@ -153,8 +154,7 @@ function useLibraryRows(view: LibraryView) {
   );
   const [revision, setRevision] = useState(0);
   const lastScope = useRef('');
-  const acrossDirectories = Boolean(view.query.trim());
-  const scopedFilter = Boolean(view.type);
+  const scope = browsingScope(view);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -169,13 +169,11 @@ function useLibraryRows(view: LibraryView) {
 
   useEffect(() => {
     let active = true;
-    const direct = view.tab === 'directory' && !acrossDirectories && !scopedFilter;
-    const scope = direct ? view.directory : view.tab === 'directory' ? 'tree' : 'files';
     if (lastScope.current !== scope) {
       setData(previous => ({ ...previous, pending: true, failed: false }));
     }
-    const read = direct ? listLibraryDirectory(view.directory)
-      : view.tab === 'directory' ? listLibraryTree() : listLibraryFiles();
+    const read = scope === 'latest' ? listLatestLibraryEntries()
+      : scope === 'tree' || scope === 'favorites' ? listLibraryTree() : listLibraryDirectory(scope);
     void Promise.all([
       read,
       listLibraryFavorites(),
@@ -190,7 +188,7 @@ function useLibraryRows(view: LibraryView) {
       if (active) setData(previous => ({ ...previous, pending: false, failed: true }));
     });
     return () => { active = false; };
-  }, [view.tab, view.directory, acrossDirectories, scopedFilter, revision]);
+  }, [scope, revision]);
   return data;
 }
 
@@ -202,6 +200,7 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
   const opened = useRef(false);
   const viewRef = useRef(view);
   viewRef.current = view;
+  const enteredRoot = useRef('');
   const selected = favorites.find(item => item.id === view.selected && item.kind !== 'file');
 
   useLayoutEffect(() => {
@@ -214,9 +213,10 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
   const filesByPath = useMemo(() => new Map(files.map(file => [file.path, file])), [files]);
   const favoritesByPath = useMemo(() => new Map(favorites.flatMap(favorite => favorite.path ? [[favorite.path, favorite] as const] : [])), [favorites]);
   const available = useMemo(() => {
-    if (view.tab === 'favorites') return favorites.map(favorite => toFavoriteRow(favorite, filesByPath, titles));
+    if (view.tab === 'favorites' && view.directory === '/') return favorites.map(favorite => toFavoriteRow(favorite, filesByPath, titles));
     return files.filter(file => {
-      if (view.tab === 'latest') return !file.isDirectory;
+      if (view.tab === 'latest') return true;
+      if (view.tab === 'favorites') return file.path.startsWith(view.directory + '/');
       if (view.query.trim()) return true;
       if (view.type) return view.directory === '/' || file.path.startsWith(view.directory + '/');
       return parentOf(file.path) === view.directory;
@@ -256,8 +256,8 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
   }
 
   function openDirectory(path: string) {
-    rememberLibraryTab('directory');
-    change({ ...libraryView('directory'), directory: path });
+    if (view.directory === '/' || view.query.trim()) enteredRoot.current = path;
+    change(openLibraryDirectory(view, path));
   }
 
   async function preview(path: string) {
@@ -320,7 +320,7 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
       if (!row.file) return;
       const favorite = await saveFileFavorite(row.file.path);
       toast.success(t('vfs.library.saved'), {
-        action: { label: t('vfs.library.viewFavorite'), onClick: () => showFavorite(favorite.id, row.file?.path) },
+        action: { label: t('vfs.library.viewFavorite'), onClick: () => showFavorite(favorite.id, row.file?.isDirectory ? undefined : row.file?.path) },
       });
     } catch {
       toast.error(t('vfs.library.actionFailed'));
@@ -349,7 +349,7 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
         aria-label={t('vfs.library.rowMore', [row.name])}><Ellipsis /></Button></DropdownMenuTrigger>
       <OverflowMenuContent align="end">
         {source && <DropdownMenuItem onSelect={() => void jump(row)}><History />{t('vfs.library.viewSource')}</DropdownMenuItem>}
-        {(row.favorite || (row.file && !row.file.isDirectory)) && <DropdownMenuItem onSelect={() => void toggleFavorite(row)}>
+        {(row.favorite || (row.file && !LIBRARY_ROOTS.some(root => root === row.file?.path))) && <DropdownMenuItem onSelect={() => void toggleFavorite(row)}>
           <Bookmark />{t(row.favorite ? 'vfs.library.removeFavorite' : 'vfs.library.favorite')}
         </DropdownMenuItem>}
         {row.file && <>
@@ -437,15 +437,16 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
         const top = event.currentTarget.scrollTop;
         if (top !== viewRef.current.scroll) onView({ ...viewRef.current, scroll: top });
       }}>
-        {view.tab === 'directory' && view.directory !== '/' && !view.query.trim() && <nav aria-label={t('vfs.library.path')}
+        {view.directory !== '/' && !view.query.trim() && <nav aria-label={t('vfs.library.path')}
           className="mb-2 flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
-          <Button size="sm" variant="ghost" onClick={() => openDirectory('/')}>{t('vfs.library.tab.directory')}</Button>
-          {view.directory.split('/').filter(Boolean).map((name, index, parts) => {
-            const path = '/' + parts.slice(0, index + 1).join('/');
-            const label = displayName(path, index === 1 && parts[0] === 'workspaces' ? filesByPath.get(path)?.sessionTitle || files.find(file => file.sessionId === name)?.sessionTitle || name : name);
-            return <span key={path} className="inline-flex items-center gap-1"><ChevronRight className="size-3" />
-              {path === view.directory ? <span aria-current="location">{label}</span>
-                : <Button size="sm" variant="ghost" onClick={() => openDirectory(path)}>{label}</Button>}
+          <Button size="sm" variant="ghost" onClick={() => openDirectory('/')}>{t(`vfs.library.tab.${view.tab}`)}</Button>
+          {directoryCrumbs(view, enteredRoot.current).map(path => {
+            const parts = path.slice(1).split('/');
+            const name = parts.at(-1)!;
+            const label = displayName(path, parts.length === 2 && parts[0] === 'workspaces' ? filesByPath.get(path)?.sessionTitle || files.find(file => file.sessionId === name)?.sessionTitle || name : name);
+            return <span key={path} className="inline-flex min-w-0 max-w-full items-center gap-1" title={label}><ChevronRight className="size-3 shrink-0" />
+              {path === view.directory ? <span className="truncate" aria-current="location">{label}</span>
+                : <Button size="sm" variant="ghost" className="min-w-0" onClick={() => openDirectory(path)}><span className="truncate">{label}</span></Button>}
             </span>;
           })}
         </nav>}
@@ -468,16 +469,17 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
                 {group.rows.map(row => {
                   const Glyph = row.file?.isDirectory ? Folder : row.type === messageType ? Bookmark : pickFileIcon(fileExtension(row.name));
                   const path = row.file?.path;
+                  const source = view.query.trim() && path ? parentOf(path) : row.source;
                   const metadata = path === UPLOADS_ROOT || path === WORKSPACES_ROOT ? path
-                    : [formatType(row.type), row.source, row.time === undefined ? '' : dateLabel(row.time)].filter(Boolean).join(' · ');
+                    : [formatType(row.type), source, row.time === undefined ? '' : dateLabel(row.time)].filter(Boolean).join(' · ');
                   return <div key={row.id} data-library-row={row.id} className={`library-grid library-row group border-border hover:bg-accent/40 ${view.selected === row.id ? 'bg-accent/50' : ''}`}>
-                    <button type="button" title={row.name} className="library-name min-w-0 rounded-md py-2.5 focus-visible:outline-2 focus-visible:outline-ring"
+                    <button type="button" title={view.query.trim() && path ? path : row.name} className="library-name min-w-0 rounded-md py-2.5 focus-visible:outline-2 focus-visible:outline-ring"
                       onClick={() => openRow(row)}>
                       <Glyph className={`size-[18px] shrink-0 ${row.file?.isDirectory ? 'text-primary/80' : 'text-muted-foreground'}`} strokeWidth={1.5} />
                       <span className="min-w-0"><span className="block truncate text-sm font-medium">{row.name}</span>
                         <span className="library-narrow-meta block truncate pt-0.5 text-xs text-muted-foreground">{metadata}</span></span>
                     </button>
-                    <span className="library-cell truncate text-xs text-muted-foreground" title={row.file?.path}>{row.source || row.file?.path || '—'}</span>
+                    <span className="library-cell truncate text-xs text-muted-foreground" title={row.file?.path}>{source || row.file?.path || '—'}</span>
                     <span className="library-cell truncate text-xs text-muted-foreground">{formatType(row.type)}</span>
                     <span className="library-cell truncate text-xs tabular-nums text-muted-foreground">{dateLabel(row.time)}</span>
                     <span className="library-cell truncate text-xs tabular-nums text-muted-foreground">{row.size === undefined ? '—' : formatBytes(row.size)}</span>

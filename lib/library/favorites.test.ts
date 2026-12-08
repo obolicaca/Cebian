@@ -139,3 +139,13 @@ test('a snapshot preserves folder attachments and recording HARs through workspa
   await removeLibraryFavorite(favorite.id);
   expect(await vfs.exists(archivedFolder)).toBe(false);
 });
+
+test('favoriting a folder adds one removable reference without changing its contents', async () => {
+  const path = '/uploads/project-favorite';
+  await vfs.writeFile(`${path}/plan.md`, 'plan');
+  const favorite = await saveFileFavorite(path);
+  expect(favorite).toMatchObject({ kind: 'file', isDirectory: true, path });
+  expect((await listLibraryFavorites()).filter(item => item.path?.startsWith(path))).toEqual([favorite]);
+  await removeLibraryFavorite(favorite.id);
+  expect(await vfs.readFile(`${path}/plan.md`, 'utf8')).toBe('plan');
+});
