@@ -181,7 +181,7 @@ export function MemorySection() {
             <Switch
               id="memory-enabled"
               checked={settings.enabled}
-              onCheckedChange={(enabled) => setSettings({ ...settings, enabled })}
+              onCheckedChange={(enabled) => setSettings({ ...settings, enabled, ...(!enabled && { followUpEpoch: crypto.randomUUID() }) })}
             />
           </div>
         </div>

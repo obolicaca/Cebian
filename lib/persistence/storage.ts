@@ -455,6 +455,8 @@ export interface MemoryOrganizeState {
  * 补默认值——这是唯一可靠且可测的回填点。
  */
 export interface MemorySettings {
+  /** Rotated when memory is disabled, including while the service worker is asleep. */
+  followUpEpoch?: string;
   /** 记忆系统总开关。关闭时不注入记忆提示/索引、整理调度不运行；文件工具层不做硬拦截。默认 false（隐私优先）。 */
   enabled: boolean;
   /** 整理设置（旧装机可能缺；用 `resolveOrganizeSettings` 取规范值）。 */
