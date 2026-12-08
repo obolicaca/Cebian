@@ -84,6 +84,8 @@ import { extractUserText, getAssistantText, getRawUserText, replaceUserText, tru
 import { quoteToken } from '@/lib/agent/quote-tokens';
 import { wrapUserRequest } from '@/lib/agent/prompt-envelope';
 import { collectTitleSource, defaultSessionTitle } from '@/lib/agent/session-title';
+import { FollowUpRuntime, reportFollowUpError } from './follow-up-runtime';
+import { generateFollowUpSuggestion } from './follow-up-generator';
 import { generateSessionTitle } from './title-generator';
 import { broadcastAll } from '../ipc/port-registry';
 import {
@@ -109,7 +111,7 @@ import { resolveModel } from '@/lib/providers/resolve-model';
 import { magpieThinkingCatalog } from '@/lib/persistence/session-storage';
 import { t } from '@/lib/i18n';
 import { acquireKeepAlive, releaseKeepAlive } from '../lifecycle/keepalive';
-import { broadcastToViewers, hasViewer } from './viewers';
+import { broadcastToViewers, hasViewer, viewedSessionIds } from './viewers';
 import { queueStreamEvent, snapshotStreamingTail, dropStreamBroadcast } from './stream-broadcast';
 
 // ─── Types ───
@@ -154,6 +156,8 @@ interface AgentSession {
   thinkingLevel: ThinkingLevel;
   sessionId: string;
   sessionCreated: boolean;
+  origin?: SessionRecord['origin'];
+  followUpRun?: { ended: boolean };
   approvalPolicy?: ApprovalPolicy;
   phase: AgentPhase;
   /**
@@ -255,6 +259,23 @@ interface SelectionTurn {
 type PendingStart = { stopped?: 'user' | 'background' | 'deleted' };
 
 class SessionManager {
+  readonly followUps = new FollowUpRuntime(async id => {
+    if (this.pendingStarts.has(id) || this.selectionTurns.has(id) || this.transcriptEdits.has(id)) return;
+    const live = this.sessions.get(id);
+    if (live) {
+      if (live.phase !== 'idle' || live.stopping) return;
+      return live.entryIds?.[live.agent.state.messages.length - 1];
+    }
+    return (await sessionStore.open(id))?.entryIds.at(-1);
+  }, (sessionId, suggestion) => broadcastToViewers(sessionId, { type: 'follow_up_suggestion', sessionId, suggestion }));
+  private unwatchFollowUps?: () => void;
+
+  private changeFollowUpSource(sessionId: string) {
+    const live = this.sessions.get(sessionId);
+    if (live) live.followUpRun = undefined;
+    this.followUps.changeSource(sessionId);
+  }
+
   onPermissionChange?: (sessionId: string, request: PermissionRequest, pending: boolean) => Promise<void>;
 
   pendingPermission(sessionId: string): PermissionRequest | undefined {
@@ -292,6 +313,7 @@ class SessionManager {
    * 会话。由 background 启动序列调用一次；幂等
    */
   watchToolConfig(): void {
+    this.unwatchFollowUps ??= this.followUps.watch(viewedSessionIds);
     // Subscribe to MCPManager so we react AFTER its internal entries map is
     // reconciled — avoids racing two independent storage watchers.
     if (!this.mcpUnsubscribe) {
@@ -441,7 +463,10 @@ class SessionManager {
     try {
       return await run;
     } finally {
-      if (this.transcriptEdits.get(sessionId) === run) this.transcriptEdits.delete(sessionId);
+      if (this.transcriptEdits.get(sessionId) === run) {
+        this.transcriptEdits.delete(sessionId);
+        if (hasViewer(sessionId)) void this.followUps.refresh(sessionId).catch(reportFollowUpError);
+      }
     }
   }
 
@@ -485,6 +510,7 @@ class SessionManager {
       const active = await tree.findEntriesOnBranch();
       if (!active.some(entry => entry.id === entryId)) {
         if (this.isBusy(sessionId)) return { status: 'busy' };
+        this.changeFollowUpSource(sessionId);
         await tree.moveLane('main', latestBranchLeaf(all, entryId));
         await this.publishTranscriptEdit(sessionId, tree, live, all);
       }
@@ -497,6 +523,7 @@ class SessionManager {
       const all = await tree.findEntries({ order: 'oldestFirst' });
       if (this.isBusy(sessionId)) return;
       if (!all.some(entry => entry.id === targetEntryId)) return;
+      this.changeFollowUpSource(sessionId);
       await tree.moveLane('main', latestBranchLeaf(all, targetEntryId));
       await this.publishTranscriptEdit(sessionId, tree, live, all);
     });
@@ -509,6 +536,7 @@ class SessionManager {
       if (this.isBusy(sessionId) || !active.some(entry => entry.id === entryId)) return false;
       const deletion = planMessageDeletion(all, entryId);
       if (!deletion) return false;
+      this.changeFollowUpSource(sessionId);
       await sessionStore.deleteEntries(sessionId, deletion.entryIds, deletion.mainLeafId);
       await this.publishTranscriptEdit(sessionId, tree, live);
       return true;
@@ -976,6 +1004,7 @@ class SessionManager {
       thinkingLevel,
       sessionId,
       sessionCreated,
+      origin: existingSession?.origin,
       phase: 'idle',
       modelKey: `${resolved.provider}/${resolved.modelId}`,
       preamble,
@@ -1065,6 +1094,8 @@ class SessionManager {
             `[session-manager] agent_start from unexpected phase '${agentSession.phase}' for ${sessionId}`,
           );
         }
+        this.changeFollowUpSource(sessionId);
+        agentSession.followUpRun = { ended: false };
         agentSession.phase = 'running';
         broadcastToViewers(sessionId, { type: 'agent_start', sessionId });
         this.updateKeepAlive();
@@ -1119,6 +1150,11 @@ class SessionManager {
       }
 
       case 'agent_end': {
+        const run = agentSession.followUpRun;
+        const eligible = run && !run.ended && !agentSession.stopping && agentSession.origin !== 'task' &&
+          !this.selectionTurns.has(sessionId) && !agentSession.toolCtx.hasPending() &&
+          !agentSession.permissionBridge.getPending() && (this.queues.get(sessionId)?.isEmpty ?? true);
+        if (run) run.ended = true;
         dropStreamBroadcast(sessionId);
         agentSession.phase = 'idle';
         this.updateKeepAlive();
@@ -1154,6 +1190,18 @@ class SessionManager {
             console.warn('[auto-title] unexpected failure:', err);
           });
         }
+        const answer = messages.at(-1);
+        const sourceEntryId = agentSession.entryIds?.[messages.length - 1];
+        if (eligible && run === agentSession.followUpRun && sourceEntryId &&
+            this.sessions.get(sessionId) === agentSession && (this.queues.get(sessionId)?.isEmpty ?? true) &&
+            answer?.role === 'assistant' && answer.stopReason === 'stop' && getAssistantText(answer).trim()) {
+          const fallback = agent.state.model;
+          void this.followUps.complete({ sessionId, sourceEntryId }, async (configured, memoryEnabled, signal) => {
+            const { model, apiKey } = await this.resolveAuxiliaryModel(configured, fallback, 'follow-up');
+            if (!apiKey || signal.aborted) return null;
+            return generateFollowUpSuggestion({ messages, model, apiKey, memoryEnabled, signal });
+          }).catch(reportFollowUpError);
+        }
         this.settleQueueAfterRun(agentSession);
         break;
       }
@@ -1178,6 +1226,7 @@ class SessionManager {
       instruction, systemPrompt, signal, dispatched: false,
       onDelta: (delta) => { streamed = true; onDelta(delta); },
     };
+    this.changeFollowUpSource(sessionId);
     this.selectionTurns.set(sessionId, selection);
     const abort = () => {
       if (selection.dispatched) this.sessions.get(sessionId)?.agent.abort();
@@ -1266,6 +1315,7 @@ class SessionManager {
       }
     }
     this.pendingStarts.delete(sessionId);
+    if (hasViewer(sessionId)) void this.followUps.refresh(sessionId).catch(reportFollowUpError);
     const queue = this.queues.get(sessionId);
     if (this.resumeAfterStop.has(sessionId)) {
       void this.drainIdleQueue(sessionId);
@@ -1310,6 +1360,7 @@ class SessionManager {
 
     // 从这里（同步，先于任何 await）到 agent_start，会话看着空闲、其实已有一轮在准备：
     // 记下令牌，让运行中发来的消息和出队派发都把这段窗口当忙。
+    this.changeFollowUpSource(sessionId);
     const token: PendingStart = {};
     this.pendingStarts.set(sessionId, token);
     try {
@@ -2556,6 +2607,7 @@ class SessionManager {
   ) {
     if (!selection && this.isBusy(sessionId)) return;
     selection?.signal.throwIfAborted();
+    this.changeFollowUpSource(sessionId);
     const token: PendingStart = {};
     if (!selection) this.pendingStarts.set(sessionId, token);
     try {
@@ -2957,6 +3009,7 @@ class SessionManager {
     );
     // agent_end 已开始收尾时，过期的点击不能把失败后暂停的队列改成自动发送。
     if (advanceQueue && !advancing) return;
+    if (start || (agentSession && agentSession.phase !== 'idle')) this.changeFollowUpSource(sessionId);
     if (start) start.stopped ??= advancing ? 'user' : 'background';
     if (advancing) {
       this.resumeAfterStop.add(sessionId);
@@ -3138,6 +3191,7 @@ class SessionManager {
 
   /** Destroy an `AgentSession` entirely */
   destroySession(sessionId: string): void {
+    this.changeFollowUpSource(sessionId);
     this.resumeAfterStop.delete(sessionId);
     const start = this.pendingStarts.get(sessionId);
     if (start) start.stopped = 'deleted';

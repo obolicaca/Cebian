@@ -60,4 +60,8 @@ function broadcastToViewers(sessionId: string, msg: ServerMessage): void {
 
 // ─── 公开 API ───
 
+export function viewedSessionIds(): Set<string> {
+  return new Set(viewers.values());
+}
+
 export { setViewing, stopViewing, isViewing, hasViewer, broadcastToViewers };

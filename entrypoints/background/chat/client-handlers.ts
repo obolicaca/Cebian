@@ -14,6 +14,7 @@ import { isTaskSessionOccupied } from '../tasks/scheduler';
 import { t } from '@/lib/i18n';
 import { normalizeApprovalPolicy } from '@/lib/agent/approval-policy';
 import { cancelUnviewedChat, stopChat, controlChatPermission } from '../tasks/approval';
+import { reportFollowUpError } from './follow-up-runtime';
 import { sessionManager } from './session-manager';
 import { sessionStore, type LoadedSession } from './session-store';
 import { isExtensionPageSender } from '@/lib/ipc/sender';
@@ -169,6 +170,19 @@ const chatClientHandlers: ClientHandlerMap = {
     }
     // 排队列表独立于 agent 是否在跑（停止后队列还在），两条路径都补发一帧（issue #96）。
     post(port, { type: 'queue_updated', sessionId: msg.sessionId, ...sessionManager.getQueueState(msg.sessionId) });
+    void sessionManager.followUps.refresh(msg.sessionId).catch(reportFollowUpError);
+  },
+
+  async consume_follow_up_suggestion(port, msg) {
+    const { sessionId, sourceEntryId, requestId, action } = msg;
+    let applied = false;
+    try {
+      if (isViewing(port, sessionId) && (action === 'accept' || action === 'dismiss')) {
+        applied = await sessionManager.followUps.consume({ sessionId, sourceEntryId }, action, () => isViewing(port, sessionId));
+      }
+    } finally {
+      post(port, { type: 'follow_up_consumed', sessionId, sourceEntryId, requestId, applied });
+    }
   },
 
   unsubscribe(port) {

@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../chat/session-manager', () => ({
   sessionManager: {
     prompt: mocks.prompt,
+    followUps: { refresh: vi.fn(async () => {}) },
     getSessionState: mocks.getSessionState,
     getQueueState: () => ({}),
     pushStoredContextUsage: vi.fn(),

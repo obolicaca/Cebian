@@ -1,3 +1,4 @@
+import type { FollowUpRow } from './follow-up-store';
 import { pageKey, restorePages, type ConversationPage } from '@/lib/agent/conversation-pages';
 import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import Dexie, { type EntityTable, type Table, type Transaction } from 'dexie';
@@ -168,8 +169,10 @@ type SessionRow = SessionRecord & {
   bookmarkedEntryIds?: string[];
 };
 
-const db = new Dexie('cebian') as Dexie & {
+export const db = new Dexie('cebian') as Dexie & {
   sessions: EntityTable<SessionRow, 'id'>;
+  followUps: Table<FollowUpRow, [string, string]>;
+  followUpEpochs: Table<{ id: string; epoch: number }, string>;
   sessionMutations: Table<SessionMutationRow, [string, number]>;
 };
 
@@ -270,6 +273,8 @@ db.version(2)
     sessionMutations: SESSION_MUTATIONS_SCHEMA,
   })
   .upgrade(migrateSessionsToTree);
+
+db.version(3).stores({ followUps: '[sessionId+sourceEntryId], sessionId', followUpEpochs: 'id' });
 
 /** 同一 Dexie 实例的树后端类型视图，供 DexieSessionRepo 使用。SessionRecord 的
  *  字段是 SessionTreeMeta 的超集（多出 v1 遗留的 `messages` 影子字段），运行时
@@ -500,10 +505,11 @@ interface SessionRestoreWrites {
 export async function applySessionsTransactional(
   decide: (existing: SessionRow[]) => SessionRestoreWrites | Promise<SessionRestoreWrites>,
 ): Promise<void> {
-  await db.transaction('rw', db.sessions, db.sessionMutations, async () => {
+  await db.transaction('rw', db.sessions, db.sessionMutations, db.followUps, async () => {
     const existing = await db.sessions.toArray();
     const { clearAll, toPut, placements, bookmarks, pages } = await decide(existing);
     if (clearAll) {
+      await db.followUps.clear();
       await db.sessions.clear();
       await db.sessionMutations.clear();
     }
@@ -521,6 +527,7 @@ export async function applySessionsTransactional(
         const bookmarks = new Set([...local?.bookmarkedEntryIds ?? [], ...record.bookmarkedEntryIds ?? []]);
         return bookmarks.size ? { ...record, bookmarkedEntryIds: [...bookmarks] } : record;
       });
+      if (!clearAll) await db.followUps.where('sessionId').anyOf(rows.map(row => row.id)).delete();
       await db.sessions.bulkPut(rows);
       for (const incoming of toPut) {
         const { mutations: log, ...record } = incoming;

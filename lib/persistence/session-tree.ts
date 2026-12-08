@@ -84,6 +84,7 @@ interface SessionMutationRow {
  *  （迁移子任务落地 v2 schema）；测试可用任意同构临时库。 */
 type SessionTreeDb = Dexie & {
   sessions: EntityTable<SessionTreeMeta, 'id'>;
+  followUps?: Table<{ sessionId: string }, [string, string]>;
   sessionMutations: Table<SessionMutationRow, [string, number]>;
 };
 
@@ -528,7 +529,10 @@ class DexieSessionRepo implements SessionRepo<SessionTreeMeta, SessionTreeCreate
         // 缓存的加载本身失败——没有存活实例需要标记
       }
     }
-    await this.db.transaction('rw', this.db.sessions, this.db.sessionMutations, async () => {
+    const tables: Table[] = [this.db.sessions, this.db.sessionMutations];
+    if (this.db.followUps) tables.push(this.db.followUps);
+    await this.db.transaction('rw', tables, async () => {
+      await this.db.followUps?.where('sessionId').equals(metadata.id).delete();
       await this.db.sessions.delete(metadata.id);
       await this.db.sessionMutations.where('sessionId').equals(metadata.id).delete();
     });
