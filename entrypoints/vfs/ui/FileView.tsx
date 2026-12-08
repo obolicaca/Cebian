@@ -11,6 +11,7 @@ import { PdfView } from './views/PdfView';
 import { Placeholder } from './views/Placeholder';
 import { TextView } from './views/TextView';
 import { codeLanguageOf, fileExtension } from '../lib/path-utils';
+import { WorkbookView } from './views/WorkbookView';
 
 const StructuredView = lazy(() => import('./views/StructuredView'));
 
@@ -30,8 +31,10 @@ function FileView({ path, media, mode }: { path: string; media: FileMedia; mode:
         ? <Suspense fallback={<Spinner />}><StructuredView ext={ext} content={media.content} /></Suspense>
         : <CodeView content={media.content} lines={media.lines} bytes={media.size} lang={codeLanguageOf(ext) ?? (ext.endsWith('json') || ext === 'jsonl' ? 'json' : 'plaintext')} />;
     }
+    case 'spreadsheet':
+      return <WorkbookView key={path} sheets={media.sheets} />;
     case 'document':
-      return <Suspense fallback={<Spinner />}><MarkdownView content={media.extracted} /></Suspense>;
+      return <><p className="border-b p-3 text-xs text-muted-foreground">{t('vfs.extractedPreview')}</p><Suspense fallback={<Spinner />}><MarkdownView content={media.extracted} /></Suspense></>;
     case 'unreadable':
       return <Placeholder message={t('vfs.unreadableDocument')} />;
     case 'text':

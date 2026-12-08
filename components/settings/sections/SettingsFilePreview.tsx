@@ -4,6 +4,9 @@ import { loadView, releaseView } from '@/entrypoints/vfs/lib/load-view';
 import { FileView } from '@/entrypoints/vfs/ui/FileView';
 import type { ViewState } from '@/entrypoints/vfs/types';
 import { normalizePath } from '@/lib/persistence/vfs';
+import { vfs } from '@/lib/persistence/vfs';
+import { downloadFile } from '@/lib/browser/downloads';
+import { toast } from 'sonner';
 
 export function SettingsFilePreview({ path }: { path: string }) {
   const [view, setView] = useState<ViewState>();
@@ -21,6 +24,12 @@ export function SettingsFilePreview({ path }: { path: string }) {
   return <div className="flex h-full min-h-0 flex-col">
     <div className="flex items-center justify-between border-b px-3 py-2 text-xs">
       <span className="truncate">{path.split('/').pop()}</span>
+      <button className="ml-auto mr-3 shrink-0 underline" onClick={async () => {
+        try {
+          const bytes = await vfs.readFile(absolute) as unknown as Uint8Array;
+          await downloadFile(absolute.split('/').pop()!, new Blob([bytes as BlobPart]), 'application/octet-stream');
+        } catch { toast.error(t('common.downloadFailed')); }
+      }}>{t('common.download')}</button>
       <a className="shrink-0 underline" target="_blank" rel="noreferrer" href={browser.runtime.getURL('/vfs.html') + '#' + encodeURIComponent(absolute)}>VFS ↗</a>
     </div>
     <div className="relative flex-1 overflow-auto">{view?.kind === 'file' && view.path === absolute

@@ -18,6 +18,7 @@ interface DirEntry {
  *  由 App 调 `releaseView` 释放（换视图前 / 过期加载 / 卸载时）——只有 App 知道一次加载
  *  是否已被更新的导航作废。文本变体携带加载时算好的 `lines`，避免 Toolbar 与正文各扫一遍内容。 */
 type FileMedia =
+  | { type: 'spreadsheet'; sheets: import('@/lib/content/read-office-spreadsheet').SheetPreview[]; size: number }
   | { type: 'structured'; content: string; lines: number; size: number }
   | { type: 'document'; extracted: string; size: number }
   | { type: 'unreadable'; size: number }

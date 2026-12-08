@@ -8,6 +8,7 @@
 import { vfs } from '@/lib/persistence/vfs';
 import { loadPdfJs } from '@/lib/content/pdf-loader';
 import { mimeFor } from '@/lib/content/mime';
+import { SPREADSHEET_EXTENSIONS } from '@/lib/content/office-formats';
 import { t } from '@/lib/i18n';
 import {
   MAX_PREVIEW_BYTES,
@@ -71,7 +72,11 @@ async function loadFileMedia(p: string, size: number, signal: AbortSignal): Prom
     const { parseOfficeDocument } = await import('@/lib/content/parse-office-document');
     try {
       const bytes = await vfs.readFile(p) as unknown as Uint8Array;
-      const extracted = await parseOfficeDocument(name, new Blob([bytes as BlobPart]), signal);
+      const file = new Blob([bytes as BlobPart]);
+      if (SPREADSHEET_EXTENSIONS.includes('.' + ext)) {
+        return { type: 'spreadsheet', sheets: await parseOfficeDocument(name, file, signal, true), size };
+      }
+      const extracted = await parseOfficeDocument(name, file, signal);
       return { type: 'document', extracted, size };
     } catch (error) {
       if (signal.aborted) throw error;

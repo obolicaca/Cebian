@@ -1,18 +1,22 @@
 import { officeExtension, SPREADSHEET_EXTENSIONS } from './office-formats';
 import { readOfficeMail } from './read-office-mail';
 import { readOfficeNotebook } from './read-office-notebook';
-import { readOfficeSpreadsheet } from './read-office-spreadsheet';
+import { readOfficeSpreadsheet, previewSpreadsheet } from './read-office-spreadsheet';
 import { readIWork } from './read-iwork';
 import { readOfd } from './read-ofd';
 import { readDrawio, readVisio } from './read-diagram';
 import { readWebArchive } from './read-web-archive';
 
-self.onmessage = async ({ data }: MessageEvent<{ name: string; file: Blob }>) => {
+self.onmessage = async ({ data }: MessageEvent<{ name: string; file: Blob; grid?: boolean }>) => {
   try {
     const buffer = await data.file.arrayBuffer();
     const bytes = new Uint8Array(buffer);
     const extension = officeExtension(data.name);
     let text: string;
+    if (data.grid) {
+      self.postMessage({ sheets: await previewSpreadsheet(bytes, extension) });
+      return;
+    }
     if (SPREADSHEET_EXTENSIONS.includes(extension)) {
       text = await readOfficeSpreadsheet(bytes, extension);
     } else if (extension === '.eml' || extension === '.msg') {

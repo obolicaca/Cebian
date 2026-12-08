@@ -18,7 +18,7 @@ export function tablePreview(text: string, delimiter: string) {
   const source = text.replace(/^\uFEFF/, '');
   for (let i = 0; i < source.length; i++) {
     const ch = source[i];
-    if (rows.length === 200) return { rows, limited: true };
+    if (rows.length === 200) return { rows, rowLimit: true, columnLimit: limited };
     if (quoted) {
       if (ch !== '"') cell += ch;
       else if (source[i + 1] === '"') { cell += '"'; i++; }
@@ -33,7 +33,26 @@ export function tablePreview(text: string, delimiter: string) {
   }
   if (quoted) throw new SyntaxError('Unclosed quoted field');
   if (cell || row.length || closed) { finishCell(); rows.push(row); }
-  return { rows, limited };
+  return { rows, rowLimit: false, columnLimit: limited };
+}
+
+/** Validate the grammar, then format the source tokens without converting their values. */
+export function formatJsonSource(source: string): string {
+  JSON.parse(source);
+  const parts: string[] = [];
+  let depth = 0, previous = '';
+  const newline = () => '\n' + '  '.repeat(Math.min(depth, 16));
+  for (const [token] of source.matchAll(/"(?:\\.|[^"\\])*"|[{}\[\],:]|[^\s{}\[\],:"]+/g)) {
+    const closing = token === '}' || token === ']';
+    const afterOpening = previous === '{' || previous === '[';
+    if (closing) depth--;
+    if ((closing && !afterOpening) || (!closing && afterOpening) || previous === ',') parts.push(newline());
+    if (previous === ':') parts.push(' ');
+    parts.push(token);
+    if (token === '{' || token === '[') depth++;
+    previous = token;
+  }
+  return parts.join('');
 }
 
 export default function StructuredView({ ext, content }: { ext: string; content: string }) {
@@ -41,11 +60,11 @@ export default function StructuredView({ ext, content }: { ext: string; content:
     try {
       if (content.length > 2_000_000) return <p className="p-4">{t('vfs.structuredLimit')}</p>;
       if (ext === 'csv' || ext === 'tsv') {
-        const { rows, limited } = tablePreview(content, ext === 'csv' ? ',' : '\t');
+        const { rows, rowLimit, columnLimit } = tablePreview(content, ext === 'csv' ? ',' : '\t');
         return <div className="overflow-x-auto p-4"><table className="border-collapse text-sm"><tbody>
           {rows.map((row, i) => <tr key={i} className="even:bg-muted/40">{row.map((cell, j) =>
             <td key={j} className="border px-3 py-1.5 align-top whitespace-pre-wrap">{cell}</td>)}</tr>)}
-        </tbody></table>{limited && <p>{t('vfs.partialPreview')}</p>}</div>;
+        </tbody></table>{rowLimit && <p>{t('vfs.previewRowLimit')}</p>}{columnLimit && <p>{t('vfs.previewColumnLimit')}</p>}</div>;
       }
       const source = content.replace(/^\uFEFF/, '');
       if (ext === 'ipynb') {
@@ -62,10 +81,10 @@ export default function StructuredView({ ext, content }: { ext: string; content:
       } else if (ext === 'jsonl' || ext === 'ndjson') {
         formatted = source.split(/\r?\n/).flatMap((line, i) => {
           if (!line.trim()) return [];
-          try { return [JSON.stringify(JSON.parse(line), null, 2)]; }
+          try { return [formatJsonSource(line)]; }
           catch (error) { throw new SyntaxError(`${i + 1}: ${error instanceof Error ? error.message : error}`); }
         }).join('\n\n');
-      } else formatted = JSON.stringify(JSON.parse(source), null, 2);
+      } else formatted = formatJsonSource(source);
       return <TextView content={formatted} />;
     } catch (error) {
       return <p className="p-4 text-sm" role="status">{t('vfs.invalidData', [error instanceof Error ? error.message : String(error)])}</p>;

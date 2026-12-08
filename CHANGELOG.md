@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 工作表预览支持按表切换并显示行列坐标。CSV、TSV 和文档预览会说明截断范围或内容来源。
 - 自定义提供商可以选择 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 或 Gemini generateContent 协议。
 - 已配置 Magpie 后，仍可在提供商列表底部点击「添加 Magpie」新增一套配置。
 - 设置中的提示词、技能和记忆支持预览与源码编辑。VFS 可预览 CSV、TSV、JSON、JSONL、NDJSON、YAML 和办公文件内容。
@@ -40,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 聊天上传可解析 Excel 二进制和宏工作簿、Word 和 PowerPoint 格式变体、EML、MSG、Jupyter Notebook、FODS、ET 和 DBF。
 - 聊天上传可读取 Pages、Keynote、OFD、MHTML、Safari 网页归档、draw.io 和 Visio（VSDX）的内容，并可将 RAR、7z 和 TAR 解压到对话工作区。
 
+- Switch worksheets in a grid with row and column headers. Delimited tables and document previews indicate truncation or extracted content.
 - Choose OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, or Gemini generateContent for a custom provider.
 - Add another Magpie configuration from the bottom of the provider list even when one already exists.
 - Preview and edit prompt, skill and memory files in Settings. VFS previews CSV, TSV, JSON, JSONL, NDJSON, YAML and Office document contents.
@@ -62,6 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 修复 / Fixed
 
+- JSON、JSONL 和 NDJSON 预览保留原始数字写法，避免长整数舍入。
 - 收藏时可一次勾选完整的 AI 回复，按原对话的顺序预览和保存思考、工具卡片与最终正文。
 - 对话运行期间保留消息菜单里的「删除」入口，结束后即可操作。
 - 统一消息操作图标尺寸与菜单位置，用户消息的操作栏在悬停或聚焦时出现。资料库收藏详情沿用对话的气泡、附件与工具卡片样式。
@@ -82,6 +85,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Select a whole AI reply as one favorite and preserve its thinking, tool cards, and final text in conversation order.
 - Keep Delete visible in message menus while a conversation is running, and enable it again when the turn ends.
+- Preserve original numeric literals in JSON, JSONL and NDJSON previews, including large integer IDs.
 - Match message action icons and center their menus. User message actions appear on hover or focus, and Library favorites use the conversation layout for bubbles, attachments, and tool cards.
 - Align Library column headings with their contents and tighten the spacing between file names and source conversations.
 - Show image, skill, prompt, webpage, and other pills in their original order when editing a sent message. Resending the edited text preserves the pills and their contents.
