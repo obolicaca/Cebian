@@ -1,3 +1,5 @@
+import { referencedPages } from '@/lib/agent/conversation-pages';
+import { interruptPageActivity, recordConversationPage } from '@/lib/persistence/db';
 import { normalizeApprovalPolicy, type ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { PageTarget } from '@/lib/mcp/browser-sources';
 import { watchBrowserMcpConfig } from '@/lib/mcp/browser-source-store';
@@ -859,6 +861,7 @@ class SessionManager {
     //（store.open 已 sanitize，issue #43，此处拿到的即干净数据）。
     const loaded = await sessionStore.open(sessionId);
     const existingSession = loaded?.record;
+    if (existingSession?.webPages?.some(p => p.status === 'active')) await interruptPageActivity(sessionId);
     const messages: AgentMessage[] = existingSession?.messages ?? [];
     const sessionCreated = !!existingSession;
 
@@ -1299,6 +1302,7 @@ class SessionManager {
       if (selectedSkills?.length) await resolveSelectedSkills(selectedSkills);
       if (options?.prepare) ({ text, attachments, webMcpPage } = await options.prepare());
       const prompt: QueuedPrompt = { id: crypto.randomUUID(), text, attachments, slashPrompts, selectedSkills, composerDisplay, webMcpPage, turn: { ...turn, approvalPolicy } };
+      for (const page of referencedPages(text)) await recordConversationPage(sessionId, page);
       await this.acceptFollowUp(sessionId, prompt, selectionRunning || awaitingApproval ? 'queue' : delivery ?? 'queue');
       onAccepted?.();
       return true;
@@ -1396,6 +1400,8 @@ class SessionManager {
         }
       }
     }
+
+    for (const page of referencedPages(text)) await recordConversationPage(sessionId, page);
 
     // 传本轮 turn 的模型：冷建 agent 时它压过会话行里可能已失效的旧模型（issue #62）。
     const agentSession = await this.getOrCreateAgent(sessionId, turn?.model);
@@ -1510,7 +1516,7 @@ class SessionManager {
       if (!selection) {
         const [refreshedSystemPrompt, browserTools] = await Promise.all([
           composeSystemPrompt(sessionId, memoryEnabled),
-          discoverBrowserMcpTools(webMcpPage),
+          discoverBrowserMcpTools(webMcpPage, sessionId),
           this.loadDeferredTools(agentSession),
         ]);
         if (!canDispatch()) return false;
@@ -2698,7 +2704,7 @@ class SessionManager {
 
       if (!selection) {
         const [browserTools, systemPrompt] = await Promise.all([
-          discoverBrowserMcpTools(webMcpPage),
+          discoverBrowserMcpTools(webMcpPage, sessionId),
           agentSession.toolsDeferred ? composeSystemPrompt(sessionId) : agentSession.preamble.systemPrompt,
           this.loadDeferredTools(agentSession),
         ]);

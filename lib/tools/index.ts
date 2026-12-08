@@ -1,3 +1,4 @@
+import { trackPageTool } from './track-page-tool';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { createSessionAskUserTool } from './ask-user';
 import { createDraftTaskTool } from './draft-task';
@@ -92,7 +93,7 @@ export async function buildSessionToolArray(
   const runSkill = ctx.runSkill.tool;
   const webSearch = createWebSearchTool(enabledSearchEngines(resolveSearchEnginesConfig(searchConfig)));
   const pythonTools = ctx.runCode ? [ctx.runCode.tool, createPackageBrowserTabsTool(ctx.sessionId)] : [];
-  return [...ctx.getInteractiveTools(), ...sharedTools, createFsReadFileTool(ctx.sessionId), createOfficeFileTool(ctx.sessionId),
+  return [...ctx.getInteractiveTools(), ...sharedTools.map(tool => trackPageTool(ctx.sessionId, tool)), createFsReadFileTool(ctx.sessionId), createOfficeFileTool(ctx.sessionId),
     createDraftTaskTool(ctx.sessionId), runSkill, ...pythonTools, webSearch, ...mcpTools];
 }
 

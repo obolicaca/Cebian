@@ -466,7 +466,8 @@ export const chromeApiTool: AgentTool<typeof ChromeApiParameters> = {
 
     return {
       content: [{ type: 'text', text }],
-      details: {},
+      details: namespace === 'tabs' && ['create', 'update', 'duplicate'].includes(method) && typeof result?.id === 'number'
+        ? { openedTabId: result.id } : {},
     };
   },
 };

@@ -1,3 +1,4 @@
+import { safePageUrl } from '@/lib/agent/conversation-pages';
 import { captureWebMcpPage } from '@/lib/mcp/web-source';
 import { snapshotTabReferences } from '../agent/tab-references';
 import { findTabReferences } from '@/lib/agent/tab-references';
@@ -23,7 +24,7 @@ import { registerClientHandlers, type ClientHandlerMap } from '../ipc/client-rou
 import { onPortDisconnect, post, broadcastAll } from '../ipc/port-registry';
 import { vfs } from '@/lib/persistence/vfs';
 import { releaseFolderUploads, retainFolderUploads } from '@/lib/persistence/folder-uploads';
-import { setTurnBookmarked } from '@/lib/persistence/db';
+import { recordConversationPage, rebindConversationPage, setTurnBookmarked } from '@/lib/persistence/db';
 import type { Attachment } from '@/lib/agent/attachments';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { normalizeSessionTitle } from '@/lib/agent/session-title';
@@ -233,6 +234,19 @@ const chatClientHandlers: ClientHandlerMap = {
       if (msg.requestId && !acknowledged) post(port, { type: 'prompt_ack', requestId: msg.requestId, accepted: false, error: err instanceof Error ? err.message : String(err) });
       postPromptError(port, sessionId, err);
     });
+  },
+
+  async conversation_page_selected(port, msg) {
+    if (!port.sender || !isExtensionPageSender(port.sender) || !isViewing(port, msg.sessionId) || !safePageUrl(msg.url)) return;
+    const tab = await chrome.tabs.get(msg.tabId).catch(() => undefined);
+    if (!tab || (tab.pendingUrl || tab.url) !== msg.url) return;
+    if (typeof msg.reboundFrom === 'number') {
+      await rebindConversationPage(msg.sessionId, { tabId: msg.reboundFrom, url: msg.url }, msg.tabId);
+    } else {
+      await recordConversationPage(msg.sessionId, { url: msg.url, tabId: msg.tabId, title: tab.title || msg.title,
+        ...(safePageUrl(tab.favIconUrl) && { icon: tab.favIconUrl }),
+        started: 0, operation: 'reference', status: 'referenced', callId: crypto.randomUUID() });
+    }
   },
 
   queue_remove(_port, msg) {

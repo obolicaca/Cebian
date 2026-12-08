@@ -1089,7 +1089,28 @@ chat:
         queue: "$1 排队 · $2 插话 · Esc 停止"
         # $1 = queue shortcut.
         approvalPending: "$1 排队 · Esc 停止"
+    pages:
+      setting: "显示对话网页导航"
+      count:
+        1: "1 个对话网页"
+        n: "$1 个对话网页"
+      referenced: "已引用"
+      reading: "正在读取"
+      working: "正在操作"
+      read: "已读取"
+      used: "已操作"
+      failed: "操作失败或中断"
+      closed: "已关闭或已跳转"
+      reopen: "重新打开"
+      copy: "复制链接"
+      quote: "引用"
+      continue: "用此页继续"
+      continuePrompt: "请基于这个网页继续"
+      complete: "已完成"
     queue:
+      count:
+        1: "1 个队列任务"
+        n: "$1 个队列任务"
       queued: "排队中"
       steering: "插话中"
       sendNow: "立即发送"

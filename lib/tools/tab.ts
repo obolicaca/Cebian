@@ -1,3 +1,4 @@
+import { createWebTab } from '@/lib/browser/tab-actions';
 import { consumeToolApproval } from './tool-approval';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
@@ -55,7 +56,7 @@ export const tabTool: AgentTool<typeof TabParameters> = {
         if (!['http:', 'https:'].includes(parsed.protocol)) {
           throw new Error(`Only http/https URLs are allowed. Got: ${parsed.protocol}`);
         }
-        const createProps: chrome.tabs.CreateProperties = { url: params.url, active: params.active === true };
+        const createProps: chrome.tabs.CreateProperties & { url: string } = { url: params.url, active: params.active === true };
         if (params.windowId != null) {
           try {
             await chrome.windows.get(params.windowId);
@@ -64,10 +65,10 @@ export const tabTool: AgentTool<typeof TabParameters> = {
           }
           createProps.windowId = params.windowId;
         }
-        const tab = await chrome.tabs.create(createProps);
+        const tab = await createWebTab(createProps);
         return {
           content: [{ type: 'text', text: `Opened new tab (id: ${tab.id}) in window ${tab.windowId}: ${params.url}` }],
-          details: {},
+          details: { openedTabId: tab.id },
         };
       }
 

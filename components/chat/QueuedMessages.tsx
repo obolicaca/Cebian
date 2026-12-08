@@ -1,3 +1,4 @@
+import { ComposerDisclosure } from './ComposerDisclosure';
 import { ArrowUp, Clock, CornerDownRight, Paperclip, Pencil, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { QueuedPromptView } from '@/lib/ipc/protocol';
@@ -30,11 +31,11 @@ function previewText(item: QueuedPromptView): string {
  * agent，只能删除（loop 已取走的删不掉，后台会忽略，等它投进转录后自然消失）。
  */
 function QueuedMessages({ queue, paused, disabled, onSendNow, onEdit, onRemove }: QueuedMessagesProps) {
-  if (queue.length === 0) return null;
   return (
-    <div className="mb-2 space-y-1">
+    <ComposerDisclosure title={t('chat.composer.queue.count', queue.length)}
+      detail={paused ? t('chat.composer.queue.paused') : undefined}>
       {paused && <p className="px-1 text-xs text-muted-foreground">{t('chat.composer.queue.paused')}</p>}
-      <ul className="max-h-40 space-y-1 overflow-y-auto">
+      <ul className="max-h-[min(10rem,18dvh)] space-y-1 overflow-y-auto overscroll-contain">
         {queue.map((item) => {
           const steering = item.status === 'steering';
           // 插话中的项旁边有文字状态，图标就不再让读屏重复读一遍
@@ -100,7 +101,7 @@ function QueuedMessages({ queue, paused, disabled, onSendNow, onEdit, onRemove }
           );
         })}
       </ul>
-    </div>
+    </ComposerDisclosure>
   );
 }
 

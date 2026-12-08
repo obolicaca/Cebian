@@ -319,6 +319,8 @@ export const lastSelectedThinkingLevel = storage.defineItem<ThinkingLevel>(
  */
 export type FollowUpDelivery = 'queue' | 'steer';
 
+export const showConversationPages = storage.defineItem<boolean>('local:showConversationPages', { fallback: true });
+
 /** 任务运行中按 Enter 的默认交付方式；Shift+⌘/Ctrl+Enter 用另一种。 */
 export const followUpDelivery = storage.defineItem<FollowUpDelivery>(
   'local:followUpDelivery',

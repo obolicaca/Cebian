@@ -1094,7 +1094,28 @@ chat:
         queue: "$1 to queue · $2 to steer · Esc to stop"
         # $1 = queue shortcut.
         approvalPending: "$1 to queue · Esc to stop"
+    pages:
+      setting: "Show conversation web navigation"
+      count:
+        1: "1 conversation page"
+        n: "$1 conversation pages"
+      referenced: "Referenced"
+      reading: "Reading"
+      working: "Working"
+      read: "Read"
+      used: "Used"
+      failed: "Failed or interrupted"
+      closed: "Closed or navigated away"
+      reopen: "Reopen"
+      copy: "Copy link"
+      quote: "Reference"
+      continue: "Continue with this page"
+      continuePrompt: "Continue using this page"
+      complete: "Completed"
     queue:
+      count:
+        1: "1 queued task"
+        n: "$1 queued tasks"
       queued: "Queued"
       steering: "Steering"
       sendNow: "Send now"

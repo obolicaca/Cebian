@@ -14,6 +14,7 @@ import { useStorageItem } from '@/hooks/useStorageItem';
 import {
   autoTitleSettings,
   followUpDelivery,
+  showConversationPages,
   type FollowUpDelivery,
   compactionModel,
   compactionSettings,
@@ -256,6 +257,7 @@ function FollowUpDeliveryPanel() {
  * - 联网搜索：`web_search` 工具用哪些引擎、按什么顺序回退。
  */
 function ChatPanel({ onEditEngine }: { onEditEngine: (id: string) => void }) {
+  const [showPages, setShowPages] = useStorageItem(showConversationPages, true);
   const [currentInstructions, setCurrentInstructions] = useStorageItem(userInstructionsStorage, '');
   // undefined = storage 还没读出来。这一帧不能让开关可操作：拿默认值整对象回写会把用户已选的
   // 标题模型抹掉（同 SearchEnginesPanel 的守卫）。归一化交给 resolveAutoTitleSettings。
@@ -325,6 +327,10 @@ function ChatPanel({ onEditEngine }: { onEditEngine: (id: string) => void }) {
         )}
       </div>
 
+      <div className="flex items-center justify-between gap-4">
+        <Label htmlFor="show-conversation-pages">{t('chat.composer.pages.setting')}</Label>
+        <Switch id="show-conversation-pages" checked={showPages} onCheckedChange={setShowPages} />
+      </div>
       <FollowUpDeliveryPanel />
 
       <SearchEnginesPanel onEditEngine={onEditEngine} />

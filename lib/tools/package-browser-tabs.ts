@@ -1,3 +1,4 @@
+import { trackPageTool } from './track-page-tool';
 import { approvalLabel } from '@/lib/agent/approval-policy';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { Type } from 'typebox';
@@ -31,7 +32,7 @@ export function createPackageBrowserTabsTool(sessionId: string): AgentTool<typeo
         signal?.throwIfAborted();
         const tab = await chrome.tabs.get(tabId);
         if (tab.incognito || !tab.url || !isInjectablePage(tab.url)) throw new Error('This tab cannot be packaged');
-        const result = await readPageTool.execute(callId, { tabId, mode: 'text', maxLength: 12000 }, signal);
+        const result = await trackPageTool(sessionId, readPageTool).execute(callId, { tabId, mode: 'text', maxLength: 12000 }, signal);
         if ((await chrome.tabs.get(tabId)).url !== tab.url) throw new Error('The selected tab navigated while being read');
         const body = result.content.find((part) => part.type === 'text')?.text;
         if (!body?.trim()) throw new Error('The selected tab has no readable text');

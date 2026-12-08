@@ -1,9 +1,11 @@
+import { TabIdentity } from './TabIdentity';
+import { ConversationWebPages } from './ConversationWebPages';
 import { composeInstruction, composerSnapshot } from './composer-content';
 import type { TaskContent } from '@/lib/tasks/types';
 import { ComposerUploadButton } from './ComposerUploadButton';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useImperativeHandle, forwardRef, type KeyboardEvent, type Ref } from 'react';
-import { AtSign, Box, Check, Globe, History, Send, Settings, Square, MousePointer2, Paperclip, Smartphone, FileText, ListPlus, CornerDownRight } from 'lucide-react';
+import { AtSign, Box, Check, History, Send, Settings, Square, MousePointer2, Paperclip, Smartphone, FileText, ListPlus, CornerDownRight } from 'lucide-react';
 import { attachmentName, imageAttachmentSrc } from './attachment-pill';
 import { capturePage, type CaptureMode } from '@/lib/image-editor/protocol';
 import { editedAttachment } from '@/lib/image-editor/attachment';
@@ -99,6 +101,7 @@ interface ChatInputProps {
   /** 手动压缩上下文（issue #85）。 */
   onCompact?: () => void;
   /** 发送进行中（上锁到派发完成）的起止通知。聊天页据此决定拖放区此刻能不能接收文件。 */
+  onPageSelected?: (page: { url: string; title: string; tabId: number }, reboundFrom?: number) => void;
   onDispatchingChange?: (dispatching: boolean) => void;
   /** 后台保管的排队 / 插话消息（issue #96），显示在输入框上方。 */
   queue?: QueuedPromptView[];
@@ -145,7 +148,7 @@ type TaskEditorProps = Pick<ChatInputProps, 'model' | 'onOpenSettings'> & {
 } & { [K in Exclude<keyof ChatInputProps, 'model' | 'onOpenSettings'>]?: never };
 
 export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDraft?: never; readDraft?: never; onDraftChange?: never }) | TaskEditorProps>(function ChatInput(
-  { taskDraft, readDraft, onDraftChange, onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel = 'off', onModelChange, onThinkingChange, approvalPolicy = 'ask', onApprovalPolicyChange, approvalPolicyDisabled, contextUsage = null, agentBusy, onCompact, onDispatchingChange, queue = [], queuePaused = false, onRemoveQueued, onTakeQueued, onSendQueuedNow },
+  { taskDraft, readDraft, onDraftChange, onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel = 'off', onModelChange, onThinkingChange, approvalPolicy = 'ask', onApprovalPolicyChange, approvalPolicyDisabled, contextUsage = null, agentBusy, onCompact, onDispatchingChange, queue = [], queuePaused = false, onPageSelected, onRemoveQueued, onTakeQueued, onSendQueuedNow },
   ref,
 ) {
   const [initialDraft] = useState(taskDraft);
@@ -220,6 +223,9 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     const editor = editorRef.current;
     if (!editor || !tokens.length) return;
     const insertion = tokens.join(' ') + ' ';
+    if (sessionId) for (const tab of tabs) {
+      if (tab.id !== undefined && tab.url) onPageSelected?.({ tabId: tab.id, title: tabTitle(tab), url: tab.url });
+    }
     editor.replaceRange(tabMenu.from, tabMenu.to, insertion);
     const caret = tabMenu.from + insertion.length;
     editor.focus();
@@ -982,6 +988,8 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   // 编辑一条排队消息：从后台取回完整内容并入输入框（已有内容时换行追加、附件合并）。
   // 取回即移出队列，所以凡是并不进来的情况都要在取回之前拦下。
   const editingQueuedRef = useRef(false);
+  type TakenPrompt = Extract<QueueTakeResult, { status: 'taken' }>['prompt'];
+  const deferredEdits = useRef(new Map<string, TakenPrompt[]>());
   const handleEditQueued = async (item: QueuedPromptView) => {
     // 连点时第二次会拿到同一份取回结果，内容就会被并进来两遍
     if (isDispatchingRef.current || editingQueuedRef.current || !onTakeQueued) return;
@@ -989,6 +997,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       toast.warning(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
       return;
     }
+    const owner = sessionIdRef.current;
     editingQueuedRef.current = true;
     let result: QueueTakeResult;
     try {
@@ -1000,7 +1009,13 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       toast.error(result.status === 'gone' ? t('errors.queuedMessageGone') : t('chat.session.notConnected'));
       return;
     }
-    const taken = result.prompt;
+    if (owner && owner !== sessionIdRef.current) {
+      deferredEdits.current.set(owner, [...deferredEdits.current.get(owner) ?? [], result.prompt]);
+      return;
+    }
+    restoreQueuedPrompt(result.prompt);
+  };
+  const restoreQueuedPrompt = (taken: TakenPrompt) => {
     const existing = new Set(docSkills.map((s) => s.filePath));
     const skillSuffix = (taken.selectedSkills ?? [])
       .filter((s) => !existing.has(s.filePath))
@@ -1039,6 +1054,13 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     if (restored.length > 0) updateAttachments((prev) => [...prev, ...restored]);
     focusCaretAtEnd();
   };
+
+  useEffect(() => {
+    if (!sessionId) return;
+    const pending = deferredEdits.current.get(sessionId);
+    deferredEdits.current.delete(sessionId);
+    pending?.forEach(restoreQueuedPrompt);
+  }, [sessionId]);
 
   // 任务运行中按 Esc 停止（与 Claude / Codex 一致）：输入框有内容时停止键让位给发送键，靠它停。
   // 挂在 footer 上，焦点在输入区任一控件（工具栏、排队列表）都生效。不接手的情况：
@@ -1489,14 +1511,33 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
 
   return (
     <footer className={initialDraft ? "relative" : "px-4 py-4 border-t border-border bg-background relative"} onKeyDown={handleFooterKeyDown}>
-      <QueuedMessages
+      {!initialDraft && <ConversationWebPages key={'pages-' + (sessionId ?? 'new')} sessionId={sessionId} draft={sessionId ? '' : value} running={!!isAgentRunning} disabled={isDispatching} onPageSelected={(page, previous) => {
+          if (sessionIdRef.current !== (sessionId ?? null)) return;
+          const editor = editorRef.current;
+          if (editor && previous !== undefined && !isDispatchingRef.current) {
+            for (const { ref, from, to } of findTabReferences(editor.getValue()).reverse()) {
+              if (ref.tabId === previous && ref.url === page.url) editor.replaceRange(from, to, tabReferenceToken({ ...ref, tabId: page.tabId }));
+            }
+          }
+          onPageSelected?.(page, previous);
+        }}
+        onReference={(page, continueHere) => {
+          const editor = editorRef.current;
+          if (!editor || isDispatchingRef.current) return;
+          const { start, end } = editor.getSelection();
+          const token = tabReferenceToken({ id: crypto.randomUUID(), tabId: page.tabId, title: page.title, url: page.url });
+          const prefix = continueHere ? t('chat.composer.pages.continuePrompt') + ' ' : '';
+          editor.replaceRange(start, end, prefix + token + ' ');
+        }} />}
+      {queue.length > 0 && <QueuedMessages
+        key={sessionId}
         queue={queue}
         paused={queuePaused}
         disabled={isDispatching}
         onSendNow={(id) => onSendQueuedNow?.(id)}
         onEdit={(item) => void handleEditQueued(item)}
         onRemove={(id) => onRemoveQueued?.(id)}
-      />
+      />}
       {isAgentRunning && canSend && (
         <p className="mb-1.5 px-1 text-[0.85em] text-muted-foreground">
           {approvalPending
@@ -1633,15 +1674,8 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
                       onMouseDown={(event) => event.preventDefault()} onClick={() => insertTabs([tab])}
                       onFocus={() => { if (!disabled) setActiveReferenceChoice(selectableTabs.indexOf(tab)); }}
                       className={`${MENU_ROW_CLASS} items-center disabled:opacity-50`}>
-                      <span aria-hidden="true" className="relative size-4 shrink-0">
-                        {tab.url && tabLink(tab.url) && tab.favIconUrl && <img key={tab.favIconUrl} src={tab.favIconUrl} alt="" referrerPolicy="no-referrer"
-                          className="peer size-4 rounded-sm object-contain" onError={(event) => { event.currentTarget.hidden = true; }} />}
-                        <Globe className="absolute inset-0 size-4 text-muted-foreground peer-[:not([hidden])]:hidden" />
-                      </span>
-                      <span className="min-w-0 flex-1 truncate">{tabTitle(tab)}</span>
-                      <span className="max-w-[40%] truncate text-[0.85em] text-muted-foreground">
-                        {disabled ? t('chat.composer.tabUnavailable') : referenceOnly ? t('chat.composer.tabBodyUnavailable') : tabDomain(tab)}
-                      </span>
+                      <TabIdentity icon={tab.url && tabLink(tab.url) ? tab.favIconUrl : undefined} title={tabTitle(tab)}
+                        domain={disabled ? t('chat.composer.tabUnavailable') : referenceOnly ? t('chat.composer.tabBodyUnavailable') : tabDomain(tab)} />
                       <Check aria-label={referenced ? t('chat.composer.tabReferenced') : undefined} aria-hidden={!referenced}
                         data-tab-referenced={referenced || undefined}
                         className={`size-4 shrink-0 text-primary ${referenced ? '' : 'invisible'}`} />

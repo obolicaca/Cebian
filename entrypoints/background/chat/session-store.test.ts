@@ -15,7 +15,7 @@ import { appendSessionMessage, sessionStore } from './session-store';
 import { taskDb } from '@/lib/persistence/task-db';
 import { matchesHistoryContent } from '@/lib/agent/history-search';
 import { loadHistoryConversation } from '@/lib/agent/history-reference';
-import { toSessionRecord } from '@/lib/persistence/db';
+import { getSession, rebindConversationPage, recordConversationPage, toSessionRecord } from '@/lib/persistence/db';
 import { collectSessions } from '@/lib/backup/sources/sessions';
 
 const asMessage = (value: unknown) => value as AgentMessage;
@@ -200,5 +200,32 @@ it('restores task origin independently of local run rows while retaining ordinar
     flush.mockRestore();
     for (const id of ids) await sessionStore.delete(id);
     await taskDb.runs.delete(runId);
+  }
+});
+
+
+it('restores a reopened webpage and merges a separate local page without replacing the transcript', async () => {
+  const id = crypto.randomUUID();
+  const fields = { id, title: 'Web conversation', model: 'm', provider: 'p', userInstructions: '', thinkingLevel: 'off' };
+  const runtime: { sendMessage(message: unknown): Promise<{ ok: boolean }> } = chrome.runtime;
+  const flush = vi.spyOn(runtime, 'sendMessage').mockResolvedValue({ ok: true });
+  const home = { tabId: 7, title: 'Home', url: 'https://example.org/', operation: 'read_page', started: 10, callId: 'a', status: 'active' } as const;
+  try {
+    await sessionStore.createWithMessages(fields, []);
+    await recordConversationPage(id, home);
+    await rebindConversationPage(id, home, 23);
+    const backup = (await collectSessions()).find(row => row.id === id)!;
+    const record = { ...toSessionRecord(backup), mutations: backup.mutations };
+    await sessionStore.delete(id);
+    await sessionStore.createWithMessages({ ...fields, title: 'Local title' }, []);
+    await recordConversationPage(id, { ...home, url: 'https://example.org/releases' });
+    await sessionStore.applyAll([{ ...record, updatedAt: 0 }], 'merge');
+    const restored = await getSession(id);
+    expect(restored?.title).toBe('Local title');
+    expect(restored?.webPages).toHaveLength(2);
+    expect(restored?.webPages).toContainEqual({ ...home, boundTabId: 23, status: 'failed' });
+  } finally {
+    flush.mockRestore();
+    await sessionStore.delete(id);
   }
 });

@@ -61,7 +61,7 @@ describe('approval for opening web tabs', () => {
 
   it.each(['ask', 'assist', 'full'] as const)('%s opens HTTP(S) tabs in the background without asking', async (policy) => {
     const decide = vi.fn<RequestDecisionFn>(async () => 'once');
-    const create = vi.fn(async () => ({ id: 1, windowId: 1 }));
+    const create = vi.fn(async () => ({ id: 1, windowId: 1, pendingUrl: 'https://example.com/' }));
     vi.stubGlobal('chrome', { tabs: { create } });
     try {
       const gate = createPermissionGate([], decide, () => policy);

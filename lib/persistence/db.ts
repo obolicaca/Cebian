@@ -1,3 +1,4 @@
+import { pageKey, restorePages, type ConversationPage } from '@/lib/agent/conversation-pages';
 import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import Dexie, { type EntityTable, type Table, type Transaction } from 'dexie';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
@@ -42,6 +43,7 @@ export interface SessionRecord extends SessionRecordLike {
   approvalPolicy?: ApprovalPolicy;
   /** 自动任务执行会话。普通会话不设置来源。 */
   origin?: 'task';
+  webPages?: ConversationPage[];
   titleRenamed?: true;
   messageCount: number;
   messages: AgentMessage[];
@@ -116,6 +118,7 @@ export function toSessionRecord(input: SessionRecordLike): SessionRecord {
     ...(pinnedAt === undefined && archivedAt !== undefined ? { archivedAt } : {}),
     ...(placementUpdatedAt !== undefined ? { placementUpdatedAt } : {}),
     ...(parentSessionId !== undefined ? { parentSessionId } : {}),
+    ...(Array.isArray(s.webPages) ? { webPages: restorePages(s.webPages) } : {}),
     ...(s.origin === 'task' ? { origin: 'task' } : {}),
     ...(s.titleRenamed === true ? { titleRenamed: true } : {}),
   };
@@ -274,6 +277,31 @@ db.version(2)
 export const sessionTreeDb = db as unknown as SessionTreeDb;
 
 // ─── Session CRUD ───
+
+export async function rebindConversationPage(sessionId: string, page: Pick<ConversationPage, 'url' | 'tabId'>, tabId: number) {
+  await db.sessions.where('id').equals(sessionId).modify(row => {
+    const stored = row.webPages?.find(p => pageKey(p) === pageKey(page));
+    if (stored) stored.boundTabId = tabId;
+  });
+}
+
+export async function recordConversationPage(sessionId: string, page: ConversationPage): Promise<void> {
+  await db.sessions.where('id').equals(sessionId).modify(row => {
+    const pages = row.webPages ??= [];
+    const index = pages.findIndex(p => pageKey(p) === pageKey(page) || (p.boundTabId === page.tabId && p.url === page.url));
+    const previous = pages[index];
+    if (previous && (previous.started > page.started ||
+      (previous.callId === page.callId && previous.status !== 'active' && page.status === 'active'))) return;
+    if (index < 0) pages.push(page);
+    else pages[index] = { ...previous, ...page, tabId: previous.tabId };
+  });
+}
+
+export async function interruptPageActivity(sessionId: string) {
+  await db.sessions.where('id').equals(sessionId).filter(row => !!row.webPages?.some(p => p.status === 'active')).modify(row => {
+    for (const p of row.webPages ?? []) if (p.status === 'active') p.status = 'failed';
+  });
+}
 
 export async function getSession(id: string): Promise<SessionRecord | undefined> {
   const row = await db.sessions.get(id);
@@ -466,6 +494,7 @@ interface SessionRestoreWrites {
   toPut: SessionBackupRecord[];
   placements?: Map<string, SessionPlacementFields>;
   bookmarks?: Map<string, string[]>;
+  pages?: Map<string, ConversationPage[]>;
 }
 
 export async function applySessionsTransactional(
@@ -473,11 +502,12 @@ export async function applySessionsTransactional(
 ): Promise<void> {
   await db.transaction('rw', db.sessions, db.sessionMutations, async () => {
     const existing = await db.sessions.toArray();
-    const { clearAll, toPut, placements, bookmarks } = await decide(existing);
+    const { clearAll, toPut, placements, bookmarks, pages } = await decide(existing);
     if (clearAll) {
       await db.sessions.clear();
       await db.sessionMutations.clear();
     }
+    for (const [id, webPages] of pages ?? []) await db.sessions.update(id, { webPages });
     for (const [id, placement] of placements ?? []) {
       await db.sessions.update(id, placement);
     }

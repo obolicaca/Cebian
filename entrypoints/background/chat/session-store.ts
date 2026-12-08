@@ -3,6 +3,7 @@
 // transcript 的真相在 mutation 日志（会话树）里；`sessions` 行只承载列表元数据
 // （v1 遗留的 `messages` 影子字段仅作迁移保险，不再更新）。
 
+import { mergePageHistory, type ConversationPage } from '@/lib/agent/conversation-pages';
 import { taskDb, taskHistoryMeta } from '@/lib/persistence/task-db';
 import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
@@ -266,6 +267,7 @@ class SessionStore {
       const incomingRows = new Map(records.map(row => [row.id, row]));
       const placements = new Map<string, SessionPlacementFields>();
       const bookmarks = new Map<string, string[]>();
+      const pages = new Map<string, ConversationPage[]>();
       const conflicts = new Set<string>();
       const toPut: SessionBackupRecord[] = [];
       for (const row of plan.toPut) {
@@ -280,6 +282,7 @@ class SessionStore {
         }
         toPut.push({
           ...row,
+          ...(local?.webPages?.length && strategy === 'merge' && { webPages: mergePageHistory(local.webPages, row.webPages ?? []) }),
           ...(local?.origin === 'task' && { origin: local.origin }),
           ...(local && strategy === 'merge' && placementTime(local) > placementTime(row) && placementOf(local)),
         });
@@ -294,14 +297,18 @@ class SessionStore {
           const combined = [...new Set([...current, ...incoming.bookmarkedEntryIds])];
           if (combined.length > current.length) bookmarks.set(id, combined);
         }
-        return conflicts.has(id) || (!placements.has(id) && !bookmarks.has(id));
+        if (incoming.webPages?.length) {
+          const merged = mergePageHistory(local.webPages ?? [], incoming.webPages);
+          if (merged.some((page, i) => page !== local.webPages?.[i])) pages.set(id, merged);
+        }
+        return conflicts.has(id) || (!placements.has(id) && !bookmarks.has(id) && !pages.has(id));
       });
       result = {
-        written: toPut.length + new Set([...placements.keys(), ...bookmarks.keys()]).size,
+        written: toPut.length + new Set([...placements.keys(), ...bookmarks.keys(), ...pages.keys()]).size,
         skipped: skipped.length,
         cleared: plan.clearAll,
       };
-      return { clearAll: plan.clearAll, toPut, placements, bookmarks };
+      return { clearAll: plan.clearAll, toPut, placements, bookmarks, pages };
     });
     // 盘上日志已被事务重写：清空 repo 缓存，下次 open 重放新日志
     this.repo.evictAll();

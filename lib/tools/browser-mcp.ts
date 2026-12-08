@@ -1,3 +1,4 @@
+import { trackPageTool } from './track-page-tool';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { getBrowserMcpConfig, browserMcpConfigVersion } from '@/lib/mcp/browser-source-store';
 import { callExtensionMcp, inspectExtensionMcp } from '@/lib/mcp/extension-source';
@@ -43,19 +44,20 @@ async function discoverExtensionTools() {
   }))).flat();
 }
 
-async function discoverWebTools(page?: PageTarget) {
+async function discoverWebTools(page?: PageTarget, sessionId?: string) {
   if (!page) return [];
   const { tools, target } = await inspectWebMcp(page.tabId, page);
   if (!target || !tools) return [];
   const source = new URL(target.origin).hostname;
-  return await Promise.all(tools.map(tool => makeTool(target.documentId, source, tool, async (args, signal) => ({
+  const discovered = await Promise.all(tools.map(tool => makeTool(target.documentId, source, tool, async (args, signal) => ({
     content: [{ type: 'text', text: await callWebMcp(target, tool.token, args, signal) }],
   }))));
+  return sessionId ? discovered.map(tool => trackPageTool(sessionId, tool, target.tabId)) : discovered;
 }
 
-export async function discoverBrowserMcpTools(page?: PageTarget): Promise<AgentTool[]> {
+export async function discoverBrowserMcpTools(page?: PageTarget, sessionId?: string): Promise<AgentTool[]> {
   const version = browserMcpConfigVersion();
-  const results = await Promise.allSettled([discoverExtensionTools(), discoverWebTools(page)]);
+  const results = await Promise.allSettled([discoverExtensionTools(), discoverWebTools(page, sessionId)]);
   if (version !== browserMcpConfigVersion()) return [];
   const tools = results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
   return [...new Map(tools.map(tool => [tool.name, tool])).values()];

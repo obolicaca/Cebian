@@ -213,6 +213,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
     cancel,
     removeQueued,
     takeQueued,
+    selectConversationPage,
     sendQueuedNow,
     retry,
     editMessage,
@@ -478,9 +479,10 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
         agentBusy={isAgentRunning}
         onCompact={compact}
         onDispatchingChange={setComposerDispatching}
-        queue={queue}
+        queue={composerSessionId && composerSessionId === activeSessionId ? queue : []}
         queuePaused={queuePaused}
         onRemoveQueued={removeQueued}
+        onPageSelected={(page, previous) => selectConversationPage(composerSessionId, page, previous)}
         onTakeQueued={takeQueued}
         onSendQueuedNow={sendQueuedNow}
       />;

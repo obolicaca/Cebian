@@ -30,6 +30,15 @@ async function openExtensionTab(url: string, options: Pick<chrome.tabs.CreatePro
   }
 }
 
+/** Some Chromium variants allocate the tab but discard its URL. Reuse that tab. */
+export async function createWebTab(options: chrome.tabs.CreateProperties & { url: string }) {
+  const tab = await chrome.tabs.create(options);
+  if (tab.id !== undefined && !tab.pendingUrl && (!tab.url || tab.url === 'about:blank')) {
+    return await chrome.tabs.update(tab.id, { url: options.url }) ?? tab;
+  }
+  return tab;
+}
+
 // ─── Script execution wrappers ───
 
 /**
@@ -103,7 +112,7 @@ export function waitForNavigation(tabId: number, timeout: number): Promise<strin
       if (tab.status === 'complete') {
         settle(resolve, 'Navigation complete');
       }
-    });
+    }, error => settle(reject, error));
   });
 }
 

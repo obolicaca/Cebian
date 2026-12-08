@@ -1,4 +1,4 @@
-import { executeInTabWithArgs } from '@/lib/browser/tab-actions';
+import { createWebTab, executeInTabWithArgs } from '@/lib/browser/tab-actions';
 import { compactTabText, isReferenceableTab, tabLink, type TabReference } from '@/lib/agent/tab-references';
 import { t } from '@/lib/i18n';
 import { copyText } from '@/lib/ui/clipboard';
@@ -14,7 +14,7 @@ export const TAB_PILL_LAYOUT = 'chat-inline-pill max-w-[min(18rem,100%)]';
 const PREVIEW_DESCRIPTION_LIMIT = 80;
 export const TAB_TITLE_LINK_CLASS = 'min-w-0 truncate hover:underline focus-visible:underline underline-offset-2';
 
-export async function openTabReference(reference: TabReference): Promise<void> {
+export async function openTabReference(reference: Pick<TabReference, 'tabId' | 'url'>): Promise<number | undefined> {
   const url = tabLink(reference.url);
   if (!url) return;
   try {
@@ -23,13 +23,13 @@ export async function openTabReference(reference: TabReference): Promise<void> {
       const active = await chrome.tabs.update(reference.tabId, { active: true });
       if (active?.url === url && (!active.pendingUrl || active.pendingUrl === url)) {
         await chrome.windows.update(active.windowId, { focused: true });
-        return;
+        return active.id;
       }
     }
   } catch {
     // The original tab can close while it is being activated.
   }
-  await chrome.tabs.create({ url });
+  return (await createWebTab({ url })).id;
 }
 
 export function handleTabLinkClick(event: MouseEvent, reference: TabReference) {

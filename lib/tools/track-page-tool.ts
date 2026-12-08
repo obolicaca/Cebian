@@ -1,0 +1,50 @@
+import type { AgentTool } from '@earendil-works/pi-agent-core';
+import { safePageUrl, type ConversationPage } from '@/lib/agent/conversation-pages';
+import { recordConversationPage } from '@/lib/persistence/db';
+import { waitForNavigation } from '@/lib/browser/tab-actions';
+import { TOOL_CHROME_API, TOOL_EXECUTE_JS, TOOL_INSPECT, TOOL_INTERACT, TOOL_PDF, TOOL_READ_PAGE, TOOL_SCREENSHOT, TOOL_TAB } from './names';
+
+const tracked = new Set<string>([TOOL_EXECUTE_JS, TOOL_INSPECT, TOOL_INTERACT, TOOL_PDF, TOOL_READ_PAGE, TOOL_SCREENSHOT, TOOL_TAB, TOOL_CHROME_API]);
+
+/** Observe only the tab identified by this session's actual tool invocation. */
+export function trackPageTool(sessionId: string, tool: AgentTool<any>, targetTabId?: number): AgentTool<any> {
+  if (targetTabId === undefined && !tracked.has(tool.name)) return tool;
+  return { ...tool, async execute(callId, params, ...rest) {
+    const started = performance.timeOrigin + performance.now();
+    const opening = tool.name === TOOL_TAB && params.action === 'open';
+    const chromeTabs = tool.name === TOOL_CHROME_API && params.namespace === 'tabs';
+    const operation = tool.name === TOOL_TAB ? `tab.${params.action}` : chromeTabs ? `tabs.${params.method}` : tool.name;
+    const snapshot = async (id: number | undefined, fallback?: string): Promise<ConversationPage | undefined> => {
+      if (id === undefined) return;
+      const tab = await chrome.tabs.get(id).catch(() => undefined);
+      const url = tab?.pendingUrl || tab?.url || fallback;
+      if (safePageUrl(url)) return { tabId: id, url, title: tab?.title || new URL(url).hostname,
+        ...(safePageUrl(tab?.favIconUrl) && { icon: tab.favIconUrl }),
+        operation, started, callId, status: 'active' };
+    };
+    const record = (page: ConversationPage) => recordConversationPage(sessionId, page)
+      .catch(() => console.warn('[conversation-pages] Could not save page activity'));
+    const target = targetTabId ?? (chromeTabs && ['update','reload','remove','duplicate'].includes(params.method) && typeof params.args?.[0] === 'number'
+      ? params.args[0] : params.tabId);
+    const page = opening ? undefined : await snapshot(target);
+    if (page) await record(page);
+    try {
+      const result = await tool.execute(callId, params, ...rest);
+      if (page) await record({ ...page, status: 'done' });
+      const openedId = result.details?.openedTabId;
+      if (typeof openedId === 'number') {
+        // Observe the first completed navigation, including server redirects. Bound the wait on slow sites.
+        await waitForNavigation(openedId, 2500).catch(() => undefined);
+        const destination = await snapshot(openedId, opening ? params.url : undefined);
+        if (destination) await record({ ...destination, status: 'done' });
+      } else if (page && (tool.name === TOOL_INTERACT || tool.name === TOOL_EXECUTE_JS || chromeTabs)) {
+        const destination = await snapshot(target);
+        if (destination && destination.url !== page.url) await record({ ...destination, status: 'done' });
+      }
+      return result;
+    } catch (error) {
+      if (page) await record({ ...page, status: 'failed' });
+      throw error;
+    }
+  } };
+}

@@ -527,3 +527,19 @@ it('publishes bookmark changes and deletion to an open reader on another connect
     peer.close();
   }
 });
+
+describe('conversation web navigation', () => {
+  it('keeps both URLs used by one tab and ignores a late completion for an older operation', async () => {
+    const { recordConversationPage } = await import('./db');
+    const row = toSessionRecord(base);
+    await applySessionsTransactional(() => ({ clearAll: false, toPut: [row] }));
+    const home = { tabId: 7, title: 'Home', url: 'https://example.org/', operation: 'read_page', started: 10, callId: 'a', status: 'active' } as const;
+    await recordConversationPage(row.id, home);
+    await recordConversationPage(row.id, { ...home, started: 20, callId: 'b' });
+    await recordConversationPage(row.id, { ...home, status: 'failed' });
+    await recordConversationPage(row.id, { ...home, url: 'https://example.org/releases', started: 30 });
+    const pages = (await getSession(row.id))?.webPages;
+    expect(pages).toHaveLength(2);
+    expect(pages?.[0]).toMatchObject({ callId: 'b', status: 'active' });
+  });
+});

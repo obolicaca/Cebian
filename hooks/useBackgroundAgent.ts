@@ -1093,7 +1093,12 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     [postMessage],
   );
 
+  const selectConversationPage = useCallback((sessionId: string | null | undefined, page: { url: string; title: string; tabId: number }, reboundFrom?: number) => {
+    if (sessionId && sessionId === sessionIdRef.current) postMessage({ type: 'conversation_page_selected', sessionId, url: page.url, title: page.title, tabId: page.tabId, reboundFrom });
+  }, [postMessage]);
+
   return {
+    selectConversationPage,
     state,
     pendingTools,
     pendingPermissions,
