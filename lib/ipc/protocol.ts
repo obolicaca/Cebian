@@ -112,6 +112,7 @@ export type ClientMessage =
   | { type: 'set_approval_policy'; sessionId: string; approvalPolicy: ApprovalPolicy; requestId: string }
   | { type: 'conversation_page_selected'; sessionId: string; url: string; tabId: number; title: string; reboundFrom?: number }
   /** 删除一条排队 / 插话中的消息。 */
+  | { type: 'consume_follow_up_suggestion'; sessionId: string; sourceEntryId: string; action: FollowUpAction; requestId: string }
   | { type: 'queue_remove'; sessionId: string; id: string }
   /** 取回一条排队消息去编辑：后台把它移出队列，只给发起端口回 `queue_taken`（取不到也回）。 */
   | { type: 'queue_take'; sessionId: string; id: string }
@@ -205,6 +206,7 @@ export const CLIENT_MESSAGE_TYPES = [
   'cancel',
   'set_approval_policy',
   'conversation_page_selected',
+  'consume_follow_up_suggestion',
   'queue_remove',
   'queue_take',
   'queue_send_now',
@@ -270,6 +272,9 @@ export type { ContextUsage } from '@/lib/agent/compaction';
 
 /** `session_loaded` 携带的会话快照：会话行字段 + 带 entryId 标注的 transcript +
  *  分支点信息。 */
+export type FollowUpSuggestionView = { sourceEntryId: string; text: string };
+export type FollowUpAction = 'accept' | 'dismiss';
+
 export type SessionSnapshot = Omit<SessionRecord, 'messages'> & {
   messages: BroadcastMessage[];
   branchInfo?: Record<string, BranchEntryInfo>;
@@ -350,6 +355,8 @@ export type ServerMessage =
   | { type: 'queue_updated'; sessionId: string; queue: QueuedPromptView[]; paused: boolean }
   /** `queue_take` 的回复，只回发起端口：被取回的完整内容，页面把它放回输入框；`null` =
    *  这条已不在队列里（已发出，或被别的窗口取走 / 删除）。 */
+  | { type: 'follow_up_suggestion'; sessionId: string; suggestion: FollowUpSuggestionView | null }
+  | { type: 'follow_up_consumed'; sessionId: string; sourceEntryId: string; requestId: string; applied: boolean }
   | { type: 'queue_taken'; sessionId: string; id: string; prompt: QueuedPrompt | null }
   /** `runContinues`：出错的是一次排队 / 插话，会话那一轮还在跑——页面只报错、不清运行态。 */
   | { type: 'error'; sessionId: string | null; error: string; runContinues?: true }
