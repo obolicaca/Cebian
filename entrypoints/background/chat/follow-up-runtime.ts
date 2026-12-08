@@ -1,14 +1,10 @@
 import type { FollowUpAction, FollowUpSuggestionView } from '@/lib/ipc/protocol';
 import { followUpStore, type FollowUpKey } from '@/lib/persistence/follow-up-store';
-import { followUpSettings, memorySettings, resolveFollowUpSettings, type MemorySettings, type ModelIdentity } from '@/lib/persistence/storage';
+import { followUpSettings, memorySettings, resolveFollowUpSettings, type ModelIdentity } from '@/lib/persistence/storage';
 import { acquireKeepAlive, releaseKeepAlive } from '../lifecycle/keepalive';
 
 type Generate = (model: ModelIdentity | null, memoryEnabled: boolean, signal: AbortSignal) =>
   Promise<{ text: string; usedMemory: boolean } | null>;
-
-function preferenceEpoch(memory: MemorySettings & { followUpEpoch?: string }) {
-  return memory.followUpEpoch;
-}
 
 /** Only pending operations occupy memory. IndexedDB owns every reply's durable state. */
 export class FollowUpRuntime {
@@ -31,7 +27,7 @@ export class FollowUpRuntime {
       if (!value.enabled && previous.enabled) {
         this.memoryRevision++;
         this.reads.clear();
-        this.memoryWrites = this.memoryWrites.then(() => followUpStore.invalidateMemory());
+        this.memoryWrites = this.memoryWrites.catch(reportFollowUpError).then(() => followUpStore.invalidateMemory());
         void this.memoryWrites.catch(reportFollowUpError);
       }
       refreshViews();
@@ -81,10 +77,10 @@ export class FollowUpRuntime {
         if (!enabled || signal.aborted) return;
         if (result.usedMemory) {
           const latest = await memorySettings.getValue();
-          if (!latest.enabled || preferenceEpoch(latest) !== preferenceEpoch(memory)) return;
+          if (!latest.enabled || latest.followUpEpoch !== memory.followUpEpoch) return;
         }
         await followUpStore.finish(key, claim, result,
-          () => !signal.aborted && (!result.usedMemory || revision === this.memoryRevision), preferenceEpoch(memory));
+          () => !signal.aborted && (!result.usedMemory || revision === this.memoryRevision), memory.followUpEpoch);
         if (!signal.aborted) await this.refresh(key.sessionId);
       });
     } finally {
@@ -100,7 +96,7 @@ export class FollowUpRuntime {
         this.source(key.sessionId), followUpSettings.getValue(), memorySettings.getValue(),
       ]);
       if (source !== key.sourceEntryId || !resolveFollowUpSettings(settings).enabled) return false;
-      return followUpStore.consume(key, action, () => !signal.aborted && revision === this.memoryRevision && isViewing(), memory.enabled, preferenceEpoch(memory));
+      return followUpStore.consume(key, action, () => !signal.aborted && revision === this.memoryRevision && isViewing(), memory.enabled, memory.followUpEpoch);
     });
     if (applied) {
       this.reads.delete(key.sessionId);
@@ -118,7 +114,7 @@ export class FollowUpRuntime {
         this.source(sessionId), followUpSettings.getValue(), memorySettings.getValue(),
       ]);
       const view = sourceEntryId && resolveFollowUpSettings(settings).enabled
-        ? await followUpStore.read({ sessionId, sourceEntryId }, memory.enabled, preferenceEpoch(memory)) : null;
+        ? await followUpStore.read({ sessionId, sourceEntryId }, memory.enabled, memory.followUpEpoch) : null;
       if (this.reads.get(sessionId) === ticket) this.publish(sessionId, view);
     } finally {
       if (this.reads.get(sessionId) === ticket) this.reads.delete(sessionId);

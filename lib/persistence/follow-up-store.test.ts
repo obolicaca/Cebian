@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
-import { applySessionsTransactional, sessionTreeDb, toSessionRecord } from "./db";
-import { DexieSessionRepo } from "./session-tree";
+import { applySessionsTransactional, sessionTreeDb, toSessionRecord } from './db';
+import { DexieSessionRepo } from './session-tree';
 
 import { expect, it } from 'vitest';
 import { followUpStore as store } from './follow-up-store';
@@ -27,7 +27,7 @@ it('memory revocation covers saved and outstanding requests across sessions, pre
   const slow = { sessionId: 'first', sourceEntryId: 'slow' };
   const plain = { sessionId: 'second', sourceEntryId: 'plain' };
   for (const key of [saved, slow, plain]) await createSession(key.sessionId);
-  const [a,b,c] = await Promise.all([saved,slow,plain].map(key => store.claim(key)));
+  const [a, b, c] = await Promise.all([saved, slow, plain].map(key => store.claim(key)));
   await store.finish(saved, a!, { text: 'Saved?', usedMemory: true }, () => true);
   await store.invalidateMemory();
   await store.finish(slow, b!, { text: 'Late?', usedMemory: true }, () => true);
@@ -40,15 +40,15 @@ it('memory revocation covers saved and outstanding requests across sessions, pre
 
 it.each(['delete', 'replace'] as const)('%s removes all reply state, including when the session ID is reused', async mode => {
   const record = toSessionRecord({ id: `cleanup-${mode}`, createdAt: 1, updatedAt: 2, messages: [] });
-  const key = {sessionId:record.id, sourceEntryId:'reused'};
-  await applySessionsTransactional(() => ({clearAll:false, toPut:[record]}));
+  const key = { sessionId: record.id, sourceEntryId: 'reused' };
+  await applySessionsTransactional(() => ({ clearAll: false, toPut: [record] }));
   const epoch = await store.claim(key);
-  await store.finish(key, epoch!, {text:'Private?', usedMemory:true}, () => true);
+  await store.finish(key, epoch!, { text: 'Private?', usedMemory: true }, () => true);
   if (mode === 'delete') {
     await new DexieSessionRepo(sessionTreeDb).delete(record);
-    expect(await store.claim({...key, sourceEntryId:'late'})).toBeNull();
-    await applySessionsTransactional(() => ({clearAll:false, toPut:[record]}));
-  } else await applySessionsTransactional(() => ({clearAll:true, toPut:[record]}));
+    expect(await store.claim({ ...key, sourceEntryId: 'late' })).toBeNull();
+    await applySessionsTransactional(() => ({ clearAll: false, toPut: [record] }));
+  } else await applySessionsTransactional(() => ({ clearAll: true, toPut: [record] }));
   expect(await store.read(key)).toBeNull();
   expect(await store.claim(key)).not.toBeNull();
 });

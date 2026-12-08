@@ -260,10 +260,12 @@ type PendingStart = { stopped?: 'user' | 'background' | 'deleted' };
 
 class SessionManager {
   readonly followUps = new FollowUpRuntime(async id => {
-    if (this.pendingStarts.has(id) || this.selectionTurns.has(id) || this.transcriptEdits.has(id)) return;
+    const edit = this.transcriptEdits.get(id);
+    if (edit) await edit;
+    if (this.pendingStarts.has(id) || this.selectionTurns.has(id)) return;
     const live = this.sessions.get(id);
     if (live) {
-      if (live.phase !== 'idle' || live.stopping) return;
+      if (live.phase !== 'idle') return;
       return live.entryIds?.[live.agent.state.messages.length - 1];
     }
     return (await sessionStore.open(id))?.entryIds.at(-1);

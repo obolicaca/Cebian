@@ -1,11 +1,11 @@
 import 'fake-indexeddb/auto';
 import { expect, it, vi } from 'vitest';
-import { followUpSettings, memorySettings } from "@/lib/persistence/storage";
+import { followUpSettings, memorySettings } from '@/lib/persistence/storage';
 
 import { applySessionsTransactional, toSessionRecord } from '@/lib/persistence/db';
 import { FollowUpRuntime } from './follow-up-runtime';
 
-vi.mock("../lifecycle/keepalive", () => ({ acquireKeepAlive: vi.fn(), releaseKeepAlive: vi.fn() }));
+vi.mock('../lifecycle/keepalive', () => ({ acquireKeepAlive: vi.fn(), releaseKeepAlive: vi.fn() }));
 
 async function createSession(id: string) {
   await applySessionsTransactional(() => ({ clearAll: false, toPut: [toSessionRecord({ id, createdAt: 1, updatedAt: 2, messages: [] })] }));
@@ -17,18 +17,18 @@ it('ignores a late provider response after a new turn starts and replays the nex
   let source = 'first';
   const publish = vi.fn();
   const runtime = new FollowUpRuntime(async () => source, publish);
-  const slow = Promise.withResolvers<{text: string; usedMemory: boolean}>();
+  const slow = Promise.withResolvers<{ text: string; usedMemory: boolean }>();
   const generate = vi.fn(() => slow.promise);
   const first = runtime.complete({ sessionId, sourceEntryId: source }, generate);
   await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
   runtime.changeSource(sessionId);
   source = 'second';
-  slow.resolve({text: 'Stale?', usedMemory: false});
+  slow.resolve({ text: 'Stale?', usedMemory: false });
   await first;
-  const next = vi.fn(async () => ({text: 'Current?', usedMemory: false}));
+  const next = vi.fn(async () => ({ text: 'Current?', usedMemory: false }));
   await Promise.all([runtime.complete({ sessionId, sourceEntryId: source }, next), runtime.complete({ sessionId, sourceEntryId: source }, next)]);
   await runtime.refresh(sessionId);
-  expect(publish).toHaveBeenLastCalledWith(sessionId, {sourceEntryId:'second', text:'Current?'});
+  expect(publish).toHaveBeenLastCalledWith(sessionId, { sourceEntryId: 'second', text: 'Current?' });
   expect(next).toHaveBeenCalledTimes(1);
   source = 'first';
   await runtime.refresh(sessionId);
@@ -41,19 +41,19 @@ it('disabling generation aborts outstanding work and re-enabling restores only e
   const publish = vi.fn();
   const runtime = new FollowUpRuntime(async () => 'reply', publish);
   const unwatch = runtime.watch(() => [id]);
-  const slow = Promise.withResolvers<{text: string; usedMemory: boolean}>();
+  const slow = Promise.withResolvers<{ text: string; usedMemory: boolean }>();
   const generate = vi.fn((_model, _memory, signal: AbortSignal) => { expect(signal.aborted).toBe(false); return slow.promise; });
   try {
-    const request = runtime.complete({sessionId:id, sourceEntryId:'reply'}, generate);
+    const request = runtime.complete({ sessionId: id, sourceEntryId: 'reply' }, generate);
     await vi.waitFor(() => expect(generate).toHaveBeenCalledOnce());
-    await followUpSettings.setValue({enabled:false, model:null});
-    await followUpSettings.setValue({enabled:true, model:null});
+    await followUpSettings.setValue({ enabled: false, model: null });
+    await followUpSettings.setValue({ enabled: true, model: null });
     await vi.waitFor(() => expect(generate.mock.calls[0][2].aborted).toBe(true));
-    slow.resolve({text:'Obsolete?', usedMemory:false});
+    slow.resolve({ text: 'Obsolete?', usedMemory: false });
     await request;
     await runtime.refresh(id);
     expect(publish).toHaveBeenLastCalledWith(id, null);
-    expect(await runtime.consume({sessionId:id, sourceEntryId:'reply'}, 'accept')).toBe(false);
+    expect(await runtime.consume({ sessionId: id, sourceEntryId: 'reply' }, 'accept')).toBe(false);
   } finally { unwatch(); }
 });
 
