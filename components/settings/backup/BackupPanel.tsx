@@ -364,7 +364,25 @@ export function BackupPanel() {
       <h3 className="text-sm font-medium">{t('settings.backup.title')}</h3>
 
       {/* Local backup */}
-      <section className="space-y-3 rounded-lg border border-border p-4">
+      <section
+        className="space-y-3 rounded-lg border border-border p-4"
+        onDragOver={event => {
+          if (!event.dataTransfer.types.includes('Files')) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+        }}
+        onDrop={event => {
+          if (!event.dataTransfer.types.includes('Files')) return;
+          event.preventDefault();
+          if (busy) return;
+          const { files } = event.dataTransfer;
+          if (files.length !== 1) {
+            toast.error(t('settings.backup.local.dropOne'));
+            return;
+          }
+          void inspectLocalBackup(files[0]);
+        }}
+      >
         <div className="flex items-center gap-2">
           <DatabaseBackup className="size-4 text-muted-foreground" />
           <h4 className="text-sm font-medium">{t('settings.backup.local.title')}</h4>

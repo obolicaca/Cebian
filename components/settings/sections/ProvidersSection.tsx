@@ -1,4 +1,3 @@
-import { isMagpieProvider } from '@/lib/providers/magpie';
 import { Fragment, useState, useRef, useMemo } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
@@ -267,7 +266,7 @@ export function ProvidersSection() {
           );
         })}
 
-        <CustomProviderForm onAdd={handleAddCustomProvider} showMagpiePreset={!customs.some(isMagpieProvider)} />
+        <CustomProviderForm onAdd={handleAddCustomProvider} />
       </div>
     </div>
   );

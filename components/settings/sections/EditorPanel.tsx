@@ -7,7 +7,13 @@
  * - Subtle footer status (settings.editor.{saved,saving,unsaved}) — no buttons.
  * - Write errors surface via `sonner` toast but don't block further edits.
  */
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import { classifyFile, fileExtension } from '@/lib/ui/vfs-file-display';
+import { HtmlPreview } from '@/entrypoints/vfs/ui/views/HtmlPreview';
+import { SettingsFilePreview } from './SettingsFilePreview';
+
+const MarkdownView = lazy(() => import('@/entrypoints/vfs/ui/views/MarkdownView').then(m => ({ default: m.MarkdownView })));
+const StructuredView = lazy(() => import('@/entrypoints/vfs/ui/views/StructuredView'));
 import { toast } from 'sonner';
 import { CodeMirrorEditor } from '@/components/editor/CodeMirrorEditor';
 import type { TemplateScene } from '@/lib/ai-config/template';
@@ -38,10 +44,21 @@ function detectLanguage(filePath: string): 'markdown' | 'yaml' | 'javascript' {
   return 'markdown';
 }
 
-export function EditorPanel({ filePath, rootPath, isDark, templateVarScene, onSave }: EditorPanelProps) {
+export function EditorPanel(props: EditorPanelProps) {
+  const kind = classifyFile(props.filePath ?? '');
+  if (props.filePath && ['binary', 'document', 'pdf', 'audio', 'video', 'image'].includes(kind)) {
+    return <SettingsFilePreview path={props.filePath} />;
+  }
+  return <TextEditorPanel {...props} />;
+}
+
+function TextEditorPanel({ filePath, rootPath, isDark, templateVarScene, onSave }: EditorPanelProps) {
   const [body, setBody] = useState('');
   const [savedContent, setSavedContent] = useState('');
   const [loading, setLoading] = useState(false);
+  const [source, setSource] = useState(false);
+  const kind = classifyFile(filePath ?? '');
+  const dual = ['markdown', 'structured', 'html', 'svg'].includes(kind);
   const [status, setStatus] = useState<SaveStatus>('idle');
 
   // ─── Refs (kept fresh for effects / handlers) ───
@@ -135,6 +152,7 @@ export function EditorPanel({ filePath, rootPath, isDark, templateVarScene, onSa
     }
 
     let cancelled = false;
+    setSource(false);
     setLoading(true);
     setStatus('idle');
     // Mark the loaded path as stale until the new read completes; this blocks
@@ -282,6 +300,12 @@ export function EditorPanel({ filePath, rootPath, isDark, templateVarScene, onSa
             </span>
           ))}
         </div>
+        {dual && <div role="group" aria-label={t('vfs.viewMode')} className="inline-flex rounded-md border bg-muted p-0.5">
+          {(['preview', 'source'] as const).map(mode => <button key={mode} type="button" aria-pressed={source === (mode === 'source')}
+            className="rounded px-2 py-0.5 aria-pressed:bg-card aria-pressed:shadow-xs" onClick={() => setSource(mode === 'source')}>
+            {t(mode === 'preview' ? 'vfs.preview' : 'vfs.source')}
+          </button>)}
+        </div>}
         {statusLabel && (
           <span className={cn('shrink-0 text-[11px] transition-opacity', statusClass)}>
             {statusLabel}
@@ -289,15 +313,20 @@ export function EditorPanel({ filePath, rootPath, isDark, templateVarScene, onSa
         )}
       </div>
 
-      <div className="flex-1 min-h-0">
-        <CodeMirrorEditor
+      <div className="relative flex-1 min-h-0 overflow-auto">
+        {dual && !source ? <Suspense fallback={<p className="p-3">{t('common.loading')}</p>}>
+          {kind === 'markdown' && <MarkdownView content={body} />}
+          {kind === 'structured' && <StructuredView ext={fileExtension(filePath)} content={body} />}
+          {kind === 'html' && <HtmlPreview html={body} title={filePath} />}
+          {kind === 'svg' && <img alt={breadcrumb.at(-1)} className="mx-auto max-h-full max-w-full" src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(body)} />}
+        </Suspense> : <CodeMirrorEditor
           value={body}
           onChange={setBody}
           language={language}
           isDark={isDark}
           templateVarScene={templateVarScene}
           className="h-full"
-        />
+        />}
       </div>
     </div>
   );

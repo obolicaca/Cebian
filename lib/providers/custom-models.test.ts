@@ -3,7 +3,7 @@ import { applyFetchedSelection, supportsToolCalling, toModel } from '@/lib/provi
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all';
 import { streamSimple } from '@earendil-works/pi-ai/compat';
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai';
-import { magpieBaseUrl, magpieCatalogBaseUrl, type MagpieProtocol } from './magpie';
+import { isMagpieProvider, magpieBaseUrl, magpieCatalogBaseUrl, type MagpieProtocol } from './magpie';
 import type { CustomModelDef, CustomProviderConfig } from '@/lib/persistence/storage';
 
 const configured: CustomModelDef = {
@@ -51,6 +51,13 @@ describe('Magpie gateway requests', () => {
     if (protocol !== 'google-generative-ai') {
       expect(await request.json()).toMatchObject({ model: route.modelId });
     }
+  });
+
+  it.each(protocols)('uses %s on a standalone custom provider without claiming the Magpie preset', (protocol) => {
+    const custom = { ...config, name: 'Token Switch Ultra', baseUrl: 'http://127.0.0.1:15722/v1', protocol };
+    expect(isMagpieProvider(custom)).toBe(false);
+    expect(toModel(custom, route)).toMatchObject({ api: protocol,
+      baseUrl: protocol === 'google-generative-ai' ? 'http://127.0.0.1:15722/v1beta' : custom.baseUrl });
   });
 
   it.each(protocols)('cancels an in-flight %s request', async (protocol) => {

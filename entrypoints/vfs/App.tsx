@@ -28,9 +28,7 @@ export default function App() {
   // 下载忙碌标志放在 `view` 之外：在 `/prompts` 上发起的打包即使用户中途导航走了也
   // 必须继续（显式下载不打断）。handler 在点击时从闭包捕获目标路径，与后续 view 无关。
   const [isDownloading, setIsDownloading] = useState(false);
-  // 预览 / 源码切换按文件类型各自记忆：连续浏览多个 .md 时保持用户选的视图，
-  // 切到别的双视图类型互不影响。内存态，不持久化。
-  const [viewModes, setViewModes] = useState<Partial<Record<DualViewType, ViewMode>>>({});
+  const [mode, setMode] = useState<ViewMode>('preview');
 
   // ── 主题同步 ──
   useEffect(() => {
@@ -82,6 +80,7 @@ export default function App() {
       abortRef.current = controller;
       const path = getHashPath();
       // 加载态继承上一视图的会话标签（仍在同一会话内时），面包屑不会闪成「未知会话」。
+      setMode('preview');
       setView((prev) => ({
         kind: 'loading',
         path,
@@ -151,7 +150,6 @@ export default function App() {
     [view],
   );
   const dualType: DualViewType | null = view.kind === 'file' ? dualViewTypeOf(view.media) : null;
-  const mode: ViewMode = (dualType ? viewModes[dualType] : undefined) ?? 'preview';
 
   if (!themeReady) return null;
 
@@ -169,7 +167,7 @@ export default function App() {
           <Toolbar
             view={view}
             mode={dualType ? mode : undefined}
-            onModeChange={(next) => dualType && setViewModes((prev) => ({ ...prev, [dualType]: next }))}
+            onModeChange={setMode}
             isDownloading={isDownloading}
             onDownload={handleDownload}
           />

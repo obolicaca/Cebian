@@ -44,9 +44,9 @@ export function isMagpieDefaultUrl(value: string): boolean {
   return url === MAGPIE_ORIGIN || url === MAGPIE_ORIGIN + '/v1';
 }
 
-export function isMagpieProvider(config: { name: string; baseUrl: string; magpieProtocol?: MagpieProtocol }): boolean {
+export function isMagpieProvider(config: { name: string; baseUrl: string; magpieProtocol?: MagpieProtocol; protocol?: MagpieProtocol }): boolean {
   return config.magpieProtocol !== undefined ||
-    config.name.trim().toLowerCase() === 'magpie' && isMagpieDefaultUrl(config.baseUrl);
+    config.protocol === undefined && config.name.trim().toLowerCase() === 'magpie' && isMagpieDefaultUrl(config.baseUrl);
 }
 
 export function magpieCatalogBaseUrl(baseUrl: string): string {

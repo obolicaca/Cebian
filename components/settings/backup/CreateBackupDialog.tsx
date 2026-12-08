@@ -58,6 +58,7 @@ export function CreateBackupDialog({ open, onOpenChange, onConfirm }: CreateBack
   const [skillsPrompts, setSkillsPrompts] = useState(true);
   const [memories, setMemories] = useState(true);
   const [library, setLibrary] = useState(true);
+  const [tasks, setTasks] = useState(true);
   const [credentials, setCredentials] = useState(false);
   const [encrypt, setEncrypt] = useState(false);
   const [password, setPassword] = useState('');
@@ -74,6 +75,7 @@ export function CreateBackupDialog({ open, onOpenChange, onConfirm }: CreateBack
     setSkillsPrompts(true);
     setMemories(true);
     setLibrary(true);
+    setTasks(true);
     setCredentials(false);
     setEncrypt(false);
     setPassword('');
@@ -89,15 +91,16 @@ export function CreateBackupDialog({ open, onOpenChange, onConfirm }: CreateBack
         skillsPrompts: true,
         memories: true,
         library: true,
+        tasks: true,
         credentials: true,
       };
     }
-    return { sessions, includeWorkspaces, settings, skillsPrompts, memories, library, credentials };
-  }, [mode, sessions, includeWorkspaces, settings, skillsPrompts, memories, library, credentials]);
+    return { sessions, includeWorkspaces, settings, skillsPrompts, memories, library, tasks, credentials };
+  }, [mode, sessions, includeWorkspaces, settings, skillsPrompts, memories, library, tasks, credentials]);
 
   const hasCredentials = effective.credentials;
   const anySelected =
-    effective.sessions || effective.settings || effective.skillsPrompts || effective.memories || effective.library || effective.credentials;
+    effective.sessions || effective.settings || effective.skillsPrompts || effective.memories || effective.library || effective.tasks || effective.credentials;
 
   // 名称非法：含禁用字符或超长。空名不算非法（confirm 会回退默认名）。“允许输入但
   // 标红”：不静默剔除字符，只提示并禁用确认，让用户自行修改。
@@ -110,13 +113,14 @@ export function CreateBackupDialog({ open, onOpenChange, onConfirm }: CreateBack
     if (effective.skillsPrompts) categories.push('skillsPrompts');
     if (effective.memories) categories.push('memories');
     if (effective.library) categories.push('library');
+    if (effective.tasks) categories.push('tasks');
     if (effective.credentials) categories.push('credentials');
 
     onConfirm({
       name: name.trim() || defaultBackupName(),
       description: description.trim(),
       categories,
-      includeWorkspaces: effective.sessions && effective.includeWorkspaces,
+      includeWorkspaces: (effective.sessions || effective.library) && effective.includeWorkspaces,
       password: encrypt && password ? password : undefined,
     });
   };
@@ -183,18 +187,17 @@ export function CreateBackupDialog({ open, onOpenChange, onConfirm }: CreateBack
             {mode === 'partial' && (
               <div className="pl-1 space-y-2 pt-1">
                 <CategoryRow checked={sessions} onChange={setSessions} label={t('settings.backup.create.catSessions')} />
-                <div className="pl-6">
-                  <CategoryRow
-                    checked={sessions && includeWorkspaces}
-                    onChange={setIncludeWorkspaces}
-                    disabled={!sessions}
-                    label={t('settings.backup.create.catWorkspaces')}
-                  />
-                </div>
                 <CategoryRow checked={settings} onChange={setSettings} label={t('settings.backup.create.catSettings')} />
                 <CategoryRow checked={skillsPrompts} onChange={setSkillsPrompts} label={t('settings.backup.create.catSkillsPrompts')} />
                 <CategoryRow checked={memories} onChange={setMemories} label={t('settings.backup.create.catMemories')} />
                 <CategoryRow checked={library} onChange={setLibrary} label={t('settings.backup.catLibrary')} />
+                <CategoryRow
+                  checked={(sessions || library) && includeWorkspaces}
+                  onChange={setIncludeWorkspaces}
+                  disabled={!sessions && !library}
+                  label={t('settings.backup.create.catWorkspaces')}
+                />
+                <CategoryRow checked={tasks} onChange={setTasks} label={t('settings.backup.catTasks')} />
                 <CategoryRow
                   checked={credentials}
                   onChange={setCredentials}

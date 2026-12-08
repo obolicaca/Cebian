@@ -4,16 +4,12 @@
 // 具体的 config.json / credentials.json / sessions/{uuid}.json 负载形状由 collect /
 // restore 阶段定义，不在此处提前固化。
 
-/** 备份包格式版本。bump 意味着 unpack 需要迁移或拒绝旧包。
- *
- *  注意：会话树化后 `sessions/{id}.json` 增加了可选的 `mutations` 字段（完整
- *  mutation 日志，保留分支）——这是**纯增量**扩展：旧版本忽略未知字段、照常用
- *  `messages`（当前分支投影）导入，新版本优先用 `mutations`。读者无需变更即可
- *  正确消费，故不 bump。 */
-export const BACKUP_FORMAT_VERSION = 1;
+/** Version 2 adds task runs and the complete Library workspace tree.
+ * Version 1 remains readable. Its omitted categories leave local data intact. */
+export const BACKUP_FORMAT_VERSION = 2;
 
 /** 用户可见的备份分类。 */
-export type BackupCategory = 'sessions' | 'settings' | 'skillsPrompts' | 'credentials' | 'memories' | 'library';
+export type BackupCategory = 'sessions' | 'settings' | 'skillsPrompts' | 'credentials' | 'memories' | 'library' | 'tasks';
 
 /** 恢复语义：merge = 只增不减；replace = 清空后照搬。 */
 export type RestoreStrategy = 'merge' | 'replace';
@@ -72,7 +68,8 @@ export interface BackupCategorySummaries {
   credentials: CredentialsCategorySummary;
   skillsPrompts: SkillsPromptsCategorySummary;
   memories: MemoriesCategorySummary;
-  library?: { included: boolean; count?: number; fileCount?: number };
+  library?: { included: boolean; count?: number; fileCount?: number; workspaceFileCount?: number };
+  tasks?: { included: boolean; taskCount?: number; runCount?: number };
 }
 
 /** 一个 VFS 分类的归属：一组根目录前缀 + 该分类下的文件数。单根分类（如
@@ -117,7 +114,7 @@ export interface BackupOptions {
   description: string;
   /** 勾选的分类。 */
   categories: BackupCategory[];
-  /** 「会话记录」下的子选项：是否一并备份工作区文件。 */
+  /** 是否一并备份工作区文件。 */
   includeWorkspaces: boolean;
   /** 设置则启用口令加密；不设则明文。 */
   password?: string;

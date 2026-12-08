@@ -12,6 +12,7 @@ import { SessionError } from '@/lib/shims/pi-harness/session/types';
 import {
   applySessionsTransactional,
   getSession,
+  getSessionMutations,
   listSessions,
   retryTreeMigration,
   sessionTreeDb,
@@ -22,6 +23,7 @@ import {
   updateSessionTitleIf,
   type SessionBackupRecord,
   type SessionPlacement,
+  type SessionPlacementFields,
   type SessionRecord,
 } from '@/lib/persistence/db';
 import { DexieSessionRepo, type SessionTreeMeta } from '@/lib/persistence/session-tree';
@@ -254,17 +256,52 @@ class SessionStore {
     strategy: RestoreStrategy,
   ): Promise<ApplySessionsResult> {
     let result: ApplySessionsResult = { written: 0, skipped: 0, cleared: false };
-    await applySessionsTransactional((existing) => {
+    await applySessionsTransactional(async existing => {
       const plan = planSessionWrites(existing, records, strategy);
+      const placementTime = (row: SessionPlacementFields) =>
+        row.placementUpdatedAt ?? row.pinnedAt ?? row.archivedAt ?? -Infinity;
+      const placementOf = ({ pinnedAt, archivedAt, placementUpdatedAt }: SessionPlacementFields) =>
+        ({ pinnedAt, archivedAt, placementUpdatedAt });
+      const localRows = new Map(existing.map(row => [row.id, row]));
+      const incomingRows = new Map(records.map(row => [row.id, row]));
+      const placements = new Map<string, SessionPlacementFields>();
+      const bookmarks = new Map<string, string[]>();
+      const conflicts = new Set<string>();
+      const toPut: SessionBackupRecord[] = [];
+      for (const row of plan.toPut) {
+        const local = localRows.get(row.id);
+        if (local && strategy === 'merge' && row.mutations?.length) {
+          const localLog = await getSessionMutations(row.id);
+          const incomingLog = row.mutations;
+          if (localLog.some(({ mutation }, i) => JSON.stringify(mutation) !== JSON.stringify(incomingLog[i]))) {
+            conflicts.add(row.id);
+            continue;
+          }
+        }
+        toPut.push({
+          ...row,
+          ...(local?.origin === 'task' && { origin: local.origin }),
+          ...(local && strategy === 'merge' && placementTime(local) > placementTime(row) && placementOf(local)),
+        });
+      }
+      const skipped = [...plan.skipped, ...conflicts].filter(id => {
+        const incoming = incomingRows.get(id);
+        const local = localRows.get(id);
+        if (!incoming || !local) return true;
+        if (placementTime(incoming) > placementTime(local)) placements.set(id, placementOf(incoming));
+        if (incoming.bookmarkedEntryIds?.length) {
+          const current = local.bookmarkedEntryIds ?? [];
+          const combined = [...new Set([...current, ...incoming.bookmarkedEntryIds])];
+          if (combined.length > current.length) bookmarks.set(id, combined);
+        }
+        return conflicts.has(id) || (!placements.has(id) && !bookmarks.has(id));
+      });
       result = {
-        written: plan.toPut.length,
-        skipped: plan.skipped.length,
+        written: toPut.length + new Set([...placements.keys(), ...bookmarks.keys()]).size,
+        skipped: skipped.length,
         cleared: plan.clearAll,
       };
-      // 同一会话可来自未携带来源的旧备份，保留本地已知的任务身份。
-      const taskIds = new Set(existing.filter(row => row.origin === 'task').map(row => row.id));
-      const toPut = plan.toPut.map(row => taskIds.has(row.id) ? { ...row, origin: 'task' as const } : row);
-      return { clearAll: plan.clearAll, toPut };
+      return { clearAll: plan.clearAll, toPut, placements, bookmarks };
     });
     // 盘上日志已被事务重写：清空 repo 缓存，下次 open 重放新日志
     this.repo.evictAll();

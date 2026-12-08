@@ -19,7 +19,7 @@ export const REFRESH_MAGPIE_THINKING = 'cebian:refresh-magpie-thinking';
 export const MAGPIE_THINKING_RETRY_DELAY = 15_000;
 
 export function usesLocalMagpieThinking(config: CustomProviderConfig): boolean {
-  const api = magpieProtocol(config.magpieProtocol);
+  const api = magpieProtocol(config.protocol ?? config.magpieProtocol);
   return isMagpieDefaultUrl(config.baseUrl) && (api === 'openai-completions' || api === 'openai-responses');
 }
 

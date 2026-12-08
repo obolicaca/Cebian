@@ -67,7 +67,18 @@ async function loadFileMedia(p: string, size: number, signal: AbortSignal): Prom
   const ext = fileExtension(name);
   const klass = classifyFile(name);
 
-  if (klass === 'text' || klass === 'markdown') {
+  if (klass === 'document') {
+    const { parseOfficeDocument } = await import('@/lib/content/parse-office-document');
+    try {
+      const bytes = await vfs.readFile(p) as unknown as Uint8Array;
+      const extracted = await parseOfficeDocument(name, new Blob([bytes as BlobPart]), signal);
+      return { type: 'document', extracted, size };
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return { type: 'unreadable', size };
+    }
+  }
+  if (klass === 'text' || klass === 'markdown' || klass === 'structured') {
     const raw = (await vfs.readFile(p, 'utf8')) as unknown as string;
     return { type: klass, content: raw, lines: countLines(raw), size };
   }

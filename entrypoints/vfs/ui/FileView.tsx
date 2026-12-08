@@ -10,6 +10,9 @@ import { MediaView } from './views/MediaView';
 import { PdfView } from './views/PdfView';
 import { Placeholder } from './views/Placeholder';
 import { TextView } from './views/TextView';
+import { codeLanguageOf, fileExtension } from '../lib/path-utils';
+
+const StructuredView = lazy(() => import('./views/StructuredView'));
 
 // Markdown 渲染器（react-markdown + KaTeX 等，约 350 kB）只有打开 .md 时才需要，按需加载，
 // 别让代码 / HTML / PDF 文件的首屏为它买单。
@@ -21,6 +24,16 @@ function FileView({ path, media, mode }: { path: string; media: FileMedia; mode:
   const name = path.split('/').pop() ?? path;
 
   switch (media.type) {
+    case 'structured': {
+      const ext = fileExtension(name);
+      return mode === 'preview'
+        ? <Suspense fallback={<Spinner />}><StructuredView ext={ext} content={media.content} /></Suspense>
+        : <CodeView content={media.content} lines={media.lines} bytes={media.size} lang={codeLanguageOf(ext) ?? (ext.endsWith('json') || ext === 'jsonl' ? 'json' : 'plaintext')} />;
+    }
+    case 'document':
+      return <Suspense fallback={<Spinner />}><MarkdownView content={media.extracted} /></Suspense>;
+    case 'unreadable':
+      return <Placeholder message={t('vfs.unreadableDocument')} />;
     case 'text':
       return <TextView content={media.content} />;
     case 'markdown':

@@ -25,6 +25,7 @@ interface ProviderFormFields {
   name: string;
   baseUrl: string;
   magpieProtocol?: MagpieProtocol;
+  protocol?: MagpieProtocol;
   apiKey: string;
   models: CustomModelDef[];
   headers: HeaderRow[];
@@ -86,26 +87,24 @@ function ProviderFormBody({
         />
       </div>
 
-      {fields.magpieProtocol && (
         <div className="space-y-2">
-          <Label htmlFor={protocolId} className="text-xs">{t('provider.form.magpieProtocol')}</Label>
+          <Label htmlFor={protocolId} className="text-xs">{t(fields.magpieProtocol ? 'provider.form.magpieProtocol' : 'provider.form.protocolType')}</Label>
           <select
             id={protocolId}
-            name="magpie-protocol"
+            name={fields.magpieProtocol ? 'magpie-protocol' : 'provider-protocol'}
             className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            value={fields.magpieProtocol}
+            value={fields.magpieProtocol ?? fields.protocol ?? DEFAULT_MAGPIE_PROTOCOL}
             onChange={event => {
               const protocol = magpieProtocol(event.target.value);
-              onFieldChange({
+              onFieldChange(fields.magpieProtocol ? {
                 magpieProtocol: protocol,
                 ...(isMagpieDefaultUrl(fields.baseUrl) ? { baseUrl: magpieBaseUrl(protocol) } : {}),
-              });
+              } : { protocol });
             }}
           >
             {Object.entries(MAGPIE_PROTOCOLS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </div>
-      )}
 
       <div className="space-y-2">
         <Label className="text-xs">{t('provider.form.baseUrl')}</Label>
@@ -192,6 +191,7 @@ function useProviderForm(initial?: { name: string; baseUrl: string; magpieProtoc
   const [name, setName] = useState(initial?.name ?? '');
   const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? '');
   const [protocol, setProtocol] = useState(initial?.magpieProtocol);
+  const [customProtocol, setCustomProtocol] = useState<MagpieProtocol>(DEFAULT_MAGPIE_PROTOCOL);
   const [apiKey, setApiKey] = useState(initial?.apiKey ?? '');
   const [models, setModels] = useState<CustomModelDef[]>(initial?.models ?? []);
   const [headers, setHeaders] = useState<HeaderRow[]>(recordToHeaderRows(initial?.headers));
@@ -209,15 +209,16 @@ function useProviderForm(initial?: { name: string; baseUrl: string; magpieProtoc
     remoteModelsRef.current = [];
   };
 
-  const fields: ProviderFormFields = { name, baseUrl, magpieProtocol: protocol, apiKey, models, headers, manualModelId, fetching, fetchError, pickerRemoteIds };
+  const fields: ProviderFormFields = { name, baseUrl, magpieProtocol: protocol, protocol: customProtocol, apiKey, models, headers, manualModelId, fetching, fetchError, pickerRemoteIds };
 
   const onFieldChange = (patch: Partial<ProviderFormFields>) => {
-    if (patch.baseUrl !== undefined || patch.apiKey !== undefined || patch.headers !== undefined || 'magpieProtocol' in patch) {
+    if (patch.baseUrl !== undefined || patch.apiKey !== undefined || patch.headers !== undefined || 'magpieProtocol' in patch || patch.protocol !== undefined) {
       invalidateFetch();
       setPickerRemoteIds(null);
       setFetchError('');
     }
     if ('magpieProtocol' in patch) setProtocol(patch.magpieProtocol);
+    if (patch.protocol !== undefined) setCustomProtocol(patch.protocol);
     if (patch.baseUrl !== undefined && protocol && apiKey === MAGPIE_EXAMPLE_KEY && !isMagpieDefaultUrl(patch.baseUrl)) {
       setApiKey('');
     }
@@ -267,7 +268,7 @@ function useProviderForm(initial?: { name: string; baseUrl: string; magpieProtoc
     if (!remoteIds) return;
     // 按 modelId 合并：勾上的保留既有配置，不在这次获取结果里的（如手动添加的）不受影响
     const entries = remoteModelsRef.current;
-    setModels(prev => applyFetchedSelection(prev, remoteIds, selected, entries, baseUrl, isMagpieProvider(fields) || isMagpieDefaultUrl(baseUrl)));
+    setModels(prev => applyFetchedSelection(prev, remoteIds, selected, entries, baseUrl));
   };
 
   const handleCancelPick = () => setPickerRemoteIds(null);
@@ -299,6 +300,7 @@ function useProviderForm(initial?: { name: string; baseUrl: string; magpieProtoc
     setName('');
     setBaseUrl('');
     setProtocol(undefined);
+    setCustomProtocol(DEFAULT_MAGPIE_PROTOCOL);
     setApiKey('');
     setModels([]);
     setHeaders([]);
@@ -315,10 +317,9 @@ function useProviderForm(initial?: { name: string; baseUrl: string; magpieProtoc
 
 interface CustomProviderFormProps {
   onAdd: (config: CustomProviderConfig, apiKey?: string) => void;
-  showMagpiePreset: boolean;
 }
 
-export function CustomProviderForm({ onAdd, showMagpiePreset }: CustomProviderFormProps) {
+export function CustomProviderForm({ onAdd }: CustomProviderFormProps) {
   const [expanded, setExpanded] = useState(false);
   const form = useProviderForm();
 
@@ -342,7 +343,7 @@ export function CustomProviderForm({ onAdd, showMagpiePreset }: CustomProviderFo
       baseUrl: baseUrl.trim().replace(/\/+$/, ''),
       models,
       ...(headerRecord ? { headers: headerRecord } : {}),
-      ...(magpieProtocol ? { magpieProtocol } : {}),
+      ...(magpieProtocol ? { magpieProtocol } : { protocol: form.fields.protocol }),
     }, apiKey.trim() || undefined);
 
     form.reset();
@@ -361,16 +362,14 @@ export function CustomProviderForm({ onAdd, showMagpiePreset }: CustomProviderFo
           <Plus className="size-3.5" />
           {t('provider.form.addCustom')}
         </Button>
-        {showMagpiePreset && (
-          <Button variant="outline" size="sm" className="flex-1" onClick={() => {
-            form.onFieldChange({ name: 'Magpie', baseUrl: magpieBaseUrl(DEFAULT_MAGPIE_PROTOCOL),
-              magpieProtocol: DEFAULT_MAGPIE_PROTOCOL, apiKey: MAGPIE_EXAMPLE_KEY });
-            setExpanded(true);
-          }}>
-            <Plus className="size-3.5" />
-            {t('provider.form.addMagpie')}
-          </Button>
-        )}
+        <Button variant="outline" size="sm" className="flex-1" onClick={() => {
+          form.onFieldChange({ name: 'Magpie', baseUrl: magpieBaseUrl(DEFAULT_MAGPIE_PROTOCOL),
+            magpieProtocol: DEFAULT_MAGPIE_PROTOCOL, apiKey: MAGPIE_EXAMPLE_KEY });
+          setExpanded(true);
+        }}>
+          <Plus className="size-3.5" />
+          {t('provider.form.addMagpie')}
+        </Button>
       </div>
     );
   }
@@ -420,6 +419,7 @@ export function CustomProviderCard({ config, apiKey, onUpdate, onRemove }: Custo
       name: config.name,
       baseUrl: config.baseUrl,
       magpieProtocol: isMagpieProvider(config) ? magpieProtocol(config.magpieProtocol) : undefined,
+      protocol: magpieProtocol(config.protocol),
       apiKey,
       models: config.models,
       headers: recordToHeaderRows(config.headers),
@@ -446,7 +446,7 @@ export function CustomProviderCard({ config, apiKey, onUpdate, onRemove }: Custo
       baseUrl: baseUrl.trim().replace(/\/+$/, ''),
       models,
       headers: headerRowsToRecord(headers),
-      ...(protocol ? { magpieProtocol: protocol } : {}),
+      ...(protocol ? { magpieProtocol: protocol, protocol: undefined } : { protocol: form.fields.protocol }),
     }, keyChanged ? (newKey.trim() || undefined) : apiKey || undefined);
     setEditing(false);
   };
@@ -512,9 +512,7 @@ export function CustomProviderCard({ config, apiKey, onUpdate, onRemove }: Custo
       <p className="text-[0.6rem] text-muted-foreground font-mono truncate">
         {config.baseUrl}
       </p>
-      {isMagpieProvider(config) && (
-        <p className="text-xs text-muted-foreground">{MAGPIE_PROTOCOLS[magpieProtocol(config.magpieProtocol)]}</p>
-      )}
+      <p className="text-xs text-muted-foreground">{MAGPIE_PROTOCOLS[magpieProtocol(config.protocol ?? config.magpieProtocol)]}</p>
     </div>
   );
 }

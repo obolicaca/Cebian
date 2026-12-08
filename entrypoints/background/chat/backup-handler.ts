@@ -154,6 +154,9 @@ export function registerBackupHandler(): void {
         const buf = touchBuffer(msg.nonce);
         for (const r of msg.records as SessionRecordLike[]) {
           const record: SessionBackupRecord = toSessionRecord(r);
+          if ('bookmarkedEntryIds' in r && Array.isArray(r.bookmarkedEntryIds)) {
+            record.bookmarkedEntryIds = r.bookmarkedEntryIds.filter((id): id is string => typeof id === 'string');
+          }
           // 随包的 mutation 日志（新备份带分支）：此处只做形状保留，严格 replay
           // 校验在 applySessionsTransactional 落库时做，失败会回退 messages 重建
           const log = (r as { mutations?: unknown }).mutations;

@@ -18,6 +18,9 @@ interface DirEntry {
  *  由 App 调 `releaseView` 释放（换视图前 / 过期加载 / 卸载时）——只有 App 知道一次加载
  *  是否已被更新的导航作废。文本变体携带加载时算好的 `lines`，避免 Toolbar 与正文各扫一遍内容。 */
 type FileMedia =
+  | { type: 'structured'; content: string; lines: number; size: number }
+  | { type: 'document'; extracted: string; size: number }
+  | { type: 'unreadable'; size: number }
   | { type: 'text'; content: string; lines: number; size: number }
   | { type: 'markdown'; content: string; lines: number; size: number }
   /** `lang` 是 highlight.js 语言 id（见 `CODE_LANG`）。 */
@@ -36,7 +39,7 @@ type FileMedia =
 
 /** 同时拥有「渲染态」和「源码态」两种视图的文件类型。预览 / 源码切换是这类文件的
  *  共有属性，切换状态按类型各自记忆（内存态，不持久化）。 */
-type DualViewType = Extract<FileMedia['type'], 'markdown' | 'html' | 'svg'>;
+type DualViewType = Extract<FileMedia['type'], 'markdown' | 'html' | 'svg' | 'structured'>;
 type ViewMode = 'preview' | 'source';
 
 /** 视图状态。`loading` / `error` 也携带 `path` 与（可继承的）`session`，这样面包屑在

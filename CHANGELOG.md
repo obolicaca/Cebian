@@ -20,6 +20,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 自定义提供商可以选择 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 或 Gemini generateContent 协议。
+- 已配置 Magpie 后，仍可在提供商列表底部点击「添加 Magpie」新增一套配置。
+- 设置中的提示词、技能和记忆支持预览与源码编辑。VFS 可预览 CSV、TSV、JSON、JSONL、NDJSON、YAML 和办公文件内容。
+- 在设置的「本地备份」区域拖入备份文件，即可预览并选择恢复内容。
+- 完整备份可在浏览器之间迁移普通、自动和归档会话、自动任务及其执行记录，以及资料库的文件、目录和收藏。
 - 历史记录新增「归档任务」页签，集中查看和恢复普通任务及自动任务的归档记录。
 - 从资料库查看最近生成和上传的文件，按 VFS 目录浏览，在浏览器内容区预览，并收藏文件、消息和历史会话。收藏可以跳回仍存在的原对话，上传文件和收藏快照可以随备份恢复。
 - 可以引用自己的消息，也可以在确认后删除单条消息或当前回复版本。对话生成的实体文件仍保存在工作区。
@@ -35,6 +40,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 聊天上传可解析 Excel 二进制和宏工作簿、Word 和 PowerPoint 格式变体、EML、MSG、Jupyter Notebook、FODS、ET 和 DBF。
 - 聊天上传可读取 Pages、Keynote、OFD、MHTML、Safari 网页归档、draw.io 和 Visio（VSDX）的内容，并可将 RAR、7z 和 TAR 解压到对话工作区。
 
+- Choose OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, or Gemini generateContent for a custom provider.
+- Add another Magpie configuration from the bottom of the provider list even when one already exists.
+- Preview and edit prompt, skill and memory files in Settings. VFS previews CSV, TSV, JSON, JSONL, NDJSON, YAML and Office document contents.
+- Drop a backup file onto Local backup in Settings to preview and choose what to restore.
+- Move regular, automatic, and archived conversations, automatic tasks and their run history, and Library files, folders, and favorites between browsers with a full backup.
 - Find and restore archived regular and automatic task records from the Archived tasks tab in History.
 - Use Library to browse recent files and VFS folders, upload or preview files, and save files, messages, and conversations. Saved items can open available source conversations, and backups can include uploads and saved snapshots.
 - Quote your own messages, or confirm deletion of a message or the current reply version. Generated files stay in the workspace.
@@ -60,7 +70,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 历史会话引用胶囊的时钟图标与文字居中对齐，尺寸和其他胶囊图标一致。
 - 切换到新对话时，保留草稿里的提示词胶囊和已加载的提示词正文。
 - 生成办公文件、Markdown、HTML 或纯文本后，可从工具卡片直接打开或下载实际写入的文件。同一轮回复中，文件名正确但目标路径不存在时，可用工具回执修正链接。
-- 点击侧栏顶部的「新开对话」后，输入框自动获得焦点，可以直接打字。
+- 点击「新开对话」，或从历史记录、自动任务、资料库和设置返回新对话时，输入框自动获得焦点，可以接着打字。
 - 修复 macOS 上 Vivaldi 网页面板的 Enter 快捷键。发送按钮获得焦点时，Shift+Enter 和 macOS 上的 ⌘+Enter 也会在草稿中换行，避免误发。
 - 网页划词工具条的模型不可用时会改用主聊天模型。两者都不可用时会提示重新选择模型。屏幕阅读器可读出划词结果的「已复制」状态。
 - 模型提供商提示未开通或无权限时，划词动作结果和划词对话会说明该模型需要开通。
@@ -78,7 +88,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Align the history reference clock icon with its label and match the size of other pill icons.
 - Keep selected prompt pills and their loaded content in the draft when starting a new conversation.
 - Open or download saved Office, Markdown, HTML, and plain text files from their tool cards. When a reply names the file correctly but links to a missing path, the link uses the tool's saved path.
-- Clicking New Chat in the sidebar focuses the composer so you can start typing immediately.
+- The composer takes keyboard focus when you start a new chat or return to it from History, Automatic Tasks, Library, or Settings.
 - Fixed Enter shortcuts in Vivaldi's web panel on macOS. Shift+Enter (and ⌘+Enter on macOS) also inserts a line break in the draft when the Send button is focused.
 - Page selection actions fall back to the main chat model when the toolbar model is unavailable. If neither is available, they prompt you to choose a model. Screen readers can identify the copied state of selection results.
 - Selection results and selection chat identify when the provider reports that the model is unavailable to the current account.

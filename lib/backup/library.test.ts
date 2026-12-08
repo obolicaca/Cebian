@@ -16,13 +16,16 @@ beforeEach(() => {
   vi.spyOn(chrome.runtime, 'getManifest').mockReturnValue({ version: '1.11.0' } as chrome.runtime.Manifest);
 });
 
-test('library-only backup restores uploads, references and snapshots with missing original sources', async () => {
+test('library-only backup restores uploads, workspace files and favorites', async () => {
   const upload = '/uploads/library-backup/upload.bin';
   const output = '/workspaces/library-backup/output.txt';
   const uploadDirectory = '/uploads/library-backup/empty';
+  const workspaceDirectory = '/workspaces/library-backup/empty';
+  const mtimeMs = 1_700_000_000_123;
   await vfs.mkdir(uploadDirectory, { recursive: true });
-  await vfs.writeFile(upload, new Uint8Array([0, 9, 255]));
-  await vfs.writeFile(output, 'original output');
+  await vfs.mkdir(workspaceDirectory, { recursive: true });
+  await vfs.writeFile(upload, new Uint8Array([0, 9, 255]), { mtimeMs });
+  await vfs.writeFile(output, 'original output', { mtimeMs: mtimeMs + 1 });
   const reference = await saveFileFavorite(output);
   const snapshot = await saveMessageFavorite({
     sessionId: 'library-backup', title: 'Snapshot', anchors: ['reply'],
@@ -31,17 +34,22 @@ test('library-only backup restores uploads, references and snapshots with missin
       content: [{ type: 'text', text: 'Created /workspaces/library-backup/output.txt (15 bytes)' }],
     }],
   });
-  const backup = await createBackup({ ...options, categories: ['library'] });
+  const excluded = await unpackArchive(await createBackup({ ...options, categories: ['library'] }));
+  expect(excluded.files['vfs' + output]).toBeUndefined();
+  const backup = await createBackup({ ...options, categories: ['library'], includeWorkspaces: true });
   expect(inspectBackup(backup).categories.library).toMatchObject({ included: true, count: 2, fileCount: 1 });
   await vfs.rm('/uploads/library-backup', { recursive: true });
-  await vfs.unlink(output);
+  await vfs.rm('/workspaces/library-backup', { recursive: true });
   await removeLibraryFavorite(snapshot.id);
   await removeLibraryFavorite(reference.id);
 
   await restoreBackup(backup, undefined, replace);
   const restored = await listLibraryFavorites();
   expect(restored).toContainEqual(reference);
-  expect(await vfs.exists(output)).toBe(false);
+  expect(await vfs.readFile(output, 'utf8')).toBe('original output');
+  expect((await vfs.stat(output)).mtimeMs).toBe(mtimeMs + 1);
+  expect((await vfs.stat(upload)).mtimeMs).toBe(mtimeMs);
+  expect((await vfs.lstat(workspaceDirectory)).isDirectory()).toBe(true);
   expect((await vfs.lstat(uploadDirectory)).isDirectory()).toBe(true);
   expect(Array.from(await vfs.readFile(upload) as unknown as Uint8Array)).toEqual([0, 9, 255]);
   const restoredSnapshot = restored.find(row => row.id === snapshot.id);
@@ -68,6 +76,7 @@ test('library-only backup restores uploads, references and snapshots with missin
   await removeLibraryFavorite(snapshot.id);
   await removeLibraryFavorite(reference.id);
   await vfs.rm('/uploads/library-backup', { recursive: true });
+  await vfs.rm('/workspaces/library-backup', { recursive: true });
 });
 
 test('legacy omitted library scope preserves data and an explicitly empty scope clears it', async () => {

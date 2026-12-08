@@ -3,7 +3,7 @@ import type { CustomProviderConfig, CustomModelDef } from '@/lib/persistence/sto
 import { t } from '@/lib/i18n';
 import { dashScopeThinkingProfile, GLM_53_LEVELS } from './dashscope-models';
 import { BAILIAN_ID, bailianConfig } from './bailian';
-import { isMagpieDefaultUrl, magpieProtocol, readMagpieModelDetails } from './magpie';
+import { magpieProtocol, readMagpieModelDetails } from './magpie';
 import { readModelCapabilities, type RemoteModelEntry } from './model-capabilities';
 import { applyMagpieThinking, type MagpieThinkingCatalog } from './magpie-thinking';
 
@@ -31,7 +31,7 @@ export const DEFAULT_MAX_TOKENS = 0;
 /** Convert a CustomProviderConfig + CustomModelDef into a pi-ai Model object */
 export function toModel(config: CustomProviderConfig, model: CustomModelDef): Model<Api> {
   if (config.id === BAILIAN_ID) config = bailianConfig(config.models);
-  const api = magpieProtocol(config.magpieProtocol);
+  const api = magpieProtocol(config.protocol ?? config.magpieProtocol);
   const thinking = api === 'openai-completions' ? dashScopeThinkingProfile(config.baseUrl, model.modelId) : undefined;
   // pi-ai passes a custom Gemini URL to Google GenAI with version inference disabled.
   const baseUrl = api === 'google-generative-ai'
@@ -115,7 +115,6 @@ export function applyFetchedSelection(
   selectedIds: ReadonlySet<string>,
   entries: readonly RemoteModelEntry[] = [],
   baseUrl = '',
-  magpie = isMagpieDefaultUrl(baseUrl),
 ): CustomModelDef[] {
   const remote = new Set(remoteIds);
   const metadata = new Map(entries.map(entry => [entry.id, entry]));
@@ -123,7 +122,7 @@ export function applyFetchedSelection(
     const entry = metadata.get(model.modelId);
     if (!entry) return model;
     const caps = readModelCapabilities(entry, baseUrl);
-    const details = magpie ? readMagpieModelDetails(entry) : undefined;
+    const details = readMagpieModelDetails(entry);
     const contextWindow = model.contextWindow === undefined ? details?.contextWindow : model.contextWindow;
     const maxTokens = model.maxTokens === undefined ? details?.maxTokens : model.maxTokens;
     const toolCalling = model.toolCalling ?? details?.toolCalling;
@@ -150,7 +149,7 @@ export function applyFetchedSelection(
       reasoning: false,
       image: false,
       ...(entry && readModelCapabilities(entry, baseUrl)),
-      ...(entry && magpie && readMagpieModelDetails(entry)),
+      ...(entry && readMagpieModelDetails(entry)),
     });
   }
   return [...kept, ...added];
@@ -218,8 +217,10 @@ export async function fetchRemoteModels(
     }
 
     const data = await res.json();
-    if (!Array.isArray(data?.data)) return [];
-    return data.data.filter((entry: unknown): entry is RemoteModelEntry => (
+    const catalog = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models)
+      ? data.models.map((entry: RemoteModelEntry & { slug?: string }) => ({ ...entry, id: entry?.id ?? entry?.slug }))
+      : [];
+    return catalog.filter((entry: unknown): entry is RemoteModelEntry => (
       typeof entry === 'object' && entry !== null && 'id' in entry &&
       typeof entry.id === 'string' && Boolean(entry.id.trim())
     ));

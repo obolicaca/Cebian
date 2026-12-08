@@ -40,7 +40,8 @@ import { showConfirm } from '@/lib/ui/dialog';
 
 // ─── ChatPage ───
 
-export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote, onOpenLibrary, sourceAnchor }: {
+export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusRequest, onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote, onOpenLibrary, sourceAnchor }: {
+  visible: boolean;
   taskTranscript?: boolean;
   transcriptRun?: TaskRun;
   newChatFocusRequest: { id: number; text?: string };
@@ -128,12 +129,20 @@ export function ChatPage({ taskTranscript, transcriptRun, newChatFocusRequest, o
   // 整个聊天页（消息区 + 输入框）都是文件拖放区。发送进行中不接收：那一刻的附件马上要被清空。
   const [composerDispatching, setComposerDispatching] = useState(false);
   const handledFocusRequest = useRef(0);
-  useEffect(() => {
-    if (!isNewChat || composerDispatching || handledFocusRequest.current === newChatFocusRequest.id || !inputRef.current) return;
+  const needsReturnFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!visible || !isNewChat) {
+      needsReturnFocus.current = true;
+      return;
+    }
+    if (composerDispatching || !inputRef.current) return;
+    const requested = handledFocusRequest.current !== newChatFocusRequest.id;
+    if (!requested && !needsReturnFocus.current) return;
+    needsReturnFocus.current = false;
     handledFocusRequest.current = newChatFocusRequest.id;
-    if (newChatFocusRequest.text) inputRef.current?.fill(newChatFocusRequest.text);
-    else inputRef.current?.focus();
-  }, [isNewChat, composerDispatching, newChatFocusRequest, inputRef]);
+    if (requested && newChatFocusRequest.text) inputRef.current.fill(newChatFocusRequest.text);
+    else inputRef.current.focus();
+  }, [visible, isNewChat, composerDispatching, newChatFocusRequest, inputRef]);
 
   const handledPageQuotes = useRef(new Set<string>());
   useEffect(() => {

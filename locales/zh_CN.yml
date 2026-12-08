@@ -585,11 +585,13 @@ settings:
       bearerTokenPlaceholder: "粘贴 bearer token"
       headers: "自定义 Headers"
   backup:
-    catLibrary: "资料库（上传文件和收藏）"
+    catLibrary: "资料库（文件目录和收藏）"
+    catTasks: "自动任务和执行记录"
     title: "备份与恢复"
     local:
       title: "本地备份"
-      description: "把全部内容导出成一个 .zip 文件自行保管，可在另一台设备上恢复。"
+      description: "创建备份会导出 ZIP 文件。恢复时可选择文件，也可把一个备份文件拖到这里，预览恢复内容。"
+      dropOne: "请一次拖入一个备份文件。"
       create: "创建备份"
       restore: "从文件恢复…"
     create:
@@ -603,7 +605,7 @@ settings:
       descriptionPlaceholder: "可选的描述信息…"
       mode: "备份模式"
       modeFull: "完整备份"
-      modeFullHint: "会话、设置、技能与提示词、记忆，以及密钥"
+      modeFullHint: "历史记录、自动任务、资料库、设置、技能与提示词、记忆和密钥"
       modePartial: "部分备份"
       modePartialHint: "自定义选择要备份的内容"
       catSessions: "会话记录"
@@ -1380,6 +1382,7 @@ provider:
     addCustom: "添加自定义提供商"
     addMagpie: "添加 Magpie"
     magpieProtocol: "Magpie 协议"
+    protocolType: "协议类型"
     fetchFailed: "无法获取模型列表，请手动添加"
     # 「自动获取」后勾选要添加哪些模型的弹窗（issue #86）
     pickModels:
@@ -1569,6 +1572,10 @@ vfs:
   # $1 = 路径，$2 = 错误文本
   inlineLoadFailed: "$1 — $2"
   preview: "预览"
+  unreadableDocument: "无法读取文档内容，可下载原文件查看。"
+  structuredLimit: "文件较大，请切换到源码查看完整内容。"
+  partialPreview: "当前显示部分内容，完整内容可在源码中查看。"
+  invalidData: "无法预览：$1"
   source: "源码"
   viewMode: "视图模式"
   location: "当前位置"

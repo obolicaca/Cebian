@@ -1,4 +1,5 @@
 import { File, FileCode, FileText, type LucideIcon } from 'lucide-react';
+import { isOfficeDocument } from '@/lib/content/office-formats';
 
 // ─── 文件分类表 ───
 
@@ -56,13 +57,15 @@ function codeLanguageOf(ext: string): string | null {
 /** 纯按扩展名给文件分类。顺序即优先级：双视图类别（markdown / html / svg）与媒体桶
  *  （image / video / audio）先于源码，再先于通用的 binary 兜底——BINARY_EXTS 为安全起见与
  *  部分媒体扩展名有重叠。 */
-function classifyFile(name: string): 'text' | 'markdown' | 'html' | 'svg' | 'pdf' | 'code' | 'image' | 'video' | 'audio' | 'binary' {
+function classifyFile(name: string): 'text' | 'markdown' | 'html' | 'svg' | 'pdf' | 'code' | 'image' | 'video' | 'audio' | 'binary' | 'structured' | 'document' {
   const ext = fileExtension(name);
   if (MARKDOWN_EXTS.has(ext)) return 'markdown';
   // html / svg 有自己的双视图类别，要排在 code 之前（svg 不在 IMAGE_EXTS 里，这里是唯一事实源）。
   if (ext === 'html' || ext === 'htm') return 'html';
   if (ext === 'svg') return 'svg';
   if (ext === 'pdf') return 'pdf';
+  if (['csv', 'tsv', 'json', 'jsonl', 'ndjson', 'yaml', 'yml', 'ipynb'].includes(ext)) return 'structured';
+  if (isOfficeDocument(name)) return 'document';
   if (IMAGE_EXTS.has(ext)) return 'image';
   if (VIDEO_EXTS.has(ext)) return 'video';
   if (AUDIO_EXTS.has(ext)) return 'audio';

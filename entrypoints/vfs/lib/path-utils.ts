@@ -6,7 +6,7 @@ import { parentOf } from '@/lib/ui/vfs-file-display';
 
 /** 该文件是否同时拥有渲染态与源码态（预览 / 源码切换的唯一判定处）。 */
 function dualViewTypeOf(media: FileMedia): DualViewType | null {
-  return media.type === 'markdown' || media.type === 'html' || media.type === 'svg' ? media.type : null;
+  return media.type === 'markdown' || media.type === 'html' || media.type === 'svg' || media.type === 'structured' ? media.type : null;
 }
 
 function getHashPath(): string {

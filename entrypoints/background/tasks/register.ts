@@ -13,9 +13,9 @@ import {
   userInstructions as userInstructionsStorage,
   type ThinkingLevel,
 } from '@/lib/persistence/storage';
-import { taskDb } from '@/lib/persistence/task-db';
+import { taskDb, withTaskBackupLock } from '@/lib/persistence/task-db';
 import { isUsableModel } from '@/lib/providers/usable-models';
-import type { Task, TaskAction, TaskRun } from '@/lib/tasks/types';
+import { TASK_BACKUP_RESYNC, type Task, type TaskAction, type TaskRun } from '@/lib/tasks/types';
 import { sessionManager } from '../chat/session-manager';
 import { appendSessionMessage, sessionStore } from '../chat/session-store';
 import type { UserMessage } from '@earendil-works/pi-ai';
@@ -103,8 +103,13 @@ export function registerAutomaticTasks() {
   }
   const scheduler = new TaskScheduler(executeTask, syncAlarm);
   const retryAlarmName = 'cebian:task-resync';
-  async function rebuildAlarms() {
-    const ids = await taskDb.tasks.toCollection().primaryKeys();
+  async function rebuildAlarms(includeRemoved = false) {
+    const ids = new Set(await taskDb.tasks.toCollection().primaryKeys());
+    if (includeRemoved) {
+      for (const alarm of await chrome.alarms.getAll()) {
+        if (alarm.name.startsWith(alarmPrefix)) ids.add(alarm.name.slice(alarmPrefix.length));
+      }
+    }
     let retry = false;
     for (const id of ids) {
       try { await syncAlarm(id); }
@@ -125,13 +130,15 @@ export function registerAutomaticTasks() {
   })();
   void ready.catch(console.error);
   chrome.alarms.onAlarm.addListener(alarm=>{
-    if (alarm.name === retryAlarmName) void ready.then(rebuildAlarms).catch(console.error);
-    if (alarm.name.startsWith(alarmPrefix)) void ready.then(()=>scheduler.due(alarm.name.slice(alarmPrefix.length))).catch(console.error);
+    if (alarm.name === retryAlarmName) void ready.then(() => rebuildAlarms(true)).catch(console.error);
+    if (alarm.name.startsWith(alarmPrefix)) {
+      void ready.then(() => withTaskBackupLock('shared', () => scheduler.due(alarm.name.slice(alarmPrefix.length)))).catch(console.error);
+    }
   });
   // 导航、离页和关闭按浏览器投递顺序入库，避免较慢的 tabs.get 反转两次进出事件。
   let navigation = ready;
   function enqueueNavigation(work: () => Promise<unknown>) {
-    navigation = navigation.then(() => ready).then(work).then(() => {}, error => console.error(error));
+    navigation = navigation.then(() => ready).then(() => withTaskBackupLock('shared', work)).then(() => {}, error => console.error(error));
   }
   function navigate(event:{frameId:number;tabId:number;url:string;transitionType?:string}) {
     if (event.frameId!==0 || event.tabId<0) return;
@@ -167,8 +174,18 @@ export function registerAutomaticTasks() {
     }
   }
   chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+    if (msg?.kind === TASK_BACKUP_RESYNC && isExtensionPageSender(sender)) {
+      void ready.then(() => rebuildAlarms(true)).then(
+        () => reply({ ok: true }),
+        error => reply({ ok: false, error: String(error) }),
+      );
+      return true;
+    }
     if(msg?.kind!=='cebian:task-action' || !isExtensionPageSender(sender)) return;
-    void action(msg).then(id=>reply({ok:true,id}),error=>reply({ok:false,error:error instanceof Error?error.message:String(error)}));
+    void withTaskBackupLock('shared', () => action(msg)).then(
+      id => reply({ ok: true, id }),
+      error => reply({ ok: false, error: error instanceof Error ? error.message : String(error) }),
+    );
     return true;
   });
 }

@@ -585,11 +585,13 @@ settings:
       bearerTokenPlaceholder: "貼上 bearer token"
       headers: "自訂 Headers"
   backup:
-    catLibrary: "資料庫（上傳檔案和收藏）"
+    catLibrary: "資料庫（檔案目錄和收藏）"
+    catTasks: "自動任務和執行紀錄"
     title: "備份與復原"
     local:
       title: "本機備份"
-      description: "把全部內容匯出成一個 .zip 檔案自行保管，可在另一台裝置上復原。"
+      description: "建立備份會匯出 ZIP 檔案。還原時可選取檔案，也可將一個備份檔案拖到這裡，預覽還原內容。"
+      dropOne: "請一次拖入一個備份檔案。"
       create: "建立備份"
       restore: "從檔案復原…"
     create:
@@ -603,7 +605,7 @@ settings:
       descriptionPlaceholder: "可選的描述資訊…"
       mode: "備份模式"
       modeFull: "完整備份"
-      modeFullHint: "對話、設定、技能與提示詞、記憶，以及金鑰"
+      modeFullHint: "歷史紀錄、自動任務、資料庫、設定、技能與提示詞、記憶和金鑰"
       modePartial: "部分備份"
       modePartialHint: "自訂選擇要備份的內容"
       catSessions: "對話紀錄"
@@ -1380,6 +1382,7 @@ provider:
     addCustom: "新增自訂供應商"
     addMagpie: "新增 Magpie"
     magpieProtocol: "Magpie 通訊協定"
+    protocolType: "協定類型"
     fetchFailed: "無法擷取模型清單，請手動新增"
     # 「自動擷取」後勾選要新增哪些模型的對話框（issue #86）
     pickModels:
@@ -1568,6 +1571,10 @@ vfs:
   # $1 = 路徑，$2 = 錯誤文字
   inlineLoadFailed: "$1 — $2"
   preview: "預覽"
+  unreadableDocument: "無法讀取文件內容，可下載原檔查看。"
+  structuredLimit: "檔案較大，請切換至原始碼查看完整內容。"
+  partialPreview: "目前顯示部分內容，完整內容可在原始碼中查看。"
+  invalidData: "無法預覽：$1"
   source: "原始碼"
   viewMode: "檢視模式"
   location: "目前位置"

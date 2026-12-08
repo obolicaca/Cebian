@@ -194,9 +194,11 @@ function parseManifest(raw: Uint8Array): BackupManifest {
     bad('categories.memories');
   }
 
-  const library = catsObj.library as Record<string, unknown> | undefined;
-  if (library !== undefined && (!library || typeof library !== 'object' || typeof library.included !== 'boolean')) {
-    bad('categories.library');
+  for (const key of ['library', 'tasks'] as const) {
+    const category = catsObj[key] as Record<string, unknown> | undefined;
+    if (category !== undefined && (!category || typeof category !== 'object' || typeof category.included !== 'boolean')) {
+      bad(`categories.${key}`);
+    }
   }
 
   // 加密包必须带结构完整的 encryption 元信息（值的进一步校验在 crypto 解密时做）。

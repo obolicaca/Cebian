@@ -590,11 +590,13 @@ settings:
       bearerTokenPlaceholder: "Paste bearer token"
       headers: "Custom headers"
   backup:
-    catLibrary: "Library (uploads and favorites)"
+    catLibrary: "Library (file directories and favorites)"
+    catTasks: "Automatic tasks and run history"
     title: "Backup & Restore"
     local:
       title: "Local backup"
-      description: "Export everything to a .zip file you keep yourself, and restore it on another device."
+      description: "Create a backup to export a ZIP file. To preview a restore, choose a backup file or drop it here."
+      dropOne: "Drop one backup file at a time."
       create: "Create backup"
       restore: "Restore from file…"
     create:
@@ -608,7 +610,7 @@ settings:
       descriptionPlaceholder: "Optional description…"
       mode: "Backup mode"
       modeFull: "Full backup"
-      modeFullHint: "Sessions, settings, skills & prompts, memory, and credentials"
+      modeFullHint: "History, automatic tasks, Library, settings, skills & prompts, memory, and credentials"
       modePartial: "Partial backup"
       modePartialHint: "Choose what to include"
       catSessions: "Chat sessions"
@@ -1395,6 +1397,7 @@ provider:
     addCustom: "Add custom provider"
     addMagpie: "Add Magpie"
     magpieProtocol: "Magpie protocol"
+    protocolType: "Protocol type"
     fetchFailed: "Failed to fetch models, please add manually"
     # Dialog shown after "Fetch models" to pick which of the provider's models to add (issue #86)
     pickModels:
@@ -1583,6 +1586,10 @@ vfs:
   # $1 = path, $2 = error message
   inlineLoadFailed: "$1 — $2"
   preview: "Preview"
+  unreadableDocument: "Could not read this document. Download the original to open it."
+  structuredLimit: "This file is too large for a structured preview. Open Source to read it."
+  partialPreview: "Showing part of this file. Open the source for the full contents."
+  invalidData: "Preview unavailable: $1"
   source: "Source"
   viewMode: "View mode"
   location: "Location"

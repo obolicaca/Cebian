@@ -19,7 +19,7 @@
 
 import {
   getSessionMutations,
-  listSessions,
+  listSessionsForBackup,
   type SessionBackupRecord,
   type SessionRecord,
 } from '@/lib/persistence/db';
@@ -229,12 +229,12 @@ export function* chunkBySerializedSize<R>(
  *  迁移失败行（`treeMigrationFailed`，无日志）例外地只导出影子字段——那是它们的真相。 */
 export async function collectSessions(): Promise<SessionBackupRecord[]> {
   await send({ type: BACKUP_FLUSH_SESSIONS });
-  const rows = await listSessions();
+  const rows = await listSessionsForBackup();
   // 旧任务会话的来源只记在运行索引里，导出时补上，恢复后无需依赖本机运行记录。
   const taskSessions = await runsBySession();
   return Promise.all(
     rows.map(async (row): Promise<SessionBackupRecord> => {
-      const record: SessionRecord = taskHistoryMeta(row, taskSessions.get(row.id));
+      const record = taskHistoryMeta(row, taskSessions.get(row.id));
       if (row.treeMigrationFailed) return record;
       const raw = (await getSessionMutations(row.id)).map((r) => r.mutation);
       const { messages, validPrefix } = projectMutationLog(raw);

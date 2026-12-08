@@ -323,6 +323,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
           <div className={inSettings || tasksOpen ? 'hidden' : 'contents'} inert={inSettings || tasksOpen}>
             <Routes location={chatLocation}>
               <Route path="/chat/:sessionId" element={<ChatPage
+                visible={!historyOpen && !tasksOpen && !libraryOpen && !inSettings}
                 taskTranscript={!!currentRun}
                 transcriptRun={currentRun}
                 newChatFocusRequest={newChatFocusRequest}

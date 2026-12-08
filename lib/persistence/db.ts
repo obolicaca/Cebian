@@ -49,6 +49,8 @@ export interface SessionRecord extends SessionRecordLike {
   pinnedAt?: number;
   /** 归档时间；未归档时字段不存在。非空即归档，从历史列表的主区域收进「已归档」分组。 */
   archivedAt?: number;
+  /** Includes the last return to normal history, when neither placement field is set. */
+  placementUpdatedAt?: number;
   /** v1→v2 树化迁移失败的标记：该行的 mutation 日志缺失，原始数据仍在 `messages`
    *  遗留字段，读路径（session-store.open）会懒重试转换。正常行不携带此字段。 */
   treeMigrationFailed?: true;
@@ -87,6 +89,7 @@ export function toSessionRecord(input: SessionRecordLike): SessionRecord {
   // 重新走树化转换，旧库的失败标记不应传染到新库。
   const pinnedAt = asTimestamp(s.pinnedAt);
   const archivedAt = asTimestamp(s.archivedAt);
+  const placementUpdatedAt = asTimestamp(s.placementUpdatedAt);
   // 分叉来源：必须是 UUID 形态的会话 id 才透传（与本文件对 id 的要求一致——它指向的是
   // 另一行会话，将来可能被拼进工作区路径），其余当作「不是分叉」整个不写键。悬空（源
   // 会话已删）是允许的，这里不查存在性。
@@ -111,6 +114,7 @@ export function toSessionRecord(input: SessionRecordLike): SessionRecord {
     // 互斥兜底：坏备份可能两个都带，此时置顶优先（更「显眼」的那个不至于被藏起来）。
     ...(pinnedAt !== undefined ? { pinnedAt } : {}),
     ...(pinnedAt === undefined && archivedAt !== undefined ? { archivedAt } : {}),
+    ...(placementUpdatedAt !== undefined ? { placementUpdatedAt } : {}),
     ...(parentSessionId !== undefined ? { parentSessionId } : {}),
     ...(s.origin === 'task' ? { origin: 'task' } : {}),
     ...(s.titleRenamed === true ? { titleRenamed: true } : {}),
@@ -125,6 +129,7 @@ export function toSessionRecord(input: SessionRecordLike): SessionRecord {
  */
 export interface SessionBackupRecord extends SessionRecord {
   mutations?: SessionMutation[];
+  bookmarkedEntryIds?: string[];
 }
 
 /** 校验一个不可信值是否是合法的 `SessionRecordLike`——身份 / 安全关键字段，错了就说明
@@ -288,6 +293,13 @@ export async function listSessions(): Promise<SessionRecord[]> {
   return (await db.sessions.orderBy('updatedAt').reverse().toArray()).map(publicSessionRecord);
 }
 
+export async function listSessionsForBackup(): Promise<SessionBackupRecord[]> {
+  return (await db.sessions.orderBy('updatedAt').reverse().toArray()).map(row => ({
+    ...publicSessionRecord(row),
+    ...(row.bookmarkedEntryIds?.length && { bookmarkedEntryIds: row.bookmarkedEntryIds }),
+  }));
+}
+
 function publicSessionRecord({
   conversationApprovalGrants: _grants,
   bookmarkedEntryIds: _bookmarks,
@@ -425,6 +437,7 @@ export async function updateSessionPlacement(
   await db.sessions.where('id').anyOf(ids).modify((row) => {
     delete row.pinnedAt;
     delete row.archivedAt;
+    row.placementUpdatedAt = now;
     if (placement === 'pinned') row.pinnedAt = now;
     else if (placement === 'archived') row.archivedAt = now;
   });
@@ -446,18 +459,38 @@ export async function updateSessionPlacement(
  * 决策逻辑由调用方以纯函数 `decide` 注入（见 lib/backup/sources/sessions.ts），db 层
  * 只负责存储，不引入备份业务知识（保持分层）。
  */
+export type SessionPlacementFields = Pick<SessionRecord, 'pinnedAt' | 'archivedAt' | 'placementUpdatedAt'>;
+
+interface SessionRestoreWrites {
+  clearAll: boolean;
+  toPut: SessionBackupRecord[];
+  placements?: Map<string, SessionPlacementFields>;
+  bookmarks?: Map<string, string[]>;
+}
+
 export async function applySessionsTransactional(
-  decide: (existing: SessionRecord[]) => { clearAll: boolean; toPut: SessionBackupRecord[] },
+  decide: (existing: SessionRow[]) => SessionRestoreWrites | Promise<SessionRestoreWrites>,
 ): Promise<void> {
   await db.transaction('rw', db.sessions, db.sessionMutations, async () => {
     const existing = await db.sessions.toArray();
-    const { clearAll, toPut } = decide(existing);
+    const { clearAll, toPut, placements, bookmarks } = await decide(existing);
     if (clearAll) {
       await db.sessions.clear();
       await db.sessionMutations.clear();
     }
+    for (const [id, placement] of placements ?? []) {
+      await db.sessions.update(id, placement);
+    }
+    for (const [id, bookmarkedEntryIds] of bookmarks ?? []) {
+      await db.sessions.update(id, { bookmarkedEntryIds });
+    }
     if (toPut.length > 0) {
-      const rows = toPut.map(({ mutations: _log, ...record }) => record);
+      const localById = new Map(existing.map(row => [row.id, row]));
+      const rows = toPut.map(({ mutations: _log, ...record }) => {
+        const local = clearAll ? undefined : localById.get(record.id);
+        const bookmarks = new Set([...local?.bookmarkedEntryIds ?? [], ...record.bookmarkedEntryIds ?? []]);
+        return bookmarks.size ? { ...record, bookmarkedEntryIds: [...bookmarks] } : record;
+      });
       await db.sessions.bulkPut(rows);
       for (const incoming of toPut) {
         const { mutations: log, ...record } = incoming;

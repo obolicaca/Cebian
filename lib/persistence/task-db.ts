@@ -21,6 +21,12 @@ class TaskDatabase extends Dexie {
 
 export const taskDb = new TaskDatabase();
 
+/** Prevent the scheduler from starting or changing tasks during an import. */
+export async function withTaskBackupLock<T>(mode: 'shared' | 'exclusive', work: () => Promise<T>): Promise<T> {
+  if (globalThis.navigator?.locks) return navigator.locks.request('cebian:task-backup', { mode }, work);
+  return work();
+}
+
 export function activeTaskRunForSession(sessionId: string) {
   return taskDb.runs.where('sessionId').equals(sessionId)
     .filter(run => run.status === 'running' || run.status === 'waiting').first();

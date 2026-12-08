@@ -9,7 +9,9 @@ import { restoreSessions, type ApplySessionsResult } from './sources/sessions';
 import { restoreVfs, type VfsRestoreResult } from './sources/vfs';
 import { PAYLOAD_FILES, sessionIdFromFileKey, SKILLS_PROMPTS_ROOTS, MEMORIES_ROOTS } from './payload-format';
 import { restoreLibrary, validateLibrary, type LibraryBackup } from './sources/library';
-import { WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
+import { assertTasksCanBeReplaced, restoreTasks, validateTasks, type TaskBackup } from './sources/tasks';
+import { withTaskBackupLock } from '@/lib/persistence/task-db';
+import { WORKSPACES_ROOT, workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import {
   BACKUP_FORMAT_VERSION,
   type BackupManifest,
@@ -104,6 +106,14 @@ export async function restoreBackup(
     plan.categories.filter((c) => summaries[c]?.included),
   );
   const result: RestoreResult = {};
+  let taskData: TaskBackup | undefined;
+  if (cats.has('tasks') && summaries.tasks) {
+    const data = parseJsonBytes<unknown>(requirePayload(bundle, PAYLOAD_FILES.tasks), PAYLOAD_FILES.tasks);
+    if (!validateTasks(data, summaries.tasks)) {
+      throw new RestoreError('corruptBackup', 'Automatic task records are invalid or incomplete');
+    }
+    taskData = data;
+  }
   let library: LibraryBackup | undefined;
   if (cats.has('library') && summaries.library) {
     const records = parseJsonBytes<unknown>(requirePayload(bundle, PAYLOAD_FILES.library), PAYLOAD_FILES.library);
@@ -113,34 +123,30 @@ export async function restoreBackup(
     library = records;
   }
 
-  // ─ storage ─
-  if (cats.has('settings') || cats.has('credentials')) {
-    // settings 包含则 config.json 必在（collect 总会写）；缺失视为损坏。credentials
-    // 可能为空而合法缺省，故用可选解析。
-    const config = cats.has('settings')
-      ? parseJsonBytes<Record<string, unknown>>(requirePayload(bundle, PAYLOAD_FILES.config), PAYLOAD_FILES.config)
-      : undefined;
-    result.storage = await restoreStorage(
-      {
-        config,
-        credentials: parseJson(bundle, PAYLOAD_FILES.credentials),
-      },
-      { strategy: plan.strategy, settings: cats.has('settings'), credentials: cats.has('credentials') },
-    );
+  const config = cats.has('settings')
+    ? parseJsonBytes<Record<string, unknown>>(requirePayload(bundle, PAYLOAD_FILES.config), PAYLOAD_FILES.config)
+    : undefined;
+  const credentials = cats.has('credentials')
+    ? parseJson<Record<string, unknown>>(bundle, PAYLOAD_FILES.credentials)
+    : undefined;
+  const index = parseJson<Record<string, number>>(bundle, PAYLOAD_FILES.vfsIndex);
+  if (index !== undefined && (!index || typeof index !== 'object' || Array.isArray(index) ||
+      Object.values(index).some(time => typeof time !== 'number' || !Number.isFinite(new Date(time).getTime())))) {
+    throw new RestoreError('corruptBackup', 'Invalid file timestamps');
   }
 
   // ─ sessions ─
+  const records: SessionBackupRecord[] = [];
   if (cats.has('sessions')) {
     // 会话拆成 payload/sessions/{id}.json 多个文件；逐个解析聚合成数组。文件名 id
     // 必须是合法 UUID 且与内容 record.id 一致，挡住畸形 id 写进 Dexie。
-    const records: SessionBackupRecord[] = [];
     for (const key of Object.keys(bundle.files)) {
       const fileId = sessionIdFromFileKey(key);
       if (fileId === null) continue;
       // 线格式可能带可选的 mutations 日志（分支），原样透传给 restoreSessions；
       // 深校验在 background 写库层
       const rec = parseJsonBytes<SessionBackupRecord>(bundle.files[key], key);
-      if (rec.id !== fileId) {
+      if (rec?.id !== fileId) {
         throw new RestoreError('corruptBackup', `Session file ${key} id mismatch`);
       }
       // 关键字段校验放在 page 侧、写库之前：畸形记录归为 corruptBackup 并本地化展示，
@@ -160,28 +166,48 @@ export async function restoreBackup(
         `Backup declares ${declared} sessions but contains ${records.length}`,
       );
     }
-    result.sessions = await restoreSessions(records, plan.strategy);
   }
 
-  // ─ vfs ─
-  const roots: string[] = [];
-  if (cats.has('skillsPrompts')) roots.push(...SKILLS_PROMPTS_ROOTS);
-  if (cats.has('memories')) roots.push(...MEMORIES_ROOTS);
-  if (cats.has('sessions') && summaries.sessions.workspaces) {
-    roots.push(WORKSPACES_ROOT);
-  }
-  if (roots.length || library) {
-    const index = parseJson<Record<string, number>>(bundle, PAYLOAD_FILES.vfsIndex) ?? {};
-    if (roots.length) result.vfs = await restoreVfs(bundle.files, index, roots, plan.strategy);
-    if (library) {
-      const restored = await restoreLibrary(library, bundle.files, index, plan.strategy);
-      const other = result.vfs;
-      result.vfs = other ? {
-        written: other.written + restored.written,
-        skipped: other.skipped + restored.skipped,
-        cleared: other.cleared + restored.cleared,
-      } : restored;
+  async function apply() {
+    if (cats.has('settings') || cats.has('credentials')) {
+      result.storage = await restoreStorage(
+        { config, credentials },
+        { strategy: plan.strategy, settings: cats.has('settings'), credentials: cats.has('credentials') },
+      );
     }
+    if (cats.has('sessions')) result.sessions = await restoreSessions(records, plan.strategy);
+
+    // ─ vfs ─
+    const roots: string[] = [];
+    if (cats.has('skillsPrompts')) roots.push(...SKILLS_PROMPTS_ROOTS);
+    if (cats.has('memories')) roots.push(...MEMORIES_ROOTS);
+    if (cats.has('sessions') && summaries.sessions.workspaces && !library?.workspaceDirectories) {
+      if (summaries.library?.workspaceFileCount !== undefined) {
+        roots.push(...records.map(record => workspaceRootForSession(record.id)));
+      } else {
+        roots.push(WORKSPACES_ROOT);
+      }
+    }
+    if (roots.length || library) {
+      if (roots.length) result.vfs = await restoreVfs(bundle.files, index ?? {}, roots, plan.strategy);
+      if (library) {
+        const restored = await restoreLibrary(library, bundle.files, index ?? {}, plan.strategy);
+        const other = result.vfs;
+        result.vfs = other ? {
+          written: other.written + restored.written,
+          skipped: other.skipped + restored.skipped,
+          cleared: other.cleared + restored.cleared,
+        } : restored;
+      }
+    }
+    if (taskData) await restoreTasks(taskData, plan.strategy);
+    return result;
   }
-  return result;
+
+  const replacingHistory = plan.strategy === 'replace' && (taskData || cats.has('sessions') || library?.workspaceDirectories);
+  if (!replacingHistory && !taskData) return apply();
+  return withTaskBackupLock('exclusive', async () => {
+    if (replacingHistory) await assertTasksCanBeReplaced();
+    return apply();
+  });
 }

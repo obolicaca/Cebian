@@ -332,7 +332,7 @@ async function exists(targetPath: string): Promise<boolean> {
   }
 }
 
-type WriteFileOpts = 'utf8' | { encoding?: 'utf8'; mode?: number };
+type WriteFileOpts = 'utf8' | { encoding?: 'utf8'; mode?: number; mtimeMs?: number };
 
 /**
  * Write a file, automatically creating parent directories.
@@ -350,7 +350,12 @@ async function writeFile(
   if (dir !== '/') {
     await mkdir(dir, { recursive: true });
   }
-  await pfs().writeFile(filePath, data, opts as FS.WriteFileOptions);
+  const { mtimeMs, ...writeOptions } = typeof opts === 'object' ? opts : {};
+  await pfs().writeFile(filePath, data, (typeof opts === 'string' ? opts : writeOptions) as FS.WriteFileOptions);
+  if (mtimeMs !== undefined) {
+    const modified = new Date(mtimeMs);
+    await pfs().lutimes(filePath, modified, modified);
+  }
   emitChange({ kind: 'write', path: filePath });
 }
 

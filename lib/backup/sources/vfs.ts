@@ -196,7 +196,10 @@ export async function restoreVfs(
   }
   for (const key of plan.toWrite) {
     const path = vfsKeyToPath(key);
-    await vfs.writeFile(path, files[key], undefined, checkWrite && (() => checkWrite(path)));
+    const mtimeMs = backupMtimes[key];
+    await vfs.writeFile(path, files[key],
+      Number.isFinite(new Date(mtimeMs).getTime()) ? { mtimeMs } : undefined,
+      checkWrite && (() => checkWrite(path)));
   }
 
   return { written: plan.toWrite.length, skipped: plan.toSkip.length, cleared };

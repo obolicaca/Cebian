@@ -6,6 +6,7 @@ import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import type { ModelIdentity, ThinkingLevel } from '@/lib/persistence/storage';
 
 export type TaskPage = 'mine' | 'records' | 'templates';
+export const TASK_BACKUP_RESYNC = 'cebian:task-backup-resync';
 
 export type TaskSchedule =
   | { kind: 'once'; when: number; zone: string }
@@ -58,6 +59,8 @@ export interface TaskRun {
   status: RunStatus;
   result?: string;
   unread?: boolean;
+  /** A backup was taken before this run finished. A later backup can supply the outcome. */
+  backupInterrupted?: true;
   permission?: { toolCallId: string; requestId?: string; deadline: number; title: string };
 }
 

@@ -17,6 +17,7 @@ export const PAYLOAD_FILES = {
   /** VFS 文件的 mtime 索引。 */
   vfsIndex: 'vfs-index.json',
   library: 'library.json',
+  tasks: 'automatic-tasks.json',
 } as const;
 
 /** 会话目录前缀（payload 内，裸路径）。每个会话单独存为 `sessions/{id}.json`，

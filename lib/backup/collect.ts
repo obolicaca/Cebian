@@ -8,6 +8,7 @@ import { collectStorage } from './sources/storage';
 import { collectSessions } from './sources/sessions';
 import { collectLibrary } from './sources/library';
 import { collectVfs } from './sources/vfs';
+import { collectTasks } from './sources/tasks';
 import {
   PAYLOAD_FILES,
   sessionFileKey,
@@ -66,6 +67,8 @@ export async function createBackup(options: BackupOptions): Promise<Uint8Array> 
   // ─ sessions ─
   // 每个会话单独存为 payload/sessions/{id}.json，避免单个大文件。
   let sessionCount = 0;
+  const taskData = cats.has('tasks') ? await collectTasks() : undefined;
+  if (taskData) files[PAYLOAD_FILES.tasks] = encoder.encode(JSON.stringify(taskData));
   const sessionIds: string[] = [];
   if (wantSessions) {
     const records = await collectSessions();
@@ -78,14 +81,20 @@ export async function createBackup(options: BackupOptions): Promise<Uint8Array> 
 
   let favoriteCount = 0;
   let uploadsFileCount = 0;
+  let workspaceFileCount: number | undefined;
   const vfsIndex: Record<string, number> = {};
   if (wantLibrary) {
-    const { data, files: assets, uploads } = await collectLibrary();
+    const { data, files: assets, uploads, workspaces } = await collectLibrary(options.includeWorkspaces);
     favoriteCount = data.favorites.length;
     files[PAYLOAD_FILES.library] = encoder.encode(JSON.stringify(data));
     uploadsFileCount = Object.keys(uploads.files).length;
     Object.assign(files, assets, uploads.files);
     Object.assign(vfsIndex, uploads.index);
+    if (workspaces) {
+      workspaceFileCount = Object.keys(workspaces.files).length;
+      Object.assign(files, workspaces.files);
+      Object.assign(vfsIndex, workspaces.index);
+    }
   }
 
   // ─ vfs ─
@@ -94,17 +103,17 @@ export async function createBackup(options: BackupOptions): Promise<Uint8Array> 
   const roots: string[] = [];
   if (wantSkillsPrompts) roots.push(...SKILLS_PROMPTS_ROOTS);
   if (wantMemories) roots.push(...MEMORIES_ROOTS);
-  if (wantWorkspaces) roots.push(...sessionIds.map(workspaceRootForSession));
+  if (wantWorkspaces && !wantLibrary) roots.push(...sessionIds.map(workspaceRootForSession));
   let skillsPromptsFileCount = 0;
   let memoriesFileCount = 0;
-  let workspacesFileCount = 0;
+  let workspacesFileCount = wantWorkspaces ? workspaceFileCount ?? 0 : 0;
   if (roots.length > 0) {
     const { files: vfsFiles, index } = await collectVfs(roots);
     Object.assign(files, vfsFiles);
     Object.assign(vfsIndex, index);
     skillsPromptsFileCount = wantSkillsPrompts ? countUnder(vfsFiles, SKILLS_PROMPTS_ROOTS) : 0;
     memoriesFileCount = wantMemories ? countUnder(vfsFiles, MEMORIES_ROOTS) : 0;
-    workspacesFileCount = wantWorkspaces ? countUnder(vfsFiles, [WORKSPACES_ROOT]) : 0;
+    if (wantWorkspaces && !wantLibrary) workspacesFileCount = countUnder(vfsFiles, [WORKSPACES_ROOT]);
   }
 
   if (Object.keys(vfsIndex).length > 0) {
@@ -126,10 +135,14 @@ export async function createBackup(options: BackupOptions): Promise<Uint8Array> 
       credentials: { included: wantCredentials },
       skillsPrompts: { included: wantSkillsPrompts, fileCount: skillsPromptsFileCount },
       memories: { included: wantMemories, fileCount: memoriesFileCount },
-      ...(wantLibrary && { library: { included: true, count: favoriteCount, fileCount: uploadsFileCount } }),
+      ...(wantLibrary && { library: { included: true, count: favoriteCount, fileCount: uploadsFileCount, workspaceFileCount } }),
+      ...(taskData && { tasks: { included: true, taskCount: taskData.tasks.length, runCount: taskData.runs.length } }),
     },
     vfs: {
-      ...(wantLibrary && { library: { roots: LIBRARY_ROOTS, fileCount: uploadsFileCount } }),
+      ...(wantLibrary && { library: {
+        roots: workspaceFileCount === undefined ? LIBRARY_ROOTS : [...LIBRARY_ROOTS, WORKSPACES_ROOT],
+        fileCount: uploadsFileCount + (workspaceFileCount ?? 0),
+      } }),
       ...(wantSkillsPrompts
         ? { skillsPrompts: { roots: SKILLS_PROMPTS_ROOTS, fileCount: skillsPromptsFileCount } }
         : {}),
