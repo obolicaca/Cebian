@@ -340,6 +340,10 @@ settings:
         label: "压缩模型"
         hint: "用来把较早历史压成摘要的模型，默认与对话模型相同。"
         followMain: "与对话模型相同"
+    suggestions:
+      label: 自动生成追问建议
+      hint: 每轮回复结束后，在空输入框显示一个可能想问的问题。按 Tab 采纳。
+      model: 生成追问的模型
     autoTitle:
       label: "自动生成会话标题"
       hint: "首轮回复结束后，用 AI 生成的简短标题替换默认标题（首条消息截断）。"

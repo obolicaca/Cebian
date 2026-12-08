@@ -345,6 +345,10 @@ settings:
         label: "Compaction model"
         hint: "The model used to summarize earlier history. Defaults to the conversation model."
         followMain: "Same as conversation model"
+    suggestions:
+      label: Suggest a follow-up question
+      hint: After a reply, show a suggested question in the empty composer. Press Tab to use it.
+      model: Follow-up model
     autoTitle:
       label: "Auto-generate chat titles"
       hint: "After the first reply, replace the default title (the first message, truncated) with a short AI-generated title."
