@@ -4,7 +4,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 export function ComposerDisclosure({ title, detail, onExpand, children }: {
   title: string; detail?: string; onExpand?: (expanded: boolean) => void; children: ReactNode;
 }) {
-  return <Accordion type="single" collapsible onValueChange={value => onExpand?.(Boolean(value))}
+  return <Accordion data-composer-disclosure="" type="single" collapsible onValueChange={value => onExpand?.(Boolean(value))}
     className="mb-1.5 overflow-hidden rounded-lg border border-border bg-muted/20">
     <AccordionItem value="list">
       <AccordionTrigger className="items-center justify-end gap-2 px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-accent hover:no-underline [&>svg]:order-first [&>svg]:size-3.5 [&>svg]:translate-y-0 [&>svg]:-rotate-90 [&[data-state=open]>svg]:rotate-0">

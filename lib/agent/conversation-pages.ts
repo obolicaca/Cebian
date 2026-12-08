@@ -16,6 +16,16 @@ export function pageKey(page: Pick<ConversationPage, 'tabId' | 'url'>) {
   return `${page.tabId}:${page.url}`;
 }
 
+/** At equal timestamps (including draft references), prefer the page added last. */
+export function rankConversationPages(pages: readonly ConversationPage[], running: boolean) {
+  return pages.toReversed().sort((a, b) => {
+    if (running && (a.status === 'active') !== (b.status === 'active')) {
+      return a.status === 'active' ? -1 : 1;
+    }
+    return b.started - a.started;
+  });
+}
+
 export function safePageUrl(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   try { return ['http:', 'https:'].includes(new URL(value).protocol); } catch { return false; }

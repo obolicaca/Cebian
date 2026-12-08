@@ -3,7 +3,7 @@ import { liveQuery } from 'dexie';
 import { AtSign, CornerDownRight, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { useStorageItem } from '@/hooks/useStorageItem';
-import { pageKey, referencedPages, type ConversationPage } from '@/lib/agent/conversation-pages';
+import { pageKey, rankConversationPages, referencedPages, type ConversationPage } from '@/lib/agent/conversation-pages';
 import { getSession } from '@/lib/persistence/db';
 import { showConversationPages } from '@/lib/persistence/storage';
 import { t } from '@/lib/i18n';
@@ -52,7 +52,7 @@ function PageRow({ page, onPageSelected, running, onReference, disabled }: PageP
       if (opened !== undefined && opened !== id) onPageSelected?.({ ...page, tabId: opened }, page.tabId);
     } catch { toast.error(t('errors.openTabFailed')); }
   }
-  return <li className="flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5">
+  return <li className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5">
     <Tooltip><TooltipTrigger asChild>
       <button type="button" className="chat-menu-text flex min-w-0 flex-1 items-center gap-2.5 rounded text-left hover:bg-accent/50"
         aria-label={closed ? `${t('chat.composer.pages.reopen')} · ${title}` : title} onClick={() => void jump()}>
@@ -82,13 +82,21 @@ export function ConversationWebPages({ sessionId, draft, running, onReference, o
     for (const p of referencedPages(draft)) if (!unique.has(pageKey(p))) unique.set(pageKey(p), p);
     return Array.from(unique.values());
   }, [draft, saved]);
-  if (!enabled || !pages.length) return null;
-  const current = pages.reduce((a,b) => a.started > b.started ? a : b);
-  const positions = new Map(order.map((key, i) => [key, i]));
-  const sorted = [...pages].sort((a,b) => (positions.get(pageKey(a)) ?? Infinity) - (positions.get(pageKey(b)) ?? Infinity));
+  const ranked = useMemo(() => rankConversationPages(pages, running), [pages, running]);
+  const current = ranked[0];
+  if (!enabled || !current) return null;
+  // Keep visible rows under the pointer. Pages added after expansion follow in arrival order.
+  const remaining = new Map(pages.map(page => [pageKey(page), page]));
+  const sorted: ConversationPage[] = [];
+  for (const key of order) {
+    const page = remaining.get(key);
+    if (page) sorted.push(page);
+    remaining.delete(key);
+  }
+  sorted.push(...remaining.values());
   return <ComposerDisclosure title={t('chat.composer.pages.count', pages.length)}
     detail={`${!running && current.status === 'done' ? t('chat.composer.pages.complete') : activity(current, running)} · ${current.title}`}
-    onExpand={open => setOrder(open ? [pageKey(current), ...pages.filter(p => p !== current).map(pageKey)] : [])}>
+    onExpand={open => setOrder(open ? ranked.map(pageKey) : [])}>
     <ul className="max-h-[min(10rem,18dvh)] space-y-1 overflow-y-auto overscroll-contain">{sorted.map(page =>
       <PageRow key={pageKey(page)} {...{ page, running, onReference, onPageSelected, disabled }} />)}</ul>
   </ComposerDisclosure>;

@@ -1510,7 +1510,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   }));
 
   return (
-    <footer className={initialDraft ? "relative" : "px-4 py-4 border-t border-border bg-background relative"} onKeyDown={handleFooterKeyDown}>
+    <footer className={initialDraft ? "relative" : "px-4 py-4 has-[>[data-composer-disclosure]]:pt-1.5 border-t border-border bg-background relative"} onKeyDown={handleFooterKeyDown}>
       {!initialDraft && <ConversationWebPages key={'pages-' + (sessionId ?? 'new')} sessionId={sessionId} draft={sessionId ? '' : value} running={!!isAgentRunning} disabled={isDispatching} onPageSelected={(page, previous) => {
           if (sessionIdRef.current !== (sessionId ?? null)) return;
           const editor = editorRef.current;
