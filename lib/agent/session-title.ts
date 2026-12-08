@@ -6,6 +6,7 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
 import { t } from '@/lib/i18n';
 import { oneLine, truncate } from '@/lib/utils';
+import { displayQuotedText } from './quote-tokens';
 import { extractUserText, getAssistantText } from './message-helpers';
 
 /** 标题长度上限（用户改名与 AI 生成共用；输入框 maxLength 与后台校验取同一值）。 */
@@ -22,7 +23,7 @@ const GENERATION_EXCERPT_CHARS = 1500;
  * 自动标题用它判断「用户是否已经手动改过名」——行标题仍等于这个值才允许覆盖。
  */
 function defaultSessionTitle(firstUserText: string): string {
-  return truncate(oneLine(firstUserText), DEFAULT_TITLE_CHARS) || t('common.newChat');
+  return truncate(oneLine(displayQuotedText(firstUserText)), DEFAULT_TITLE_CHARS) || t('common.newChat');
 }
 
 /**
