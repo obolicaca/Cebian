@@ -70,6 +70,18 @@ function ConversationMessages({
     return byMessage;
   }, [messages, activeSessionId]);
   const archivedPaths = useMemo(() => archivedFilePaths && Object.keys(archivedFilePaths), [archivedFilePaths]);
+  const completedReplies = useMemo(() => {
+    const replies = new Set<number>();
+    let needsReply = !isAgentRunning && !effectiveRunning;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') needsReply = true;
+      if (messages[i].role === 'assistant' && needsReply) {
+        replies.add(i);
+        needsReply = false;
+      }
+    }
+    return replies;
+  }, [messages, isAgentRunning, effectiveRunning]);
   return messages.map((msg, idx) => {
     const originalTaskTurn = taskTranscript && (firstFollowUp < 0 || idx < firstFollowUp);
     if (isCompactionSummary(msg)) {
@@ -180,7 +192,7 @@ function ConversationMessages({
       }
 
       // 中间工具调用不显示用量行。成功的任务草稿会以工具卡片直接收尾，完成时间取工具回执。
-      const turnEnded = !isLast || !isAgentRunning;
+      const turnEnded = completedReplies.has(idx);
       const isTurnClosing =
         turnEnded && assistantMsg.stopReason !== 'toolUse';
       const draft = assistantMsg.stopReason === 'toolUse'
@@ -188,7 +200,7 @@ function ConversationMessages({
           .map(call => findToolResult(messages, call.id))
           .find(result => result?.details && !result.isError)
         : undefined;
-      const draftCompletedAt = draft && (!isAgentRunning || messages.some((m, i) => i > idx && m.role === 'user'))
+      const draftCompletedAt = draft && turnEnded
         ? draft.timestamp : undefined;
       const plainText = getAssistantText(assistantMsg).trim();
       const copyText = isTurnClosing && plainText.length > 0 ? plainText : undefined;
@@ -276,14 +288,14 @@ function ConversationMessages({
           key={`asst-${msg.entryId ?? idx}`}
           isStreaming={isStreaming}
           entryId={msg.entryId}
-          {...live?.messageActions(msg.entryId)}
+          {...(meta && live?.messageActions(msg.entryId))}
           showHeader={showHeader}
           meta={meta}
           copyText={copyText}
           onRetry={onRetry}
           onQuote={copyText && !isError && !isAborted ? live?.quoteMessage : undefined}
           onFork={onFork}
-          branch={!originalTaskTurn && branch
+          branch={meta && !originalTaskTurn && branch
             ? {
               index: branch.index,
               count: branch.count,
