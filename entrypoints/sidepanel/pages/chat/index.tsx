@@ -213,6 +213,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
     cancel,
     removeQueued,
     takeQueued,
+    consumeFollowUp,
     selectConversationPage,
     sendQueuedNow,
     retry,
@@ -458,9 +459,19 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
   const ordinaryComposer = useRef<ReactElement | null>(null);
   const lastTranscriptId = useRef<string | undefined>(undefined);
   const composerSessionId = isNewChat ? (activeSessionId === lastTranscriptId.current ? null : activeSessionId) : routeSessionId ?? null;
+  const latest = messages.at(-1);
+  const suggestionSource = visible && !taskTranscript && !sessionLoading && state.connected && !isAgentRunning &&
+    composerSessionId === activeSessionId && latest?.role === 'assistant' ? latest.entryId : undefined;
+  const activeSuggestionSource = useRef(suggestionSource);
+  activeSuggestionSource.current = suggestionSource;
   const composer = <ChatInput
         key={newChatFocusRequest.text ? newChatFocusRequest.id : 'chat'}
         ref={inputRef}
+        followUpSuggestion={suggestionSource && suggestionSource === state.followUpSuggestion?.sourceEntryId ? state.followUpSuggestion : null}
+        onConsumeFollowUp={async (session, source, action) => {
+          const applied = await consumeFollowUp(session, source, action);
+          return applied && activeSuggestionSource.current === source;
+        }}
         onSend={handleSend}
         onCancel={cancel}
         isAgentRunning={effectiveRunning || approvalPending}

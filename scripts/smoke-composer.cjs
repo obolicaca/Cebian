@@ -942,6 +942,128 @@ async function verifySentMessageEdit(context, origin, userMessages, mobilePanelO
   await source.close();
 }
 
+// Drive the subscription and acknowledgement independently of the model and storage.
+async function verifyFollowUpSuggestion(context, origin) {
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  await configureWorker(worker, origin);
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const connect = chrome.runtime.connect.bind(chrome.runtime);
+    chrome.runtime.connect = (...args) => {
+      const port = connect(...args);
+      if (port.name !== 'cebian-client') return port;
+      const listeners = new Set();
+      const requests = [];
+      let sessionId;
+      let sourceEntryId;
+      const emit = message => listeners.forEach(listener => listener(message));
+      const add = port.onMessage.addListener.bind(port.onMessage);
+      port.onMessage.addListener = listener => {
+        listeners.add(listener);
+        add(message => {
+          if (message.type === 'agent_end') sessionId = message.sessionId;
+          if (message.type === 'message_entries' || message.type === 'agent_end') {
+            const entries = message.entries ?? message.messages;
+            sourceEntryId = entries.findLast(item => item.role === 'assistant')?.entryId ?? sourceEntryId;
+          }
+          if (message.type !== 'follow_up_suggestion') listener(message);
+        });
+      };
+      const post = port.postMessage.bind(port);
+      port.postMessage = message => {
+        if (message.type === 'consume_follow_up_suggestion') requests.push(message);
+        else post(message);
+      };
+      window.followUp = {
+        requests,
+        get ready() { return !!sessionId && !!sourceEntryId; },
+        show(text, source = sourceEntryId, owner = sessionId) {
+          emit({ type: 'follow_up_suggestion', sessionId: owner, suggestion: { sourceEntryId: source, text } });
+        },
+        acknowledge(applied) {
+          const request = requests.at(-1);
+          if (applied) emit({ type: 'follow_up_suggestion', sessionId, suggestion: null });
+          emit({ ...request, type: 'follow_up_consumed', applied });
+        },
+      };
+      return port;
+    };
+  });
+  await page.goto('chrome-extension://' + new URL(worker.url()).host + '/sidepanel.html');
+  const editor = page.locator('footer [role=textbox]');
+  const send = page.locator('footer [data-composer-send]');
+  await editor.fill('Start a conversation');
+  await editor.press('Enter');
+  await page.waitForFunction(() => window.followUp.ready);
+  const question = 'What should I try next?';
+  const hint = editor.getByText(question, { exact: true });
+  await page.evaluate(text => window.followUp.show(text, 'obsolete-reply'), question);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  assert.equal(await hint.count(), 0);
+  await page.setViewportSize({ width: 360, height: 800 });
+  const longQuestion = 'Could you walk me through a detailed example of how to apply these ideas to my next project?';
+  await page.evaluate(text => window.followUp.show(text), longQuestion);
+  const wrapped = editor.getByText(longQuestion, { exact: true });
+  await wrapped.waitFor();
+  assert.ok(await wrapped.evaluate(el => el.clientHeight > parseFloat(getComputedStyle(el).lineHeight)));
+  await page.evaluate(text => window.followUp.show(text), question);
+  await hint.waitFor({ timeout: 3500 });
+  assert.equal(await send.isDisabled(), true);
+  await editor.focus();
+  for (const key of ['Tab', 'Escape']) {
+    await editor.dispatchEvent('keydown', { key, isComposing: true, keyCode: 229, bubbles: true, cancelable: true });
+  }
+  await editor.press('Shift+Tab');
+  assert.equal(await editor.evaluate(el => el === document.activeElement), false);
+  await page.getByRole('button', { name: 'Reference tabs and chat history' }).click();
+  await hint.waitFor({ state: 'hidden' });
+  await page.keyboard.press('Escape');
+  await hint.waitFor();
+  assert.equal(await page.evaluate(() => window.followUp.requests.length), 0);
+
+  await page.getByRole('button', { name: 'Upload files and folders', exact: true }).click();
+  const [picker] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: 'Upload file', exact: true }).click(),
+  ]);
+  await picker.setFiles({ name: 'context.txt', mimeType: 'text/plain', buffer: Buffer.from('Context') });
+  await editor.getByText('context.txt', { exact: true }).waitFor();
+  await hint.waitFor({ state: 'hidden' });
+  await editor.press('ControlOrMeta+a');
+  await editor.press('Backspace');
+  await hint.waitFor();
+
+  await page.locator('button[data-composer-mode-option]').filter({ hasText: 'Upload file' }).waitFor({ state: 'detached' });
+  await editor.click();
+  await editor.press('Escape');
+  assert.equal(await page.evaluate(() => window.followUp.requests.at(-1)?.action), 'dismiss');
+  await page.evaluate(() => window.followUp.acknowledge(true));
+  await hint.waitFor({ state: 'hidden' });
+  assert.equal(await send.isDisabled(), true);
+
+  await page.evaluate(text => window.followUp.show(text), question);
+  await hint.waitFor();
+  await editor.press('Tab');
+  await page.keyboard.insertText('My draft');
+  await page.evaluate(() => window.followUp.acknowledge(true));
+  assert.equal(await editor.innerText(), 'My draft');
+  await page.evaluate(text => window.followUp.show(text), question);
+  assert.equal(await hint.count(), 0);
+  await editor.press('ControlOrMeta+a');
+  await editor.press('Backspace');
+  await hint.waitFor();
+  await editor.press('Tab');
+  assert.equal(await page.evaluate(() => window.followUp.requests.at(-1)?.action), 'accept');
+  await page.evaluate(() => window.followUp.acknowledge(true));
+  await page.waitForFunction(() => document.activeElement.matches('footer [role=textbox]') &&
+    !document.querySelector('footer [data-composer-send]').disabled);
+  await page.keyboard.insertText(' Please elaborate.');
+  assert.equal(await editor.innerText(), question + ' Please elaborate.');
+  await editor.press('Enter');
+  await page.locator('[data-quote-source]').getByText(reply, { exact: true }).nth(1).waitFor();
+  console.log('PASS: follow-up wrapping, source, materials, focus, menus, IME, Esc, and Tab-to-draft before explicit send');
+}
+
 async function verifyReplyCompletionTime(context, origin) {
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
   await configureWorker(worker, origin, { language: 'zh_CN', toolCalling: true });
@@ -1224,6 +1346,10 @@ async function main() {
         args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
       });
       try {
+        if (process.argv.includes('--follow-up')) {
+          await verifyFollowUpSuggestion(context, origin);
+          break;
+        }
         if (replyCompletionOnly) {
           await verifyReplyCompletionTime(context, origin);
           break;

@@ -28,7 +28,7 @@ import { useEmbeddedBrowserPanel } from '@/hooks/useEmbeddedBrowserPanel';
 import { loadHistoryReference } from '@/lib/agent/history-reference';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { providerCredentials, customProviders as customProvidersStorage, followUpDelivery, type FollowUpDelivery, type ThinkingLevel, type ModelIdentity } from '@/lib/persistence/storage';
-import type { ContextUsage, QueuedPromptView } from '@/lib/ipc/protocol';
+import type { ContextUsage, FollowUpSuggestionView, QueuedPromptView } from '@/lib/ipc/protocol';
 import { getChatThinkingLevels, clampChatThinkingLevel } from '@/lib/providers/thinking-levels';
 import { resolveModel } from '@/lib/providers/resolve-model';
 import { findCustomProvider } from '@/lib/providers/custom-models';
@@ -76,6 +76,8 @@ interface ChatInputProps {
     selectedSkills: SelectedSkill[] | undefined,
     composerDisplay?: ComposerDisplay,
   ) => Promise<PromptDispatchResult>;
+  followUpSuggestion?: FollowUpSuggestionView | null;
+  onConsumeFollowUp?: (sessionId: string, sourceEntryId: string, action: 'accept' | 'dismiss') => Promise<boolean>;
   onOpenSettings?: (section?: string) => void;
   isAgentRunning?: boolean;
   approvalPending?: boolean;
@@ -148,7 +150,7 @@ type TaskEditorProps = Pick<ChatInputProps, 'model' | 'onOpenSettings'> & {
 } & { [K in Exclude<keyof ChatInputProps, 'model' | 'onOpenSettings'>]?: never };
 
 export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDraft?: never; readDraft?: never; onDraftChange?: never }) | TaskEditorProps>(function ChatInput(
-  { taskDraft, readDraft, onDraftChange, onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel = 'off', onModelChange, onThinkingChange, approvalPolicy = 'ask', onApprovalPolicyChange, approvalPolicyDisabled, contextUsage = null, agentBusy, onCompact, onDispatchingChange, queue = [], queuePaused = false, onPageSelected, onRemoveQueued, onTakeQueued, onSendQueuedNow },
+  { taskDraft, readDraft, onDraftChange, followUpSuggestion, onConsumeFollowUp, onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel = 'off', onModelChange, onThinkingChange, approvalPolicy = 'ask', onApprovalPolicyChange, approvalPolicyDisabled, contextUsage = null, agentBusy, onCompact, onDispatchingChange, queue = [], queuePaused = false, onPageSelected, onRemoveQueued, onTakeQueued, onSendQueuedNow },
   ref,
 ) {
   const [initialDraft] = useState(taskDraft);
@@ -909,6 +911,20 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     }
 
     if (handleSlashMenuKeyDown(e, true)) return true;
+    const editor = editorRef.current;
+    if (visibleSuggestion && sessionId && onConsumeFollowUp && editor?.canAcceptSuggestion() && freeSlots() === MAX_ATTACHMENT_COUNT &&
+        !e.defaultPrevented && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
+        (e.key === 'Tab' || e.key === 'Escape')) {
+      const accept = e.key === 'Tab';
+      if (e.repeat) return true;
+      void onConsumeFollowUp(sessionId, visibleSuggestion.sourceEntryId, accept ? 'accept' : 'dismiss').then(applied => {
+        if (applied && accept && sessionIdRef.current === sessionId && editorRef.current === editor &&
+            canUseFollowUpRef.current && freeSlots() === MAX_ATTACHMENT_COUNT && editor.canAcceptSuggestion()) {
+          editor.replaceRange(0, 0, visibleSuggestion.text);
+        }
+      });
+      return true;
+    }
     if (initialDraft && e.key === 'Enter') {
       const editor = editorRef.current;
       if (editor) {
@@ -1168,6 +1184,12 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   // When the search is empty we keep the menu open even if there are no
   // prompts at all, so the user sees the "no prompts yet" empty state.
   const isSlashMenuVisible = menuOpen && (slashSearch !== null || slashFilter === '' || slashItems.length > 0);
+  const canUseFollowUp = !initialDraft && !value && !attachments.length && !pendingOffice.length && !slashPrompts.length &&
+    !tabMenuOpen && !isSlashMenuVisible && !isPicking && !isDispatching && !agentBusy && !queue.length && !recorder.isOwner;
+  const canUseFollowUpRef = useRef(canUseFollowUp);
+  canUseFollowUpRef.current = canUseFollowUp;
+  const visibleSuggestion = canUseFollowUp ? followUpSuggestion : null;
+
   const menuClass = MENU_CLASS + (initialDraft ? ' top-full mt-1' : ' bottom-full mb-7');
   // 表单弹窗在 document 捕获阶段处理 Escape，先让当前输入框关闭自己的菜单。
   useEffect(() => {
@@ -1810,6 +1832,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
           skills={skills}
           promptNames={promptNames}
           slashPrompts={slashPrompts}
+          suggestion={visibleSuggestion?.text}
           placeholder={t(initialDraft ? 'chat.taskMaterials.placeholder' : 'chat.composer.placeholder')}
           disabled={isDispatching}
           onKeyDown={handleKeyDown}

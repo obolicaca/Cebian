@@ -13,6 +13,7 @@ import {
   type BroadcastMessage,
   type ClientMessage,
   type ContextUsage,
+  type FollowUpSuggestionView,
   type QueuedPrompt,
   type QueuedPromptView,
   type ServerMessage,
@@ -42,6 +43,7 @@ export interface AgentPortState {
   /** 当前分支的分支点信息（稀疏，键为 entryId）。只在结构可能变化的帧下发，
    *  缺省帧保持上一次的值。 */
   branchInfo: Record<string, BranchEntryInfo>;
+  followUpSuggestion?: FollowUpSuggestionView | null;
   sourceAnchorResult?: Extract<ServerMessage, { type: 'source_anchor_result' }>;
   isAgentRunning: boolean;
   /** 后台正在执行发送前的上下文压缩时为 true。用于驱动一个与普通思考态不同的
@@ -126,6 +128,17 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   const [pendingPermissions, setPendingPermissions] = useState<Map<string, PermissionRequest>>(new Map());
 
   const portRef = useRef<chrome.runtime.Port | null>(null);
+  const followUpRequest = useRef<{
+    requestId: string;
+    sessionId: string;
+    sourceEntryId: string;
+    resolve: (applied: boolean) => void;
+  } | null>(null);
+  const resetFollowUp = useCallback(() => {
+    followUpRequest.current?.resolve(false);
+    followUpRequest.current = null;
+    setState(prev => prev.followUpSuggestion ? { ...prev, followUpSuggestion: null } : prev);
+  }, []);
   const promptAcksRef = useRef(new Map<string, (accepted: boolean, tabFailure?: { ids: string[]; reason: string }) => void>());
   const sessionIdRef = useRef<string | null>(null);
   // 保存确认可能早于订阅快照。只略过本次请求的旧快照，后续状态帧仍可同步档位。
@@ -195,6 +208,21 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       const isCurrentSession = (sessionId: string | null | undefined) =>
         sessionId != null && sessionId === sessionIdRef.current;
       switch (msg.type) {
+        case 'follow_up_suggestion': {
+          if (!isCurrentSession(msg.sessionId)) break;
+          if (msg.suggestion && followUpRequest.current && followUpRequest.current.sourceEntryId !== msg.suggestion.sourceEntryId) resetFollowUp();
+          setState(prev => ({ ...prev, followUpSuggestion: msg.suggestion }));
+          break;
+        }
+        case 'follow_up_consumed': {
+          const request = followUpRequest.current;
+          if (request && isCurrentSession(msg.sessionId) && request.sessionId === msg.sessionId &&
+              request.requestId === msg.requestId && request.sourceEntryId === msg.sourceEntryId) {
+            followUpRequest.current = null;
+            request.resolve(msg.applied);
+          }
+          break;
+        }
         case 'prompt_ack': {
           const resolve = promptAcksRef.current.get(msg.requestId);
           promptAcksRef.current.delete(msg.requestId);
@@ -283,6 +311,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
 
         case 'agent_start':
           if (!isCurrentSession(msg.sessionId)) break;
+          resetFollowUp();
           setState(prev => ({ ...prev, isAgentRunning: true, isCompacting: false }));
           break;
 
@@ -559,6 +588,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           sessionListChannel.setPort(null);
           // 在途分叉的回包随端口一起丢了，别让标记把后续分叉永久卡死。
           forkPendingRef.current = false;
+          resetFollowUp();
           settleTakeWaiters();
           if (settlePromptAcks()) toast.error(t('chat.session.promptUnconfirmed'));
           approvalWriteRef.current = null;
@@ -600,6 +630,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       const waiters = Array.from(connectedWaitersRef.current);
       connectedWaitersRef.current.clear();
       for (const resolve of waiters) resolve(false);
+      resetFollowUp();
       settleTakeWaiters();
       settlePromptAcks();
       portRef.current?.disconnect();
@@ -608,13 +639,27 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       mcpAppResourceChannel.setPort(null);
       sessionListChannel.setPort(null);
     };
-  }, [settlePromptAcks]);
+  }, [settlePromptAcks, resetFollowUp]);
 
   // ─── Actions ───
 
   const postMessage = useCallback((msg: ClientMessage) => {
     portRef.current?.postMessage(msg);
   }, []);
+
+  const consumeFollowUp = useCallback((sessionId: string, sourceEntryId: string, action: 'accept' | 'dismiss') => {
+    const port = portRef.current;
+    if (!port || sessionIdRef.current !== sessionId || followUpRequest.current) return Promise.resolve(false);
+    const requestId = crypto.randomUUID();
+    return new Promise<boolean>(resolve => {
+      followUpRequest.current = { requestId, sessionId, sourceEntryId, resolve };
+      try {
+        port.postMessage({ type: 'consume_follow_up_suggestion', sessionId, sourceEntryId, action, requestId } satisfies ClientMessage);
+      } catch {
+        resetFollowUp();
+      }
+    });
+  }, [resetFollowUp]);
 
   const waitForConnected = useCallback((timeoutMs: number): Promise<boolean> => {
     if (portRef.current) return Promise.resolve(true);
@@ -664,6 +709,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           promptAcksRef.current.delete(requestId);
         }
         if (settlePromptAcks()) toast.error(t('chat.session.promptUnconfirmed'));
+        resetFollowUp();
         portRef.current = null;
         recorderChannel.setPort(null);
         mcpAppResourceChannel.setPort(null);
@@ -712,7 +758,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       };
     });
     return true;
-  }, [settlePromptAcks]);
+  }, [settlePromptAcks, resetFollowUp]);
 
   const send = useCallback(async (
     text: string,
@@ -864,8 +910,9 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       setState(prev => ({ ...prev, lastError: t('chat.session.notConnected') }));
       return;
     }
+    resetFollowUp();
     postMessage({ type: 'switch_branch', sessionId, targetEntryId });
-  }, [postMessage]);
+  }, [postMessage, resetFollowUp]);
 
   const revealSource = useCallback((sessionId: string, anchors: string[], requestId: number) => {
     if (!portRef.current || sessionIdRef.current !== sessionId) return false;
@@ -998,6 +1045,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   const subscribe = useCallback((sessionId: string) => {
     const isSessionChange = sessionIdRef.current !== sessionId;
     if (isSessionChange) {
+      resetFollowUp();
       approvalWriteRef.current = null;
       confirmedApprovalPolicy.current = 'ask';
       setPendingTools(new Map());
@@ -1024,9 +1072,10 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
         }
       : { ...prev, sessionId });
     postMessage({ type: 'subscribe', sessionId });
-  }, [postMessage]);
+  }, [postMessage, resetFollowUp]);
 
   const unsubscribe = useCallback(() => {
+    resetFollowUp();
     sessionIdRef.current = null;
     approvalSnapshotRef.current = null;
     approvalWriteRef.current = null;
@@ -1049,7 +1098,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     setPendingTools(new Map());
     setPendingPermissions(new Map());
     postMessage({ type: 'unsubscribe' });
-  }, [postMessage]);
+  }, [postMessage, resetFollowUp]);
 
   const resolveTool = useCallback((toolName: string, response: any) => {
     const sessionId = sessionIdRef.current;
@@ -1098,6 +1147,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   }, [postMessage]);
 
   return {
+    consumeFollowUp,
     selectConversationPage,
     state,
     pendingTools,
