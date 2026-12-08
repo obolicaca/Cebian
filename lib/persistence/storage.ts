@@ -237,6 +237,13 @@ export const autoTitleSettings = storage.defineItem<AutoTitleSettings>(
   { fallback: { ...DEFAULT_AUTO_TITLE } },
 );
 
+/** A separate switch and model choice for suggested follow-up questions. */
+export const resolveFollowUpSettings = resolveAutoTitleSettings;
+export const followUpSettings = storage.defineItem<AutoTitleSettings>(
+  'local:followUpSettings',
+  { fallback: { enabled: true, model: null } },
+);
+
 /** 对话区字体预设；`custom` 表示使用用户选择的本机字体。 */
 export type ChatFontPreset = 'default' | 'serif' | 'mono' | 'custom';
 

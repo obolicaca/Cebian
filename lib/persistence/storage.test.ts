@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import {
   autoTitleSettings,
+  followUpSettings,
+  resolveFollowUpSettings,
   chatAppearance,
   resolveChatAppearance,
   memorySettings,
@@ -32,6 +34,15 @@ describe('resolveAutoTitleSettings', () => {
     fakeBrowser.reset();
     expect(await autoTitleSettings.getValue()).toEqual({ enabled: true, model: null });
   });
+});
+
+it('keeps follow-up generation and its selected model independent of automatic titles', async () => {
+  fakeBrowser.reset();
+  expect(await followUpSettings.getValue()).toEqual({ enabled: true, model: null });
+  const model = { provider: 'custom:magpie', modelId: 'reading' };
+  await followUpSettings.setValue({ enabled: false, model });
+  expect(resolveFollowUpSettings(await followUpSettings.getValue())).toEqual({ enabled: false, model });
+  expect(await autoTitleSettings.getValue()).toEqual({ enabled: true, model: null });
 });
 
 describe('resolveOrganizeSettings', () => {

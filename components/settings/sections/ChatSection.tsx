@@ -13,6 +13,8 @@ import type { SettingsOutletContext } from '@/components/settings/SettingsLayout
 import { useStorageItem } from '@/hooks/useStorageItem';
 import {
   autoTitleSettings,
+  followUpSettings,
+  resolveFollowUpSettings,
   followUpDelivery,
   showConversationPages,
   type FollowUpDelivery,
@@ -262,8 +264,11 @@ function ChatPanel({ onEditEngine }: { onEditEngine: (id: string) => void }) {
   // undefined = storage 还没读出来。这一帧不能让开关可操作：拿默认值整对象回写会把用户已选的
   // 标题模型抹掉（同 SearchEnginesPanel 的守卫）。归一化交给 resolveAutoTitleSettings。
   const [autoTitleRaw, setAutoTitle] = useStorageItem(autoTitleSettings, undefined);
-  const autoTitleLoaded = autoTitleRaw !== undefined;
-  const autoTitle = resolveAutoTitleSettings(autoTitleRaw);
+  const [suggestionsRaw, setSuggestions] = useStorageItem(followUpSettings, undefined);
+  const generationOptions = [
+    { id: 'auto-title-enabled', label: t('settings.chat.autoTitle.label'), hint: t('settings.chat.autoTitle.hint'), modelLabel: t('settings.chat.autoTitle.model'), loaded: autoTitleRaw !== undefined, value: resolveAutoTitleSettings(autoTitleRaw), save: setAutoTitle },
+    { id: 'follow-up-suggestions-enabled', label: t('settings.chat.suggestions.label'), hint: t('settings.chat.suggestions.hint'), modelLabel: t('settings.chat.suggestions.model'), loaded: suggestionsRaw !== undefined, value: resolveFollowUpSettings(suggestionsRaw), save: setSuggestions },
+  ];
   const [providers] = useStorageItem(providerCredentials, {});
   const [customProviderList] = useStorageItem(customProvidersStorage, []);
 
@@ -292,40 +297,42 @@ function ChatPanel({ onEditEngine }: { onEditEngine: (id: string) => void }) {
 
       <CompactionPanel />
 
-      <div className="space-y-3">
-        <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0 space-y-1">
-            <Label htmlFor="auto-title-enabled" className="text-sm">{t('settings.chat.autoTitle.label')}</Label>
-            <p className="text-xs text-muted-foreground">
-              {t('settings.chat.autoTitle.hint')}
-            </p>
-          </div>
-          <Switch
-            id="auto-title-enabled"
-            checked={autoTitle.enabled}
-            disabled={!autoTitleLoaded}
-            onCheckedChange={(enabled) => setAutoTitle({ ...autoTitle, enabled })}
-            className="shrink-0"
-          />
-        </div>
-        {autoTitleLoaded && autoTitle.enabled && (
+      {generationOptions.map(({ id, label, hint, modelLabel, loaded, value, save }) => (
+        <div key={id} className="space-y-3">
           <div className="flex items-center justify-between gap-4">
-            <Label className="text-xs text-muted-foreground">{t('settings.chat.autoTitle.model')}</Label>
-            <div className="shrink-0">
-              <ModelSelector
-                activeModel={autoTitle.model}
-                configuredProviders={providers}
-                customProviders={customProviderList}
-                onSelect={(provider, modelId) => setAutoTitle({ ...autoTitle, model: { provider, modelId } })}
-                inheritOption={{
-                  label: t('settings.chat.autoTitle.followMain'),
-                  onSelect: () => setAutoTitle({ ...autoTitle, model: null }),
-                }}
-              />
+            <div className="min-w-0 space-y-1">
+              <Label htmlFor={id} className="text-sm">{label}</Label>
+              <p className="text-xs text-muted-foreground">
+                {hint}
+              </p>
             </div>
+            <Switch
+              id={id}
+              checked={value.enabled}
+              disabled={!loaded}
+              onCheckedChange={(enabled) => save({ ...value, enabled })}
+              className="shrink-0"
+            />
           </div>
-        )}
-      </div>
+          {loaded && value.enabled && (
+            <div className="flex items-center justify-between gap-4">
+              <Label className="text-xs text-muted-foreground">{modelLabel}</Label>
+              <div className="shrink-0">
+                <ModelSelector
+                  activeModel={value.model}
+                  configuredProviders={providers}
+                  customProviders={customProviderList}
+                  onSelect={(provider, modelId) => save({ ...value, model: { provider, modelId } })}
+                  inheritOption={{
+                    label: t('settings.chat.autoTitle.followMain'),
+                    onSelect: () => save({ ...value, model: null }),
+                  }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+      ))}
 
       <div className="flex items-center justify-between gap-4">
         <Label htmlFor="show-conversation-pages">{t('chat.composer.pages.setting')}</Label>
