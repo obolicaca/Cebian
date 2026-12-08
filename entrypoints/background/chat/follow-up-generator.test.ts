@@ -15,7 +15,7 @@ vi.mock('@/lib/memory/index-scan', () => ({ buildUserProfileBlock: vi.fn(), scan
 const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const model: Model<'openai-completions'> = {
   id: 'test', name: 'Test', api: 'openai-completions', provider: 'openai', baseUrl: 'https://example.test',
-  reasoning: false, input: ['text'], cost, contextWindow: 8192, maxTokens: 512,
+  reasoning: false, input: ['text'], cost, contextWindow: 8192, maxTokens: 4096,
 };
 const user = (content: string): AgentMessage => ({ role: 'user', content, timestamp: 1 });
 function reply(text: string): AssistantMessage {
@@ -102,4 +102,32 @@ it('keeps a suggestion conversation-only when enabled memory shares just grammat
   const result = await generateFollowUpSuggestion({ ...options, memoryEnabled: true, messages: [user('How to configure Redis in production?'), reply('Set a TTL.')] });
   expect(result?.usedMemory).toBe(false);
   expect(vfs.readFile).not.toHaveBeenCalled();
+});
+
+it('leaves space for reasoning before the short visible question', async () => {
+  vi.mocked(complete).mockImplementationOnce(async (_model, _context, config) =>
+    (config?.maxTokens ?? 0) >= 1024 ? reply('What happens next?') : { ...reply(''), stopReason: 'length' });
+  expect((await generateFollowUpSuggestion({ ...options, messages }))?.text).toBe('What happens next?');
+});
+
+it.each([
+  ['“能具体说说怎样判断是脚本阻塞吗？”', '能具体说说怎样判断是脚本阻塞吗？'],
+  ['能给我看一个例子吗', '能给我看一个例子吗'],
+  ['How would I measure that', 'How would I measure that'],
+  ['**Which metric should I check first?**', 'Which metric should I check first?'],
+])('accepts a single natural question with optional wrapping or omitted punctuation', async (output, text) => {
+  vi.mocked(complete).mockResolvedValue(reply(output));
+  expect((await generateFollowUpSuggestion({ ...options, messages }))?.text).toBe(text);
+});
+
+it('accepts a finished question at the token limit and drops a truncated one', async () => {
+  vi.mocked(complete).mockResolvedValueOnce({ ...reply('How can I compare them?'), stopReason: 'length' })
+    .mockResolvedValueOnce({ ...reply('How can I compare'), stopReason: 'length' });
+  expect((await generateFollowUpSuggestion({ ...options, messages }))?.text).toBe('How can I compare them?');
+  expect(await generateFollowUpSuggestion({ ...options, messages })).toBeNull();
+});
+
+it('respects a smaller configured model output limit', async () => {
+  await generateFollowUpSuggestion({ ...options, messages, model: { ...model, maxTokens: 384 } });
+  expect(vi.mocked(complete).mock.calls[0][2]?.maxTokens).toBe(384);
 });
