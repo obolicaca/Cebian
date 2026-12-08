@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { snippetQuoteToken } from './quote-tokens';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import {
   MAX_SESSION_TITLE_LENGTH,
@@ -13,6 +14,12 @@ import {
 vi.mock('@/lib/i18n', () => ({ t: (key: string) => key }));
 
 describe('defaultSessionTitle', () => {
+  it('renders a saved snippet label before truncation without losing surrounding user text', () => {
+    const ref = snippetQuoteToken('Plan & review', 'Private transcript '.repeat(100));
+    expect(defaultSessionTitle(ref)).toBe('“Plan & review”');
+    expect(defaultSessionTitle(`Compare ${ref} with Q4`)).toBe('Compare “Plan & review” with Q4');
+  });
+
   it('压成一行并截到 50 字，超长以 … 结尾', () => {
     expect(defaultSessionTitle('  hello\n\nworld  ')).toBe('hello world');
     const long = 'a'.repeat(60);
