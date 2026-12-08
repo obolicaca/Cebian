@@ -718,6 +718,9 @@ settings:
 
 # ─── 聊天 ───
 chat:
+  libraryPicker:
+    title: "从资料库添加"
+    confirm: "添加到输入框"
   taskMaterials:
     beijing: "北京时间"
     weekdays: "星期"

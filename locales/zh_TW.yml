@@ -718,6 +718,9 @@ settings:
 
 # ─── 聊天 ───
 chat:
+  libraryPicker:
+    title: "從資料庫加入"
+    confirm: "加入輸入框"
   taskMaterials:
     beijing: "北京時間"
     weekdays: "星期"
