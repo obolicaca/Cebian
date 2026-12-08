@@ -29,16 +29,20 @@ function dialogueText(message: AgentMessage) {
   let text: string;
   if (message.role === 'user') {
     text = extractUserText(message);
+    if (internalBlock.test(text)) return '';
   } else if (message.role === 'assistant' && (message.stopReason === 'stop' || message.stopReason === 'length')) {
     text = getAssistantText(message);
   } else {
     return '';
   }
-  return internalBlock.test(text) ? '' : text.trim().slice(0, 3000);
+  return text.trim().slice(0, 3000);
 }
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
 const commonWords = new Set('an as at be by do he if in is it me my of on or so to us we the and are did for how its may our out she was who why you all any but can has her him his not now one too will your with that this then than they them when what does into from have more about could should would please user prefer prefers use using want'.split(' '));
+
+// Generic question words alone do not establish a topical match with saved notes.
+for (const word of '\u5982\u4f55 \u600e\u4e48 \u600e\u9ebc \u4ec0\u4e48 \u4ec0\u9ebc \u53ef\u4ee5 \u8fd9\u4e2a \u9019\u500b \u54ea\u4e9b \u4e3a\u4ec0\u4e48 \u662f\u5426 \u8bf7\u95ee \u8acb\u554f'.split(' ')) commonWords.add(word);
 
 function topicWords(text: string) {
   const words = new Set<string>();

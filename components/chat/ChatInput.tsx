@@ -917,12 +917,9 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         (e.key === 'Tab' || e.key === 'Escape')) {
       const accept = e.key === 'Tab';
       if (e.repeat) return true;
-      void onConsumeFollowUp(sessionId, visibleSuggestion.sourceEntryId, accept ? 'accept' : 'dismiss').then(applied => {
-        if (applied && accept && sessionIdRef.current === sessionId && editorRef.current === editor &&
-            canUseFollowUpRef.current && freeSlots() === MAX_ATTACHMENT_COUNT && editor.canAcceptSuggestion()) {
-          editor.replaceRange(0, 0, visibleSuggestion.text);
-        }
-      });
+      // Tab is a local editing gesture; subsequent keystrokes must follow the inserted question.
+      if (accept) editor.replaceRange(0, 0, visibleSuggestion.text);
+      void onConsumeFollowUp(sessionId, visibleSuggestion.sourceEntryId, accept ? 'accept' : 'dismiss');
       return true;
     }
     if (initialDraft && e.key === 'Enter') {
@@ -1186,8 +1183,6 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   const isSlashMenuVisible = menuOpen && (slashSearch !== null || slashFilter === '' || slashItems.length > 0);
   const canUseFollowUp = !initialDraft && !value && !attachments.length && !pendingOffice.length && !slashPrompts.length &&
     !tabMenuOpen && !isSlashMenuVisible && !isPicking && !isDispatching && !agentBusy && !queue.length && !recorder.isOwner;
-  const canUseFollowUpRef = useRef(canUseFollowUp);
-  canUseFollowUpRef.current = canUseFollowUp;
   const visibleSuggestion = canUseFollowUp ? followUpSuggestion : null;
 
   const menuClass = MENU_CLASS + (initialDraft ? ' top-full mt-1' : ' bottom-full mb-7');
