@@ -16,6 +16,7 @@ import {
   compactionModel,
   compactionSettings,
   autoTitleSettings,
+  followUpSettings,
   followUpDelivery,
   showConversationPages,
   chatAppearance,
@@ -289,6 +290,7 @@ export const BACKUP_REGISTRY: BackupEntry<any>[] = [
   entry({ item: compactionModel, storageClass: 'settings' }),
   entry({ item: compactionSettings, storageClass: 'settings' }),
   entry({ item: autoTitleSettings, storageClass: 'settings' }),
+  entry({ item: followUpSettings, storageClass: 'settings' }),
   entry({ item: showConversationPages, storageClass: 'settings' }),
   entry({ item: followUpDelivery, storageClass: 'settings' }),
   // 对话区外观（字号 / 字体，无密钥）。无 fillMissing：merge 下本地没存过才从备份补入整个对象。
