@@ -361,6 +361,7 @@ class PillPlugin implements PluginValue {
 
 export interface ComposerEditorHandle {
   focus(): void;
+  canAcceptSuggestion(): boolean;
   insertLineBreak(): void;
   getValue(): string;
   getSelection(): { start: number; end: number };
@@ -386,6 +387,7 @@ interface ComposerEditorProps {
   promptNames: readonly string[];
   slashPrompts: readonly SlashPrompt[];
   placeholder: string;
+  suggestion?: string;
   disabled?: boolean;
   /** Return true when the key was consumed (send / menu nav / history…). */
   onKeyDown: (e: KeyboardEvent) => boolean;
@@ -397,7 +399,7 @@ interface ComposerEditorProps {
 }
 
 export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorProps>(function ComposerEditor(
-  { value, onUpdate, inlineAttachments, onEditImage, skills, promptNames, slashPrompts, placeholder, disabled, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, className, tabFailures },
+  { value, onUpdate, inlineAttachments, onEditImage, skills, promptNames, slashPrompts, placeholder, suggestion, disabled, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, className, tabFailures },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -407,6 +409,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
   const editImage = useCallback((attachment: ImageAttachment) => propsRef.current.onEditImage?.(attachment), []);
   const previewEdit = onEditImage ? editImage : undefined;
   const cfgRef = useRef<PillConfig>({ inlineAttachments, onEditImage: previewEdit, skills, promptNames, slashPrompts, tabFailures, version: 0 });
+  const placeholderComp = useRef(new Compartment()).current;
   const editableComp = useRef(new Compartment()).current;
 
   useEffect(() => {
@@ -427,7 +430,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       EditorView.lineWrapping,
       // Draw from the editor selection so the caret is visible even on an empty line.
       drawSelection({ drawRangeCursor: false }),
-      cmPlaceholder(placeholder),
+      placeholderComp.of(cmPlaceholder(suggestion ?? placeholder)),
       pillPlugin,
       // pill（replace 装饰，含 Skill / Prompt / 标签页 / 引用）都是原子的。
       EditorView.atomicRanges.of((view) => view.plugin(pillPlugin)?.atomic ?? RangeSet.empty),
@@ -443,7 +446,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
           backgroundColor: 'color-mix(in srgb, var(--color-foreground) 22%, transparent)',
         },
         '.cm-line': { padding: '0' },
-        '.cm-placeholder': { color: 'var(--color-muted-foreground, #888)', opacity: '0.5' },
+        '.cm-placeholder': { color: 'var(--color-muted-foreground, #888)', opacity: '0.5', maxWidth: '100%', overflowWrap: 'anywhere' },
       }),
       EditorView.contentAttributes.of({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': placeholder }),
       Prec.highest(EditorView.domEventHandlers({
@@ -513,6 +516,10 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
     };
   }, []);
 
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: placeholderComp.reconfigure(cmPlaceholder(suggestion ?? placeholder)) });
+  }, [placeholderComp, placeholder, suggestion]);
+
   // External whole-doc writes (history / speech / fill / queue / clear).
   useEffect(() => {
     const view = viewRef.current;
@@ -578,6 +585,11 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
 
   useImperativeHandle(ref, () => ({
     focus: () => viewRef.current?.focus(),
+    canAcceptSuggestion: () => {
+      const view = viewRef.current;
+      return !!view?.hasFocus && !view.composing && view.state.doc.length === 0 &&
+        !view.contentDOM.closest('footer')?.querySelector('[aria-haspopup][aria-expanded="true"]');
+    },
     insertLineBreak: () => {
       const view = viewRef.current;
       if (view && insertNewline(view)) view.focus();
