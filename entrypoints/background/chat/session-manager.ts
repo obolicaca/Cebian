@@ -268,7 +268,7 @@ class SessionManager {
       if (live.phase !== 'idle') return;
       return live.entryIds?.[live.agent.state.messages.length - 1];
     }
-    return (await sessionStore.open(id))?.entryIds.at(-1);
+    return sessionStore.currentMessageEntryId(id);
   }, (sessionId, suggestion) => broadcastToViewers(sessionId, { type: 'follow_up_suggestion', sessionId, suggestion }));
   private unwatchFollowUps?: () => void;
 
@@ -1199,7 +1199,9 @@ class SessionManager {
             answer?.role === 'assistant' && answer.stopReason === 'stop' && getAssistantText(answer).trim()) {
           const fallback = agent.state.model;
           void this.followUps.complete({ sessionId, sourceEntryId }, async (configured, memoryEnabled, signal) => {
-            const { model, apiKey } = await this.resolveAuxiliaryModel(configured, fallback, 'follow-up');
+            const model = configured ? (await this.resolveSessionModel(configured))?.model : fallback;
+            if (!model || signal.aborted) return null;
+            const apiKey = await resolveProviderApiKey(model.provider);
             if (!apiKey || signal.aborted) return null;
             return generateFollowUpSuggestion({ messages, model, apiKey, memoryEnabled, signal });
           }).catch(reportFollowUpError);

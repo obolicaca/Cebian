@@ -93,6 +93,10 @@ type SessionTreeDb = Dexie & {
 const SESSION_META_SCHEMA = 'id, updatedAt';
 const SESSION_MUTATIONS_SCHEMA = '[sessionId+seq], sessionId';
 
+function transcriptDeletionTables(db: SessionTreeDb): Table[] {
+  return db.followUps ? [db.sessions, db.sessionMutations, db.followUps] : [db.sessions, db.sessionMutations];
+}
+
 // ─── 内部工具 ───
 
 /** 取一条 mutation 的权威 seq（entry/record 内嵌，其余在顶层）。 */
@@ -231,7 +235,8 @@ class DexieSessionStorage implements SessionStorage<SessionTreeMeta> {
       const seq = this.state.nextSequence;
       const mutation: SessionMutation = { kind: 'delete_entries', seq, entryIds: ids,
         ...(mainLeafId === undefined ? {} : { mainLeafId }) };
-      await this.db.transaction('rw', this.db.sessions, this.db.sessionMutations, async () => {
+      await this.db.transaction('rw', transcriptDeletionTables(this.db), async () => {
+        await this.db.followUps?.bulkDelete(ids.map(id => [this.meta.id, id]));
         // 留下结构占位供历史写入重放，删除正文（包括旧迁移留下的影子副本）。
         const keys = removed.map((entry): [string, number] => [this.meta.id, entry.seq]);
         const rows = await this.db.sessionMutations.bulkGet(keys);
@@ -529,9 +534,7 @@ class DexieSessionRepo implements SessionRepo<SessionTreeMeta, SessionTreeCreate
         // 缓存的加载本身失败——没有存活实例需要标记
       }
     }
-    const tables: Table[] = [this.db.sessions, this.db.sessionMutations];
-    if (this.db.followUps) tables.push(this.db.followUps);
-    await this.db.transaction('rw', tables, async () => {
+    await this.db.transaction('rw', transcriptDeletionTables(this.db), async () => {
       await this.db.followUps?.where('sessionId').equals(metadata.id).delete();
       await this.db.sessions.delete(metadata.id);
       await this.db.sessionMutations.where('sessionId').equals(metadata.id).delete();

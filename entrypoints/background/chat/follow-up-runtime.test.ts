@@ -2,6 +2,8 @@ import 'fake-indexeddb/auto';
 import { expect, it, vi } from 'vitest';
 import { followUpSettings, memorySettings } from '@/lib/persistence/storage';
 
+import { followUpStore } from "@/lib/persistence/follow-up-store";
+
 import { applySessionsTransactional, toSessionRecord } from '@/lib/persistence/db';
 import { FollowUpRuntime } from './follow-up-runtime';
 
@@ -72,4 +74,55 @@ it('a cold worker rejects a personalized question if memory was switched off and
   await fresh.refresh(id);
   expect(publish).toHaveBeenLastCalledWith(id, null);
   expect(await fresh.consume({ sessionId: id, sourceEntryId: 'reply' }, 'accept')).toBe(false);
+});
+
+it('revokes memory-enabled work before a provider can receive prepared notes', async () => {
+  const id = 'revoke-during-preparation';
+  await createSession(id);
+  await memorySettings.setValue({ enabled: true });
+  const worker = new FollowUpRuntime(async () => 'reply', vi.fn());
+  const unwatch = worker.watch(() => []);
+  const preparing = Promise.withResolvers<AbortSignal>();
+  const ready = Promise.withResolvers<void>();
+  const provider = vi.fn();
+  try {
+    const work = worker.complete({ sessionId: id, sourceEntryId: 'reply' }, async (_model, enabled, signal) => {
+      expect(enabled).toBe(true);
+      preparing.resolve(signal);
+      await ready.promise;
+      if (!signal.aborted) provider();
+      return null;
+    });
+    const signal = await preparing.promise;
+    await memorySettings.setValue({ enabled: false });
+    await memorySettings.setValue({ enabled: true });
+    ready.resolve();
+    await work;
+    expect(signal.aborted).toBe(true);
+    expect(provider).not.toHaveBeenCalled();
+  } finally { ready.resolve(); unwatch(); }
+});
+
+it('hides saved suggestions while epoch storage fails and retries the write on the next read', async () => {
+  const id = 'retry-memory-write';
+  const key = { sessionId: id, sourceEntryId: 'private' };
+  await createSession(id);
+  await memorySettings.setValue({ enabled: true });
+  const publish = vi.fn();
+  const runtime = new FollowUpRuntime(async () => key.sourceEntryId, publish);
+  await runtime.complete(key, async () => ({ text: 'Private?', usedMemory: true }));
+  expect(publish).toHaveBeenLastCalledWith(id, { sourceEntryId: 'private', text: 'Private?' });
+  const write = vi.spyOn(followUpStore, 'invalidateMemory').mockRejectedValue(new Error('IDB unavailable'));
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const unwatch = runtime.watch(() => [id]);
+  try {
+    await memorySettings.setValue({ enabled: false });
+    await memorySettings.setValue({ enabled: true });
+    await vi.waitFor(() => expect(write).toHaveBeenCalled());
+    expect(publish).toHaveBeenLastCalledWith(id, null);
+    write.mockRestore();
+    await runtime.refresh(id);
+    expect(await followUpStore.read(key)).toBeNull();
+    expect(publish).toHaveBeenLastCalledWith(id, null);
+  } finally { unwatch(); write.mockRestore(); log.mockRestore(); }
 });

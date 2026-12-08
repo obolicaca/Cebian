@@ -2,7 +2,10 @@ import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAssistantMessageEventStream, type AssistantMessage } from '@earendil-works/pi-ai';
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all';
-import { autoTitleSettings } from '@/lib/persistence/storage';
+import { autoTitleSettings, followUpSettings } from '@/lib/persistence/storage';
+import { followUpStore } from '@/lib/persistence/follow-up-store';
+import * as credentials from '../providers/credentials';
+
 import { sessionManager } from './session-manager';
 import { chatClientHandlers } from './client-handlers';
 import { sessionStore } from './session-store';
@@ -151,7 +154,40 @@ it('keeps sibling replies independent across a retry, branch switch and cold sub
   await sessionManager.switchBranch(id, original);
   await sessionManager.cancel(id);
   postMessage.mockClear();
+  const project = vi.spyOn(sessionStore, 'open');
   await chatClientHandlers.subscribe!(viewer, { type: 'subscribe', sessionId: id });
   await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith(available(original)));
   expect(generateFollowUpSuggestion).toHaveBeenCalledTimes(2);
+  expect(project).toHaveBeenCalledTimes(1);
+});
+
+it('deleting the source reply removes its persisted follow-up text', async () => {
+  const { first, run } = await start();
+  first.resolve();
+  await run;
+  const sourceEntryId = sessionManager.getSessionState(id)!.messages.at(-1)!.entryId!;
+  const key = { sessionId: id, sourceEntryId };
+  await vi.waitFor(async () => expect(await followUpStore.read(key)).toMatchObject({ text: 'Next?' }));
+  expect(await sessionManager.deleteMessage(id, sourceEntryId)).toBe(true);
+  expect(await followUpStore.read(key)).toBeNull();
+});
+
+it.each(['missing', 'uncredentialed'] as const)('keeps conversation data away from the main model when a dedicated model is %s', async scenario => {
+  const dedicated = getBuiltinModels('anthropic')[0];
+  const target = { provider: dedicated.provider, modelId: scenario === 'missing' ? 'gone' : dedicated.id };
+  await followUpSettings.setValue({ enabled: true, model: target });
+  const key = vi.spyOn(credentials, 'resolveProviderApiKey').mockImplementation(async provider =>
+    provider === dedicated.provider ? undefined : 'main-key');
+  const completion = vi.spyOn(sessionManager.followUps, 'complete');
+  try {
+    const { first, run } = await start();
+    first.resolve();
+    await run;
+    expect(completion).toHaveBeenCalledOnce();
+    await completion.mock.results[0].value;
+    expect(generateFollowUpSuggestion).not.toHaveBeenCalled();
+  } finally {
+    key.mockRestore();
+    await followUpSettings.setValue({ enabled: true, model: null });
+  }
 });

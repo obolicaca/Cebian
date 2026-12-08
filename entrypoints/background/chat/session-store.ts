@@ -30,6 +30,7 @@ import {
 import { DexieSessionRepo, type SessionTreeMeta } from '@/lib/persistence/session-tree';
 import {
   buildBranchInfo,
+  isProjectableEntry,
   messageToEntryBody,
   projectEntries,
   type BranchEntryInfo,
@@ -140,6 +141,21 @@ class SessionStore {
     const branchInfo = buildBranchInfo(await tree.findEntries({ order: 'oldestFirst' }), entryIds);
     // 投影后再兜一道 sanitize（防御历史日志中的脏数据），copy-on-write 常态零分配
     return { record: { ...row, messages: sanitizeAgentMessages(messages) }, tree, entryIds, branchInfo };
+  }
+
+  /** Reuse the cached tree from subscribe without projecting and copying the transcript again. */
+  async currentMessageEntryId(id: string): Promise<string | undefined> {
+    try {
+      const tree = await this.repo.open({ id } as SessionTreeMeta);
+      let leaf = (await tree.getLanes()).find(lane => lane.lane === 'main')?.leafId;
+      while (leaf) {
+        const entry = await tree.getEntry(leaf);
+        if (!entry || isProjectableEntry(entry)) return entry?.id;
+        leaf = entry.parentId;
+      }
+    } catch (error) {
+      if (!(error instanceof SessionError && error.code === 'not_found')) throw error;
+    }
   }
 
   deleteEntries(id: string, entryIds: string[], mainLeafId?: string): Promise<void> {
