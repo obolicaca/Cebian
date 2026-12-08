@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 历史记录新增「归档任务」页签，集中查看和恢复普通任务及自动任务的归档记录。
 - 从资料库查看最近生成和上传的文件，按 VFS 目录浏览，在浏览器内容区预览，并收藏文件、消息和历史会话。收藏可以跳回仍存在的原对话，上传文件和收藏快照可以随备份恢复。
 - 可以引用自己的消息，也可以在确认后删除单条消息或当前回复版本。对话生成的实体文件仍保存在工作区。
 - 每轮回复结束后，在回复操作栏显示本地完成时间。
@@ -34,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 聊天上传可解析 Excel 二进制和宏工作簿、Word 和 PowerPoint 格式变体、EML、MSG、Jupyter Notebook、FODS、ET 和 DBF。
 - 聊天上传可读取 Pages、Keynote、OFD、MHTML、Safari 网页归档、draw.io 和 Visio（VSDX）的内容，并可将 RAR、7z 和 TAR 解压到对话工作区。
 
+- Find and restore archived regular and automatic task records from the Archived tasks tab in History.
 - Use Library to browse recent files and VFS folders, upload or preview files, and save files, messages, and conversations. Saved items can open available source conversations, and backups can include uploads and saved snapshots.
 - Quote your own messages, or confirm deletion of a message or the current reply version. Generated files stay in the workspace.
 - See the local completion time beside the actions below each finished reply.
@@ -50,6 +52,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 修复 / Fixed
 
+- 收藏时可一次勾选完整的 AI 回复，按原对话的顺序预览和保存思考、工具卡片与最终正文。
+- 对话运行期间保留消息菜单里的「删除」入口，结束后即可操作。
+- 统一消息操作图标尺寸与菜单位置，用户消息的操作栏在悬停或聚焦时出现。资料库收藏详情沿用对话的气泡、附件与工具卡片样式。
+- 资料库表头与各列内容统一左对齐，收紧文件名称和来源对话之间的间距。
 - 编辑已发送的消息时，图片、技能、提示词、网页引用等胶囊会按原顺序显示，修改正文后重新发送也会保留胶囊和对应内容。
 - 历史会话引用胶囊的时钟图标与文字居中对齐，尺寸和其他胶囊图标一致。
 - 切换到新对话时，保留草稿里的提示词胶囊和已加载的提示词正文。
@@ -64,6 +70,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 聊天模型菜单中的「前往设置添加更多提供商」直接打开「AI 提供商」。
 - 在可编辑的聊天草稿中，点击上传、粘贴或截图图片的胶囊，都直接打开图片编辑器。
 
+- Select a whole AI reply as one favorite and preserve its thinking, tool cards, and final text in conversation order.
+- Keep Delete visible in message menus while a conversation is running, and enable it again when the turn ends.
+- Match message action icons and center their menus. User message actions appear on hover or focus, and Library favorites use the conversation layout for bubbles, attachments, and tool cards.
+- Align Library column headings with their contents and tighten the spacing between file names and source conversations.
 - Show image, skill, prompt, webpage, and other pills in their original order when editing a sent message. Resending the edited text preserves the pills and their contents.
 - Align the history reference clock icon with its label and match the size of other pill icons.
 - Keep selected prompt pills and their loaded content in the draft when starting a new conversation.

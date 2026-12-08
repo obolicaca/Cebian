@@ -11,7 +11,7 @@ import { isOpenSidePanelSessionMessage } from '@/lib/page-actions/types';
  * 写入。仅侧边栏 entrypoint 使用。
  */
 export function useSidePanelHandoff(
-  onSession: (sessionId: string, view?: Pick<SidePanelHandoff, 'taskPage' | 'historyAutomatic' | 'libraryView'>) => void,
+  onSession: (sessionId: string, view?: Pick<SidePanelHandoff, 'taskPage' | 'historyTab' | 'historyAutomatic' | 'libraryView'>) => void,
   enabled = true,
 ): void {
   useEffect(() => {

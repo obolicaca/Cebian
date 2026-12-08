@@ -7,9 +7,10 @@ import { t } from '@/lib/i18n';
 interface MessageActionsProps {
   onFavorite?: () => void;
   onDelete?: () => void;
+  deleteDisabled?: boolean;
 }
 
-function MessageActions({ onFavorite, onDelete }: MessageActionsProps) {
+function MessageActions({ onFavorite, onDelete, deleteDisabled }: MessageActionsProps) {
   return (
     <DropdownMenu>
       <Tooltip>
@@ -17,17 +18,18 @@ function MessageActions({ onFavorite, onDelete }: MessageActionsProps) {
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground"
               aria-label={t('common.moreActions')}>
-              <Ellipsis className="size-4" />
+              <Ellipsis className="size-3.5" />
             </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
         <TooltipContent>{t('common.moreActions')}</TooltipContent>
       </Tooltip>
-      <OverflowMenuContent align="end">
+      <OverflowMenuContent align="center" collisionPadding={8}>
         {onFavorite && <DropdownMenuItem onSelect={onFavorite}>
           <Bookmark />{t('vfs.library.favorite')}
         </DropdownMenuItem>}
-        {onDelete && <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+        {onDelete && <DropdownMenuItem variant="destructive" onSelect={onDelete} disabled={deleteDisabled}
+          title={deleteDisabled ? t('chat.message.deleteWhileBusy') : undefined}>
           <Trash2 />{t('common.delete')}
         </DropdownMenuItem>}
       </OverflowMenuContent>

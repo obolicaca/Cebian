@@ -16,6 +16,7 @@ common:
   send: "傳送"
   history: "歷史記錄"
   regularTasks: "普通任務"
+  archivedTasks: "封存任務"
   historySearch:
     taskStillRunning: "請等待本輪任務結束後再刪除對話。"
     label: "搜尋對話"
@@ -74,6 +75,7 @@ common:
   searchPlaceholder: "搜尋…"
   moreActions: "更多操作"
   empty:
+    archivedTasks: "暫無封存任務"
     history: "尚無歷史記錄"
     folder: "空資料夾"
   time:
@@ -1242,6 +1244,7 @@ chat:
     deleteConfirmTitle: "刪除這則訊息？"
     deleteConfirmDescription: "這會刪除選取的訊息或回覆版本及其相關工具結果。產生的檔案會保留在工作區。"
     deleteFailed: "無法刪除訊息，請在對話空閒時重試。"
+    deleteWhileBusy: "請等目前這一輪結束後再刪除訊息。"
     usageDetails: "模型與用量"
     usageModel: "模型"
     usageInput: "輸入"

@@ -16,6 +16,7 @@ common:
   send: "发送"
   history: "历史记录"
   regularTasks: "普通任务"
+  archivedTasks: "归档任务"
   historySearch:
     taskStillRunning: "请等待本轮任务结束后再删除对话。"
     label: "搜索对话"
@@ -74,6 +75,7 @@ common:
   searchPlaceholder: "搜索…"
   moreActions: "更多操作"
   empty:
+    archivedTasks: "暂无归档任务"
     history: "暂无历史记录"
     folder: "空文件夹"
   time:
@@ -1242,6 +1244,7 @@ chat:
     deleteConfirmTitle: "删除这条消息？"
     deleteConfirmDescription: "此操作会删除选中的消息或回复版本及其关联工具结果。生成的文件仍保留在工作区。"
     deleteFailed: "无法删除消息，请在对话空闲时重试。"
+    deleteWhileBusy: "请等待当前一轮结束后再删除消息。"
     usageDetails: "模型与用量"
     usageModel: "模型"
     usageInput: "输入"

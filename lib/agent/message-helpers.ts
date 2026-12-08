@@ -73,7 +73,7 @@ export function getToolCalls(msg: AssistantMessage): ToolCall[] {
 
 /** Find the ToolResultMessage for a given tool call id */
 export function findToolResult(
-  messages: AgentMessage[],
+  messages: readonly AgentMessage[],
   toolCallId: string,
 ): ToolResultMessage | undefined {
   return messages.find(

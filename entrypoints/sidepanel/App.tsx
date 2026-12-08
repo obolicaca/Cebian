@@ -18,7 +18,7 @@ import { useStorageItem } from '@/hooks/useStorageItem';
 import { useChangelogOnUpdate } from '@/hooks/useChangelogOnUpdate';
 import { useChatAppearance } from '@/hooks/useChatAppearance';
 import { useFileDropGuard } from '@/hooks/useFileDropZone';
-import { pendingSidePanelHandoff, themePreference, type SidePanelHandoff } from '@/lib/persistence/storage';
+import { pendingSidePanelHandoff, themePreference, type HistoryTab, type SidePanelHandoff } from '@/lib/persistence/storage';
 import { chatAppearanceStyle } from '@/lib/ui/chat-appearance';
 import { sessionListChannel } from '@/lib/agent/session-list-channel';
 import { t } from '@/lib/i18n';
@@ -78,9 +78,12 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
     window.addEventListener('cebian:task-draft', openDraft);
     return () => window.removeEventListener('cebian:task-draft', openDraft);
   }, []);
-  const [initialHistory] = useState(() => new URLSearchParams(globalThis.location.search).get('history'));
-  const [historyOpen, setHistoryOpen] = useState(initialHistory === 'regular' || initialHistory === 'automatic');
-  const [historyAutomatic, setHistoryAutomatic] = useState(initialHistory === 'automatic');
+  const [initialHistory] = useState<HistoryTab | null>(() => {
+    const tab = new URLSearchParams(globalThis.location.search).get('history');
+    return tab === 'regular' || tab === 'automatic' || tab === 'archived' ? tab : null;
+  });
+  const [historyOpen, setHistoryOpen] = useState(initialHistory !== null);
+  const [historyTab, setHistoryTab] = useState<HistoryTab>(initialHistory ?? 'regular');
   const [initialLibrary] = useState(() => parseLibraryView(new URLSearchParams(globalThis.location.search).get('library')));
   const [libraryOpen, setLibraryOpen] = useState(!!initialLibrary);
   const [library, setLibrary] = useState(() => initialLibrary ?? initialLibraryView());
@@ -96,8 +99,8 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
 
   // 「在侧边栏继续」交接：仅当 handoff 的 windowId 命中本窗口时跳转（多窗口不误跳）。
   const goToSession = useCallback(
-    (sessionId: string, { taskPage, historyAutomatic, libraryView: serializedLibrary }:
-      Pick<SidePanelHandoff, 'taskPage' | 'historyAutomatic' | 'libraryView'> = {}) => {
+    (sessionId: string, { taskPage, historyTab: restoredTab, historyAutomatic, libraryView: serializedLibrary }:
+      Pick<SidePanelHandoff, 'taskPage' | 'historyTab' | 'historyAutomatic' | 'libraryView'> = {}) => {
       const restoredLibrary = parseLibraryView(serializedLibrary);
       setLibraryOpen(!!restoredLibrary);
       if (restoredLibrary) setLibrary(restoredLibrary);
@@ -106,11 +109,11 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
         setDraft(undefined);
         setTasksPage(taskPage);
       }
-      if (historyAutomatic === null) {
-        setHistoryOpen(false);
-      } else if (historyAutomatic !== undefined) {
-        setHistoryAutomatic(historyAutomatic);
-        setHistoryOpen(true);
+      const history = restoredTab !== undefined ? restoredTab
+        : historyAutomatic == null ? historyAutomatic : historyAutomatic ? 'automatic' : 'regular';
+      if (history !== undefined) {
+        setHistoryOpen(history !== null);
+        if (history) setHistoryTab(history);
       }
       navigate(`/chat/${sessionId}`);
     },
@@ -227,7 +230,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
       const url = new URL(browser.runtime.getURL('/sidepanel.html'));
       if (currentSessionId && currentSessionId !== 'new') url.searchParams.set('session', currentSessionId);
       if (tasksOpen) url.searchParams.set('tasks', tasksPage);
-      if (historyOpen) url.searchParams.set('history', historyAutomatic ? 'automatic' : 'regular');
+      if (historyOpen) url.searchParams.set('history', historyTab);
       if (libraryOpen) url.searchParams.set('library', JSON.stringify(library));
       if (window.state === 'normal') url.searchParams.set('restore', 'normal');
       await openExtensionTab(url.href, { windowId: window.id, openerTabId: opener?.id });
@@ -248,7 +251,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
         windowId,
         sessionId: currentSessionId ?? 'new',
         taskPage: tasksOpen ? tasksPage : undefined,
-        historyAutomatic: historyOpen ? historyAutomatic : null,
+        historyTab: historyOpen ? historyTab : null,
         libraryView: libraryOpen ? JSON.stringify(library) : null,
       });
       const candidates = (await browser.tabs.query({ windowId })).filter((tab) => tab.id !== standaloneTab.id);
@@ -355,8 +358,8 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
         </div>
         <HistoryPanel
           open={historyOpen}
-          automatic={historyAutomatic}
-          onAutomaticChange={setHistoryAutomatic}
+          tab={historyTab}
+          onTabChange={setHistoryTab}
           displayActions={displayActions}
           onClose={() => setHistoryOpen(false)}
           onOpenRun={openRunConversation}

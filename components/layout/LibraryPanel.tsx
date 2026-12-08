@@ -345,7 +345,7 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
     const source = row.favorite?.sessionId || row.file?.sessionId;
     return <DropdownMenu>
       <DropdownMenuTrigger asChild><Button size="icon-xs" variant="ghost"
-        className={row.favorite ? 'text-primary' : 'text-muted-foreground'}
+        className="text-muted-foreground"
         aria-label={t('vfs.library.rowMore', [row.name])}><Ellipsis /></Button></DropdownMenuTrigger>
       <OverflowMenuContent align="end">
         {source && <DropdownMenuItem onSelect={() => void jump(row)}><History />{t('vfs.library.viewSource')}</DropdownMenuItem>}
@@ -383,7 +383,7 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
       <h1 className="flex-1 truncate text-sm font-semibold">{t(selected ? 'vfs.library.savedContent' : 'vfs.library.title')}</h1>
       <HeaderDisplayActions {...displayActions} />
     </header>
-    {selected ? <div key={selected.id} className="min-h-0 flex-1 overflow-auto px-5">
+    {selected ? <div key={selected.id} className="min-h-0 w-full max-w-4xl flex-1 self-center overflow-auto px-5">
       <div className="flex flex-wrap items-center gap-2 border-b border-border py-4">
         <h2 className="flex-1 break-words font-semibold">{selected.title}</h2>
         {selected.sessionId && <Button size="sm" variant="ghost" onClick={() => void jump(toFavoriteRow(selected, filesByPath, titles))}>
@@ -455,13 +455,14 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
             <div className="library-columns library-grid pb-2 text-xs text-muted-foreground">
               {librarySorts.map(sort => {
                 const Glyph = view.sort === sort ? (view.direction === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
-                return <Button key={sort} size="xs" variant="ghost" className="justify-self-start px-1"
+                return <Button key={sort} size="xs" variant="ghost"
+                  className={`min-w-0 justify-start px-0 text-start has-[>svg]:px-0 ${sort === 'name' ? 'library-name-heading' : ''}`}
                   aria-pressed={view.sort === sort} onClick={() => change({ ...view, sort, scroll: 0,
                     direction: view.sort === sort ? (view.direction === 'asc' ? 'desc' : 'asc') : sort === 'time' || sort === 'size' ? 'desc' : 'asc',
-                  })}>{sortLabel(sort, view.tab)}<Glyph /></Button>;
+                  })}>{sortLabel(sort, view.tab)}<Glyph aria-hidden /></Button>;
               })}
             </div>
-            <div className={view.tab === 'directory' && !view.query && !view.type ? 'rounded-lg border border-border' : 'border-b border-border'}>
+            <div className={view.tab === 'directory' && !view.query && !view.type ? 'library-directory-rows rounded-lg' : 'border-b border-border'}>
               {groups.map(group => <section key={group.name}>
                 {group.name && <h2 className="border-t border-border py-2 text-xs font-medium text-muted-foreground">{group.name}</h2>}
                 {group.rows.map(row => {
@@ -469,8 +470,8 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
                   const path = row.file?.path;
                   const metadata = path === UPLOADS_ROOT || path === WORKSPACES_ROOT ? path
                     : [formatType(row.type), row.source, row.time === undefined ? '' : dateLabel(row.time)].filter(Boolean).join(' · ');
-                  return <div key={row.id} data-library-row={row.id} className={`library-grid library-row group items-center border-border px-2 hover:bg-accent/40 ${view.selected === row.id ? 'bg-accent/50' : ''}`}>
-                    <button type="button" title={row.name} className="flex min-w-0 items-center gap-3 rounded-md px-1 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring"
+                  return <div key={row.id} data-library-row={row.id} className={`library-grid library-row group border-border hover:bg-accent/40 ${view.selected === row.id ? 'bg-accent/50' : ''}`}>
+                    <button type="button" title={row.name} className="library-name min-w-0 rounded-md py-2.5 focus-visible:outline-2 focus-visible:outline-ring"
                       onClick={() => openRow(row)}>
                       <Glyph className={`size-[18px] shrink-0 ${row.file?.isDirectory ? 'text-primary/80' : 'text-muted-foreground'}`} strokeWidth={1.5} />
                       <span className="min-w-0"><span className="block truncate text-sm font-medium">{row.name}</span>

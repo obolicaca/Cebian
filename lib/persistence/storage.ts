@@ -640,8 +640,12 @@ export const floatingBallPosition = storage.defineItem<FloatingBallPosition>(
  * windowId 匹配时才跳转并清空——避免多窗口时其它面板误跳。派生一次性信号，
  * 备份无意义（exclude）。`null` 表示无待跳转。
  */
+export type HistoryTab = 'regular' | 'automatic' | 'archived';
+
 export interface SidePanelHandoff {
   taskPage?: TaskPage;
+  historyTab?: HistoryTab | null;
+  /** Compatibility with handoffs written by an older extension page. */
   historyAutomatic?: boolean | null;
   libraryView?: string | null;
   sessionId: string;

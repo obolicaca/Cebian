@@ -56,6 +56,7 @@ interface HistorySessionRowProps {
   /** 相对时间，由父组件统一格式化（一次渲染共用同一个「现在」）。 */
   relativeTime: string;
   details?: ReactNode;
+  category?: string;
   /** 分叉来源会话的标题（issue #60）。仅当 `session.parentSessionId` 存在时有意义：
    *  undefined = 源会话已不在列表（被删），标记退化为不可点的提示。 */
   forkSourceTitle?: string;
@@ -123,6 +124,7 @@ export function HistorySessionRow({
   session,
   relativeTime,
   details,
+  category,
   forkSourceTitle,
   selectionMode,
   selected,
@@ -212,6 +214,7 @@ export function HistorySessionRow({
           )}
         </div>
         <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
+          {category && <><span className="shrink-0">{category}</span><span>·</span></>}
           {session.model && <><span className="truncate" title={session.model}>{session.model}</span><span>·</span></>}
           {details ?? <><span className="shrink-0">{t('common.session.messageCount', session.messageCount)}</span>
           <span>·</span>

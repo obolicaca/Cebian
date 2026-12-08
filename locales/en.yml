@@ -18,6 +18,7 @@ common:
   send: "Send"
   history: "History"
   regularTasks: "Regular tasks"
+  archivedTasks: "Archived tasks"
   historySearch:
     taskStillRunning: "Wait for this task run to finish before deleting its conversation."
     label: "Search conversations"
@@ -76,6 +77,7 @@ common:
   searchPlaceholder: "Search…"
   moreActions: "More actions"
   empty:
+    archivedTasks: "No archived tasks"
     history: "No history yet"
     folder: "Empty folder"
   time:
@@ -1251,6 +1253,7 @@ chat:
     deleteConfirmTitle: "Delete this message?"
     deleteConfirmDescription: "This removes the selected message or reply version and its associated tool results. Generated files stay in the workspace."
     deleteFailed: "Could not delete the message. Try again when the conversation is idle."
+    deleteWhileBusy: "Wait for the current turn to finish before deleting a message."
     usageDetails: "Model and usage"
     usageModel: "Model"
     usageInput: "Input"

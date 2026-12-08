@@ -11,8 +11,9 @@ import {
 } from '@/components/ui/accordion';
 import { type SessionMeta } from '@/lib/ipc/protocol';
 import type { SessionPlacement } from '@/lib/persistence/db';
+import type { HistoryTab } from '@/lib/persistence/storage';
 import { useSessionList } from '@/hooks/useSessionList';
-import { COLLAPSED_BUCKETS, groupSessions, type HistoryBucket } from '@/components/layout/history-grouping';
+import { groupArchivedSessions, groupSessions, type HistoryBucket } from '@/components/layout/history-grouping';
 import { rangeBetween, visibleOrder } from '@/components/layout/history-selection';
 import { HistorySessionRow } from '@/components/layout/HistorySessionRow';
 import { toast } from 'sonner';
@@ -29,8 +30,8 @@ import { HeaderDisplayActions, type HeaderDisplayActionsProps } from './HeaderDi
 
 interface HistoryPanelProps {
   displayActions: HeaderDisplayActionsProps;
-  automatic: boolean;
-  onAutomaticChange: (automatic: boolean) => void;
+  tab: HistoryTab;
+  onTabChange: (tab: HistoryTab) => void;
   onOpenRun: (run: TaskRun) => void;
   open: boolean;
   onClose: () => void;
@@ -57,12 +58,21 @@ function formatRelativeTime(timestamp: number): string {
   return t('common.time.yearsAgo', [Math.floor(months / 12)]);
 }
 
-export function HistoryPanel({ displayActions, automatic, onAutomaticChange, open, onClose, onSelectSession, onOpenRun, onDeleteSession, onOpenLibrary }: HistoryPanelProps) {
+export function HistoryPanel({ displayActions, tab, onTabChange, open, onClose, onSelectSession, onOpenRun, onDeleteSession, onOpenLibrary }: HistoryPanelProps) {
   // 列表 + 删除 + 置顶/归档都走 useSessionList 持有的那一条长连接端口。列表带着后台才
   // 知道的 `isRunning`（DB 不知道哪些 agent 正在流式），所以不能直接读库。
   const ordinary = useSessionList(open);
-  const tasks = useTaskHistory(open && automatic);
-  const { sessions, loading } = automatic ? tasks : ordinary;
+  const automatic = tab === 'automatic';
+  const archived = tab === 'archived';
+  const tasks = useTaskHistory(open && (automatic || archived));
+  const loading = automatic ? tasks.loading : ordinary.loading || (archived && tasks.loading);
+  const taskHistoryFailed = (automatic || archived) && tasks.failed;
+  const allSessions = useMemo(() => archived
+    ? [...new Map([...ordinary.sessions, ...tasks.sessions].map(session => [session.id, session])).values()]
+    : automatic ? tasks.sessions : ordinary.sessions,
+  [archived, automatic, ordinary.sessions, tasks.sessions]);
+  const sessions = useMemo(() => allSessions.filter(session => (session.archivedAt != null) === archived),
+    [allSessions, archived]);
   const { remove, setPlacement, rename } = ordinary;
   const locale = getDisplayLanguage();
   const [favoriteIds, setFavoriteIds] = useState<ReadonlyMap<string, string>>(new Map());
@@ -121,15 +131,15 @@ export function HistoryPanel({ displayActions, automatic, onAutomaticChange, ope
 
   // 分组边界只随列表变化重算（`Date.now()` 不进依赖）；每行的相对时间则在每次渲染时
   // 现算，免得面板长时间开着而时间文案冻在最后一次列表更新的时刻。
-  const groups = useMemo(() => groupSessions(sessions, Date.now(),
-    automatic ? session => tasks.runs.get(session.id)?.startedAt ?? session.updatedAt : undefined),
-  [sessions, automatic, tasks.runs]);
+  const groups = useMemo(() => archived ? groupArchivedSessions(sessions, Date.now())
+    : groupSessions(sessions, Date.now(), automatic ? session => tasks.runs.get(session.id)?.startedAt ?? session.updatedAt : undefined),
+  [sessions, archived, automatic, tasks.runs]);
   const [search, setSearch] = useState('');
   const [collapsedSearchBuckets, setCollapsedSearchBuckets] = useState<string[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const query = normalizeSearchText(search);
-  const { matchingIds, searching, incomplete } = useHistorySearch(sessions, query, open && !loading, automatic ? 'task' : 'ordinary');
+  const { matchingIds, searching, incomplete } = useHistorySearch(sessions, query, open && !loading, archived ? 'archived' : automatic ? 'task' : 'ordinary');
   const visibleGroups = useMemo(() => {
     if (!query) return groups;
     return groups.flatMap((group) => {
@@ -142,14 +152,7 @@ export function HistoryPanel({ displayActions, automatic, onAutomaticChange, ope
     [query, sessions, visibleGroups],
   );
 
-  // Accordion 必须是受控的：本面板从不卸载（App 里始终挂着，只靠 translate 滑进滑出），
-  // 非受控的 defaultValue 只在首次挂载时读一次，此后新冒出来的分组（第一次置顶、某个
-  // 时间段重新有会话）会渲染成折叠态，与「默认展开」的意图相反。
-  //
-  // 规则：只对「第一次出现」的分组做默认展开，此后交给用户——已展开 / 已折叠的分组不会
-  // 因为列表刷新被强行改回去。分组整个消失时连同它的记忆一起丢掉：它再出现时是一个全新
-  // 的分组，重新走默认规则（否则用户曾展开过「已归档」，清空再归档一条新的，它会自动
-  // 展开，而归档的本意恰恰是「从眼前拿走」）。
+  // Expand new groups by default while preserving the user's choices on refresh.
   const [openBuckets, setOpenBuckets] = useState<string[]>([]);
   const seenBucketsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
@@ -159,13 +162,12 @@ export function HistoryPanel({ displayActions, automatic, onAutomaticChange, ope
     seenBucketsRef.current = presentSet;
     setOpenBuckets((prev) => {
       const kept = prev.filter((b) => presentSet.has(b));
-      // 已归档默认折叠——「拿走不碍事」的东西，展开它该是一次主动动作。
-      const opened = fresh.filter((b) => !COLLAPSED_BUCKETS.includes(b) && !kept.includes(b));
+      const opened = fresh.filter((b) => !kept.includes(b));
       if (opened.length === 0 && kept.length === prev.length) return prev;
       return [...kept, ...opened];
     });
   }, [groups]);
-  // 搜索时默认展开匹配分组（包括归档），普通历史列表的折叠状态单独保留。
+  // Keep search collapse states separate from browsing.
   const visibleBuckets = query
     ? visibleGroups.map(({ bucket }) => bucket).filter((bucket) => !collapsedSearchBuckets.includes(bucket))
     : openBuckets;
@@ -209,11 +211,11 @@ export function HistoryPanel({ displayActions, automatic, onAutomaticChange, ope
     anchorRef.current = null;
     setSearch('');
     setCollapsedSearchBuckets([]);
-  }, [open, automatic]);
+  }, [open, tab]);
 
   useEffect(() => {
     viewportRef.current?.scrollTo({ top: 0 });
-  }, [automatic]);
+  }, [tab]);
 
   // 重新搜索时先保留仍存在的选中项，搜索完成后再移除不匹配的会话。
   useEffect(() => {
@@ -232,8 +234,8 @@ export function HistoryPanel({ displayActions, automatic, onAutomaticChange, ope
 
   // 分叉会话的来源标题查表（issue #60）：源会话已删时查不到，行上退化为通用提示。
   const titleById = useMemo(
-    () => new Map(sessions.map((s) => [s.id, s.title] as const)),
-    [sessions],
+    () => new Map(allSessions.map((s) => [s.id, s.title] as const)),
+    [allSessions],
   );
 
   const enterSelection = (sessionId: string) => {
@@ -264,7 +266,7 @@ export function HistoryPanel({ displayActions, automatic, onAutomaticChange, ope
 
   const deleteSessions = async (ids: string[]) => {
     if (ids.length === 0) return;
-    if (automatic && ids.some(id => {
+    if (ids.some(id => {
       const status = tasks.runs.get(id)?.status;
       return status === 'running' || status === 'waiting';
     })) {
@@ -381,9 +383,12 @@ export function HistoryPanel({ displayActions, automatic, onAutomaticChange, ope
         )}
       </header>
 
-      <nav className="automatic-tasks-tabs mx-5 border-b pt-2 text-sm font-medium" aria-label={t('common.history')}>
-        {[false, true].map(auto => <button key={String(auto)} type="button" aria-pressed={automatic === auto}
-          onClick={() => onAutomaticChange(auto)}>{t(auto ? 'chat.scheduledTasks.title' : 'common.regularTasks')}</button>)}
+      <nav className="automatic-tasks-tabs mx-5 overflow-x-auto border-b pt-2 text-sm font-medium" aria-label={t('common.history')}>
+        {(['regular', 'automatic', 'archived'] as const).map(item => (
+          <button key={item} type="button" aria-pressed={tab === item} onClick={() => onTabChange(item)}>
+            {t(item === 'archived' ? 'common.archivedTasks' : item === 'automatic' ? 'chat.scheduledTasks.title' : 'common.regularTasks')}
+          </button>
+        ))}
       </nav>
       <div className="shrink-0 px-5 pt-3">
         <div className="relative">
@@ -423,10 +428,10 @@ export function HistoryPanel({ displayActions, automatic, onAutomaticChange, ope
             </div>
           )}
 
-          {!loading && !(automatic && tasks.failed) && sessions.length === 0 && (
+          {!loading && !taskHistoryFailed && sessions.length === 0 && (
             <div className="flex flex-col items-center gap-2 py-16 text-center">
               <MessageSquare className="size-8 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">{t(automatic ? 'chat.scheduledTasks.empty' : 'common.empty.history')}</p>
+              <p className="text-sm text-muted-foreground">{t(archived ? 'common.empty.archivedTasks' : automatic ? 'chat.scheduledTasks.empty' : 'common.empty.history')}</p>
             </div>
           )}
 
@@ -436,7 +441,7 @@ export function HistoryPanel({ displayActions, automatic, onAutomaticChange, ope
             </p>
           )}
 
-          {(incomplete || automatic && tasks.failed) && (
+          {(incomplete || taskHistoryFailed) && (
             <p role="status" className="px-2 py-3 text-center text-sm text-muted-foreground">
               {t('common.historySearch.incomplete')}
             </p>
@@ -454,7 +459,7 @@ export function HistoryPanel({ displayActions, automatic, onAutomaticChange, ope
                   <AccordionContent className="pb-1">
                     <div className="flex flex-col gap-1">
                       {group.sessions.map((session) => {
-                        const run = automatic ? tasks.runs.get(session.id) : undefined;
+                        const run = tasks.runs.get(session.id);
                         return (
                           <HistorySessionRow
                             key={session.id}
@@ -464,7 +469,9 @@ export function HistoryPanel({ displayActions, automatic, onAutomaticChange, ope
                               <time>{new Date(run.startedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</time>
                               <RunStatusLabel status={run.status} />
                             </>}
-                            relativeTime={formatRelativeTime(session.updatedAt)}
+                            category={archived
+                              ? t(run || session.origin === 'task' ? 'chat.scheduledTasks.title' : 'common.regularTasks') : undefined}
+                            relativeTime={formatRelativeTime(archived ? session.archivedAt ?? session.updatedAt : session.updatedAt)}
                             forkSourceTitle={
                               session.parentSessionId ? titleById.get(session.parentSessionId) : undefined
                             }

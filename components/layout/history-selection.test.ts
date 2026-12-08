@@ -10,12 +10,12 @@ function group(bucket: SessionGroup['bucket'], ids: string[]): SessionGroup {
 const GROUPS: SessionGroup[] = [
   group('pinned', ['p1', 'p2']),
   group('today', ['t1', 't2', 't3']),
-  group('archived', ['a1']),
+  group('older', ['a1']),
 ];
 
 describe('visibleOrder', () => {
   it('按渲染顺序拼接展开分组的 id', () => {
-    expect(visibleOrder(GROUPS, ['pinned', 'today', 'archived'])).toEqual([
+    expect(visibleOrder(GROUPS, ['pinned', 'today', 'older'])).toEqual([
       'p1', 'p2', 't1', 't2', 't3', 'a1',
     ]);
   });

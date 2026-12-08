@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupSessions, type SessionGroup } from '@/components/layout/history-grouping';
+import { groupArchivedSessions, groupSessions, type SessionGroup } from '@/components/layout/history-grouping';
 import type { SessionMeta } from '@/lib/ipc/protocol';
 
 /** 固定「现在」= 2026-06-15 12:00 本地时间，让自然日边界可预期。 */
@@ -26,7 +26,7 @@ function shape(groups: SessionGroup[]): [string, string[]][] {
 }
 
 describe('groupSessions', () => {
-  it('置顶在最前、已归档在最后，普通会话按时间分组夹在中间', () => {
+  it('置顶在最前，普通会话按时间分组，归档记录独立', () => {
     const groups = groupSessions(
       [
         session('pin', NOW - 40 * DAY, { pinnedAt: 1 }),
@@ -40,7 +40,6 @@ describe('groupSessions', () => {
       ['pinned', ['pin']],
       ['today', ['today']],
       ['older', ['old']],
-      ['archived', ['arch']],
     ]);
   });
 
@@ -70,7 +69,7 @@ describe('groupSessions', () => {
     ], NOW, row => row.id === 'previous' ? today - 1 : NOW);
     expect(shape(groups)).toEqual([
       ['pinned', ['pin']], [`day:${today}`, ['first', 'second']],
-      [`day:${yesterday}`, ['previous']], ['archived', ['archive']],
+      [`day:${yesterday}`, ['previous']],
     ]);
   });
 
@@ -108,9 +107,22 @@ describe('groupSessions', () => {
     ]);
   });
 
-  // 互斥由后台唯一写入点保证；脏数据也不该让一条会话同时出现在两组里。
-  it('两个标记都有的脏数据 → 只进置顶组', () => {
-    const groups = groupSessions([session('a', NOW, { pinnedAt: 1, archivedAt: 2 })], NOW);
-    expect(shape(groups)).toEqual([['pinned', ['a']]]);
+  it('shows an archived row only in the archive even if it still has a pin', () => {
+    const rows = [session('a', NOW, { pinnedAt: 1, archivedAt: NOW })];
+    expect(groupSessions(rows, NOW)).toEqual([]);
+    expect(shape(groupArchivedSessions(rows, NOW))).toEqual([['today', ['a']]]);
+  });
+
+  it('groups regular and automatic archives together by archive time', () => {
+    const rows = [
+      session('regular', NOW - 45 * DAY, { archivedAt: NOW }),
+      session('task', NOW, { origin: 'task', archivedAt: NOW - 30_000 }),
+      session('older', NOW, { archivedAt: NOW - 2 * DAY }),
+      session('active', NOW),
+    ];
+    expect(shape(groupArchivedSessions(rows, NOW))).toEqual([
+      ['today', ['regular', 'task']],
+      ['week', ['older']],
+    ]);
   });
 });

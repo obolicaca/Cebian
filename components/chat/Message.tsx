@@ -24,13 +24,20 @@ import { SkillPill } from '@/components/chat/SkillPill';
 import { SentMessageEditor, type SentMessagePill } from './SentMessageEditor';
 import { RECORDING_HAR_DIR } from '@/lib/recorder/constants';
 import { browser } from 'wxt/browser';
+import { fileOutputHash } from '@/lib/tools/file-output';
+import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import type { Message } from '@earendil-works/pi-ai';
 
 // 按对话区宽度限制引用，避免它参与按内容收缩的气泡宽度计算时被算宽。
 // 窄栏扣除气泡内边距和边框后，再给同行短文本预留 3em。
 const HISTORY_REFERENCE_PILL_LAYOUT = 'chat-inline-pill max-w-[min(18rem,calc(95cqi-2rem-2px-3em))]';
 
-function HistoryCapturePill({ selector, recording, sessionId }: { selector?: string; recording?: ParsedRecording; sessionId?: string | null }) {
+function HistoryCapturePill({ selector, recording, sessionId, archivedFilePaths }: {
+  selector?: string;
+  recording?: ParsedRecording;
+  sessionId?: string | null;
+  archivedFilePaths?: Readonly<Record<string, string>>;
+}) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!ref.current) return;
@@ -43,7 +50,7 @@ function HistoryCapturePill({ selector, recording, sessionId }: { selector?: str
       <span className={ATTACHMENT_LABEL_CLASS}>{selector}</span>
     </span>
   );
-  const harUrl = sessionId && recording.harPath ? harFileUrl(sessionId, recording.harPath) : null;
+  const harUrl = sessionId && recording.harPath ? harFileUrl(sessionId, recording.harPath, archivedFilePaths) : null;
   return (
     <span ref={ref} data-attachment-pill="recording" className="chat-inline-pill bg-amber-500/10 text-amber-600 dark:text-amber-400">
       <button type="button" className="flex min-w-0 items-center gap-1"
@@ -181,9 +188,11 @@ const HAR_PATH_RE = new RegExp(`^${RECORDING_HAR_DIR}/[\\w-][\\w.-]*$`);
  * 已发送录制的 HAR 在文件浏览器里的地址。按**当前会话**拼路径：分叉会复制整个工作目录，
  * 消息里只存相对路径，所以分叉后的会话里点开的是它自己那份。
  */
-function harFileUrl(sessionId: string, harPath: string): string | null {
+function harFileUrl(sessionId: string, harPath: string, archivedFilePaths?: Readonly<Record<string, string>>): string | null {
   if (!HAR_PATH_RE.test(harPath)) return null;
-  return `${browser.runtime.getURL('/vfs.html' as never)}#/workspaces/${encodeURIComponent(sessionId)}/${harPath}`;
+  const path = `${workspaceRootForSession(sessionId)}/${harPath}`;
+  const target = archivedFilePaths ? archivedFilePaths[path] : path;
+  return target ? browser.runtime.getURL('/vfs.html') + fileOutputHash(target) : null;
 }
 
 /* ─── User Message ─── */
@@ -196,9 +205,11 @@ export function UserMessageBubble({
   onQuote,
   onFavorite,
   onDelete,
+  deleteDisabled,
   onEdit,
   branch,
   sessionId,
+  archivedFilePaths,
 }: {
   taskPageUrl?: string;
   msg?: Message;
@@ -208,8 +219,10 @@ export function UserMessageBubble({
   onQuote?: (text: string) => void;
   onFavorite?: () => void;
   onDelete?: () => void;
+  deleteDisabled?: boolean;
   /** 当前会话 id，用来拼录制 HAR 的打开地址；缺省时不显示 HAR 入口。 */
   sessionId?: string | null;
+  archivedFilePaths?: Readonly<Record<string, string>>;
   /** 编辑已发送消息（issue #44）：以新文案从此消息重新生成。仅当消息已落树
    *  （广播带 entryId）且 agent 空闲时由上层传入；缺省不显示编辑入口。 */
   onEdit?: (edit: MessageEdit) => void;
@@ -300,7 +313,7 @@ export function UserMessageBubble({
       ) };
       return { from, to, node: attachment ? <HistoryAttachmentPill key={from} attachment={attachment} />
         : capture && ('selector' in capture ? <HistoryCapturePill key={from} selector={capture.selector} />
-          : <HistoryCapturePill key={from} recording={capture} sessionId={sessionId} />) };
+          : <HistoryCapturePill key={from} recording={capture} sessionId={sessionId} archivedFilePaths={archivedFilePaths} />) };
     }),
     ...findQuoteTokens(bubbleText).map(({ quote, title, from, to }) => {
       const token = bubbleText.slice(from, to);
@@ -371,7 +384,7 @@ export function UserMessageBubble({
   const hasBubble = bubbleText.length > 0 || legacyPills.length > 0 || children != null;
 
   return (
-    <div data-turn-start={turnStart} data-message-entry-id={entryId} className="group/user self-end max-w-[95%]">
+    <div data-turn-start={turnStart} data-message-entry-id={entryId} className="group/user self-end max-w-[95%]" tabIndex={text != null ? -1 : undefined}>
       {hasBubble && (
         <div className="ml-auto w-fit whitespace-pre-wrap border border-border bg-card chat-text-input chat-font leading-relaxed rounded-2xl px-4 py-3 break-all">
           {legacyPills.map(({ kind, name }) => (
@@ -386,47 +399,45 @@ export function UserMessageBubble({
 
 
       {text != null && (
-        <div className="flex h-8 items-center justify-end gap-1.5 px-1">
-          <div className="flex items-center gap-1 opacity-0 pointer-events-none transition-opacity group-hover/user:opacity-100 group-hover/user:pointer-events-auto group-focus-within/user:opacity-100 group-focus-within/user:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto">
-            {/*
-              * 复制的就是气泡里显示的那段（含开头的 `/名字`），所见即所得。
-              * `hasBubble` 为真时它必然非空，空消息也就不会给出一个「复制了空字符串」
-              * 的假成功。
-              */}
-            {hasBubble && <CopyButton text={copyText} references={{
-              promptNames: slashPrompts.map(({ name }) => name),
-              quotedText: copyText !== copySource ? copySource : undefined,
-              attachments: copiedAttachments.size ? Object.fromEntries(copiedAttachments) : undefined,
-            }} />}
-            {onQuote && copyText.trim() && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground"
-                    aria-label={t('chat.message.quoteUser')} onClick={() => onQuote(copyText)}>
-                    <Quote />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{t('chat.message.quoteUser')}</TooltipContent>
-              </Tooltip>
-            )}
-            {onEdit && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 text-muted-foreground hover:text-foreground"
-                    aria-label={t('common.edit')}
-                    onClick={() => setEditing(true)}
-                  >
-                    <Pencil />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{t('common.edit')}</TooltipContent>
-              </Tooltip>
-            )}
-          </div>
-          {(onFavorite || onDelete) && <MessageActions onFavorite={onFavorite} onDelete={onDelete} />}
+        <div data-user-message-actions className="flex h-8 items-center justify-end gap-1 px-1 opacity-0 pointer-events-none transition-opacity group-hover/user:opacity-100 group-hover/user:pointer-events-auto group-focus-within/user:opacity-100 group-focus-within/user:pointer-events-auto has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:pointer-events-auto">
+          {/*
+            * 复制的就是气泡里显示的那段（含开头的 `/名字`），所见即所得。
+            * `hasBubble` 为真时它必然非空，空消息也就不会给出一个「复制了空字符串」
+            * 的假成功。
+            */}
+          {hasBubble && <CopyButton text={copyText} references={{
+            promptNames: slashPrompts.map(({ name }) => name),
+            quotedText: copyText !== copySource ? copySource : undefined,
+            attachments: copiedAttachments.size ? Object.fromEntries(copiedAttachments) : undefined,
+          }} />}
+          {onQuote && copyText.trim() && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground"
+                  aria-label={t('chat.message.quoteUser')} onClick={() => onQuote(copyText)}>
+                  <Quote className="size-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t('chat.message.quoteUser')}</TooltipContent>
+            </Tooltip>
+          )}
+          {onEdit && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 text-muted-foreground hover:text-foreground"
+                  aria-label={t('common.edit')}
+                  onClick={() => setEditing(true)}
+                >
+                  <Pencil className="size-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t('common.edit')}</TooltipContent>
+            </Tooltip>
+          )}
+          {(onFavorite || onDelete) && <MessageActions onFavorite={onFavorite} onDelete={onDelete} deleteDisabled={deleteDisabled} />}
           {branch && <BranchSwitcher {...branch} />}
         </div>
       )}
@@ -540,6 +551,7 @@ export function AgentMessage({
   entryId,
   onFavorite,
   onDelete,
+  deleteDisabled,
   meta,
   copyText,
   onRetry,
@@ -553,6 +565,7 @@ export function AgentMessage({
   entryId?: string;
   onFavorite?: () => void;
   onDelete?: () => void;
+  deleteDisabled?: boolean;
   /** Meta is rendered as soon as `!isStreaming`; the copy button inside the
    * row is gated on `copyText` (skipped for pure tool-call turns). */
   meta?: Omit<MessageMetaProps, 'text' | 'getPlainText' | 'onRetry' | 'onQuote' | 'onFork' | 'branchSwitcher'>;
@@ -594,7 +607,7 @@ export function AgentMessage({
           onRetry={onRetry}
           onQuote={onQuote && copyText ? () => onQuote(copyText) : undefined}
           onFork={onFork}
-          actions={onFavorite || onDelete ? <MessageActions onFavorite={onFavorite} onDelete={onDelete} /> : undefined}
+          actions={onFavorite || onDelete ? <MessageActions onFavorite={onFavorite} onDelete={onDelete} deleteDisabled={deleteDisabled} /> : undefined}
           branchSwitcher={branch ? <BranchSwitcher {...branch} /> : undefined}
         />
       )}
@@ -603,14 +616,15 @@ export function AgentMessage({
 }
 
 /* ─── Agent Text Block (Markdown) ─── */
-export function AgentTextBlock({ content, streaming, fileOutputPaths }: {
+export function AgentTextBlock({ content, streaming, fileOutputPaths, archivedFilePaths }: {
   content: string; streaming?: boolean; fileOutputPaths?: readonly string[];
+  archivedFilePaths?: Readonly<Record<string, string>>;
 }) {
   // data-speech-content：标记「可朗读的回复正文」，供 extractSpeakText 只读此子树，
   // 从而跳过 thinking / 工具卡片 / 错误提示等同处一个容器下的其它块。
   return (
     <div data-speech-content data-quote-source={streaming ? undefined : true} className="chat-text-body chat-font">
-      <MarkdownRenderer content={content} normalizeMath streaming={streaming} fileOutputPaths={fileOutputPaths} />
+      <MarkdownRenderer content={content} normalizeMath streaming={streaming} fileOutputPaths={fileOutputPaths} archivedFilePaths={archivedFilePaths} />
     </div>
   );
 }
