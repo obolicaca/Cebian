@@ -20,6 +20,7 @@ type FavoriteBase = {
 
 type FileFavorite = FavoriteBase & {
   kind: 'file';
+  isDirectory?: true;
   path: string;
   messages?: never;
   anchors?: never;
@@ -83,10 +84,10 @@ function under(path: string, root: string): boolean {
   return path.startsWith(root + '/');
 }
 
-function fileFavorite(path: string, id: string, savedAt: number): FileFavorite {
+function fileFavorite(path: string, id: string, savedAt: number, isDirectory = false): FileFavorite {
   const segments = path.split('/');
   const sessionId = under(path, WORKSPACES_ROOT) && segments.length > 3 ? segments[2] : undefined;
-  return { kind: 'file', id, path, savedAt, title: segments.at(-1)!, ...(sessionId && { sessionId }) };
+  return { kind: 'file', ...(isDirectory && { isDirectory: true as const }), id, path, savedAt, title: segments.at(-1)!, ...(sessionId && { sessionId }) };
 }
 
 async function followRename(oldPath: string, newPath: string) {
@@ -103,7 +104,7 @@ async function followRename(oldPath: string, newPath: string) {
       if (!isLibraryFilePath(nextPath) || nextPath === path) continue;
       const previous = byPath.get(nextPath);
       if (previous) await db.favorites.delete(previous.id);
-      await db.favorites.put({ id, identity: nextPath, favorite: fileFavorite(nextPath, id, savedAt) });
+      await db.favorites.put({ id, identity: nextPath, favorite: fileFavorite(nextPath, id, savedAt, favorite.isDirectory) });
       changed = true;
     }
     return changed;
@@ -138,8 +139,9 @@ async function saveFileFavorite(rawPath: string): Promise<LibraryFavorite> {
   return serialize(async () => {
     const existing = await db.favorites.where('identity').equals(path).first();
     if (existing) return existing.favorite;
-    if (!(await vfs.lstat(path)).isFile()) throw new Error('Favorite must reference a regular file');
-    const favorite = fileFavorite(path, crypto.randomUUID(), Date.now());
+    const stat = await vfs.lstat(path);
+    if (!stat.isFile() && !stat.isDirectory()) throw new Error('Favorite must reference a regular file or directory');
+    const favorite = fileFavorite(path, crypto.randomUUID(), Date.now(), stat.isDirectory());
     await db.favorites.add({ id: favorite.id, identity: path, favorite });
     publish();
     return favorite;

@@ -46,7 +46,7 @@ function LibraryUpload({ kind, initial, onClose, onLatest }: LibraryUploadProps)
         return;
       }
       const saved = result.items.filter(item => item.status === 'saved' && !item.isDirectory);
-      const first = saved[0];
+      const first = 'name' in input ? result.items[0] : saved[0];
       onClose();
       toast.success(saved.length ? t('vfs.library.uploaded', [String(saved.length)]) : t('vfs.library.folderUploaded'), {
         action: { label: t('vfs.library.viewLatest'), onClick: () => onLatest(first?.status === 'saved' ? first.path : undefined) },

@@ -226,3 +226,38 @@ it('withholds success during a failed index commit and retries at the same path'
     unsubscribe();
   }
 });
+
+it('Latest lists the allocated upload root, not its descendants or a guessed legacy root', async () => {
+  const base = '/uploads/latest-test';
+  await vfs.writeFile(`${base}/project/legacy.txt`, 'keep');
+  await uploadLibraryItems(base, { name: 'project', files: [{ path: 'plans/a.pdf', file: new Blob(['a']) }] });
+  await uploadLibraryItems(base, { files: [new File(['b'], 'notes.md')] });
+  const { listLatestLibraryEntries } = await import('./files');
+  const paths = (await listLatestLibraryEntries()).map(entry => entry.path).filter(path => path.startsWith(base + '/'));
+  expect(paths.sort()).toEqual([`${base}/notes.md`, `${base}/project (2)`, `${base}/project/legacy.txt`]);
+});
+
+it('keeps a subsequent standalone upload visible even at a former folder member path', async () => {
+  const root = '/uploads/reused-member';
+  await uploadLibraryItems('/uploads', { name: 'reused-member', files: [{ path: 'notes.md', file: new Blob(['old']) }] });
+  await vfs.unlink(root + '/notes.md');
+  await uploadLibraryItems(root, { files: [new File(['new'], 'notes.md')] });
+  const { listLatestLibraryEntries } = await import('./files');
+  expect((await listLatestLibraryEntries()).map(entry => entry.path)).toContain(root + '/notes.md');
+});
+
+it('excludes import copies from Latest and its search, but not the file directory', async () => {
+  const root = '/workspaces/11111111-1111-4111-8111-111111111111/uploads';
+  const marker = root + '/.library-imports';
+  const snapshot = marker + '/22222222-2222-4222-8222-222222222222/quote.md';
+  const original = root + '/quote.md';
+  await vfs.writeFile(snapshot, 'copy');
+  await vfs.writeFile(original, 'original');
+  const { listLatestLibraryEntries } = await import('./files');
+  for (const entries of [await listLatestLibraryEntries(), await listLibraryTree('latest')]) {
+    expect(entries.map(entry => entry.path)).toContain(original);
+    expect(entries.filter(entry => entry.path.startsWith(marker))).toEqual([]);
+  }
+  expect((await listLibraryDirectory(root, 'latest')).map(entry => entry.path)).not.toContain(marker);
+  expect((await listLibraryTree()).map(entry => entry.path)).toContain(snapshot);
+});

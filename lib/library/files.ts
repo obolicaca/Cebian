@@ -1,3 +1,5 @@
+import { isLibraryImportSnapshotPath } from '@/lib/agent/folder-attachment';
+import Dexie, { type EntityTable } from 'dexie';
 import { getSessionLabels } from '@/lib/persistence/db';
 import { isSafeRelPath, normalizePath, vfs, type VfsDirectoryIdentity } from '@/lib/persistence/vfs';
 import { UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
@@ -13,6 +15,33 @@ interface LibraryFileEntry {
 }
 
 const LIBRARY_ROOTS = [UPLOADS_ROOT, WORKSPACES_ROOT] as const;
+
+// Only uploads with recorded provenance can collapse entries in Latest. Existing VFS
+// directories (including old imports) deliberately retain their flat file listing.
+interface FolderUpload extends VfsDirectoryIdentity {
+  path: string;
+  members: string[];
+}
+const uploads = new Dexie('cebian-library-uploads') as Dexie & { roots: EntityTable<FolderUpload, 'path'> };
+uploads.version(1).stores({ roots: 'path' });
+
+async function listLatestLibraryEntries(): Promise<LibraryFileEntry[]> {
+  const entries = await readLibraryTree('latest');
+  const folders = new Map((await uploads.roots.toArray()).map(root => [root.path, root]));
+  const visibleRoots = new Set<string>();
+  const members = new Set<string>();
+  for (const entry of entries) {
+    const root = folders.get(entry.path);
+    if (!root || !entry.isDirectory) continue;
+    const identity = await vfs.identifyDirectory(root.path).catch(error => {
+      if (!isUnavailablePath(error)) throw error;
+    });
+    if (identity?.ino !== root.ino || identity.mtimeMs !== root.mtimeMs) continue;
+    visibleRoots.add(root.path);
+    for (const path of root.members) members.add(path);
+  }
+  return labelEntries(entries.filter(entry => entry.isDirectory ? visibleRoots.has(entry.path) : !members.has(entry.path)));
+}
 
 function libraryRootForPath(path: string) {
   return LIBRARY_ROOTS.find(root => path === root || path.startsWith(root + '/'));
@@ -58,7 +87,7 @@ async function labelEntries(entries: LibraryFileEntry[]): Promise<LibraryFileEnt
   return entries;
 }
 
-async function listLibraryDirectory(path: string): Promise<LibraryFileEntry[]> {
+async function listLibraryDirectory(path: string, scope?: 'latest'): Promise<LibraryFileEntry[]> {
   const directory = normalizePath(path);
   if (directory === '/') {
     const roots = await Promise.all(LIBRARY_ROOTS.map(async root => {
@@ -70,10 +99,14 @@ async function listLibraryDirectory(path: string): Promise<LibraryFileEntry[]> {
     return roots.filter(entry => entry !== undefined);
   }
   if (!libraryRootForPath(directory)) return [];
-  return labelEntries(await readEntries(directory));
+  return labelEntries(forScope(await readEntries(directory), scope));
 }
 
-async function readLibraryTree(): Promise<LibraryFileEntry[]> {
+function forScope(entries: LibraryFileEntry[], scope?: 'latest') {
+  return scope === 'latest' ? entries.filter(entry => !isLibraryImportSnapshotPath(entry.path)) : entries;
+}
+
+async function readLibraryTree(scope?: 'latest'): Promise<LibraryFileEntry[]> {
   const entries = new Map<string, LibraryFileEntry>();
   const directories = (await listLibraryDirectory('/')).map(entry => entry.path);
   while (directories.length > 0) {
@@ -83,11 +116,11 @@ async function readLibraryTree(): Promise<LibraryFileEntry[]> {
       entries.set(entry.path, entry);
     }
   }
-  return [...entries.values()].sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path));
+  return forScope([...entries.values()], scope).sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path));
 }
 
-async function listLibraryTree(): Promise<LibraryFileEntry[]> {
-  return labelEntries(await readLibraryTree());
+async function listLibraryTree(scope?: 'latest'): Promise<LibraryFileEntry[]> {
+  return labelEntries(await readLibraryTree(scope));
 }
 
 async function listLibraryFiles(): Promise<LibraryFileEntry[]> {
@@ -253,6 +286,28 @@ async function uploadLibraryItems(
       }
     }
     const result = await saveUpload(path, plan, destinationError, previous?.items ?? [], directories);
+    const root = result.items[0];
+    const savedPaths = new Set(result.items.flatMap((item, index) =>
+      item.status === 'saved' && !item.isDirectory && previous?.items[index]?.status !== 'saved' ? [item.path] : []));
+    await uploads.transaction('rw', uploads.roots, async () => {
+      if ('name' in input && root?.status === 'saved') {
+        const existing = previous && await uploads.roots.get(root.path);
+        await uploads.roots.put({ path: root.path, ...directories.get(root.path)!,
+          members: [...(existing?.members ?? []), ...savedPaths],
+        });
+      }
+      // A separately uploaded file can reuse a removed member's exact path. Only
+      // ancestor records can own such a path; do not rescan unrelated uploads.
+      if (savedPaths.size) {
+        const parts = path.slice(1).split('/');
+        const ancestors = parts.map((_, index) => '/' + parts.slice(0, index + 1).join('/'));
+        for (const ancestor of await uploads.roots.bulkGet(ancestors)) {
+          if (!ancestor) continue;
+          const members = ancestor.members.filter(member => !savedPaths.has(member));
+          if (members.length !== ancestor.members.length) await uploads.roots.update(ancestor.path, { members });
+        }
+      }
+    });
     uploadAttempts.set(result, { destination: path, items: result.items.map(item => ({ ...item })), plan, directories });
     return result;
   })();
@@ -262,7 +317,7 @@ async function uploadLibraryItems(
 
 export {
   LIBRARY_ROOTS, UPLOADS_ROOT, WORKSPACES_ROOT,
-  filterLibraryFiles, listLibraryDirectory, listLibraryFiles, listLibraryTree, searchLibraryFiles,
+  listLatestLibraryEntries, filterLibraryFiles, listLibraryDirectory, listLibraryFiles, listLibraryTree, searchLibraryFiles,
   uploadLibraryItems,
   type LibraryFileEntry, type LibraryUploadInput, type LibraryUploadResult,
 };
