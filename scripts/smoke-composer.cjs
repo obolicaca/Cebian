@@ -1046,7 +1046,7 @@ async function verifyFollowUpSuggestion(context, origin) {
   await editor.press('Tab');
   await page.keyboard.insertText('My draft');
   await page.evaluate(() => window.followUp.acknowledge(true));
-  assert.equal(await editor.innerText(), 'My draft');
+  assert.equal(await editor.innerText(), question + 'My draft');
   await page.evaluate(text => window.followUp.show(text), question);
   assert.equal(await hint.count(), 0);
   await editor.press('ControlOrMeta+a');

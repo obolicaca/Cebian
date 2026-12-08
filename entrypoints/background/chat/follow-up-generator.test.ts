@@ -131,3 +131,16 @@ it('respects a smaller configured model output limit', async () => {
   await generateFollowUpSuggestion({ ...options, messages, model: { ...model, maxTokens: 384 } });
   expect(vi.mocked(complete).mock.calls[0][2]?.maxTokens).toBe(384);
 });
+
+
+it('keeps visible XML in an assistant answer usable as question context', async () => {
+  const result = await generateFollowUpSuggestion({ ...options, messages: [user('Explain XML'), reply('Use <context>example</context> as a sample element.')] });
+  expect(result?.text).toBe('How can I set the TTL?');
+  expect(prompt()).toContain('<context>example</context>');
+});
+
+it('does not read an unrelated note that shares only a Chinese question word', async () => {
+  vi.mocked(scanMemoryIndex).mockResolvedValue([{ name: '\u5982\u4f55\u79cd\u690d\u5170\u82b1', description: 'Orchid care', filePath: 'orchids.md', mtimeMs: 0 }]);
+  await generateFollowUpSuggestion({ ...options, memoryEnabled: true, messages: [user('\u5982\u4f55 configure Redis?'), reply('Set a TTL.')] });
+  expect(vfs.readFile).not.toHaveBeenCalled();
+});
