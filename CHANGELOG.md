@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 在 MCP 设置中按远程服务器查看、搜索和排序上次发现的工具。浏览目录只读取本地清单，不会连接服务器或打开授权窗口。
 - 普通对话回复后可在空输入框显示一条结合当前对话与已启用记忆的追问建议。按 Tab 采纳或 Esc 忽略，可在对话设置中关闭或选择生成模型。
 - 对话输入框上方可查看本次对话用过的网页、跳转标签、复制链接或引用到草稿；展开时正在操作的网页优先，其余按最近操作排序。可在对话设置中开关。
 - 工作表预览支持按表切换并显示行列坐标。CSV、TSV 和文档预览会说明截断范围或内容来源。
@@ -43,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 聊天上传可解析 Excel 二进制和宏工作簿、Word 和 PowerPoint 格式变体、EML、MSG、Jupyter Notebook、FODS、ET 和 DBF。
 - 聊天上传可读取 Pages、Keynote、OFD、MHTML、Safari 网页归档、draw.io 和 Visio（VSDX）的内容，并可将 RAR、7z 和 TAR 解压到对话工作区。
 
+- Browse, search and sort previously discovered tools by remote server in MCP settings. Browsing reads a local catalog without connecting to servers or opening authorization windows.
 - The empty composer can suggest a follow-up question after a chat reply, using the conversation and enabled memories. Press Tab to use it or Esc to dismiss it. Choose its model or turn it off in chat settings.
 - View the pages used by a conversation above the composer, jump to their tabs, copy links, or reference them in a draft. Expanding the list shows active pages first, then the most recently used pages. Toggle the list in chat settings.
 - Switch worksheets in a grid with row and column headers. Delimited tables and document previews indicate truncation or extracted content.
