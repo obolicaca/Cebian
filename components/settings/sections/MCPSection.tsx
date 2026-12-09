@@ -1,51 +1,57 @@
 import { useStorageItem } from '@/hooks/useStorageItem';
+import { useMCPCatalog } from '@/hooks/useMCPCatalog';
 import { mcpServers } from '@/lib/persistence/storage';
-import { MCPServerCard } from '@/components/settings/mcp/MCPServerCard';
+import { MCPServerCatalog } from '@/components/settings/mcp/MCPServerCatalog';
 import { MCPServerAddForm } from '@/components/settings/mcp/MCPServerForm';
 import { MCPEmptyState, MCPSectionHeading } from '@/components/settings/mcp/MCPSectionHeading';
 import { BrowserMcpSettings } from '@/components/settings/mcp/BrowserMcpSettings';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { useState } from 'react';
 
-/**
- * MCPSection — manage MCP server configurations.
- *
- * v1: list / add / edit / enable / disable / delete servers.
- * Connection lifecycle is handled by the background `MCPManager`; this
- * section only edits storage and reads status.
- */
 export function MCPSection() {
   const [servers] = useStorageItem(mcpServers, []);
-  const [busy,setBusy] = useState(false);
-  const [notice,setNotice] = useState('');
+  const { catalog, loading, failed, reload } = useMCPCatalog(servers);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  async function connect(reauthorize: boolean) {
+    setBusy(true);
+    setNotice('');
+    try {
+      const result = await chrome.runtime.sendMessage({ type: 'mcp_connect_qwennote', reauthorize });
+      setNotice(result?.status === 'connected' ? t('settings.mcp.qwennote.connected', [String(result.tools.length)])
+        : result?.status === 'authorized_discovery_failed' ? t('errors.qwennote.discoveryFailed') : t('errors.qwennote.notAuthorized'));
+    } catch { setNotice(t('errors.qwennote.backgroundUnavailable')); }
+    finally { setBusy(false); reload(); }
+  }
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-6">
+    <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-6">
       <MCPSectionHeading title={t('settings.mcp.title')} description={t('settings.mcp.description')} />
 
       {servers.length === 0 ? (
         <MCPEmptyState title={t('settings.mcp.empty.title')} hint={t('settings.mcp.empty.hint')} />
       ) : (
-        <div className="space-y-2">
-          {servers.map((s) => (
-            <MCPServerCard key={s.id} server={s} />
-          ))}
-        </div>
+        <MCPServerCatalog servers={servers} catalog={catalog}
+          readNotice={failed ? t('errors.mcpCatalogUnavailable') : loading ? t('common.loading') : undefined} />
       )}
 
       <MCPServerAddForm />
-      {import.meta.env.CHROME && [false, true].map(reauthorize => <button key={String(reauthorize)} className="mr-3" disabled={busy} onClick={async () => {
-        setBusy(true);
-        setNotice('');
-        try {
-          const result = await chrome.runtime.sendMessage({ type: 'mcp_connect_qwennote', reauthorize });
-          setNotice(result?.status === 'connected' ? t('settings.mcp.qwennote.connected', [String(result.tools.length)])
-            : result?.status === 'authorized_discovery_failed' ? t('errors.qwennote.discoveryFailed') : t('errors.qwennote.notAuthorized'));
-        } catch { setNotice(t('errors.qwennote.backgroundUnavailable')); }
-        finally { setBusy(false); }
-      }}>{reauthorize ? t('settings.mcp.qwennote.reopen') : t('settings.mcp.qwennote.connectReadOnly')}</button>)}
-      {notice && <p role="status">{notice}</p>}
-      <BrowserMcpSettings />
+      {import.meta.env.CHROME && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => void connect(false)}>{t('settings.mcp.qwennote.connectReadOnly')}</Button>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void connect(true)}>{t('settings.mcp.qwennote.reopen')}</Button>
+          {notice && <p role="status" className="w-full text-xs">{notice}</p>}
+        </div>
+      )}
+      <Accordion type="single" collapsible>
+        <AccordionItem value="browser-sources">
+          <AccordionTrigger>{t('settings.mcp.browserSources.title')}</AccordionTrigger>
+          <AccordionContent className="flex flex-col gap-4"><BrowserMcpSettings /></AccordionContent>
+        </AccordionItem>
+      </Accordion>
     </div>
   );
 }

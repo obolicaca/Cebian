@@ -519,6 +519,29 @@ settings:
       # $1 = skill name(s), comma-separated
       confirmOverwriteDescription: "\"$1\" will be replaced and its saved permissions will be cleared. Continue?"
   mcp:
+    catalog:
+      search: "Search tools"
+      searchHint: "Tool name or description"
+      sortBy: "Sort sources by"
+      lastVerified: "Last verified"
+      # $1 = matching tools across all configured sources
+      matches:
+        0: "No matching tools"
+        1: "1 matching tool"
+        n: "$1 matching tools"
+      unknown: "No catalog yet"
+      unknownHint: "No completed tool discovery has been saved for this source."
+      historical: "Historical catalog"
+      appOnly: "App only"
+      modelVisible: "Model-visible"
+      # $1 = total tools in the last successful discovery
+      discovered:
+        1: "Discovered 1 tool"
+        n: "Discovered $1 tools"
+      # $1 = tools marked visible to the model in that discovery
+      modelVisibleCount: "Model-visible: $1"
+      # $1 = localized date and time
+      verifiedAt: "Last verified: $1"
     qwennote:
       # $1 = number of tools discovered
       connected: "Connected to QwenNote. Tools found: $1."
@@ -527,6 +550,8 @@ settings:
       approvalTitle: "Connect to QwenNote MCP (minutes.qwennote.cn)"
       approvalScope: "Browser sign-in for read-only access to notes"
     browserSources:
+      title: "Browser sources"
+      notChecked: "Not checked. Use Refresh tools to inspect this source."
       extensions: "Extension services"
       extensionsHint: "Use tools from installed extensions that expose a compatible MCP endpoint."
       add: "Add extension"
@@ -556,12 +581,13 @@ settings:
       allowSite: "Allow $1"
       revoke: "Revoke"
     title: "MCP Servers"
-    description: "Connect Model Context Protocol servers to expose their tools to the agent."
+    description: "Browse the last saved tools from each server without connecting. Model visibility is what the source allows, not what is enabled in a chat. Disabled sources provide no tools."
     empty:
       title: "No MCP servers configured"
       hint: "Add a server to extend the agent with external tools."
     actions:
       add: "Add MCP server"
+      inspectStatus: "Inspect connection status"
       toggle: "Enable server"
       edit: "Edit server"
       delete: "Delete server"
@@ -582,6 +608,7 @@ settings:
     status:
       disabled: "Disabled"
       idle: "Awaiting first call"
+      notRecorded: "No connection status recorded."
       connected: "Connected"
       disconnected: "Disconnected"
       probing: "Reconnecting"
@@ -1699,6 +1726,8 @@ permission:
 
 # ─── Errors (toasts, thrown messages) ───
 errors:
+  mcpCatalogUnavailable: "Could not read the saved tool catalog."
+  mcpStatusUnavailable: "Could not read the connection status."
   qwennote:
     discoveryFailed: "Authorization succeeded, but the tools could not be loaded. Select Connect to retry without signing in again."
     notAuthorized: "Authorization did not complete. You can reopen the authorization window to try again."
