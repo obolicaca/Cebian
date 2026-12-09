@@ -514,6 +514,29 @@ settings:
       # $1 = 技能名稱（多個時以逗號分隔）
       confirmOverwriteDescription: "「$1」將被取代，且已授予的權限將被清除。是否繼續？"
   mcp:
+    catalog:
+      search: "搜尋工具"
+      searchHint: "工具名稱或說明"
+      sortBy: "來源排序"
+      lastVerified: "最近驗證"
+      # $1 = 所有已設定來源中符合條件的工具數
+      matches:
+        0: "沒有符合條件的工具"
+        1: "找到 1 項符合的工具"
+        n: "找到 $1 項符合的工具"
+      unknown: "尚無工具清單"
+      unknownHint: "這個來源尚未儲存過完整的工具清單。"
+      historical: "歷史清單"
+      appOnly: "僅供 App 使用"
+      modelVisible: "模型可見"
+      # $1 = 上次成功取得的工具總數
+      discovered:
+        1: "已找到 1 項工具"
+        n: "已找到 $1 項工具"
+      # $1 = 清單中可向模型顯示的工具數
+      modelVisibleCount: "模型可見：$1"
+      # $1 = 本機格式的日期與時間
+      verifiedAt: "上次驗證：$1"
     qwennote:
       # $1 = 找到的工具數量
       connected: "已連線至千問聽記，找到 $1 個工具。"
@@ -522,6 +545,8 @@ settings:
       approvalTitle: "連線至千問聽記 MCP（minutes.qwennote.cn）"
       approvalScope: "在瀏覽器登入並授權唯讀存取聽記"
     browserSources:
+      title: "瀏覽器來源"
+      notChecked: "尚未檢查。請按「重新整理工具」檢查這個來源。"
       extensions: "擴充功能服務"
       extensionsHint: "使用已安裝的相容擴充功能提供的 MCP 工具。"
       add: "新增擴充功能"
@@ -551,12 +576,13 @@ settings:
       allowSite: "允許 $1"
       revoke: "撤銷"
     title: "MCP 伺服器"
-    description: "連接 Model Context Protocol 伺服器，把它們的工具開放給 agent 使用。"
+    description: "離線也能查看各伺服器上次儲存的工具清單。「模型可見」是指來源允許顯示，不表示目前的對話已啟用；已停用的來源不會提供工具。"
     empty:
       title: "尚未設定 MCP 伺服器"
       hint: "新增一個伺服器，用外部工具擴充 agent 的能力。"
     actions:
       add: "新增 MCP 伺服器"
+      inspectStatus: "查看連線狀態"
       toggle: "啟用伺服器"
       edit: "編輯伺服器"
       delete: "刪除伺服器"
@@ -577,6 +603,7 @@ settings:
     status:
       disabled: "已停用"
       idle: "等待首次呼叫"
+      notRecorded: "尚無連線狀態紀錄。"
       connected: "已連線"
       disconnected: "未連線"
       probing: "重新連線中"
@@ -1684,6 +1711,8 @@ permission:
 
 # ─── 錯誤（toast、抛出的錯誤訊息）───
 errors:
+  mcpCatalogUnavailable: "無法讀取已儲存的工具清單。"
+  mcpStatusUnavailable: "無法讀取連線狀態。"
   qwennote:
     discoveryFailed: "已取得授權，但無法載入工具。請按「連線」重試，不必重新登入。"
     notAuthorized: "尚未完成授權，可重新開啟授權視窗再試一次。"

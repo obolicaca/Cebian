@@ -514,6 +514,29 @@ settings:
       # $1 = 技能名称（多个时以逗号分隔）
       confirmOverwriteDescription: "“$1” 将被替换，且已授予的权限将被清除。是否继续？"
   mcp:
+    catalog:
+      search: "搜索工具"
+      searchHint: "工具名称或说明"
+      sortBy: "来源排序"
+      lastVerified: "最近验证"
+      # $1 = 所有已配置来源中匹配的工具数
+      matches:
+        0: "没有匹配的工具"
+        1: "找到 1 个匹配工具"
+        n: "找到 $1 个匹配工具"
+      unknown: "暂无清单"
+      unknownHint: "此来源还没有保存过完整的工具清单。"
+      historical: "历史清单"
+      appOnly: "仅 App 可见"
+      modelVisible: "模型可见"
+      # $1 = 上次成功发现的工具总数
+      discovered:
+        1: "已发现 1 个工具"
+        n: "已发现 $1 个工具"
+      # $1 = 清单中允许向模型展示的工具数
+      modelVisibleCount: "模型可见：$1"
+      # $1 = 本地格式的日期和时间
+      verifiedAt: "上次验证：$1"
     qwennote:
       # $1 = 发现的工具数
       connected: "已连接千问听记，发现 $1 个工具。"
@@ -522,6 +545,8 @@ settings:
       approvalTitle: "连接千问听记 MCP（minutes.qwennote.cn）"
       approvalScope: "浏览器登录授权：只读听记"
     browserSources:
+      title: "浏览器来源"
+      notChecked: "尚未检查。点击「刷新工具」可检查此来源。"
       extensions: "扩展服务"
       extensionsHint: "使用已安装的兼容扩展提供的 MCP 工具。"
       add: "添加扩展"
@@ -551,12 +576,13 @@ settings:
       allowSite: "允许 $1"
       revoke: "撤销"
     title: "MCP 服务器"
-    description: "接入 Model Context Protocol 服务器，把它们的工具暴露给 agent 使用。"
+    description: "查看各服务器上次保存的工具清单，无需连接。模型可见仅指来源允许展示，不代表当前对话已启用；已停用的来源不提供工具。"
     empty:
       title: "尚未配置 MCP 服务器"
       hint: "添加一个服务器，用外部工具扩展 agent 的能力。"
     actions:
       add: "添加 MCP 服务器"
+      inspectStatus: "查看连接状态"
       toggle: "启用服务器"
       edit: "编辑服务器"
       delete: "删除服务器"
@@ -575,8 +601,9 @@ settings:
       bearerTokenRequired: "Bearer Token 不能为空。"
       authHeaderConflict: "使用 Bearer 认证时请勿手动设置 Authorization header，请在认证字段中填写 token。"
     status:
-      disabled: "已禁用"
+      disabled: "已停用"
       idle: "等待首次调用"
+      notRecorded: "尚无连接状态记录。"
       connected: "已连接"
       disconnected: "未连接"
       probing: "重连中"
@@ -1685,6 +1712,8 @@ permission:
 
 # ─── 错误（toast、抛出的错误信息）───
 errors:
+  mcpCatalogUnavailable: "无法读取已保存的工具清单。"
+  mcpStatusUnavailable: "无法读取连接状态。"
   qwennote:
     discoveryFailed: "已授权，工具加载失败。点击连接重试，无需重新登录。"
     notAuthorized: "授权未完成，可重新打开授权窗口再试。"

@@ -1,55 +1,30 @@
-import { useState } from 'react';
+import { useId } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import type { MCPServerConfig } from '@/lib/persistence/storage';
 import { setMCPServerEnabled, removeMCPServer } from '@/lib/mcp/store';
-import { MCPServerEditForm } from './MCPServerForm';
-import { useMCPStatus, type MCPStatusInfo } from '@/hooks/useMCPStatus';
-import { cn } from '@/lib/utils';
+import { webMcpOrigin } from '@/lib/mcp/browser-sources';
+import { MCPConnectionStatus } from './MCPConnectionStatus';
+import type { MCPCatalogEntry } from '@/hooks/useMCPCatalog';
 import { showConfirm } from '@/lib/ui/dialog';
-import { t } from '@/lib/i18n';
+import { getDisplayLanguage, t } from '@/lib/i18n';
 
 interface MCPServerCardProps {
   server: MCPServerConfig;
+  snapshot?: MCPCatalogEntry;
+  matches?: MCPCatalogEntry['tools'];
+  searching?: boolean;
+  readNotice?: string;
+  onEdit?: () => void;
 }
 
-interface StatusDotMeta {
-  className: string;
-  label: string;
-}
-
-function getStatusDot(server: MCPServerConfig, info: MCPStatusInfo | undefined): StatusDotMeta {
-  if (!server.enabled) {
-    return { className: 'bg-muted-foreground/30', label: t('settings.mcp.status.disabled') };
-  }
-  if (!info) {
-    return { className: 'bg-sky-500', label: t('settings.mcp.status.idle') };
-  }
-  if (info.breaker === 'OPEN') {
-    return { className: 'bg-red-500', label: t('settings.mcp.status.circuitOpen') };
-  }
-  if (info.breaker === 'HALF_OPEN') {
-    return { className: 'bg-amber-500', label: t('settings.mcp.status.probing') };
-  }
-  if (info.connected) {
-    return { className: 'bg-emerald-500', label: t('settings.mcp.status.connected') };
-  }
-  return { className: 'bg-sky-500/60', label: t('settings.mcp.status.disconnected') };
-}
-
-/**
- * MCPServerCard — summary of one MCP server with enable/edit/delete actions.
- * Click the pencil icon to expand into an inline edit form.
- */
-export function MCPServerCard({ server }: MCPServerCardProps) {
-  const [editing, setEditing] = useState(false);
-  const statusMap = useMCPStatus();
-  const status = statusMap[server.id];
-  const dot = getStatusDot(server, status);
-  const lastError = server.enabled ? status?.lastError : undefined;
+export function MCPServerCard({ server, snapshot, matches = snapshot?.tools, searching = false, readNotice, onEdit }: MCPServerCardProps) {
+  const headingId = useId();
+  const verified = snapshot && new Date(snapshot.fetchedAt);
 
   const handleToggle = async (enabled: boolean) => {
     try {
@@ -76,65 +51,55 @@ export function MCPServerCard({ server }: MCPServerCardProps) {
     }
   };
 
-  if (editing) {
-    return <MCPServerEditForm server={server} onDone={() => setEditing(false)} />;
-  }
-
   return (
-    <div className="rounded-lg border border-border p-3 space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span
-            role="img"
-            className={cn('size-2 rounded-full shrink-0', dot.className)}
-            title={dot.label}
-            aria-label={dot.label}
-          />
-          <span className="text-sm font-medium truncate">{server.name}</span>
-          <Badge variant="outline" className="text-[10px] uppercase tracking-wide shrink-0">
-            {server.transport.type}
-          </Badge>
-          {!server.enabled && (
-            <Badge variant="secondary" className="text-[10px] shrink-0">
-              {t('settings.mcp.status.disabled')}
-            </Badge>
-          )}
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Switch
-            checked={server.enabled}
-            onCheckedChange={handleToggle}
-            aria-label={t('settings.mcp.actions.toggle')}
-          />
-          <div className="h-4 w-px bg-border mx-1" aria-hidden />
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7 text-muted-foreground hover:text-foreground"
-            onClick={() => setEditing(true)}
-            aria-label={t('settings.mcp.actions.edit')}
-          >
-            <Pencil className="size-3.5" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7 text-muted-foreground hover:text-destructive"
-            onClick={handleDelete}
-            aria-label={t('settings.mcp.actions.delete')}
-          >
-            <Trash2 className="size-3.5" />
-          </Button>
-        </div>
-      </div>
-      <p className="text-xs text-muted-foreground font-mono truncate" title={server.transport.url}>
-        {server.transport.url}
-      </p>
-      {lastError && (
-        <p className="text-xs text-destructive line-clamp-2 break-all" title={lastError.message}>
-          {t('settings.mcp.status.lastError', [lastError.message])}
-        </p>
-      )}
-    </div>
+    <section aria-labelledby={headingId} className="rounded-lg border p-3">
+      <Accordion type="single" collapsible defaultValue={searching ? server.id : undefined} key={searching ? 'search' : 'browse'}>
+        <AccordionItem value={server.id}>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+            <AccordionTrigger className="min-w-0 items-center gap-2 py-1">
+              <span id={headingId} className="truncate" title={server.name}>{server.name}</span>
+            </AccordionTrigger>
+            <div className="flex shrink-0 items-center gap-1">
+              <Switch checked={server.enabled} onCheckedChange={handleToggle} aria-label={t('settings.mcp.actions.toggle')} />
+              <Button variant="ghost" size="icon" className="size-7" disabled={!onEdit} onClick={onEdit} aria-label={t('settings.mcp.actions.edit')}>
+                <Pencil />
+              </Button>
+              <Button variant="ghost" size="icon" className="size-7" onClick={handleDelete} aria-label={t('settings.mcp.actions.delete')}>
+                <Trash2 />
+              </Button>
+            </div>
+          </div>
+          <div className="my-2 flex flex-wrap items-center gap-2">
+            <Badge variant="outline">{server.transport.type}</Badge>
+            {!server.enabled && <Badge variant="secondary">{t('settings.mcp.status.disabled')}</Badge>}
+            {snapshot?.stale && <Badge variant="secondary">{t('settings.mcp.catalog.historical')}</Badge>}
+            <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{webMcpOrigin(server.transport.url)}</span>
+          </div>
+          {snapshot && verified ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span>{t('settings.mcp.catalog.discovered', snapshot.tools.length)}</span>
+              <span>{t('settings.mcp.catalog.modelVisibleCount', [String(snapshot.tools.filter(tool => tool.modelVisible).length)])}</span>
+              <time dateTime={verified.toISOString()}>{t('settings.mcp.catalog.verifiedAt', [verified.toLocaleString(getDisplayLanguage() || undefined)])}</time>
+            </div>
+          ) : <p className="text-xs text-muted-foreground">{readNotice ?? t('settings.mcp.catalog.unknown')}</p>}
+          <AccordionContent className="pt-3 pb-0">
+            {matches?.length ? (
+              <ul className="flex flex-col gap-2">
+                {matches.map(tool => (
+                  <li key={tool.name} className="rounded-md bg-muted/40 p-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="break-all font-mono text-xs">{tool.name}</span>
+                      <Badge variant="outline">{tool.modelVisible ? t('settings.mcp.catalog.modelVisible') : t('settings.mcp.catalog.appOnly')}</Badge>
+                    </div>
+                    {tool.description && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">{tool.description}</p>}
+                  </li>
+                ))}
+              </ul>
+            ) : !readNotice && <p className="text-xs text-muted-foreground">{snapshot ? t('settings.mcp.browserSources.noTools') : t('settings.mcp.catalog.unknownHint')}</p>}
+            {server.enabled && !readNotice && <MCPConnectionStatus key={server.updatedAt} serverId={server.id} />}
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    </section>
   );
 }
