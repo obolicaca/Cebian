@@ -8,7 +8,7 @@
   height: 2rem;
   border: 1px solid var(--input);
   border-radius: .5rem;
-  background-color: var(--background);
+  background-color: var(--field-surface);
   padding-inline: .5rem;
   color: var(--foreground);
   font-size: .8125rem;

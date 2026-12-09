@@ -124,7 +124,7 @@ function MyTasks({ onEdit }: { onEdit: (task: Task) => void }) {
             </Button>
           ))}
         </div>
-        <label className="flex h-9 w-[172px] max-w-full items-center gap-[7px] rounded-lg border bg-card px-2.5 text-muted-foreground focus-within:outline-2 focus-within:outline-ring max-[410px]:w-[133px] max-[320px]:w-full">
+        <label className="flex h-9 w-[172px] max-w-full items-center gap-[7px] rounded-lg border bg-[var(--field-surface)] px-2.5 text-muted-foreground focus-within:outline-2 focus-within:outline-ring max-[410px]:w-[133px] max-[320px]:w-full">
           <Search aria-hidden className="size-[17px] shrink-0" />
           <input type="search" aria-label={t('chat.taskManager.search')} placeholder={t('chat.taskManager.search')}
             value={search} onChange={(e) => setSearch(e.target.value)}

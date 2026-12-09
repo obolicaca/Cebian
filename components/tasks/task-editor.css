@@ -63,7 +63,7 @@
   height: auto; min-height: 36px;
   padding: 8px 10px;
   border: 1px solid var(--border); border-radius: 8px;
-  background: var(--card); color: var(--foreground);
+  background: var(--field-surface); color: var(--foreground);
   font: inherit; box-shadow: none;
 }
 .task-editor-field > button { justify-content: space-between; overflow: hidden; }

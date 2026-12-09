@@ -13,7 +13,7 @@
   white-space: nowrap;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--card);
+  background: var(--field-surface);
   padding: 5px 35px 5px 11px;
   font-size: calc(14px * var(--chat-text-scale, 1));
   line-height: 1.5;

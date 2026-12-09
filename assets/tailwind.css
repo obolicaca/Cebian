@@ -88,6 +88,7 @@
   --destructive-foreground: #ffffff;
   --border: #d6d3d1;
   --input: #d6d3d1;
+  --field-surface: transparent;
   --ring: #ea580c;
   --success: #059669;
   --info: #2563eb;
@@ -130,6 +131,7 @@
   /* Borders / inputs */
   --border: #363c4a;
   --input: #363c4a;
+  --field-surface: color-mix(in oklab, var(--input) 30%, transparent);
 
   /* Status colors — softened for dark backgrounds */
   --destructive: #f87171;
