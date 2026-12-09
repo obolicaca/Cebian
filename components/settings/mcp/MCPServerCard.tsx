@@ -81,7 +81,7 @@ export function MCPServerCard({ server, snapshot, matches = snapshot?.tools, sea
     <section aria-labelledby={headingId} className="@container rounded-lg border px-3 py-2">
       <Accordion type="single" collapsible defaultValue={searching ? server.id : undefined} key={searching ? 'search' : 'browse'}>
         <AccordionItem value={server.id}>
-          <div className="grid grid-cols-6 items-center gap-x-2 gap-y-1 @min-[36rem]:grid-cols-[minmax(0,1fr)_7.5rem_5.5rem_6rem_auto] [&>h3]:col-span-3 [&>h3]:min-w-0 @min-[36rem]:[&>h3]:col-span-1">
+          <div className="grid grid-cols-6 items-center gap-x-2 gap-y-1 @min-[36rem]:grid-cols-[minmax(0,1fr)_7.5rem_5.5rem_6rem_auto] @min-[36rem]:[&:lang(zh)]:grid-cols-[minmax(0,1fr)_7.5rem_3rem_3.5rem_auto] @min-[36rem]:[&:lang(zh)]:gap-x-1.5 [&>h3]:col-span-3 [&>h3]:min-w-0 @min-[36rem]:[&>h3]:col-span-1">
             <AccordionTrigger className="min-w-0 flex-row-reverse items-center justify-end gap-2 py-2 [&>svg]:-rotate-90 [&[data-state=open]>svg]:rotate-0">
               <span id={headingId} className="truncate" title={server.name}>{server.name}</span>
               <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${server.enabled && check === 'ok' ? 'bg-emerald-500' : 'bg-muted-foreground/45'}`} />
