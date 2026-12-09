@@ -132,7 +132,7 @@ async function verify({ context, worker, base }, log) {
 
 async function checkCatalogUI(page, catalog) {
   const card = name => page.getByRole('region', { name, exact: true });
-  await card('Empty').getByText('Discovered 0 tools', { exact: true }).waitFor();
+  await card('Empty').getByText('0 tools', { exact: true }).waitFor();
   await card('Unknown').getByText('No catalog yet', { exact: true }).waitFor();
   await card('Paused').getByText('Disabled', { exact: true }).waitFor();
   const atlas = card('Atlas');

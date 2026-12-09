@@ -78,20 +78,21 @@ export function MCPServerCard({ server, snapshot, matches = snapshot?.tools, sea
   };
 
   return (
-    <section aria-labelledby={headingId} className="rounded-lg border px-3 py-2">
+    <section aria-labelledby={headingId} className="@container rounded-lg border px-3 py-2">
       <Accordion type="single" collapsible defaultValue={searching ? server.id : undefined} key={searching ? 'search' : 'browse'}>
         <AccordionItem value={server.id}>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 [&>h3]:min-w-0 [&>h3]:flex-1">
+          <div className="grid grid-cols-6 items-center gap-x-2 gap-y-1 @min-[36rem]:grid-cols-[minmax(0,1fr)_7.5rem_5.5rem_6rem_auto] [&>h3]:col-span-3 [&>h3]:min-w-0 @min-[36rem]:[&>h3]:col-span-1">
             <AccordionTrigger className="min-w-0 flex-row-reverse items-center justify-end gap-2 py-2 [&>svg]:-rotate-90 [&[data-state=open]>svg]:rotate-0">
               <span id={headingId} className="truncate" title={server.name}>{server.name}</span>
               <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${server.enabled && check === 'ok' ? 'bg-emerald-500' : 'bg-muted-foreground/45'}`} />
             </AccordionTrigger>
-            <Badge variant="outline" className="text-[10px] uppercase">{server.transport.type === 'streamable-http' ? 'HTTP' : 'SSE'}</Badge>
-            <span role="status" className="text-xs text-muted-foreground">{!server.enabled ? t('settings.mcp.status.disabled') : t(`settings.mcp.verify.${check}`)}</span>
-            <span className="text-xs text-muted-foreground">{snapshot ? t('settings.mcp.catalog.discovered', snapshot.tools.length) : (readNotice ?? t('settings.mcp.catalog.unknown'))}</span>
-            <div className="flex shrink-0 items-center gap-1">
+            <Badge variant="outline" className="col-span-2 col-start-1 row-start-2 max-w-full text-[10px] uppercase @min-[36rem]:col-span-1 @min-[36rem]:col-start-2 @min-[36rem]:row-start-1">{server.transport.type === 'streamable-http' ? 'Streamable-HTTP' : 'SSE'}</Badge>
+            <span role="status" className="col-span-2 col-start-3 row-start-2 text-xs text-muted-foreground @min-[36rem]:col-span-1 @min-[36rem]:col-start-3 @min-[36rem]:row-start-1">{!server.enabled ? t('settings.mcp.status.disabled') : t(`settings.mcp.verify.${check}`)}</span>
+            <span className="col-span-2 col-start-5 row-start-2 text-xs tabular-nums text-muted-foreground @min-[36rem]:col-span-1 @min-[36rem]:col-start-4 @min-[36rem]:row-start-1">{snapshot ? t('settings.mcp.catalog.discovered', snapshot.tools.length) : (readNotice ?? t('settings.mcp.catalog.unknown'))}</span>
+            <div className="col-span-3 col-start-4 row-start-1 flex items-center justify-self-end gap-1 @min-[36rem]:col-span-1 @min-[36rem]:col-start-5">
               <Switch checked={server.enabled} onCheckedChange={handleToggle} aria-label={t('settings.mcp.actions.toggle')} />
               <Button variant="ghost" size="icon" className="size-7" disabled={!server.enabled || check === 'busy'} aria-label={verifyLabel} title={verifyLabel} onClick={() => void verify()}><RefreshCw className={check === 'busy' ? 'animate-spin motion-reduce:animate-none' : ''} /></Button>
+              <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
               <Button variant="ghost" size="icon" className="size-7" disabled={!onEdit} onClick={onEdit} aria-label={t('settings.mcp.actions.edit')}>
                 <Pencil />
               </Button>

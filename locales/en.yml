@@ -558,8 +558,8 @@ settings:
       modelVisible: "Model-visible"
       # $1 = total tools in the last successful discovery
       discovered:
-        1: "Discovered 1 tool"
-        n: "Discovered $1 tools"
+        1: "1 tool"
+        n: "$1 tools"
       # $1 = tools marked visible to the model in that discovery
       modelVisibleCount: "Model-visible: $1"
       # $1 = localized date and time
