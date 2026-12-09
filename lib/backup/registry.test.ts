@@ -118,6 +118,11 @@ describe('mcpServers 密钥拆分 / 恢复', () => {
     expect(safeHeaders.transport.headers).toBeUndefined();
   });
 
+  it('does not export the local catalog generation with settings or credentials', () => {
+    expect(JSON.stringify(splitMcpTokens([{ ...servers[1], catalogVersion: 'only-on-this-device' }])))
+      .not.toContain('only-on-this-device');
+  });
+
   it('safe 中不残留任何明文密钥（token 或 header）', () => {
     const { safe } = splitMcpTokens(servers);
     const serialized = JSON.stringify(safe);

@@ -116,14 +116,13 @@ export interface MCPServerConfig {
   auth: MCPAuthConfig;
   /** Schema version for forward-compatible migrations. */
   schemaVersion: 1;
+  /** Local connection generation; never derived from the endpoint or credentials. */
+  catalogVersion?: string;
   createdAt: number;
   updatedAt: number;
 }
 
-export const mcpServers = storage.defineItem<MCPServerConfig[]>(
-  'local:mcpServers',
-  { fallback: [] },
-);
+export { mcpServers } from '@/lib/mcp/catalog-storage';
 
 // ─── Thinking level ───
 

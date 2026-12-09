@@ -5,8 +5,11 @@ import {
   type MCPTool,
   type MCPToolResult,
 } from './client';
-import { DEFAULT_THROTTLE, ServerThrottle, type ThrottleAcquire } from './throttle';
+import { ServerThrottle, type ThrottleAcquire } from './throttle';
 import type { BreakerError, BreakerState } from './circuit-breaker';
+import { saveCatalog, TOOL_CACHE_TTL_MS } from './catalog';
+import { configVersion, sameConnection } from './catalog-storage';
+import { catalogAuthorization, type CatalogGrant } from './catalog-grant';
 
 /**
  * Process-level singleton that owns one `MCPClient` + `ServerThrottle` per
@@ -16,10 +19,6 @@ import type { BreakerError, BreakerState } from './circuit-breaker';
  * throttle counters) is in-memory and is rebuilt on SW restart.
  */
 
-const TOOL_CACHE_TTL_MS = 10 * 60 * 1000;
-/** 后台试连失败后，至少隔这么久才再试（与熔断冷却期一致）。 */
-const RETRY_AFTER_FAILURE_MS = DEFAULT_THROTTLE.cooldownMs;
-
 interface ServerEntry {
   config: MCPServerConfig;
   client: MCPClient;
@@ -27,6 +26,7 @@ interface ServerEntry {
   toolCache?: { tools: MCPTool[]; fetchedAt: number };
   connecting?: Promise<void>;
   refreshingTools?: Promise<MCPTool[]>;
+  catalogGrant?: CatalogGrant;
 }
 
 export class ThrottleError extends Error {
@@ -126,25 +126,6 @@ class MCPManager {
       breaker: entry.throttle.getBreakerState(),
       ...(lastError ? { lastError } : {}),
     };
-  }
-
-  /**
-   * 在后台试连一个启用但未连上的服务器，让设置页不必等用户开会话就能看到连接结果。
-   * 从没失败过（刚添加 / 改过配置 / SW 刚重启）就立即试；失败过则等冷却期过了再试，
-   * 避免设置页每次轮询都去撞一个连不上的服务器。结果记在熔断器上，由 `getStatus` 读出；
-   * 本方法自身不抛错。
-   */
-  async connectIfIdle(serverId: string): Promise<void> {
-    try {
-      await this.init();
-      const entry = this.entries.get(serverId);
-      if (!entry || !entry.config.enabled || entry.client.isConnected()) return;
-      const lastError = entry.throttle.getLastError();
-      if (lastError && Date.now() - lastError.at < RETRY_AFTER_FAILURE_MS) return;
-      await this.getTools(serverId);
-    } catch {
-      // 失败已由熔断器记下（getStatus 会读出），这里不再处理
-    }
   }
 
   /** A session credential changed outside config storage; never reuse the old transport or tool cache. */
@@ -279,7 +260,7 @@ class MCPManager {
       return;
     }
     const enabledChanged = existing.config.enabled !== config.enabled;
-    const material = this.materialChange(existing.config, config);
+    const material = configVersion(existing.config) !== configVersion(config) || !sameConnection(existing.config, config);
     if (material || enabledChanged) {
       // Material change OR any enabled flip: drop the connection + cache so
       // the next discover/use reconnects with current config and fetches
@@ -305,15 +286,6 @@ class MCPManager {
     for (const c of next) this.upsert(c);
   }
 
-  private materialChange(a: MCPServerConfig, b: MCPServerConfig): boolean {
-    if (a.transport.type !== b.transport.type) return true;
-    if (a.transport.url !== b.transport.url) return true;
-    if (!sameStringMap(a.transport.headers, b.transport.headers)) return true;
-    if (a.auth.type !== b.auth.type) return true;
-    if (a.auth.type === 'bearer' && b.auth.type === 'bearer' && a.auth.token !== b.auth.token) return true;
-    return false;
-  }
-
   private async ensureConnected(entry: ServerEntry): Promise<void> {
     if (entry.client.isConnected()) return;
     if (entry.connecting) return entry.connecting;
@@ -329,6 +301,9 @@ class MCPManager {
         await this.connectGate?.();
         // 等 gate 期间服务器可能被禁用 / 删除 / 改配置：旧 client 不能再用旧地址和旧凭据发请求
         if (this.isStale(entry, client)) throw staleEntryError(entry);
+        const authorization = await catalogAuthorization(entry.config);
+        if (this.isStale(entry, client)) throw staleEntryError(entry);
+        entry.catalogGrant = authorization && authorization.grant;
         await client.connect();
         throttle.recordSuccess();
       } catch (err) {
@@ -373,9 +348,16 @@ class MCPManager {
 
     try {
       const tools = await client.listTools();
+      const isCurrent = () => !this.isStale(entry, client);
+      if (!isCurrent()) throw staleEntryError(entry);
+      const fetchedAt = Date.now();
+      // A full local disk must not break an otherwise healthy chat connection.
+      await saveCatalog(entry.config, entry.catalogGrant, tools, fetchedAt, isCurrent).catch(() => {
+        console.warn('[mcp] Could not save the local tool catalog');
+      });
+      if (!isCurrent()) throw staleEntryError(entry);
+      entry.toolCache = { tools, fetchedAt };
       throttle.recordSuccess();
-      // 期间配置被改过（upsert 换了 client）时，这份是旧服务器的工具，不能写进新配置的缓存
-      if (entry.client === client) entry.toolCache = { tools, fetchedAt: Date.now() };
       return tools;
     } catch (err) {
       throttle.recordFailure(err);
@@ -394,19 +376,6 @@ class MCPManager {
 
 function staleEntryError(entry: ServerEntry): Error {
   return new Error(`MCP server "${entry.config.name}" was reconfigured or removed while connecting`);
-}
-
-function sameStringMap(
-  a: Record<string, string> | undefined,
-  b: Record<string, string> | undefined,
-): boolean {
-  const ak = a ? Object.keys(a) : [];
-  const bk = b ? Object.keys(b) : [];
-  if (ak.length !== bk.length) return false;
-  for (const k of ak) {
-    if (a![k] !== b?.[k]) return false;
-  }
-  return true;
 }
 
 let singleton: MCPManager | undefined;

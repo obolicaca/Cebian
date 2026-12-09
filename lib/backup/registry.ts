@@ -146,7 +146,8 @@ export function splitMcpTokens(
     if (Object.keys(entrySecret).length > 0) {
       secret[s.id] = entrySecret;
     }
-    return { ...s, transport: safeTransport, auth: safeAuth };
+    const { catalogVersion: _localGeneration, ...config } = s;
+    return { ...config, transport: safeTransport, auth: safeAuth };
   });
   return { safe, secret };
 }
