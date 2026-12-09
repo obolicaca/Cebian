@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { connectQwennote } from './qwennote';
 import { requestMcpConnection } from '../tools/request-mcp-connection';
-import { qwennoteEndpoint } from './qwennote-constants';
+import { qwennoteEndpoint, readQwennoteCredential } from './qwennote-constants';
 import { mcpServers } from '../persistence/storage';
 
 const verify = vi.hoisted(() => vi.fn());
@@ -39,6 +39,15 @@ describe('chat MCP setup', () => {
     await expect(connectQwennote()).rejects.toThrow();
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(await mcpServers.getValue()).toHaveLength(0);
+  });
+  it('issues a distinct opaque catalog generation on every grant, even if the token is reused', async () => {
+    const issued = async () => {
+      await connectQwennote(true);
+      return (await readQwennoteCredential())?.catalogGrant;
+    };
+    const first = await issued();
+    expect(first).toMatch(/^[a-f0-9-]{36}$/);
+    expect(await issued()).not.toBe(first);
   });
   it('does not contact arbitrary endpoints', async () => {
     await expect(requestMcpConnection.execute('chat',{url:'https://other.example/mcp'})).rejects.toThrow();

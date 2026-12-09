@@ -39,7 +39,7 @@ async function authorizeQwennote() {
   const existing = (await mcpServers.getValue()).find(s=>s.transport.url===qwennoteEndpoint);
   const config = {enabled:true,auth:{type:'none' as const},transport:{url:qwennoteEndpoint,type:'streamable-http' as const,headers:{}}};
   const server = existing ? await updateMCPServer(existing.id,config) : await addMCPServer({...config,name:'qwennote'});
-  await chrome.storage.session.set({[qwennoteSessionKey]: { serverId: server.id, access: access_token, expires: Date.now() + (Number.isFinite(expires_in) ? expires_in : 3600) * 1000 }});
+  await chrome.storage.session.set({[qwennoteSessionKey]: { serverId: server.id, access: access_token, catalogGrant: crypto.randomUUID(), expires: Date.now() + (Number.isFinite(expires_in) ? expires_in : 3600) * 1000 }});
   return server.id;
 }
 

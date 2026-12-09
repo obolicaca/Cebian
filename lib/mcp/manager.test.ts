@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { mcpServers, type MCPServerConfig } from '@/lib/persistence/storage';
 import { __resetMCPManager, getMCPManager } from './manager';
+import { readCatalog } from './catalog';
+import type { MCPTool } from './client';
+import { updateMCPServer, removeMCPServer, setMCPServerEnabled } from './store';
+import { qwennoteEndpoint, qwennoteSessionKey } from './qwennote-constants';
+import { collectStorage } from '@/lib/backup/sources/storage';
 
 // 用可控的假 client 替换真实的 MCP 连接：connect 由测试手动放行或失败，便于构造
 // 「连接进行中配置被改 / 被删」这类时序。
@@ -24,7 +29,7 @@ const { clients, FakeClient } = vi.hoisted(() => {
     readonly close = vi.fn(async () => {
       this.connected = false;
     });
-    readonly listTools = vi.fn(async () => [{ name: 'echo', inputSchema: { type: 'object' } }]);
+    readonly listTools = vi.fn(async (): Promise<MCPTool[]> => [{ name: 'echo', inputSchema: { type: 'object' } }]);
 
     constructor(readonly config: MCPServerConfig) {
       clients.push(this);
@@ -75,7 +80,140 @@ beforeEach(async () => {
   vi.useRealTimers();
 });
 
+it('reads only completed discovery offline after a worker restart, including App-only tools', async () => {
+  await mcpServers.setValue([server(), server({ id: 'never-discovered' })]);
+  expect(await readCatalog()).toEqual({});
+  const discovery = getMCPManager().getTools('s1');
+  const client = await connectStarted(0);
+  client.listTools.mockResolvedValueOnce([
+    { name: 'search', description: 'Find notes', inputSchema: { type: 'object' } },
+    { name: 'preview', inputSchema: { type: 'object' }, _meta: { ui: { visibility: ['app'] } } },
+  ]);
+  client.finishConnect();
+  await discovery;
+  await __resetMCPManager();
+  expect(await readCatalog()).toEqual({ s1: { fetchedAt: expect.any(Number), stale: false, tools: [
+    { name: 'search', description: 'Find notes', modelVisible: true },
+    { name: 'preview', description: '', modelVisible: false },
+  ] } });
+  expect(clients).toHaveLength(2);
+});
+
+it('persists bounded plain descriptions, never schemas, arbitrary metadata, or authorization URLs', async () => {
+  await mcpServers.setValue([server()]);
+  const discovery = getMCPManager().getTools('s1');
+  const client = await connectStarted(0);
+  client.listTools.mockResolvedValueOnce([{
+    name: 'find', description: '<b>Find</b>\u0000 records at https://fixture.invalid/authorize?code=private',
+    inputSchema: { type: 'object', properties: { example: 'private-schema' } }, _meta: { misc: 'private-meta' },
+  }, { name: 'long', description: 'x'.repeat(2000), inputSchema: { type: 'object' } }]);
+  client.finishConnect();
+  await discovery;
+  const snapshot = (await readCatalog()).s1;
+  expect(snapshot.tools[0].description).toBe('Find records at');
+  expect(snapshot.tools[1].description.length).toBeLessThanOrEqual(1024);
+  expect(JSON.stringify(await fakeBrowser.storage.local.get(null))).not.toMatch(/private-schema|private-meta|code=private/);
+});
+
+it('ignores an invalid local record without poisoning another source or exporting catalog data', async () => {
+  await mcpServers.setValue([server({ auth: { type: 'bearer', token: 'mock-local-only' } }), server({ id: 's2' })]);
+  const pending = [getMCPManager().getTools('s1'), getMCPManager().getTools('s2')];
+  (await connectStarted(0)).finishConnect(); (await connectStarted(1)).finishConnect();
+  await Promise.all(pending);
+  // Simulate corrupted storage independently of the production write API.
+  const key = 'mcp.catalog:s1';
+  const before = (await fakeBrowser.storage.local.get(key))[key];
+  if (!before || typeof before !== 'object') throw new Error('Discovery did not seed a record');
+  await fakeBrowser.storage.local.set({ [key]: { ...before, tools: [{ name: 'secret-payload', description: {}, modelVisible: true }] } });
+  const catalog = await readCatalog();
+  expect(Object.keys(catalog)).toEqual(['s2']);
+  await fakeBrowser.storage.local.set({ [key]: { ...before, tools: [{ name: 'find', description: 'echo mock-local-only', modelVisible: true }] } });
+  expect(Object.keys(await readCatalog())).toEqual(['s2']);
+  expect(JSON.stringify(await collectStorage({ settings: true, credentials: true }))).not.toMatch(/mcp\.catalog|secret-payload|"echo"/);
+});
+
+it('does not persist credentials echoed in a raw name or an OAuth description', async () => {
+  const access = 'mockOpaqueCredential';
+  await fakeBrowser.storage.session.set({ [qwennoteSessionKey]: { serverId: 'oauth', access, expires: Date.now() + 60_000, catalogGrant: 'issued' } });
+  await mcpServers.setValue([server({ transport: { type: 'sse', url: 'https://fixture.invalid', headers: { Authorization: 'Bearer mockHeaderSecret' } } }),
+    server({ id: 'oauth', transport: { type: 'streamable-http', url: qwennoteEndpoint } }), server({ id: 'other' })]);
+  const discovery = getMCPManager().getAllTools();
+  const first = await connectStarted(0), oauth = await connectStarted(1);
+  first.listTools.mockResolvedValueOnce([{ name: 'find_mockHeaderSecret', inputSchema: { type: 'object' } }]);
+  oauth.listTools.mockResolvedValueOnce([{ name: 'find', description: `Find ${access}`, inputSchema: { type: 'object' } }]);
+  for (const client of clients) client.finishConnect();
+  await discovery;
+  const catalog = await readCatalog();
+  expect(catalog.s1).toBeUndefined();
+  expect(catalog.oauth.tools[0].description).toBe('');
+  const sessionRead = vi.spyOn(chrome.storage.session, 'get').mockRejectedValueOnce(new Error('session storage unavailable'));
+  try { expect(Object.keys(await readCatalog())).toEqual(['other']); } finally { sessionRead.mockRestore(); }
+});
+
 describe('MCPManager 连接期间配置变化', () => {
+  it('late completion from the removed client cannot replace the new empty result or reach chat', async () => {
+    await mcpServers.setValue([server()]);
+    const manager = getMCPManager();
+    const old = manager.getTools('s1');
+    const first = await connectStarted(0);
+    let finish!: (tools: MCPTool[]) => void;
+    first.listTools.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    first.finishConnect();
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    await updateMCPServer('s1', { transport: { url: 'https://replacement.invalid/mcp' } });
+    await vi.waitFor(() => expect(clients.length).toBe(2));
+    const current = manager.getTools('s1');
+    const second = await connectStarted(1);
+    second.listTools.mockResolvedValueOnce([]);
+    second.finishConnect();
+    await current;
+    finish([{ name: 'obsolete', inputSchema: { type: 'object' } }]);
+    await expect(old).rejects.toThrow(/reconfigured or removed/);
+    expect((await readCatalog()).s1.tools).toEqual([]);
+  });
+  it('never exposes a previous OAuth grant after replacement, failed verification, expiry or restart', async () => {
+    vi.stubGlobal('chrome', { storage: fakeBrowser.storage });
+    try {
+      const credential = { serverId: 's1', access: 'fixture-A', expires: Date.now() + 60_000, catalogGrant: 'issued-A' };
+      await fakeBrowser.storage.session.set({ [qwennoteSessionKey]: credential });
+      await mcpServers.setValue([server({ transport: { type: 'streamable-http', url: qwennoteEndpoint } })]);
+      const first = getMCPManager().verifyConnection('s1');
+      (await connectStarted(1)).finishConnect();
+      await first;
+      await __resetMCPManager();
+      expect((await readCatalog()).s1.tools[0].name).toBe('echo');
+      const legacy = { serverId: 's1', access: 'untagged', expires: credential.expires };
+      await fakeBrowser.storage.session.set({ [qwennoteSessionKey]: legacy });
+      expect(await readCatalog()).toEqual({});
+      const second = getMCPManager().verifyConnection('s1');
+      (await connectStarted(3)).failConnect('offline');
+      await expect(second).rejects.toThrow('offline');
+      expect(await readCatalog()).toEqual({});
+      expect((await fakeBrowser.storage.session.get(qwennoteSessionKey))[qwennoteSessionKey]).toEqual(legacy);
+      await fakeBrowser.storage.session.set({ [qwennoteSessionKey]: { ...credential, catalogGrant: 'issued-B' } });
+      expect(await readCatalog()).toEqual({});
+      await fakeBrowser.storage.session.set({ [qwennoteSessionKey]: { ...credential, expires: Date.now() - 1 } });
+      expect(await readCatalog()).toEqual({});
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it('retains disabled/renamed history but never resurrects a catalog after an offline identity edit or deletion', async () => {
+    const config = server({ auth: { type: 'bearer', token: 'first' } });
+    await mcpServers.setValue([config]);
+    const discover = getMCPManager().getTools('s1');
+    (await connectStarted(0)).finishConnect();
+    await discover;
+    const history = await readCatalog();
+    await __resetMCPManager();
+    await updateMCPServer('s1', { name: 'Renamed' });
+    await setMCPServerEnabled('s1', false);
+    expect(await readCatalog()).toEqual(history);
+    await updateMCPServer('s1', { auth: { type: 'bearer', token: 'second' } });
+    expect(await readCatalog()).toEqual({});
+    await removeMCPServer('s1');
+    // Restoring an old backup with the same stable ID must not restore its catalog.
+    await mcpServers.setValue([config]);
+    expect(await readCatalog()).toEqual({});
+  });
   it('连接中改了配置：旧请求失败、旧连接被关掉，新配置不留假错误和旧工具', async () => {
     await mcpServers.setValue([server()]);
     const mgr = getMCPManager();
@@ -117,51 +255,19 @@ describe('MCPManager 连接期间配置变化', () => {
   });
 });
 
-describe('MCPManager.connectIfIdle', () => {
-  it('失败后冷却期内不重试，过了冷却期再试一次', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(1_000_000);
-    await mcpServers.setValue([server()]);
-    const mgr = getMCPManager();
-
-    const first = mgr.connectIfIdle('s1');
-    const client = await connectStarted(0);
-    client.failConnect('Invalid Origin');
-    await first;
-    const lastError = (await mgr.getStatus('s1'))?.lastError;
-    expect(lastError?.message).toBe('Invalid Origin');
-    // vi.waitFor 在假计时器下会推进时间，所以以记下的失败时刻为基准
-    const failedAt = lastError!.at;
-
-    vi.setSystemTime(failedAt + 29_000);
-    await mgr.connectIfIdle('s1');
-    expect(client.connect).toHaveBeenCalledTimes(1);
-
-    vi.setSystemTime(failedAt + 30_000);
-    const retry = mgr.connectIfIdle('s1');
-    await vi.waitFor(() => expect(client.connect).toHaveBeenCalledTimes(2));
-    client.finishConnect();
-    await retry;
-    expect(await mgr.getStatus('s1')).toEqual({ connected: true, breaker: 'CLOSED' });
-  });
-
-  it('已禁用的服务器不试连', async () => {
-    await mcpServers.setValue([server({ enabled: false })]);
-    const mgr = getMCPManager();
-    await mgr.connectIfIdle('s1');
-    expect(clients[0]!.connect).not.toHaveBeenCalled();
-  });
-
-  it('已连上的服务器不再试连', async () => {
-    await mcpServers.setValue([server()]);
-    const mgr = getMCPManager();
-    const first = mgr.connectIfIdle('s1');
-    const client = await connectStarted(0);
-    client.finishConnect();
-    await first;
-    await mgr.connectIfIdle('s1');
-    expect(client.connect).toHaveBeenCalledTimes(1);
-  });
+it('an incomplete refresh leaves the last successful list and its verification time intact', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  await mcpServers.setValue([server()]);
+  const manager = getMCPManager();
+  const first = manager.getTools('s1');
+  const client = await connectStarted(0);
+  client.finishConnect();
+  await first;
+  const before = (await readCatalog()).s1;
+  vi.setSystemTime(before.fetchedAt + 600_000);
+  client.listTools.mockRejectedValueOnce(new Error('second page unavailable'));
+  await expect(manager.getTools('s1')).rejects.toThrow('second page unavailable');
+  expect((await readCatalog()).s1).toEqual({ ...before, stale: true });
 });
 
 describe('MCPManager connect gate', () => {

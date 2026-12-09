@@ -10,6 +10,7 @@ import { isMcpExtensionId, webMcpOrigin, type BrowserMcpConfig } from '@/lib/mcp
 import { inspectExtensionMcp } from '@/lib/mcp/extension-source';
 import { inspectWebMcp } from '@/lib/mcp/web-source';
 import { getMCPManager, type ServerStatus } from '@/lib/mcp/manager';
+import { readCatalog } from '@/lib/mcp/catalog';
 import { registerClientHandlers, type ClientHandlerMap } from '../ipc/client-router';
 import { post } from '../ipc/port-registry';
 
@@ -111,21 +112,24 @@ function setupMcpBridge(): void {
       void result.then(sendResponse, () => sendResponse({ status: 'error' }));
       return true;
     }
-    if (msg?.type !== 'mcp_status') return false;
+    if (msg?.type !== 'mcp_catalog' && msg?.type !== 'mcp_status') return false;
+    if (!isExtensionPageSender(_sender)) return false;
+    if (msg.type === 'mcp_catalog') {
+      void readCatalog().then(sendResponse, () => sendResponse({}));
+      return true;
+    }
     // One-shot status query for the Settings UI. Returns a map keyed by
     // server id, only for currently-enabled servers (disabled ones never
     // connect, so the UI handles them via `!server.enabled` first).
-    // 副作用：对空闲的服务器调用 `connectIfIdle` 在后台试连，下一次轮询即可显示结果。
     void (async () => {
       try {
         const mgr = getMCPManager();
         const servers = await mgr.getEnabledServers();
-        const out: Record<string, ServerStatus> = {};
+        const out: Record<string, ServerStatus> = Object.create(null);
         for (const s of servers) {
           const st = await mgr.getStatus(s.id);
           if (!st) continue;
           out[s.id] = st;
-          void mgr.connectIfIdle(s.id);
         }
         sendResponse(out);
       } catch (err) {
