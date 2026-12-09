@@ -519,6 +519,13 @@ settings:
       # $1 = skill name(s), comma-separated
       confirmOverwriteDescription: "\"$1\" will be replaced and its saved permissions will be cleared. Continue?"
   mcp:
+    qwennote:
+      # $1 = number of tools discovered
+      connected: "Connected to QwenNote. Tools found: $1."
+      reopen: "Reopen authorization window"
+      connectReadOnly: "Connect to QwenNote with read-only access"
+      approvalTitle: "Connect to QwenNote MCP (minutes.qwennote.cn)"
+      approvalScope: "Browser sign-in for read-only access to notes"
     browserSources:
       extensions: "Extension services"
       extensionsHint: "Use tools from installed extensions that expose a compatible MCP endpoint."
@@ -1443,6 +1450,7 @@ provider:
 
 # ─── Tool runtime labels (shown in ToolCard) ───
 tools:
+  connectMcpService: "Connect an MCP service"
   # $1 = mode (and optional selector suffix)
   readPage: "Reading page content ($1)"
   executeJs: "Running script"
@@ -1691,6 +1699,11 @@ permission:
 
 # ─── Errors (toasts, thrown messages) ───
 errors:
+  qwennote:
+    discoveryFailed: "Authorization succeeded, but the tools could not be loaded. Select Connect to retry without signing in again."
+    notAuthorized: "Authorization did not complete. You can reopen the authorization window to try again."
+    backgroundUnavailable: "Could not reach the extension background service. Please try again."
+    unsupportedUrl: "This URL cannot be configured from chat. No service was added."
   pdfEncrypted: "This PDF is password-protected and cannot be previewed. Use Download instead."
   pdfRenderFailed: "This PDF could not be rendered. Use Download instead."
   pagePattern:

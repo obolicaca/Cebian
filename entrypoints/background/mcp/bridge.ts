@@ -4,6 +4,7 @@
 // 因为它不只处理端口消息。
 
 import { isExtensionPageSender } from '@/lib/ipc/sender';
+import { connectQwennote } from '@/lib/mcp/qwennote';
 import { getBrowserMcpConfig, updateBrowserMcpConfig } from '@/lib/mcp/browser-source-store';
 import { isMcpExtensionId, webMcpOrigin, type BrowserMcpConfig } from '@/lib/mcp/browser-sources';
 import { inspectExtensionMcp } from '@/lib/mcp/extension-source';
@@ -69,6 +70,10 @@ function setupMcpBridge(): void {
   registerClientHandlers(mcpClientHandlers);
 
   chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+    if (msg?.type === 'mcp_connect_qwennote' && isExtensionPageSender(sender)) {
+      void connectQwennote(msg.reauthorize === true).then(respond, () => respond({status:'authorization_failed'}));
+      return true;
+    }
     if (msg?.type !== 'mcp_browser_config') return false;
     if (!isExtensionPageSender(sender)) return false;
     const patch: Partial<BrowserMcpConfig> = {};

@@ -11,6 +11,7 @@ import { isChromeCallAllowed } from './chrome-api-whitelist';
 import { grantsPageExec, parsePermission } from './permissions';
 import * as tools from './names';
 import { bindDraftBatch } from './draft-task';
+import { t } from '@/lib/i18n';
 
 const ordinary = { kind: 'ordinary', title: '', permissions: [] } as const;
 const blocked = (reason: string): ApprovalAction => ({ kind: 'blocked', reason });
@@ -316,6 +317,8 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
   const tool = context.context.tools?.find(tool => tool.name === name);
   const args = fields(context.args);
   switch (name) {
+    case 'request_mcp_connection':
+      return { action: manual(t('settings.mcp.qwennote.approvalTitle'), t('settings.mcp.qwennote.approvalScope')) };
     case tools.TOOL_DRAFT_TASK:
       bindDraftBatch(context);
       return { action: { ...ordinary, permissions: [] } };

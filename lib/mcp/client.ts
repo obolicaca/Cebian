@@ -1,4 +1,5 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { qwennoteEndpoint, readQwennoteCredential } from './qwennote-constants';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -153,13 +154,21 @@ export class MCPClient {
   async connect(): Promise<void> {
     if (this.connected) return;
     const url = new URL(this.config.transport.url);
-    const requestInit = this.buildRequestInit();
+    let requestInit = this.buildRequestInit();
+    if (url.href === qwennoteEndpoint && this.config.auth.type === 'none') {
+      const token = await readQwennoteCredential();
+      if (token?.serverId === this.config.id && typeof token.access === 'string' && token.expires > Date.now()) {
+        const headers = new Headers(requestInit?.headers);
+        headers.set('Authorization', `Bearer ${token.access}`);
+        requestInit = {headers};
+      }
+    }
     // SDK 1.32 起 transport 默认只跟随同源重定向，靠 redirect: 'manual' 实现；浏览器对
     // manual 只返回不透明响应、拿不到跳转目标，结果任何重定向（含 /mcp → /mcp/、http → https）
     // 都会连接失败。显式 'follow' 保持 1.32 之前的行为：交给 fetch 照常跟随。代价是跨源重定向
     // 也会跟随，自定义鉴权头（如 X-API-Key）会带到新地址（Fetch 规范只在跨源时丢弃
     // Authorization）——与 1.32 之前一致，是有意保留，不要改回默认值。
-    const redirectPolicy = 'follow';
+    const redirectPolicy = url.href === qwennoteEndpoint ? 'same-origin' : 'follow';
     this.transport = this.config.transport.type === 'sse'
       ? new SSEClientTransport(url, { requestInit, redirectPolicy })
       : new StreamableHTTPClientTransport(url, { requestInit, redirectPolicy });

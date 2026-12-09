@@ -1,0 +1,47 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { connectQwennote } from './qwennote';
+import { requestMcpConnection } from '../tools/request-mcp-connection';
+import { qwennoteEndpoint } from './qwennote-constants';
+import { mcpServers } from '../persistence/storage';
+
+const verify = vi.hoisted(() => vi.fn());
+vi.mock('./manager', () => ({ getMCPManager: () => ({ verifyConnection: verify }) }));
+const redirect = 'https://example.chromiumapp.org/qwennote';
+const launch = vi.fn(async ({ url }: {url: string}) => {
+  const params = new URL(url).searchParams;
+  expect(params.get('scope')).toBe('qwennote:read');
+  expect(params.get('code_challenge_method')).toBe('S256');
+  return `${redirect}?code=test&state=${params.get('state')}`;
+});
+const fetcher = vi.fn(async (input: string) => Response.json(input.endsWith('/register')
+  ? { client_id: 'public-client' } : { access_token: 'test-only', scope: 'qwennote:read' }));
+
+describe('chat MCP setup', () => {
+  beforeEach(() => {
+    fakeBrowser.reset(); vi.clearAllMocks();
+    vi.stubGlobal('chrome', { storage: fakeBrowser.storage, identity: { getRedirectURL: () => redirect, launchWebAuthFlow: launch } });
+    vi.stubGlobal('fetch', fetcher);
+    verify.mockResolvedValue([{name:'list_minutes'}]);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('returns only discovered tool names and retries discovery without another login', async () => {
+    verify.mockRejectedValueOnce(new Error('offline'));
+    expect((await connectQwennote()).status).toBe('authorized_discovery_failed');
+    const result = await requestMcpConnection.execute('chat', {url:qwennoteEndpoint});
+    expect(result.details).toEqual({status:'connected', tools:['list_minutes']});
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(await mcpServers.getValue()).toHaveLength(1);
+  });
+  it('rejects mismatched state before exchange or configuration', async () => {
+    launch.mockResolvedValueOnce(`${redirect}?code=test&state=wrong`);
+    await expect(connectQwennote()).rejects.toThrow();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(await mcpServers.getValue()).toHaveLength(0);
+  });
+  it('does not contact arbitrary endpoints', async () => {
+    await expect(requestMcpConnection.execute('chat',{url:'https://other.example/mcp'})).rejects.toThrow();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});

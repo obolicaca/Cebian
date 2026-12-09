@@ -514,6 +514,13 @@ settings:
       # $1 = 技能名称（多个时以逗号分隔）
       confirmOverwriteDescription: "“$1” 将被替换，且已授予的权限将被清除。是否继续？"
   mcp:
+    qwennote:
+      # $1 = 发现的工具数
+      connected: "已连接千问听记，发现 $1 个工具。"
+      reopen: "重新打开授权窗口"
+      connectReadOnly: "以只读权限连接千问听记"
+      approvalTitle: "连接千问听记 MCP（minutes.qwennote.cn）"
+      approvalScope: "浏览器登录授权：只读听记"
     browserSources:
       extensions: "扩展服务"
       extensionsHint: "使用已安装的兼容扩展提供的 MCP 工具。"
@@ -1428,6 +1435,7 @@ provider:
 
 # ─── 工具运行时标签（在 ToolCard 中显示）───
 tools:
+  connectMcpService: "连接 MCP 服务"
   # $1 = mode（及可选 selector 后缀）
   readPage: "正在阅读页面内容 ($1)"
   executeJs: "正在执行脚本"
@@ -1677,6 +1685,11 @@ permission:
 
 # ─── 错误（toast、抛出的错误信息）───
 errors:
+  qwennote:
+    discoveryFailed: "已授权，工具加载失败。点击连接重试，无需重新登录。"
+    notAuthorized: "授权未完成，可重新打开授权窗口再试。"
+    backgroundUnavailable: "无法联系扩展后台，请重试。"
+    unsupportedUrl: "该地址尚不支持从聊天自动配置。未添加服务。"
   pdfEncrypted: "这个 PDF 有密码保护，无法预览。请改用下载。"
   pdfRenderFailed: "这个 PDF 无法渲染。请改用下载。"
   pagePattern:

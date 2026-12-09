@@ -2,6 +2,7 @@ import { trackPageTool } from './track-page-tool';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { createSessionAskUserTool } from './ask-user';
 import { createDraftTaskTool } from './draft-task';
+import { requestMcpConnection } from './request-mcp-connection';
 import { executeJsTool } from './execute-js';
 import { readPageTool } from './read-page';
 import { interactTool } from './interact';
@@ -94,6 +95,7 @@ export async function buildSessionToolArray(
   const webSearch = createWebSearchTool(enabledSearchEngines(resolveSearchEnginesConfig(searchConfig)));
   const pythonTools = ctx.runCode ? [ctx.runCode.tool, createPackageBrowserTabsTool(ctx.sessionId)] : [];
   return [...ctx.getInteractiveTools(), ...sharedTools.map(tool => trackPageTool(ctx.sessionId, tool)), createFsReadFileTool(ctx.sessionId), createOfficeFileTool(ctx.sessionId),
+    ...(!unattendedContexts.has(ctx) && import.meta.env.CHROME ? [requestMcpConnection] : []),
     createDraftTaskTool(ctx.sessionId), runSkill, ...pythonTools, webSearch, ...mcpTools];
 }
 

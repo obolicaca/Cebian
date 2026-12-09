@@ -147,6 +147,20 @@ class MCPManager {
     }
   }
 
+  /** A session credential changed outside config storage; never reuse the old transport or tool cache. */
+  async verifyConnection(serverId: string) {
+    await this.init();
+    const config = (await mcpServers.getValue()).find(s => s.id === serverId && s.enabled);
+    if (!config) throw new Error('MCP connection unavailable');
+    const previous = this.entries.get(serverId);
+    this.entries.delete(serverId);
+    this.upsert(config);
+    if (previous) await this.closeEntry(previous);
+    const tools = await this.getTools(serverId);
+    this.notify();
+    return tools;
+  }
+
   async getTools(serverId: string): Promise<MCPTool[]> {
     await this.init();
     const entry = this.entries.get(serverId);
