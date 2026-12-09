@@ -21,4 +21,8 @@ it('makes the catalog keyboard-searchable and sortable without selecting an acti
   const unavailable = renderToStaticMarkup(createElement(MCPServerCatalog, { servers: [server], catalog: { books: null } }));
   expect(unavailable).toContain('errors.mcpCatalogUnavailable');
   expect(unavailable).not.toContain('settings.mcp.catalog.unknown');
+  const legacy = renderToStaticMarkup(createElement(MCPServerCatalog, { servers: [server], catalog: { books: 'legacy_protected' } }));
+  expect(legacy).toContain('settings.mcp.catalog.legacyProtected');
+  expect(legacy).not.toContain('settings.mcp.catalog.unknown');
+  expect(legacy).not.toContain('<time');
 });

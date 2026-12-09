@@ -11,7 +11,7 @@ function publicHeader(key: string, value: string) {
   switch (key.toLowerCase()) {
     case 'accept': case 'content-type':
       return parts.every(p => /^(?:\*\/\*|application\/(?:json|octet-stream|x-www-form-urlencoded)|text\/(?:plain|html|event-stream))(?:\s*;\s*charset=utf-8)?$/.test(p));
-    case 'accept-language': return parts.every(p => /^(?:\*|[a-z]{2,3}(?:-[a-z0-9]{2,4})*)$/.test(p));
+    case 'accept-language': return parts.every(p => /^(?:\*|[a-z]{2,3}(?:-(?:hans|hant|latn|cyrl))?(?:-[a-z]{2}|-\d{3})?)$/.test(p));
     case 'accept-encoding': return parts.every(p => /^(?:gzip|br|deflate|zstd|identity|\*)$/.test(p));
     case 'content-length': return /^\d+$/.test(value);
     case 'cache-control': return parts.every(p => /^(?:no-cache|no-store|public|private|max-age=\d+)$/.test(p));
@@ -37,7 +37,10 @@ function endpointSecrets(config: MCPServerConfig) {
   for (const [key, value] of Object.entries(config.transport.headers ?? {})) {
     if (publicHeader(key, value)) continue;
     secrets.add(value);
-    secrets.add(value.replace(/^(Bearer|Basic)\s+/i, ''));
+    // The authentication scheme is extensible; a server may echo just the opaque credentials.
+    const credentials = /^(?:proxy-)?authorization$/i.test(key)
+      ? value.trim().replace(/^\S+[ \t]+/, '') : value.replace(/^(Bearer|Basic)\s+/i, '');
+    secrets.add(credentials);
   }
   if (config.auth.type === 'bearer') secrets.add(config.auth.token);
   return [...secrets];

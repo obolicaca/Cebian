@@ -520,6 +520,7 @@ settings:
       confirmOverwriteDescription: "\"$1\" will be replaced and its saved permissions will be cleared. Continue?"
   mcp:
     catalog:
+      legacyProtected: "Catalog unavailable for this older authorization. Browsing does not reconnect."
       search: "Search tools"
       searchHint: "Tool name or description"
       sortBy: "Sort sources by"

@@ -4,14 +4,15 @@ import type { MCPTool } from './client';
 import { catalogKey, configVersion, withCatalogLock } from './catalog-storage';
 import { catalogAuthorization, type CatalogGrant } from './catalog-grant';
 import { hasStructuralHints } from '@/lib/recorder/secret-hints';
+import { readQwennoteCredential, usesQwennoteSession } from './qwennote-constants';
 
 const TOOL_CACHE_TTL_MS = 10 * 60_000;
 
 interface CatalogTool { name: string; displayName?: string; description: string; modelVisible: boolean }
 interface Snapshot { fetchedAt: number; tools: CatalogTool[] }
 type MCPCatalogEntry = Snapshot & { stale: boolean };
-/** Missing = no matching snapshot; null = reading this source failed. */
-type MCPCatalog = Record<string, MCPCatalogEntry | null | undefined>;
+/** Missing = unknown; null = read failure; legacy_protected carries no tool or credential data. */
+type MCPCatalog = Record<string, MCPCatalogEntry | 'legacy_protected' | null | undefined>;
 interface StoredSnapshot extends Snapshot { schemaVersion: 1; configVersion: string; serverId: string; grant?: string }
 
 const MAX_DESCRIPTION = 1024;
@@ -74,6 +75,14 @@ async function readConfiguredCatalog() {
   // A corrupt source or inaccessible session must not hide other sources' offline history.
   const reads = await Promise.allSettled(configs.map(async config => {
     const snapshot = await storage.getItem<StoredSnapshot>(catalogKey(config.id));
+    if (usesQwennoteSession(config) && !config.catalogVersion?.startsWith('oauth:')) {
+      const credential = await readQwennoteCredential();
+      const hasLegacySession = credential?.serverId === config.id && !!credential.access && !credential.catalogGrant?.startsWith('oauth:');
+      const hasLegacyRecord = snapshot?.schemaVersion === 1 && snapshot.serverId === config.id &&
+        snapshot.configVersion === configVersion(config) && !!snapshot.grant && !snapshot.grant.startsWith('oauth:');
+      if (hasLegacySession || hasLegacyRecord) result[config.id] = 'legacy_protected';
+      return;
+    }
     if (snapshot?.schemaVersion !== 1 || snapshot.serverId !== config.id || snapshot.configVersion !== configVersion(config)) return;
     const auth = await catalogAuthorization(config, 'history');
     if (!auth || auth.grant !== snapshot.grant) return;

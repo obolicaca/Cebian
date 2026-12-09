@@ -24,7 +24,8 @@ function MCPServerCatalog({ servers, catalog, readNotice }: CatalogProps) {
   const language = getDisplayLanguage() || undefined;
   const sources = useMemo(() => catalogSources(servers, catalog, query, order, language), [servers, catalog, query, order, language]);
   const searching = Boolean(query.trim());
-  const searchNotice = readNotice ?? (sources.some(source => source.snapshot === null) ? t('errors.mcpCatalogUnavailable') : undefined);
+  const searchNotice = readNotice ?? (sources.some(source => source.snapshot === null) ? t('errors.mcpCatalogUnavailable') :
+    sources.some(source => source.legacyProtected) ? t('settings.mcp.catalog.legacyProtected') : undefined);
 
   return (
     <div className="flex flex-col gap-3">
@@ -44,9 +45,9 @@ function MCPServerCatalog({ servers, catalog, readNotice }: CatalogProps) {
         {searching && (searchNotice ?? t('settings.mcp.catalog.matches', sources.reduce((n, source) => n + source.matches.length, 0)))}
       </div>
       {editing && <MCPServerEditForm key={editing.id} server={editing} onDone={() => setEditingId(undefined)} />}
-      {sources.filter(({ server }) => server.id !== editingId).map(({ server, snapshot, matches }) =>
+      {sources.filter(({ server }) => server.id !== editingId).map(({ server, snapshot, matches, legacyProtected }) =>
         <MCPServerCard key={server.id} server={server} snapshot={snapshot ?? undefined} matches={matches} searching={searching}
-          readNotice={readNotice ?? (snapshot === null ? t('errors.mcpCatalogUnavailable') : undefined)}
+          readNotice={readNotice ?? (snapshot === null ? t('errors.mcpCatalogUnavailable') : legacyProtected ? t('settings.mcp.catalog.legacyProtected') : undefined)}
           onEdit={editing ? undefined : () => setEditingId(server.id)} />)}
     </div>
   );

@@ -515,6 +515,7 @@ settings:
       confirmOverwriteDescription: "「$1」將被取代，且已授予的權限將被清除。是否繼續？"
   mcp:
     catalog:
+      legacyProtected: "無法確認舊授權對應的工具清單。瀏覽設定不會重新連線。"
       search: "搜尋工具"
       searchHint: "工具名稱或說明"
       sortBy: "來源排序"

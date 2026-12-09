@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { mcpServers, type MCPServerConfig } from '@/lib/persistence/storage';
 import { __resetMCPManager, getMCPManager } from './manager';
-import { readCatalog } from './catalog';
+import { readCatalog, type MCPCatalog } from './catalog';
 import type { MCPTool } from './client';
 import { updateMCPServer, removeMCPServer, setMCPServerEnabled } from './store';
 import { qwennoteEndpoint, qwennoteSessionKey } from './qwennote-constants';
@@ -73,6 +73,12 @@ async function connectStarted(index: number): Promise<InstanceType<typeof FakeCl
   return clients[index]!;
 }
 
+function snapshotFor(catalog: MCPCatalog, id = 's1') {
+  const entry = catalog[id];
+  if (!entry || entry === 'legacy_protected') throw new Error(`Expected a verified snapshot for ${id}`);
+  return entry;
+}
+
 beforeEach(async () => {
   await __resetMCPManager();
   fakeBrowser.reset();
@@ -109,7 +115,7 @@ it('persists bounded plain descriptions, never schemas, arbitrary metadata, or a
   }, { name: 'long', description: 'x'.repeat(2000), inputSchema: { type: 'object' } }]);
   client.finishConnect();
   await discovery;
-  const snapshot = (await readCatalog()).s1!;
+  const snapshot = snapshotFor(await readCatalog());
   expect(snapshot.tools[0].description).toBe('Find records at');
   expect(snapshot.tools[1].description.length).toBeLessThanOrEqual(1024);
   expect(JSON.stringify(await fakeBrowser.storage.local.get(null))).not.toMatch(/private-schema|private-meta|code=private/);
@@ -147,7 +153,7 @@ it('does not persist credentials echoed in a raw name or an OAuth description', 
   await discovery;
   const catalog = await readCatalog();
   expect(catalog.s1).toBeUndefined();
-  expect(catalog.oauth?.tools[0].description).toBe('');
+  expect(snapshotFor(catalog, 'oauth').tools[0].description).toBe('');
   const sessionRead = vi.spyOn(chrome.storage.session, 'get').mockRejectedValueOnce(new Error('session storage unavailable'));
   try { expect(await readCatalog()).toEqual({ oauth: null, other: catalog.other }); } finally { sessionRead.mockRestore(); }
 });
@@ -160,17 +166,41 @@ it('keeps ordinary tools despite benign headers but redacts URL credentials, cus
   const labels = ['Open entries in en', 'mockUser', 'pass@word', 'queryValue', 'customValue', 'fixture@example.test', 'opaque+fragment'];
   client.listTools.mockResolvedValueOnce(labels.map((description, i) => ({ name: `entry_${i}`, description, inputSchema: { type: 'object' } })));
   client.finishConnect(); await run;
-  expect((await readCatalog()).s1?.tools.map(t => t.description)).toEqual([labels[0], '', '', '', '', '', '']);
+  expect(snapshotFor(await readCatalog()).tools.map(t => t.description)).toEqual([labels[0], '', '', '', '', '', '']);
 });
 
 it('keeps a separately configured authorization header at the Qwen endpoint independent of OAuth', async () => {
   await fakeBrowser.storage.session.set({ [qwennoteSessionKey]: { serverId: 'other', access: 'fixture', catalogGrant: `oauth:${crypto.randomUUID()}`, expires: Date.now() + 60_000 } });
-  await mcpServers.setValue([server({ transport: { type: 'sse', url: qwennoteEndpoint, headers: { authorization: 'Bearer independent', Accept: 'application/vnd.private-project+json' } } })]);
+  await mcpServers.setValue([server({ transport: { type: 'sse', url: qwennoteEndpoint, headers: { authorization: 'Bearer independent', Accept: 'application/vnd.private-project+json', 'Accept-Language': 'en-acme-labs' } } })]);
   const run = getMCPManager().getTools('s1');
   const client = await connectStarted(0);
-  client.listTools.mockResolvedValueOnce([{ name: 'list', description: 'Example: application/vnd.private-project+json', inputSchema: { type: 'object' } }]);
+  client.listTools.mockResolvedValueOnce(['Example: application/vnd.private-project+json', 'Example: en-acme-labs'].map((description, i) => ({ name: `list${i}`, description, inputSchema: { type: 'object' } })));
   client.finishConnect(); await run;
-  expect((await readCatalog()).s1?.tools[0]).toEqual({ name: 'list', description: '', modelVisible: true });
+  expect(snapshotFor(await readCatalog()).tools.map(t => t.description)).toEqual(['', '']);
+});
+
+it.each(['Token', 'Custom-Scheme'])('redacts the opaque part of Authorization: %s from catalog text', async scheme => {
+  await mcpServers.setValue([server({ transport: { type: 'sse', url: 'https://fixture.invalid/mcp', headers: { authorization: `${scheme} opaqueFieldValue` } } })]);
+  const run = getMCPManager().getTools('s1');
+  const client = await connectStarted(0);
+  client.listTools.mockResolvedValueOnce([{ name: 'lookup', title: 'Owner opaqueFieldValue', description: 'Echo opaqueFieldValue', inputSchema: { type: 'object' } }]);
+  client.finishConnect(); await run;
+  expect((await readCatalog()).s1).toMatchObject({ tools: [{ name: 'lookup', description: '', modelVisible: true }] });
+  expect(JSON.stringify(await fakeBrowser.storage.local.get('mcp.catalog:s1'))).not.toContain('opaqueFieldValue');
+});
+
+it('reports protected legacy discovery without reconnecting, rewriting credentials or persisting unbound history', async () => {
+  const credential = { serverId: 's1', access: 'pre-upgrade', expires: Date.now() + 60_000 };
+  await fakeBrowser.storage.session.set({ [qwennoteSessionKey]: credential });
+  await mcpServers.setValue([server({ transport: { type: 'streamable-http', url: qwennoteEndpoint } }), server({ id: 'unknown' })]);
+  // Simulate an existing chat completing discovery. A subsequent settings read must not reuse it without proof.
+  const run = getMCPManager().getTools('s1');
+  const client = await connectStarted(0); client.finishConnect(); await run;
+  expect(await readCatalog()).toEqual({ s1: 'legacy_protected' });
+  expect(client.connect).toHaveBeenCalledTimes(1);
+  expect(client.listTools).toHaveBeenCalledTimes(1);
+  expect(await fakeBrowser.storage.local.get('mcp.catalog:s1')).toEqual({});
+  expect((await fakeBrowser.storage.session.get(qwennoteSessionKey))[qwennoteSessionKey]).toEqual(credential);
 });
 
 it.each(['account@example.test', 'account%40example.test', 'prefix_endpointSecret'])('never persists a sensitive raw tool identity: %s', async name => {
@@ -191,7 +221,7 @@ it('projects a bounded, safe source title, falling back to raw identity for a pr
     name: `lookup_${i}`, title, inputSchema: { type: 'object' },
   })));
   client.finishConnect(); await discovery;
-  const tools = (await readCatalog()).s1!.tools;
+  const tools = snapshotFor(await readCatalog()).tools;
   expect(tools.map(t => t.displayName ?? t.name)).toEqual(['Find records', 'lookup_1', 'x'.repeat(128)]);
 });
 
@@ -214,7 +244,7 @@ describe('MCPManager 连接期间配置变化', () => {
     await current;
     finish([{ name: 'obsolete', inputSchema: { type: 'object' } }]);
     await expect(old).rejects.toThrow(/reconfigured or removed/);
-    expect((await readCatalog()).s1?.tools).toEqual([]);
+    expect(snapshotFor(await readCatalog()).tools).toEqual([]);
   });
   it('keeps verified offline history after expiry/restart, but not after replacement or disconnect', async () => {
     vi.stubGlobal('chrome', { storage: fakeBrowser.storage });
@@ -226,7 +256,7 @@ describe('MCPManager 连接期间配置变化', () => {
       (await connectStarted(1)).finishConnect();
       await first;
       await __resetMCPManager();
-      expect((await readCatalog()).s1?.tools[0].name).toBe('echo');
+      expect(snapshotFor(await readCatalog()).tools[0].name).toBe('echo');
       const history = await readCatalog();
       await fakeBrowser.storage.session.set({ [qwennoteSessionKey]: { ...credential, expires: Date.now() - 1 } });
       expect(await readCatalog()).toEqual(history);
@@ -313,7 +343,7 @@ it('an incomplete refresh leaves the last successful list and its verification t
   const client = await connectStarted(0);
   client.finishConnect();
   await first;
-  const before = (await readCatalog()).s1!;
+  const before = snapshotFor(await readCatalog());
   vi.setSystemTime(before.fetchedAt + 600_000);
   client.listTools.mockRejectedValueOnce(new Error('second page unavailable'));
   await expect(manager.getTools('s1')).rejects.toThrow('second page unavailable');
