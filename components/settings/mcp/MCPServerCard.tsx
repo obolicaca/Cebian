@@ -9,7 +9,7 @@ import type { MCPServerConfig } from '@/lib/persistence/storage';
 import { setMCPServerEnabled, removeMCPServer } from '@/lib/mcp/store';
 import { webMcpOrigin } from '@/lib/mcp/browser-sources';
 import { MCPConnectionStatus } from './MCPConnectionStatus';
-import type { MCPCatalogEntry } from '@/hooks/useMCPCatalog';
+import type { MCPCatalogEntry } from '@/lib/mcp/catalog';
 import { showConfirm } from '@/lib/ui/dialog';
 import { getDisplayLanguage, t } from '@/lib/i18n';
 
@@ -88,6 +88,7 @@ export function MCPServerCard({ server, snapshot, matches = snapshot?.tools, sea
                 {matches.map(tool => (
                   <li key={tool.name} className="rounded-md bg-muted/40 p-2">
                     <div className="flex flex-wrap items-center gap-2">
+                      {tool.displayName && <span className="break-words">{tool.displayName}</span>}
                       <span className="break-all font-mono text-xs">{tool.name}</span>
                       <Badge variant="outline">{tool.modelVisible ? t('settings.mcp.catalog.modelVisible') : t('settings.mcp.catalog.appOnly')}</Badge>
                     </div>

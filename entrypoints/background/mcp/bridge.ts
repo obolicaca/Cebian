@@ -11,6 +11,8 @@ import { inspectExtensionMcp } from '@/lib/mcp/extension-source';
 import { inspectWebMcp } from '@/lib/mcp/web-source';
 import { getMCPManager, type ServerStatus } from '@/lib/mcp/manager';
 import { readCatalog } from '@/lib/mcp/catalog';
+import { invalidateCatalogGrant } from '@/lib/mcp/catalog-storage';
+import { parseQwennoteCredential, qwennoteSessionKey } from '@/lib/mcp/qwennote-constants';
 import { registerClientHandlers, type ClientHandlerMap } from '../ipc/client-router';
 import { post } from '../ipc/port-registry';
 
@@ -70,6 +72,17 @@ const mcpClientHandlers: ClientHandlerMap = {
 function setupMcpBridge(): void {
   registerClientHandlers(mcpClientHandlers);
 
+  // Observe live credential changes only in the worker. Settings already watches
+  // the local config generation; it does not need session credentials or a poll.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'session' || !changes[qwennoteSessionKey]) return;
+    const { oldValue, newValue } = changes[qwennoteSessionKey];
+    const old = parseQwennoteCredential(oldValue), next = parseQwennoteCredential(newValue);
+    if (!old?.catalogGrant?.startsWith('oauth:')) return;
+    if (next?.catalogGrant === old.catalogGrant && next.serverId === old.serverId && next.access === old.access) return;
+    void invalidateCatalogGrant(old.serverId, old.catalogGrant).catch(() => console.warn('[mcp] Could not invalidate catalog grant'));
+  });
+
   chrome.runtime.onMessage.addListener((msg, sender, respond) => {
     if (msg?.type === 'mcp_connect_qwennote' && isExtensionPageSender(sender)) {
       void connectQwennote(msg.reauthorize === true).then(respond, () => respond({status:'authorization_failed'}));
@@ -115,7 +128,7 @@ function setupMcpBridge(): void {
     if (msg?.type !== 'mcp_catalog' && msg?.type !== 'mcp_status') return false;
     if (!isExtensionPageSender(_sender)) return false;
     if (msg.type === 'mcp_catalog') {
-      void readCatalog().then(sendResponse, () => sendResponse({}));
+      void readCatalog().then(sendResponse, () => sendResponse(null));
       return true;
     }
     // One-shot status query for the Settings UI. Returns a map keyed by

@@ -93,7 +93,7 @@ function assertNameUnique(name: string, all: MCPServerConfig[], excludeId?: stri
   }
 }
 
-export async function addMCPServer(input: MCPServerInput): Promise<MCPServerConfig> {
+export async function addMCPServer(input: MCPServerInput, issuedGrant?: string): Promise<MCPServerConfig> {
   const norm = validateAndNormalize(input);
   const all = await mcpServers.getValue();
   assertNameUnique(norm.name, all);
@@ -108,7 +108,7 @@ export async function addMCPServer(input: MCPServerInput): Promise<MCPServerConf
     createdAt: now,
     updatedAt: now,
   };
-  await mcpServers.setValue([...all, config]);
+  await mcpServers.setValue([...all, config], issuedGrant ? { id: config.id, grant: issuedGrant } : undefined);
   return config;
 }
 
@@ -125,6 +125,7 @@ export async function updateMCPServer(
     transport?: Partial<MCPTransportConfig>;
     auth?: MCPAuthConfig;
   },
+  issuedGrant?: string,
 ): Promise<MCPServerConfig> {
   const all = await mcpServers.getValue();
   const idx = all.findIndex((s) => s.id === id);
@@ -153,7 +154,7 @@ export async function updateMCPServer(
   };
   const copy = [...all];
   copy[idx] = next;
-  await mcpServers.setValue(copy);
+  await mcpServers.setValue(copy, issuedGrant ? { id, grant: issuedGrant } : undefined);
   return next;
 }
 

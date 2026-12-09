@@ -1,4 +1,4 @@
-import type { MCPCatalog } from '@/hooks/useMCPCatalog';
+import type { MCPCatalog } from '@/lib/mcp/catalog';
 import type { MCPServerConfig } from '@/lib/persistence/storage';
 
 type CatalogOrder = 'name' | 'verified';
@@ -9,9 +9,9 @@ function catalogSources(servers: MCPServerConfig[], catalog: MCPCatalog, query: 
   return servers.flatMap(server => {
     const snapshot = Object.hasOwn(catalog, server.id) ? catalog[server.id] : undefined;
     const matches = (snapshot?.tools ?? []).filter(tool => !needle ||
-      tool.name.toLocaleLowerCase(locale).includes(needle) || tool.description.toLocaleLowerCase(locale).includes(needle));
-    if (needle && !matches.length) return [];
-    matches.sort((a, b) => compare(a.name, b.name));
+      tool.name.toLocaleLowerCase(locale).includes(needle) || tool.displayName?.toLocaleLowerCase(locale).includes(needle) || tool.description.toLocaleLowerCase(locale).includes(needle));
+    if (needle && !matches.length && snapshot !== null) return [];
+    matches.sort((a, b) => compare(a.displayName ?? a.name, b.displayName ?? b.name) || compare(a.name, b.name));
     return [{ server, snapshot, matches }];
   }).sort((a, b) => {
     if (order === 'verified') {

@@ -25,3 +25,8 @@ it('searches names and descriptions offline, retaining both configured owners of
 it('orders unfiltered sources by last verification, newest first and unknown last', () => {
   expect(catalogSources(servers, catalog, ' ', 'verified', 'en').map(row => row.server.id)).toEqual(['Zoo', 'Books', 'Unknown']);
 });
+
+it('finds a tool by either its display title or stable raw name', () => {
+  const source = { Books: { fetchedAt: 10, stale: false, tools: [{ ...tool('lookup'), displayName: 'Find records' }] } };
+  for (const needle of ['FIND', 'LOOKUP']) expect(catalogSources(servers, source, needle, 'name')[0]?.matches[0].name).toBe('lookup');
+});

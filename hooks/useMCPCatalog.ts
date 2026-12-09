@@ -1,14 +1,7 @@
 import { useEffect, useReducer, useState } from 'react';
 import type { MCPServerConfig } from '@/lib/persistence/storage';
 
-/** Local, credential-free view returned by the background's mcp_catalog query. */
-interface MCPCatalogEntry {
-  fetchedAt: number;
-  stale: boolean;
-  tools: { name: string; description: string; modelVisible: boolean }[];
-}
-
-type MCPCatalog = Record<string, MCPCatalogEntry | undefined>;
+import type { MCPCatalog } from '@/lib/mcp/catalog';
 const empty: MCPCatalog = {};
 
 function useMCPCatalog(servers: MCPServerConfig[]) {
@@ -44,4 +37,4 @@ function useMCPCatalog(servers: MCPServerConfig[]) {
   return { catalog: current?.catalog ?? empty, loading: !current, failed: current?.catalog === null, reload };
 }
 
-export { useMCPCatalog, type MCPCatalog, type MCPCatalogEntry };
+export { useMCPCatalog };

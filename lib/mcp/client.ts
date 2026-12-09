@@ -1,5 +1,5 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { qwennoteEndpoint, readQwennoteCredential } from './qwennote-constants';
+import { canUseQwennoteCredential, qwennoteEndpoint, readQwennoteCredential, usesQwennoteSession } from './qwennote-constants';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -11,6 +11,7 @@ import type {
 } from '@modelcontextprotocol/sdk/validation/types.js';
 import { Value } from 'typebox/value';
 import type { MCPServerConfig } from '@/lib/persistence/storage';
+import { getDisplayName } from '@modelcontextprotocol/sdk/shared/metadataUtils.js';
 
 /**
  * Subset of `_meta.ui` we read on `Tool`s (per MCP Apps SEP-1865).
@@ -28,6 +29,7 @@ export interface MCPToolUIMeta {
 /** Tool descriptor as returned by an MCP server's `tools/list`. */
 export interface MCPTool {
   name: string;
+  title?: string;
   description?: string;
   inputSchema: { type: 'object'; properties?: Record<string, unknown>; required?: string[] };
   /** Server-attached metadata. We currently only consume `_meta.ui`. */
@@ -155,13 +157,14 @@ export class MCPClient {
     if (this.connected) return;
     const url = new URL(this.config.transport.url);
     let requestInit = this.buildRequestInit();
-    if (url.href === qwennoteEndpoint && this.config.auth.type === 'none') {
+    if (usesQwennoteSession(this.config)) {
       const token = await readQwennoteCredential();
-      if (token?.serverId === this.config.id && typeof token.access === 'string' && token.expires > Date.now()) {
+      const bound = this.config.catalogVersion?.startsWith('oauth:') || (token?.serverId === this.config.id && token.catalogGrant?.startsWith('oauth:'));
+      if (canUseQwennoteCredential(this.config, token)) {
         const headers = new Headers(requestInit?.headers);
         headers.set('Authorization', `Bearer ${token.access}`);
         requestInit = {headers};
-      }
+      } else if (bound) throw new Error('The MCP authorization changed or is unavailable');
     }
     // SDK 1.32 起 transport 默认只跟随同源重定向，靠 redirect: 'manual' 实现；浏览器对
     // manual 只返回不透明响应、拿不到跳转目标，结果任何重定向（含 /mcp → /mcp/、http → https）
@@ -208,8 +211,10 @@ export class MCPClient {
         // through `tools/list`. Cast keeps us source-compatible with older
         // SDK type defs that don't surface `_meta` explicitly.
         const raw = t as typeof t & { _meta?: Record<string, unknown> };
+        const title = getDisplayName(t);
         tools.push({
           name: t.name,
+          ...(title !== t.name ? { title } : {}),
           description: t.description,
           inputSchema: t.inputSchema as MCPTool['inputSchema'],
           _meta: raw._meta as MCPTool['_meta'],

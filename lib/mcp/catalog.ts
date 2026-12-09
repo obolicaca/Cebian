@@ -7,8 +7,11 @@ import { hasStructuralHints } from '@/lib/recorder/secret-hints';
 
 const TOOL_CACHE_TTL_MS = 10 * 60_000;
 
-interface CatalogTool { name: string; description: string; modelVisible: boolean }
+interface CatalogTool { name: string; displayName?: string; description: string; modelVisible: boolean }
 interface Snapshot { fetchedAt: number; tools: CatalogTool[] }
+type MCPCatalogEntry = Snapshot & { stale: boolean };
+/** Missing = no matching snapshot; null = reading this source failed. */
+type MCPCatalog = Record<string, MCPCatalogEntry | null | undefined>;
 interface StoredSnapshot extends Snapshot { schemaVersion: 1; configVersion: string; serverId: string; grant?: string }
 
 const MAX_DESCRIPTION = 1024;
@@ -20,23 +23,28 @@ function validTools(tools: CatalogTool[], secrets: string[]): boolean {
     if (!tool || typeof tool.name !== 'string' || !tool.name.trim() || tool.name.length > 128 ||
         /[<>\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(tool.name) || names.has(tool.name) ||
         typeof tool.description !== 'string' || tool.description.length > MAX_DESCRIPTION ||
-        typeof tool.modelVisible !== 'boolean' || Object.keys(tool).length !== 3 || tool.name.includes('://') ||
-        containsSecret(tool.name, secrets) || tool.description !== plainDescription(tool.description, secrets)) return false;
+        typeof tool.modelVisible !== 'boolean' || Object.keys(tool).length !== (Object.hasOwn(tool, 'displayName') ? 4 : 3) ||
+        (tool.displayName !== undefined && (typeof tool.displayName !== 'string' || !tool.displayName || tool.displayName !== plainText(tool.displayName, secrets, 128))) || tool.name.includes('://') ||
+        containsSecret(tool.name, secrets) || tool.description !== plainText(tool.description, secrets)) return false;
     names.add(tool.name);
   }
   return true;
 }
 
 function containsSecret(text: string, secrets: string[]) {
-  return secrets.some(secret => !!secret && text.includes(secret)) || hasStructuralHints(text);
+  const privateText = (value: string) => secrets.some(secret => !!secret && value.includes(secret)) ||
+    /[^\s@<>]@(?:[\p{L}\p{N}-]+\.)+[\p{L}\p{N}-]+/u.test(value);
+  if (privateText(text) || hasStructuralHints(text)) return true;
+  if (!text.includes('%')) return false;
+  try { return privateText(decodeURIComponent(text)); } catch { return privateText(text.replace(/%40/gi, '@')); }
 }
 
-function plainDescription(raw: string | undefined, secrets: string[]): string {
+function plainText(raw: string | undefined, secrets: string[], limit = MAX_DESCRIPTION): string {
   if (!raw || raw.length > 16_384) return '';
   const text = raw.replace(/https?:\/\/[^\s<>]+/gi, ' ').replace(/<[^<>]*>/g, ' ')
     .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim();
   if (containsSecret(text, secrets)) return '';
-  return text.slice(0, MAX_DESCRIPTION).trimEnd();
+  return text.slice(0, limit).trimEnd();
 }
 
 async function saveCatalog(config: MCPServerConfig, grant: CatalogGrant, discovered: MCPTool[], fetchedAt: number, isCurrent: () => boolean) {
@@ -46,10 +54,11 @@ async function saveCatalog(config: MCPServerConfig, grant: CatalogGrant, discove
     if (!current?.enabled || configVersion(current) !== configVersion(config)) return;
     const auth = await catalogAuthorization(current);
     if (!auth || auth.grant !== grant || !isCurrent()) return;
-    const tools = discovered.map(({ name, description, _meta }) => ({
-      name, description: plainDescription(description, auth.secrets),
-      modelVisible: !Array.isArray(_meta?.ui?.visibility) || _meta.ui.visibility.includes('model'),
-    }));
+    const tools = discovered.map(({ name, title, description, _meta }) => {
+      const displayName = plainText(title, auth.secrets, 128);
+      return { name, ...(displayName && displayName !== name ? { displayName } : {}), description: plainText(description, auth.secrets),
+        modelVisible: !Array.isArray(_meta?.ui?.visibility) || _meta.ui.visibility.includes('model') };
+    });
     // Never truncate a list or tool identity: an unusable snapshot is not a successful empty/partial one.
     if (!validTools(tools, auth.secrets)) return;
     await storage.setItem<StoredSnapshot>(catalogKey(config.id), {
@@ -60,18 +69,19 @@ async function saveCatalog(config: MCPServerConfig, grant: CatalogGrant, discove
 }
 
 async function readConfiguredCatalog() {
-  const result: Record<string, Snapshot & { stale: boolean }> = Object.create(null);
+  const result: MCPCatalog = Object.create(null);
   const configs = await mcpServers.getValue();
   // A corrupt source or inaccessible session must not hide other sources' offline history.
-  await Promise.allSettled(configs.map(async config => {
+  const reads = await Promise.allSettled(configs.map(async config => {
     const snapshot = await storage.getItem<StoredSnapshot>(catalogKey(config.id));
     if (snapshot?.schemaVersion !== 1 || snapshot.serverId !== config.id || snapshot.configVersion !== configVersion(config)) return;
-    const auth = await catalogAuthorization(config);
+    const auth = await catalogAuthorization(config, 'history');
     if (!auth || auth.grant !== snapshot.grant) return;
     const { fetchedAt, tools } = snapshot;
-    if (!Number.isSafeInteger(fetchedAt) || fetchedAt <= 0 || !validTools(tools, auth.secrets)) return;
+    if (!Number.isSafeInteger(fetchedAt) || fetchedAt <= 0 || !Number.isFinite(new Date(fetchedAt).getTime()) || !validTools(tools, auth.secrets)) return;
     result[config.id] = { fetchedAt, tools, stale: Date.now() - fetchedAt >= TOOL_CACHE_TTL_MS };
   }));
+  reads.forEach((read, i) => { if (read.status === 'rejected') result[configs[i].id] = null; });
   return result;
 }
 
@@ -79,4 +89,4 @@ function readCatalog() {
   return withCatalogLock(readConfiguredCatalog);
 }
 
-export { readCatalog, saveCatalog, TOOL_CACHE_TTL_MS };
+export { readCatalog, saveCatalog, TOOL_CACHE_TTL_MS, type MCPCatalog, type MCPCatalogEntry };

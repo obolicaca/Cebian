@@ -11,7 +11,7 @@ import { t } from '@/lib/i18n';
 import { useState } from 'react';
 
 export function MCPSection() {
-  const [servers] = useStorageItem(mcpServers, []);
+  const [servers, , configReadFailed] = useStorageItem(mcpServers, []);
   const { catalog, loading, failed, reload } = useMCPCatalog(servers);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -31,7 +31,7 @@ export function MCPSection() {
     <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-6">
       <MCPSectionHeading title={t('settings.mcp.title')} description={t('settings.mcp.description')} />
 
-      {servers.length === 0 ? (
+      {configReadFailed ? <p role="status">{t('errors.mcpCatalogUnavailable')}</p> : servers.length === 0 ? (
         <MCPEmptyState title={t('settings.mcp.empty.title')} hint={t('settings.mcp.empty.hint')} />
       ) : (
         <MCPServerCatalog servers={servers} catalog={catalog}

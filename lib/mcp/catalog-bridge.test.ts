@@ -2,6 +2,8 @@ import { expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { setupMcpBridge } from '@/entrypoints/background/mcp/bridge';
 import { addMCPServer } from './store';
+import { mcpServers } from '@/lib/persistence/storage';
+import { qwennoteEndpoint, qwennoteSessionKey } from './qwennote-constants';
 
 it('only answers extension pages and leaves an idle server idle across catalog and status polls', async () => {
   fakeBrowser.reset();
@@ -22,5 +24,25 @@ it('only answers extension pages and leaves an idle server idle across catalog a
     expect(await send(type, chrome.runtime.getURL('settings.html'))).toEqual(expected);
   }
   await new Promise(resolve => setTimeout(resolve, 0));
+  expect(fetch).not.toHaveBeenCalled();
+  vi.spyOn(mcpServers, 'getValue').mockRejectedValueOnce(new Error('storage unavailable'));
+  expect(await send('mcp_catalog', chrome.runtime.getURL('settings.html'))).toBeNull();
+
+  // An open settings page already watches local server configs. A live logout
+  // or replacement must invalidate its result without subscribing it to credentials.
+  for (const action of ['replace', 'delete']) {
+    const grant = `oauth:${crypto.randomUUID()}`;
+    const id = (await addMCPServer({ name: action, transport: { type: 'streamable-http', url: qwennoteEndpoint } }, grant)).id;
+    await chrome.storage.session.set({ [qwennoteSessionKey]: { serverId: id, access: 'only-in-session', catalogGrant: grant, expires: Date.now() + 60_000 } });
+    const changed = vi.fn();
+    const stop = mcpServers.watch(servers => changed(servers.find(s => s.id === id)?.catalogVersion));
+    if (action === 'replace') await chrome.storage.session.set({ [qwennoteSessionKey]: { serverId: id, access: 'unbound', expires: Date.now() + 60_000 } });
+    else await chrome.storage.session.remove(qwennoteSessionKey);
+    try {
+      await vi.waitFor(() => expect(changed).toHaveBeenCalled());
+      expect((await mcpServers.getValue()).find(s => s.id === id)?.catalogVersion).not.toBe(grant);
+      expect(JSON.stringify(changed.mock.calls)).not.toMatch(/only-in-session|unbound/);
+    } finally { stop(); }
+  }
   expect(fetch).not.toHaveBeenCalled();
 });

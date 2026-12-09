@@ -43,14 +43,25 @@ describe('chat MCP setup', () => {
   it('issues a distinct opaque catalog generation on every grant, even if the token is reused', async () => {
     const issued = async () => {
       await connectQwennote(true);
-      return (await readQwennoteCredential())?.catalogGrant;
+      const grant = (await readQwennoteCredential())?.catalogGrant;
+      expect((await mcpServers.getValue())[0].catalogVersion).toBe(grant);
+      return grant;
     };
     const first = await issued();
-    expect(first).toMatch(/^[a-f0-9-]{36}$/);
+    expect(first).toMatch(/^oauth:[a-f0-9-]{36}$/);
     expect(await issued()).not.toBe(first);
   });
   it('does not contact arbitrary endpoints', async () => {
     await expect(requestMcpConnection.execute('chat',{url:'https://other.example/mcp'})).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('an explicit connect recovers when a prior issuance stopped before writing its credential', async () => {
+    await connectQwennote(true);
+    const [config] = await mcpServers.getValue();
+    await mcpServers.setValue([config], { id: config.id, grant: `oauth:${crypto.randomUUID()}` });
+    await connectQwennote();
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect((await readQwennoteCredential())?.catalogGrant).toBe((await mcpServers.getValue())[0].catalogVersion);
   });
 });

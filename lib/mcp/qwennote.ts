@@ -1,7 +1,7 @@
 import { mcpServers } from '@/lib/persistence/storage';
 import { addMCPServer, updateMCPServer } from './store';
 
-import { issuer, qwennoteEndpoint, qwennoteSessionKey, readQwennoteCredential } from './qwennote-constants';
+import { canUseQwennoteCredential, issuer, qwennoteEndpoint, qwennoteSessionKey, readQwennoteCredential, usesQwennoteSession } from './qwennote-constants';
 import { getMCPManager } from './manager';
 const encode = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 
@@ -36,17 +36,20 @@ async function authorizeQwennote() {
   const {access_token, scope, expires_in} = await response.json();
   if (scope !== undefined && scope !== 'qwennote:read') throw new Error('The granted scope is not read-only');
   if (typeof access_token !== 'string' || !access_token) throw new Error('No access token returned');
-  const existing = (await mcpServers.getValue()).find(s=>s.transport.url===qwennoteEndpoint);
+  const existing = (await mcpServers.getValue()).find(usesQwennoteSession);
   const config = {enabled:true,auth:{type:'none' as const},transport:{url:qwennoteEndpoint,type:'streamable-http' as const,headers:{}}};
-  const server = existing ? await updateMCPServer(existing.id,config) : await addMCPServer({...config,name:'qwennote'});
-  await chrome.storage.session.set({[qwennoteSessionKey]: { serverId: server.id, access: access_token, catalogGrant: crypto.randomUUID(), expires: Date.now() + (Number.isFinite(expires_in) ? expires_in : 3600) * 1000 }});
+  // Publish the new nonsecret generation before replacing the credential. If the
+  // worker stops between these writes, neither the old catalog nor token matches.
+  const catalogGrant = `oauth:${crypto.randomUUID()}`;
+  const server = existing ? await updateMCPServer(existing.id,config,catalogGrant) : await addMCPServer({...config,name:'qwennote'},catalogGrant);
+  await chrome.storage.session.set({[qwennoteSessionKey]: { serverId: server.id, access: access_token, catalogGrant, expires: Date.now() + (Number.isFinite(expires_in) ? expires_in : 3600) * 1000 }});
   return server.id;
 }
 
 async function connect(force: boolean) {
   const credential = await readQwennoteCredential();
-  const existing = (await mcpServers.getValue()).find(s => s.enabled && s.transport.url === qwennoteEndpoint && s.auth.type === 'none');
-  const id = !force && existing && credential?.serverId === existing.id && credential.expires > Date.now()
+  const existing = (await mcpServers.getValue()).find(s => s.enabled && usesQwennoteSession(s) && canUseQwennoteCredential(s, credential));
+  const id = !force && existing
     ? existing.id : await authorizeQwennote();
   try {
     const tools = await getMCPManager().verifyConnection(id);

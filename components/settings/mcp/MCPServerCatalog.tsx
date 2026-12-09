@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import type { MCPCatalog } from '@/hooks/useMCPCatalog';
+import type { MCPCatalog } from '@/lib/mcp/catalog';
 import { getDisplayLanguage, t } from '@/lib/i18n';
 import type { MCPServerConfig } from '@/lib/persistence/storage';
 import { catalogSources, type CatalogOrder } from './catalog-sources';
@@ -24,6 +24,7 @@ function MCPServerCatalog({ servers, catalog, readNotice }: CatalogProps) {
   const language = getDisplayLanguage() || undefined;
   const sources = useMemo(() => catalogSources(servers, catalog, query, order, language), [servers, catalog, query, order, language]);
   const searching = Boolean(query.trim());
+  const searchNotice = readNotice ?? (sources.some(source => source.snapshot === null) ? t('errors.mcpCatalogUnavailable') : undefined);
 
   return (
     <div className="flex flex-col gap-3">
@@ -40,11 +41,12 @@ function MCPServerCatalog({ servers, catalog, readNotice }: CatalogProps) {
         </RadioGroup>
       </div>
       <div role="status" className="empty:hidden text-xs text-muted-foreground">
-        {searching && (readNotice ?? t('settings.mcp.catalog.matches', sources.reduce((n, source) => n + source.matches.length, 0)))}
+        {searching && (searchNotice ?? t('settings.mcp.catalog.matches', sources.reduce((n, source) => n + source.matches.length, 0)))}
       </div>
       {editing && <MCPServerEditForm key={editing.id} server={editing} onDone={() => setEditingId(undefined)} />}
       {sources.filter(({ server }) => server.id !== editingId).map(({ server, snapshot, matches }) =>
-        <MCPServerCard key={server.id} server={server} snapshot={snapshot} matches={matches} searching={searching} readNotice={readNotice}
+        <MCPServerCard key={server.id} server={server} snapshot={snapshot ?? undefined} matches={matches} searching={searching}
+          readNotice={readNotice ?? (snapshot === null ? t('errors.mcpCatalogUnavailable') : undefined)}
           onEdit={editing ? undefined : () => setEditingId(server.id)} />)}
     </div>
   );

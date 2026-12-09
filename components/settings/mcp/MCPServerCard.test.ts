@@ -14,6 +14,13 @@ const server: MCPServerConfig = {
   auth: { type: 'none' }, transport: { type: 'sse', url: 'https://notes.invalid/mcp' },
 };
 
+it('renders a supplied display title as text alongside the stable tool name', () => {
+  const snapshot = { fetchedAt: 100, stale: false, tools: [{ name: 'lookup', displayName: 'Find records', modelVisible: true, description: '' }] };
+  const html = renderToStaticMarkup(createElement(MCPServerCard, { server, snapshot, searching: true }));
+  expect(html).toContain('Find records');
+  expect(html).toContain('lookup');
+});
+
 it('distinguishes a source with no successful discovery from a verified empty list', () => {
   const unknown = renderToStaticMarkup(createElement(MCPServerCard, { server }));
   expect(unknown).toContain('settings.mcp.catalog.unknown');

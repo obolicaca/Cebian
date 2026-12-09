@@ -22,19 +22,35 @@ function sameConnection(a: MCPServerConfig, b: MCPServerConfig): boolean {
     a.auth.type === b.auth.type && !(a.auth.type === 'bearer' && b.auth.type === 'bearer' && a.auth.token !== b.auth.token);
 }
 
+// A live removal/replacement is a disconnect, unlike starting a browser with
+// empty session storage. Compare generations so a delayed event cannot revoke a new login.
+async function invalidateCatalogGrant(id: string, previousGrant: string) {
+  await withCatalogLock(async () => {
+    const configs = await configured.getValue();
+    if (!configs.some(s => s.id === id && s.catalogVersion === previousGrant)) return;
+    await configured.setValue(configs.map(s => s.id === id ? { ...s, catalogVersion: `oauth:${crypto.randomUUID()}` } : s));
+    await storage.removeItem(catalogKey(id));
+  });
+}
+
 // Keep the normal storage watch/read API. Enforce versioning at the shared write
 // boundary, including credentials-only restores that bypass the settings form.
 const mcpServers = {
   ...configured,
-  setValue(next: MCPServerConfig[]) {
+  setValue(next: MCPServerConfig[], issued?: { id: string; grant: string }) {
     return withCatalogLock(async () => {
       const previous = new Map((await configured.getValue()).map(s => [s.id, s]));
       const invalid = new Set(previous.keys());
       const configs = next.map(server => {
         const old = previous.get(server.id);
-        const keep = old && sameConnection(old, server);
+        // Only the issuance argument can install a grant. A stale settings write or
+        // imported config cannot replay a catalogVersion from its input object.
+        const grant = issued?.id === server.id ? issued.grant : undefined;
+        // The provider has one session credential slot, even if several configs point to it.
+        const displaced = issued && !grant && old?.catalogVersion?.startsWith('oauth:');
+        const keep = !grant && !displaced && old && sameConnection(old, server);
         if (keep) invalid.delete(server.id);
-        return { ...server, catalogVersion: keep ? configVersion(old) : crypto.randomUUID() };
+        return { ...server, catalogVersion: grant ?? (keep ? configVersion(old) : crypto.randomUUID()) };
       });
       // Evict first: interruption can lose history, never attribute it to a new identity.
       if (invalid.size) await storage.removeItems(Array.from(invalid, catalogKey));
@@ -50,4 +66,4 @@ const mcpServers = {
   },
 };
 
-export { catalogKey, configVersion, mcpServers, sameConnection, withCatalogLock };
+export { catalogKey, configVersion, invalidateCatalogGrant, mcpServers, sameConnection, withCatalogLock };

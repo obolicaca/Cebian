@@ -18,4 +18,7 @@ it('makes the catalog keyboard-searchable and sortable without selecting an acti
   expect(html.match(/role="radio"/g)).toHaveLength(2);
   expect(html).toContain('aria-expanded="false"');
   expect(html).toContain('Books');
+  const unavailable = renderToStaticMarkup(createElement(MCPServerCatalog, { servers: [server], catalog: { books: null } }));
+  expect(unavailable).toContain('errors.mcpCatalogUnavailable');
+  expect(unavailable).not.toContain('settings.mcp.catalog.unknown');
 });
