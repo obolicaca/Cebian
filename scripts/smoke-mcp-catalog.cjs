@@ -34,7 +34,7 @@ function fixtureServer(log) {
     if (data.method === 'initialize') result = { protocolVersion: data.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: source, version: '1' } };
     else if (data.method === 'tools/list') {
       if (source === 'Empty') result = { tools: [] };
-      else if (source === 'Atlas' && data.params?.cursor) result = { tools: [tool('preview', 'Atlas app preview', { _meta: { ui: { visibility: ['app'] } } })] };
+      else if (source === 'Atlas' && data.params?.cursor) result = { tools: [tool('preview', 'Atlas app preview', { title: 'Reading pane', _meta: { ui: { visibility: ['app'] } } })] };
       else result = { tools: [tool('search', `${source} keyword lookup`)], ...(source === 'Atlas' ? { nextCursor: 'page-2' } : {}) };
     } else return res.writeHead(400).end();
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -148,6 +148,9 @@ async function checkCatalogUI(page, catalog) {
   await atlas.getByText('Atlas app preview', { exact: true }).waitFor({ state: 'hidden' });
 
   const search = page.getByRole('searchbox');
+  await search.fill('reading pane');
+  await atlas.getByText('Reading pane', { exact: true }).waitFor();
+  await atlas.getByText('preview', { exact: true }).waitFor();
   await search.fill('KeYwOrD LoOkUp');
   for (const name of ['Atlas', 'Beacon']) await card(name).getByText('search', { exact: true }).waitFor();
   await card('Unknown').waitFor({ state: 'hidden' });
