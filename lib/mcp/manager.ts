@@ -8,7 +8,7 @@ import {
 import { ServerThrottle, type ThrottleAcquire } from './throttle';
 import type { BreakerError, BreakerState } from './circuit-breaker';
 import { saveCatalog, TOOL_CACHE_TTL_MS } from './catalog';
-import { configVersion, sameConnection } from './catalog-storage';
+import { configVersion, sameConnection, verificationVersion } from './catalog-storage';
 import { catalogAuthorization, type CatalogGrant } from './catalog-grant';
 
 /**
@@ -142,11 +142,12 @@ class MCPManager {
     return tools;
   }
 
-  async getTools(serverId: string, refresh = false): Promise<MCPTool[]> {
+  async getTools(serverId: string, refresh = false, expectedVersion?: string): Promise<MCPTool[]> {
     await this.init();
     const entry = this.entries.get(serverId);
     if (!entry) throw new Error(`MCP server not registered: ${serverId}`);
     if (!entry.config.enabled) throw new Error(`MCP server disabled: ${entry.config.name}`);
+    if (expectedVersion !== undefined && verificationVersion(entry.config) !== expectedVersion) throw staleEntryError(entry);
 
     const now = Date.now();
     if (!refresh && entry.toolCache && now - entry.toolCache.fetchedAt < TOOL_CACHE_TTL_MS) {

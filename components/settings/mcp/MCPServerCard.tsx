@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { TaskSelect } from '@/components/tasks/TaskSelect';
@@ -9,6 +9,8 @@ import { Badge } from '@/components/ui/badge';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import type { MCPServerConfig } from '@/lib/persistence/storage';
 import { setMCPServerEnabled, removeMCPServer } from '@/lib/mcp/store';
+import { verificationItem, verificationVersion } from '@/lib/mcp/catalog-storage';
+import { useStorageItem } from '@/hooks/useStorageItem';
 import { webMcpOrigin } from '@/lib/mcp/browser-sources';
 import { usesQwennoteSession } from '@/lib/mcp/qwennote-constants';
 import { MCPSignOut } from './MCPSignOut';
@@ -29,8 +31,15 @@ interface MCPServerCardProps {
 export function MCPServerCard({ server, snapshot, matches = snapshot?.tools, searching = false, readNotice, onEdit, onVerified }: MCPServerCardProps) {
   const headingId = useId();
   const verified = snapshot && new Date(snapshot.fetchedAt);
-  const [check, setCheck] = useState<'idle' | 'busy' | 'ok' | 'failed'>('idle');
-  const [errorText, setErrorText] = useState('');
+  const item = useMemo(() => verificationItem(server.id), [server.id]);
+  const [verification, , readFailed, loading] = useStorageItem(item, null);
+  const version = verificationVersion(server);
+  const result = verification?.version === version ? verification.result : undefined;
+  const [checking, setChecking] = useState(false);
+  const [requestFailed, setRequestFailed] = useState(false);
+  const check = checking ? 'busy' : requestFailed || readFailed ? 'failed' : result === 'ok' ? 'ok' : result ? 'failed' : 'idle';
+  const errorText = requestFailed || readFailed ? t('errors.qwennote.backgroundUnavailable') :
+    result && result !== 'ok' ? t(`settings.mcp.verify.error.${result}`) : '';
   const [query, setQuery] = useState('');
   const [visibility, setVisibility] = useState('all');
   const visible = matches?.filter(tool => (visibility === 'all' || tool.modelVisible === (visibility === 'model')) &&
@@ -38,18 +47,17 @@ export function MCPServerCard({ server, snapshot, matches = snapshot?.tools, sea
   const verifyLabel = t('settings.mcp.actions.verifyConnection');
   async function verify() {
     if (check === 'busy' || !server.enabled) return;
-    setCheck('busy');
-    setErrorText('');
+    setChecking(true);
+    setRequestFailed(false);
     try {
-      const result = await chrome.runtime.sendMessage({ type: 'mcp_verify_connection', serverId: server.id });
-      setCheck(result?.ok ? 'ok' : 'failed');
-      if (result?.ok) onVerified?.();
-      else {
-        const reasons = ['auth', 'permission', 'endpoint', 'retry', 'service'] as const;
-        const reason = reasons.find(value => value === result?.reason) ?? 'connection';
-        setErrorText(t(`settings.mcp.verify.error.${reason}`));
-      }
-    } catch { setCheck('failed'); setErrorText(t('errors.qwennote.backgroundUnavailable')); }
+      const response = await chrome.runtime.sendMessage({ type: 'mcp_verify_connection', serverId: server.id, version });
+      if (!response) setRequestFailed(true);
+      else if (response.ok) onVerified?.();
+    } catch {
+      setRequestFailed(true);
+    } finally {
+      setChecking(false);
+    }
   }
 
   const handleToggle = async (enabled: boolean) => {
@@ -84,10 +92,10 @@ export function MCPServerCard({ server, snapshot, matches = snapshot?.tools, sea
           <div className="grid grid-cols-6 items-center gap-x-2 gap-y-1 @min-[36rem]:grid-cols-[minmax(0,1fr)_7.5rem_5.5rem_6rem_auto] @min-[36rem]:[&:lang(zh)]:grid-cols-[minmax(0,1fr)_7.5rem_3rem_3.5rem_auto] @min-[36rem]:[&:lang(zh)]:gap-x-1.5 [&>h3]:col-span-3 [&>h3]:min-w-0 @min-[36rem]:[&>h3]:col-span-1">
             <AccordionTrigger className="min-w-0 flex-row-reverse items-center justify-end gap-2 py-2 [&>svg]:-rotate-90 [&[data-state=open]>svg]:rotate-0">
               <span id={headingId} className="truncate" title={server.name}>{server.name}</span>
-              <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${server.enabled && check === 'ok' ? 'bg-emerald-500' : 'bg-muted-foreground/45'}`} />
+              <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${server.enabled && loading ? 'invisible' : server.enabled && check === 'ok' ? 'bg-emerald-500' : 'bg-muted-foreground/45'}`} />
             </AccordionTrigger>
             <Badge variant="outline" className="col-span-2 col-start-1 row-start-2 max-w-full text-[10px] uppercase @min-[36rem]:col-span-1 @min-[36rem]:col-start-2 @min-[36rem]:row-start-1">{server.transport.type === 'streamable-http' ? 'Streamable-HTTP' : 'SSE'}</Badge>
-            <span role="status" className="col-span-2 col-start-3 row-start-2 text-xs text-muted-foreground @min-[36rem]:col-span-1 @min-[36rem]:col-start-3 @min-[36rem]:row-start-1">{!server.enabled ? t('settings.mcp.status.disabled') : t(`settings.mcp.verify.${check}`)}</span>
+            <span role="status" className="col-span-2 col-start-3 row-start-2 text-xs text-muted-foreground @min-[36rem]:col-span-1 @min-[36rem]:col-start-3 @min-[36rem]:row-start-1">{!server.enabled ? t('settings.mcp.status.disabled') : loading && check === 'idle' ? t('common.loading') : t(`settings.mcp.verify.${check}`)}</span>
             <span className="col-span-2 col-start-5 row-start-2 text-xs tabular-nums text-muted-foreground @min-[36rem]:col-span-1 @min-[36rem]:col-start-4 @min-[36rem]:row-start-1">{snapshot ? t('settings.mcp.catalog.discovered', snapshot.tools.length) : (readNotice ?? t('settings.mcp.catalog.unknown'))}</span>
             <div className="col-span-3 col-start-4 row-start-1 flex items-center justify-self-end gap-1 @min-[36rem]:col-span-1 @min-[36rem]:col-start-5">
               <Switch checked={server.enabled} onCheckedChange={handleToggle} aria-label={t('settings.mcp.actions.toggle')} />

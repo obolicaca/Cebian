@@ -7,9 +7,10 @@ export type StorageItem<T> = {
   watch(cb: (newValue: T, oldValue: T) => void): () => void;
 };
 
-export function useStorageItem<T>(item: StorageItem<T>, fallback: T): [T, (value: T) => Promise<void>, boolean] {
+export function useStorageItem<T>(item: StorageItem<T>, fallback: T): [T, (value: T) => Promise<void>, boolean, boolean] {
   const [value, setValueState] = useState<T>(fallback);
   const [readFailed, setReadFailed] = useState(false);
+  const [loadedItem, setLoadedItem] = useState<StorageItem<T>>();
 
   useEffect(() => {
     if (!browser.runtime?.id) return;
@@ -22,6 +23,7 @@ export function useStorageItem<T>(item: StorageItem<T>, fallback: T): [T, (value
         receivedChange = true;
         setReadFailed(false);
         setValueState(newVal);
+        setLoadedItem(item);
       });
     } catch (error) {
       if (!browser.runtime?.id) return;
@@ -31,9 +33,11 @@ export function useStorageItem<T>(item: StorageItem<T>, fallback: T): [T, (value
       if (!mounted || receivedChange) return; // A watch event supersedes an in-flight initial read.
       setReadFailed(false);
       setValueState(val);
+      setLoadedItem(item);
     }).catch((error: unknown) => {
       if (mounted && !receivedChange && browser.runtime?.id) {
         setReadFailed(true);
+        setLoadedItem(item);
         console.error('Failed to read storage item', error);
       }
     });
@@ -52,5 +56,5 @@ export function useStorageItem<T>(item: StorageItem<T>, fallback: T): [T, (value
     [item],
   );
 
-  return [value, setValue, readFailed];
+  return [value, setValue, readFailed, loadedItem !== item];
 }

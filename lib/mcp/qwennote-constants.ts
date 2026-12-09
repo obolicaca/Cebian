@@ -21,6 +21,10 @@ export function usesQwennoteSession(config: MCPServerConfig) {
 }
 
 type Credential = NonNullable<ReturnType<typeof parseQwennoteCredential>>;
+export function sameQwennoteCredential(a: Credential | undefined, b: Credential | undefined) {
+  return a?.serverId === b?.serverId && a?.access === b?.access && a?.catalogGrant === b?.catalogGrant && a?.expires === b?.expires;
+}
+
 export function canUseQwennoteCredential(config: MCPServerConfig, token: Credential | undefined): token is Credential {
   if (token?.serverId !== config.id || !token.access || !Number.isFinite(token.expires) || token.expires <= Date.now()) return false;
   if (config.catalogVersion?.startsWith('oauth:') || token.catalogGrant?.startsWith('oauth:')) return token.catalogGrant === config.catalogVersion;

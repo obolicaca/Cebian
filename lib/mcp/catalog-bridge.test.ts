@@ -4,6 +4,7 @@ import { setupMcpBridge } from '@/entrypoints/background/mcp/bridge';
 import { addMCPServer } from './store';
 import { mcpServers } from '@/lib/persistence/storage';
 import { qwennoteEndpoint, qwennoteSessionKey } from './qwennote-constants';
+import { saveVerification, verificationItem, verificationVersion } from './catalog-storage';
 
 it('only answers extension pages and leaves an idle server idle across catalog and status polls', async () => {
   fakeBrowser.reset();
@@ -33,7 +34,10 @@ it('only answers extension pages and leaves an idle server idle across catalog a
   for (const action of ['replace', 'delete']) {
     const grant = `oauth:${crypto.randomUUID()}`;
     const id = (await addMCPServer({ name: action, transport: { type: 'streamable-http', url: qwennoteEndpoint } }, grant)).id;
-    await chrome.storage.session.set({ [qwennoteSessionKey]: { serverId: id, access: 'only-in-session', catalogGrant: grant, expires: Date.now() + 60_000 } });
+    const credential = { serverId: id, access: 'only-in-session', catalogGrant: grant, expires: Date.now() + 60_000 };
+    await chrome.storage.session.set({ [qwennoteSessionKey]: credential });
+    const version = verificationVersion((await mcpServers.getValue()).find(s => s.id === id)!);
+    expect(await saveVerification(id, version, 'ok', credential)).toBe(true);
     const changed = vi.fn();
     const stop = mcpServers.watch(servers => changed(servers.find(s => s.id === id)?.catalogVersion));
     if (action === 'replace') await chrome.storage.session.set({ [qwennoteSessionKey]: { serverId: id, access: 'unbound', expires: Date.now() + 60_000 } });
@@ -42,6 +46,8 @@ it('only answers extension pages and leaves an idle server idle across catalog a
       await vi.waitFor(() => expect(changed).toHaveBeenCalled());
       expect((await mcpServers.getValue()).find(s => s.id === id)?.catalogVersion).not.toBe(grant);
       expect(JSON.stringify(changed.mock.calls)).not.toMatch(/only-in-session|unbound/);
+      expect(await verificationItem(id).getValue()).toBeNull();
+      expect(await saveVerification(id, version, 'ok', credential)).toBe(false);
     } finally { stop(); }
   }
   expect(fetch).not.toHaveBeenCalled();

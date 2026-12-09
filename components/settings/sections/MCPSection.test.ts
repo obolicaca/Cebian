@@ -18,7 +18,7 @@ it('shows extension services and WebMCP alongside manual server management', () 
 
 it('does not report an empty server list when reading local configuration failed', () => {
   vi.stubGlobal('chrome', { runtime: { id: 'test' } });
-  const hook = vi.spyOn(storageHook, 'useStorageItem').mockImplementation((_item, fallback) => [fallback, vi.fn(), true]);
+  const hook = vi.spyOn(storageHook, 'useStorageItem').mockImplementation((_item, fallback) => [fallback, vi.fn(), true, false]);
   try {
     const html = renderToStaticMarkup(createElement(MCPSection));
     expect(html).toContain('errors.mcpCatalogUnavailable');

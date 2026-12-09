@@ -14,7 +14,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_CORE_PATH || path.join(root,
 // by patching extension code. No real notes, model credentials or OAuth state are used.
 const sources = ['Atlas', 'Beacon', 'Empty', 'Paused', 'Unknown'];
 const tool = (name, description, flags) => ({ name, description, inputSchema: { type: 'object', properties: {} }, ...flags });
-function fixtureServer(log) {
+function fixtureServer(log, failing = new Set()) {
   return http.createServer(async (req, res) => {
     const parts = []; for await (const part of req) parts.push(part);
     const data = parts.length ? JSON.parse(Buffer.concat(parts).toString()) : {};
@@ -28,6 +28,7 @@ function fixtureServer(log) {
     }
     const source = req.url.slice(1);
     if (!sources.includes(source) || source === 'Unknown') return res.writeHead(503).end();
+    if (failing.has(source) && data.method === 'tools/list') return res.writeHead(503).end();
     if (req.method !== 'POST') return res.writeHead(405).end();
     if (data.id === undefined) return res.writeHead(202).end();
     let result;
@@ -53,7 +54,7 @@ async function launch(profile) {
   return { context, worker, base: 'chrome-extension://' + new URL(worker.url()).host };
 }
 
-async function seed({ context, worker, base }, origin, log) {
+async function seed({ context, worker, base }, origin, log, failing) {
   await worker.evaluate(async ({ origin, sources }) => {
     const now = Date.now();
     await chrome.storage.local.set({ language: 'en', customProviders: [{ id: 'qa', name: 'Catalog fixture', baseUrl: origin + '/v1', models: [{ modelId: 'qa', name: 'Catalog fixture', reasoning: false, toolCalling: true }] }],
@@ -74,6 +75,45 @@ async function seed({ context, worker, base }, origin, log) {
     assert(log.some(([route, method]) => route === '/' + name && method === 'tools/list'), `No completed discovery requested for ${name}`);
   }
   assert.equal(log.filter(([route, method]) => route === '/Atlas' && method === 'tools/list').length, 2, 'Fixture must exercise both discovery pages');
+  const openMcpSettings = async () => {
+    await panel.locator('header button').filter({ has: panel.locator('svg.lucide-settings') }).click();
+    await panel.getByRole('link', { name: 'MCP Servers', exact: true }).click();
+  };
+  const atlas = panel.getByRole('region', { name: 'Atlas', exact: true });
+  const beacon = panel.getByRole('region', { name: 'Beacon', exact: true });
+  const assertVerified = async card => {
+    await card.getByRole('status').getByText('Verified', { exact: true }).waitFor({ timeout: 5000 });
+    assert.equal(await card.locator('.bg-emerald-500').count(), 1);
+  };
+  await openMcpSettings();
+  for (const card of [atlas, beacon]) {
+    await card.getByRole('button', { name: 'Verify connection', exact: true }).click();
+    await assertVerified(card);
+  }
+  await panel.getByRole('button', { name: 'Back', exact: true }).first().click();
+  await panel.getByRole('button', { name: 'New chat', exact: true }).click();
+  await composer.fill('Start a separate conversation.'); await composer.press('Enter');
+  await panel.getByText('Catalog seed completed.', { exact: true }).first().waitFor();
+  const requestsBeforeReopening = log.length;
+  await openMcpSettings();
+  await assertVerified(atlas);
+  await assertVerified(beacon);
+  assert.deepEqual(log.slice(requestsBeforeReopening).filter(([route]) => !route.startsWith('/v1/')), [], 'Reopening settings must not verify remotely');
+  console.log('PASS: both verified servers stay green after starting a new chat and reopening MCP settings.');
+  failing.add('Atlas');
+  await atlas.getByRole('button', { name: 'Verify connection', exact: true }).click();
+  await atlas.getByRole('status').getByText('Verification failed', { exact: true }).waitFor();
+  await panel.getByRole('button', { name: 'Back', exact: true }).first().click();
+  await openMcpSettings();
+  await atlas.getByRole('status').getByText('Verification failed', { exact: true }).waitFor();
+  assert.equal(await atlas.locator('.bg-emerald-500').count(), 0);
+  assert.equal(await atlas.getByText('2 tools', { exact: true }).count(), 1);
+  await atlas.getByRole('switch').click();
+  await atlas.getByRole('status').getByText('Disabled', { exact: true }).waitFor();
+  await atlas.getByRole('switch').click();
+  await atlas.getByRole('status').getByText('Not verified', { exact: true }).waitFor();
+  failing.delete('Atlas');
+  console.log('PASS: the latest failure survives reopening, preserves catalog history, and clears after a configuration change.');
   // Toggle through the actual config store. The snapshot must survive this edit and restart.
   const settings = await context.newPage(); await settings.goto(base + '/settings.html#/mcp');
   await settings.getByRole('region', { name: 'Paused', exact: true }).getByRole('switch').click();
@@ -135,6 +175,7 @@ async function checkCatalogUI(page, catalog) {
   await card('Empty').getByText('0 tools', { exact: true }).waitFor();
   await card('Unknown').getByText('No catalog yet', { exact: true }).waitFor();
   await card('Paused').getByText('Disabled', { exact: true }).waitFor();
+  await card('Beacon').getByRole('status').getByText('Not verified', { exact: true }).waitFor();
   const atlas = card('Atlas');
   const toggle = atlas.getByRole('button', { name: 'Atlas', exact: true });
   await toggle.focus(); await page.keyboard.press('Enter');
@@ -174,12 +215,12 @@ async function checkCatalogUI(page, catalog) {
 }
 
 async function main() {
-  const log = [], server = fixtureServer(log), profile = await fs.mkdtemp(path.join(os.tmpdir(), 'cebian-mcp-catalog-'));
+  const log = [], failing = new Set(), server = fixtureServer(log, failing), profile = await fs.mkdtemp(path.join(os.tmpdir(), 'cebian-mcp-catalog-'));
   let browser;
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     browser = await launch(profile);
-    await seed(browser, `http://127.0.0.1:${server.address().port}`, log);
+    await seed(browser, `http://127.0.0.1:${server.address().port}`, log, failing);
     await browser.context.close(); browser = null;
     console.log(`Setup: ${log.length} loopback fixture requests before catalog inspection.`);
     // Isolate restart effects from the measured settings page interactions.

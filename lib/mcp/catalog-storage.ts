@@ -1,10 +1,33 @@
 import { storage } from '#imports';
 import type { MCPServerConfig } from '@/lib/persistence/storage';
-import { qwennoteSessionKey, readQwennoteCredential, usesQwennoteSession } from './qwennote-constants';
+import { qwennoteSessionKey, readQwennoteCredential, sameQwennoteCredential, usesQwennoteSession } from './qwennote-constants';
 
 const configured = storage.defineItem<MCPServerConfig[]>('local:mcpServers', { fallback: [] });
 const catalogKey = (id: string) => `local:mcp.catalog:${id}` as const;
 const configVersion = (s: MCPServerConfig) => s.catalogVersion ?? `legacy:${s.createdAt}:${s.updatedAt}`;
+const verificationKey = (id: string) => `session:mcp.verification:${id}` as const;
+const verificationVersion = (s: MCPServerConfig) => `${configVersion(s)}:${s.updatedAt}:${s.enabled}`;
+
+type VerificationResult = 'ok' | 'auth' | 'permission' | 'endpoint' | 'retry' | 'service' | 'connection';
+interface VerificationRecord { version: string; result: VerificationResult }
+
+const verificationItem = (id: string) => storage.defineItem<VerificationRecord | null>(verificationKey(id), { fallback: null });
+
+async function saveVerification(id: string, version: string, result: VerificationResult, credential: Awaited<ReturnType<typeof readQwennoteCredential>>) {
+  return withCatalogLock(async () => {
+    const current = (await configured.getValue()).find(s => s.id === id);
+    if (!current?.enabled || verificationVersion(current) !== version) return false;
+    if (usesQwennoteSession(current) && !sameQwennoteCredential(credential, await readQwennoteCredential())) return false;
+    await verificationItem(id).setValue({ version, result });
+    return true;
+  });
+}
+
+async function clearVerifications(ids: string[]) {
+  if (ids.length) await storage.removeItems(ids.map(verificationKey)).catch(() => {
+    console.warn('[mcp] Could not clear server verification results');
+  });
+}
 
 // Settings pages, the backup importer and the worker are separate writers.
 // Never allow a finishing discovery to put back a snapshot a config edit just removed.
@@ -56,6 +79,8 @@ const mcpServers = {
       // Evict first: interruption can lose history, never attribute it to a new identity.
       if (invalid.size) await storage.removeItems(Array.from(invalid, catalogKey));
       await configured.setValue(configs);
+      const retained = new Set(configs.map(s => s.id));
+      await clearVerifications(Array.from(invalid).filter(id => !retained.has(id)));
     });
   },
   removeValue(options?: Parameters<typeof configured.removeValue>[0]) {
@@ -63,6 +88,7 @@ const mcpServers = {
       const configs = await configured.getValue();
       if (configs.length) await storage.removeItems(configs.map(s => catalogKey(s.id)));
       await configured.removeValue(options);
+      await clearVerifications(configs.map(s => s.id));
     });
   },
 };
@@ -85,4 +111,5 @@ async function localMcpSession(id: string, version: string, signOut: boolean): P
   });
 }
 
-export { catalogKey, configVersion, invalidateCatalogGrant, localMcpSession, mcpServers, sameConnection, withCatalogLock };
+export { catalogKey, configVersion, invalidateCatalogGrant, localMcpSession, mcpServers, sameConnection, withCatalogLock,
+  clearVerifications, saveVerification, verificationItem, verificationVersion, type VerificationResult };

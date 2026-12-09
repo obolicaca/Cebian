@@ -10,11 +10,29 @@ import { isMcpExtensionId, webMcpOrigin, type BrowserMcpConfig } from '@/lib/mcp
 import { inspectExtensionMcp } from '@/lib/mcp/extension-source';
 import { inspectWebMcp } from '@/lib/mcp/web-source';
 import { getMCPManager, ThrottleError, type ServerStatus } from '@/lib/mcp/manager';
+import { getMCPServer } from '@/lib/mcp/store';
 import { readCatalog } from '@/lib/mcp/catalog';
-import { invalidateCatalogGrant, localMcpSession } from '@/lib/mcp/catalog-storage';
-import { parseQwennoteCredential, qwennoteSessionKey } from '@/lib/mcp/qwennote-constants';
+import { clearVerifications, invalidateCatalogGrant, localMcpSession, saveVerification, verificationVersion, withCatalogLock, type VerificationResult } from '@/lib/mcp/catalog-storage';
+import { parseQwennoteCredential, qwennoteSessionKey, readQwennoteCredential, sameQwennoteCredential, usesQwennoteSession } from '@/lib/mcp/qwennote-constants';
 import { registerClientHandlers, type ClientHandlerMap } from '../ipc/client-router';
 import { post } from '../ipc/port-registry';
+
+async function verifyMcpConnection(id: string, version: string) {
+  const server = await getMCPServer(id);
+  if (!server?.enabled || verificationVersion(server) !== version) return null;
+  const credential = usesQwennoteSession(server) ? await readQwennoteCredential() : undefined;
+  let result: VerificationResult = 'ok';
+  try {
+    await getMCPManager().getTools(id, true, version);
+  } catch (error) {
+    // A remote error body may echo authorization headers. Keep only a diagnostic category.
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    result = code === 401 ? 'auth' : code === 403 ? 'permission' : code === 404 ? 'endpoint'
+      : code === 429 || error instanceof ThrottleError ? 'retry'
+      : typeof code === 'number' && code >= 500 && code <= 599 ? 'service' : 'connection';
+  }
+  return await saveVerification(id, version, result, credential) ? { ok: result === 'ok' } : null;
+}
 
 const mcpClientHandlers: ClientHandlerMap = {
   // Fetch a `ui://...` UI resource for an MCP App iframe. Reply goes
@@ -78,6 +96,10 @@ function setupMcpBridge(): void {
     if (area !== 'session' || !changes[qwennoteSessionKey]) return;
     const { oldValue, newValue } = changes[qwennoteSessionKey];
     const old = parseQwennoteCredential(oldValue), next = parseQwennoteCredential(newValue);
+    if (!sameQwennoteCredential(old, next)) {
+      const affected = [...new Set([old?.serverId, next?.serverId].filter(id => id !== undefined))];
+      void withCatalogLock(() => clearVerifications(affected)).catch(() => console.warn('[mcp] Could not invalidate session verification'));
+    }
     if (!old?.catalogGrant?.startsWith('oauth:')) return;
     if (next?.catalogGrant === old.catalogGrant && next.serverId === old.serverId && next.access === old.access) return;
     void invalidateCatalogGrant(old.serverId, old.catalogGrant).catch(() => console.warn('[mcp] Could not invalidate catalog grant'));
@@ -90,15 +112,8 @@ function setupMcpBridge(): void {
       return true;
     }
     if (msg?.type === 'mcp_verify_connection') {
-      if (!isExtensionPageSender(sender) || typeof msg.serverId !== 'string') return false;
-      void getMCPManager().getTools(msg.serverId, true).then(() => respond({ ok: true }), (error: unknown) => {
-        // A remote error body may echo authorization headers. Pass only a diagnostic category.
-        const code = error instanceof Error && 'code' in error ? error.code : undefined;
-        const reason = code === 401 ? 'auth' : code === 403 ? 'permission' : code === 404 ? 'endpoint'
-          : code === 429 || error instanceof ThrottleError ? 'retry'
-          : typeof code === 'number' && code >= 500 && code <= 599 ? 'service' : 'connection';
-        respond({ ok: false, reason });
-      });
+      if (!isExtensionPageSender(sender) || typeof msg.serverId !== 'string' || typeof msg.version !== 'string') return false;
+      void verifyMcpConnection(msg.serverId, msg.version).then(respond, () => respond(null));
       return true;
     }
     if (msg?.type === 'mcp_connect_qwennote' && isExtensionPageSender(sender)) {
