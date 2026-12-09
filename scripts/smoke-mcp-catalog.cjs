@@ -78,6 +78,10 @@ async function seed({ context, worker, base }, origin, log) {
   const settings = await context.newPage(); await settings.goto(base + '/settings.html#/mcp');
   await settings.getByRole('region', { name: 'Paused', exact: true }).getByRole('switch').click();
   await settings.waitForFunction(async () => (await chrome.storage.local.get('mcpServers')).mcpServers.find(s => s.id === 'Paused')?.enabled === false);
+  await settings.getByRole('region', { name: 'Paused', exact: true }).getByText('Disabled', { exact: true }).waitFor();
+  const browserSources = await settings.evaluate(() => chrome.runtime.sendMessage({ type: 'mcp_browser_config',
+    extensions: { aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: true }, web: { enabled: true, origins: ['https://catalog-fixture.invalid'] } }));
+  assert(browserSources?.web.enabled && browserSources.extensions.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa);
   await settings.close();
   await panel.close();
 }
@@ -87,7 +91,11 @@ async function verify({ context, worker, base }, log) {
   context.on('request', req => { if (/^https?:/.test(req.url())) net.push(new URL(req.url()).origin); });
   // Also count SW attempts, including failed ones that never reach the loopback server.
   await worker.evaluate(() => {
-    self.catalogQA = { externalFetch: 0, auth: 0 };
+    self.catalogQA = { externalFetch: 0, auth: 0, probes: 0, catalogReads: 0 };
+    chrome.runtime.onMessage.addListener(msg => {
+      if (['mcp_extension_status', 'mcp_web_tabs', 'mcp_web_status'].includes(msg?.type)) self.catalogQA.probes++;
+      if (msg?.type === 'mcp_catalog') self.catalogQA.catalogReads++;
+    });
     const fetchReal = self.fetch.bind(self);
     self.fetch = (source, init) => {
       if (/^https?:/.test(String(source?.url ?? source))) self.catalogQA.externalFetch++;
@@ -97,20 +105,30 @@ async function verify({ context, worker, base }, log) {
     chrome.identity.launchWebAuthFlow = (...args) => { self.catalogQA.auth++; return launch(...args); };
   });
   const page = await context.newPage();
+  const blank = context.pages().find(p => p !== page) || await context.newPage();
+  await page.bringToFront();
   context.on('page', p => windows.push(p));
   await page.goto(base + '/settings.html#/mcp');
   await page.getByText('Atlas', { exact: true }).first().waitFor();
+  console.log('Fixture after restart:', await worker.evaluate(async () => (await chrome.storage.local.get('mcpServers')).mcpServers.map(s => [s.name, s.enabled])));
+  assert.equal(await page.getByRole('region', { name: 'Paused', exact: true }).getByRole('switch').getAttribute('aria-checked'), 'false');
   const catalog = await page.evaluate(() => chrome.runtime.sendMessage({ type: 'mcp_catalog' }));
   assert.equal(catalog?.Atlas?.tools.length, 2, 'Catalog missing after browser restart');
   assert(catalog.Atlas.stale, 'Backdated record not marked historical');
   assert.deepEqual(catalog.Empty.tools, []); assert.equal(catalog.Unknown, undefined);
   assert.equal(catalog.Paused.tools.length, 1); assert.equal(catalog.Atlas.tools.find(t => t.name === 'preview').modelVisible, false);
   await checkCatalogUI(page, catalog);
-  await page.reload(); await page.getByText('Atlas', { exact: true }).first().waitFor();
-  await page.bringToFront(); await page.waitForTimeout(6000); // Cross the legacy five-second status-poll interval.
-  const calls = await worker.evaluate(() => self.catalogQA);
-  assert.deepEqual({ ...calls, newWindows: windows.length, fixtureRequests: log.length, net }, { externalFetch: 0, auth: 0, newWindows: 0, fixtureRequests: 0, net: [] });
-  console.log('PASS: offline catalog across restart, including focus, reload and 6 seconds idle; zero external requests, discovery, business calls or authorization windows.');
+  await page.getByRole('button', { name: /Browser sources|浏览器来源|浏览器工具来源/i }).click();
+  await page.getByText('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', { exact: true }).waitFor();
+  await page.clock.install(); await page.reload(); await page.getByText('Atlas', { exact: true }).first().waitFor();
+  await blank.bringToFront(); await page.bringToFront(); await page.locator('time').first().waitFor();
+  const before = await worker.evaluate(() => self.catalogQA.catalogReads);
+  await page.clock.fastForward(65_000);
+  await page.waitForTimeout(250);
+  const { catalogReads, ...calls } = await worker.evaluate(() => self.catalogQA);
+  assert(catalogReads > before, 'Visible catalog must perform its scheduled local read');
+  assert.deepEqual({ ...calls, newWindows: windows.length, fixtureRequests: log.length, net }, { externalFetch: 0, auth: 0, probes: 0, newWindows: 0, fixtureRequests: 0, net: [] });
+  console.log('PASS: browsing after restart, refocus, browser-source expansion, reload and 65 seconds of UI time; zero external requests, probes, business calls or authorization windows.');
 }
 
 async function checkCatalogUI(page, catalog) {
@@ -147,7 +165,7 @@ async function checkCatalogUI(page, catalog) {
     await page.reload();
     await page.getByRole('button', { name: 'Atlas', exact: true }).click();
     await card('Atlas').getByText('Atlas app preview', { exact: true }).waitFor();
-    await page.screenshot({ path: process.env.CATALOG_SCREENSHOT });
+    await page.screenshot({ path: process.env.CATALOG_SCREENSHOT, animations: 'disabled' });
   }
   console.log('PASS: unknown vs known-empty, disabled and historical, exact timestamp, App-only visibility, keyboard expand/collapse, case-insensitive description search, same-named tools and both sorts.');
 }
