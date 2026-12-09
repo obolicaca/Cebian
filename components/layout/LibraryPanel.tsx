@@ -230,8 +230,9 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
   const matchesTime = withinDays(days);
   const rows = available.filter(row => rowMatches(row, view) && matchesTime(row.file?.mtimeMs ?? row.time)).sort((a, b) => compareRows(a, b, view));
   const groups: { name: string; rows: LibraryRow[] }[] = [];
+  const groupByDate = view.tab === 'latest' && view.sort === 'time' && days !== '1' && days !== 'yesterday';
   for (const row of rows) {
-    const name = view.tab === 'latest' && view.sort === 'time' ? dateLabel(row.time, true) : '';
+    const name = groupByDate ? dateLabel(row.time, true) : '';
     if (groups.at(-1)?.name === name) groups.at(-1)?.rows.push(row);
     else groups.push({ name, rows: [row] });
   }
@@ -471,7 +472,7 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
             </div>
             <div className={view.tab === 'directory' && !view.query && !view.type ? 'library-directory-rows rounded-lg' : 'border-b border-border'}>
               {groups.map(group => <section key={group.name}>
-                {group.name && <h2 className="border-t border-border py-2 text-xs font-medium text-muted-foreground">{group.name}</h2>}
+                {group.name && group.name !== t('common.historyGroup.today') && <h2 className="border-t border-border py-2 text-xs font-medium text-muted-foreground">{group.name}</h2>}
                 {group.rows.map(row => {
                   const Glyph = row.file?.isDirectory ? Folder : row.type === messageType ? Bookmark : pickFileIcon(fileExtension(row.name));
                   const path = row.file?.path;

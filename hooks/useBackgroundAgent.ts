@@ -103,22 +103,32 @@ export interface AgentPortCallbacks {
 
 // ─── Hook ───
 
+const approvalPreferenceKey = 'cebian.chat.lastApprovalPolicy';
+function newChatApprovalPolicy(): ApprovalPolicy {
+  try { return normalizeApprovalPolicy(localStorage.getItem(approvalPreferenceKey)); }
+  catch { return 'ask'; }
+}
+function rememberApprovalPolicy(policy: ApprovalPolicy) {
+  try { localStorage.setItem(approvalPreferenceKey, policy); }
+  catch { toast.error(t('chat.approval.saveFailed')); }
+}
+
 export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
-  const [state, setState] = useState<AgentPortState>({
+  const [state, setState] = useState<AgentPortState>(() => ({
     messages: [],
     branchInfo: {},
     isAgentRunning: false,
     isCompacting: false,
     sessionId: null,
     sessionTitle: '',
-    approvalPolicy: 'ask',
+    approvalPolicy: newChatApprovalPolicy(),
     approvalPolicySaving: false,
     connected: false,
     lastError: null,
     contextUsage: null,
     queue: [],
     queuePaused: false,
-  });
+  }));
 
   const [pendingTools, setPendingTools] = useState<Map<string, PendingToolInfo>>(new Map());
 
@@ -143,7 +153,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   const sessionIdRef = useRef<string | null>(null);
   // 保存确认可能早于订阅快照。只略过本次请求的旧快照，后续状态帧仍可同步档位。
   const approvalWriteRef = useRef<string | null>(null);
-  const confirmedApprovalPolicy = useRef<ApprovalPolicy>('ask');
+  const confirmedApprovalPolicy = useRef<ApprovalPolicy>(state.approvalPolicy);
   const approvalSnapshotRef = useRef<'pending' | 'superseded' | null>(null);
   const announcedSessionIdRef = useRef<string | null>(null);
   const settlePromptAcks = useCallback(() => {
@@ -250,6 +260,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           if (approvalWriteRef.current === msg.requestId) {
             approvalWriteRef.current = null;
             if (msg.failed) toast.error(t('chat.approval.saveFailed'));
+            else rememberApprovalPolicy(normalizeApprovalPolicy(msg.approvalPolicy));
           }
           confirmedApprovalPolicy.current = normalizeApprovalPolicy(msg.approvalPolicy);
           setState(prev => ({
@@ -1021,6 +1032,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   const setApprovalPolicy = useCallback((approvalPolicy: ApprovalPolicy, expectedSessionId: string | null) => {
     if (sessionIdRef.current !== expectedSessionId || approvalWriteRef.current) return;
     if (expectedSessionId === null) {
+      rememberApprovalPolicy(approvalPolicy);
       confirmedApprovalPolicy.current = approvalPolicy;
       setState(prev => ({ ...prev, approvalPolicy }));
       return;
@@ -1079,7 +1091,8 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     sessionIdRef.current = null;
     approvalSnapshotRef.current = null;
     approvalWriteRef.current = null;
-    confirmedApprovalPolicy.current = 'ask';
+    const policy = newChatApprovalPolicy();
+    confirmedApprovalPolicy.current = policy;
     setState({
       messages: [],
       branchInfo: {},
@@ -1087,7 +1100,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       isCompacting: false,
       sessionId: null,
       sessionTitle: '',
-      approvalPolicy: 'ask',
+      approvalPolicy: policy,
       approvalPolicySaving: false,
       connected: true,
       lastError: null,
