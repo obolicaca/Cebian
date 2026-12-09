@@ -142,14 +142,14 @@ class MCPManager {
     return tools;
   }
 
-  async getTools(serverId: string): Promise<MCPTool[]> {
+  async getTools(serverId: string, refresh = false): Promise<MCPTool[]> {
     await this.init();
     const entry = this.entries.get(serverId);
     if (!entry) throw new Error(`MCP server not registered: ${serverId}`);
     if (!entry.config.enabled) throw new Error(`MCP server disabled: ${entry.config.name}`);
 
     const now = Date.now();
-    if (entry.toolCache && now - entry.toolCache.fetchedAt < TOOL_CACHE_TTL_MS) {
+    if (!refresh && entry.toolCache && now - entry.toolCache.fetchedAt < TOOL_CACHE_TTL_MS) {
       return entry.toolCache.tools;
     }
     if (entry.refreshingTools) return entry.refreshingTools;

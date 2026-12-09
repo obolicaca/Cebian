@@ -4,6 +4,7 @@ import { connectQwennote } from './qwennote';
 import { requestMcpConnection } from '../tools/request-mcp-connection';
 import { qwennoteEndpoint, readQwennoteCredential } from './qwennote-constants';
 import { mcpServers } from '../persistence/storage';
+import { localMcpSession } from './catalog-storage';
 
 const verify = vi.hoisted(() => vi.fn());
 vi.mock('./manager', () => ({ getMCPManager: () => ({ verifyConnection: verify }) }));
@@ -54,6 +55,18 @@ describe('chat MCP setup', () => {
   it('does not contact arbitrary endpoints', async () => {
     await expect(requestMcpConnection.execute('chat',{url:'https://other.example/mcp'})).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('only signs out the reviewed grant locally and keeps its configuration', async () => {
+    await connectQwennote(true);
+    const [server] = await mcpServers.getValue();
+    fetcher.mockClear(); launch.mockClear();
+    expect(await localMcpSession(server.id, 'stale', true)).toBe(false);
+    expect(await localMcpSession(server.id, server.catalogVersion!, false)).toBe(true);
+    expect(await localMcpSession(server.id, server.catalogVersion!, true)).toBe(true);
+    expect(await readQwennoteCredential()).toBeUndefined();
+    expect(await mcpServers.getValue()).toMatchObject([{ id: server.id, enabled: false }]);
+    expect(fetcher).not.toHaveBeenCalled(); expect(launch).not.toHaveBeenCalled();
   });
 
   it('an explicit connect recovers when a prior issuance stopped before writing its credential', async () => {

@@ -5,7 +5,6 @@ import { MCPServerCatalog } from '@/components/settings/mcp/MCPServerCatalog';
 import { MCPServerAddForm } from '@/components/settings/mcp/MCPServerForm';
 import { MCPEmptyState, MCPSectionHeading } from '@/components/settings/mcp/MCPSectionHeading';
 import { BrowserMcpSettings } from '@/components/settings/mcp/BrowserMcpSettings';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { useState } from 'react';
@@ -34,24 +33,19 @@ export function MCPSection() {
       {configReadFailed ? <p role="status">{t('errors.mcpCatalogUnavailable')}</p> : servers.length === 0 ? (
         <MCPEmptyState title={t('settings.mcp.empty.title')} hint={t('settings.mcp.empty.hint')} />
       ) : (
-        <MCPServerCatalog servers={servers} catalog={catalog}
+        <MCPServerCatalog servers={servers} catalog={catalog} onVerified={reload}
           readNotice={failed ? t('errors.mcpCatalogUnavailable') : loading ? t('common.loading') : undefined} />
       )}
 
       <MCPServerAddForm />
       {import.meta.env.CHROME && (
-        <div className="flex flex-wrap gap-2">
+        <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{t('settings.mcp.verify.authorization')}</summary><div className="mt-2 flex flex-wrap gap-2">
           <Button variant="outline" size="sm" disabled={busy} onClick={() => void connect(false)}>{t('settings.mcp.qwennote.connectReadOnly')}</Button>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => void connect(true)}>{t('settings.mcp.qwennote.reopen')}</Button>
           {notice && <p role="status" className="w-full text-xs">{notice}</p>}
-        </div>
+        </div></details>
       )}
-      <Accordion type="single" collapsible>
-        <AccordionItem value="browser-sources">
-          <AccordionTrigger>{t('settings.mcp.browserSources.title')}</AccordionTrigger>
-          <AccordionContent className="flex flex-col gap-4"><BrowserMcpSettings /></AccordionContent>
-        </AccordionItem>
-      </Accordion>
+      <BrowserMcpSettings />
     </div>
   );
 }

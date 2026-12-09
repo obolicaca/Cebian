@@ -33,7 +33,7 @@ function useMCPCatalog(servers: MCPServerConfig[]) {
   }, [servers, version]);
 
   // Never show the previous configuration's tools under a newly edited source.
-  const current = result?.servers === servers && result.version === version ? result : undefined;
+  const current = result?.servers === servers ? result : undefined;
   return { catalog: current?.catalog ?? empty, loading: !current, failed: current?.catalog === null, reload };
 }
 

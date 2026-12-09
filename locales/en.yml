@@ -519,6 +519,27 @@ settings:
       # $1 = skill name(s), comma-separated
       confirmOverwriteDescription: "\"$1\" will be replaced and its saved permissions will be cleared. Continue?"
   mcp:
+    logout:
+      action: "Sign out"
+      # $1 = server name
+      title: "Sign out of the $1 connection?"
+      hint: "Remove this browser’s credential and disable the connection, keeping its configuration. This does not sign you out of the website or revoke access at the provider."
+      done: "Signed out locally. The server configuration was kept."
+      failed: "Could not complete sign-out. Check the connection status again."
+    verify:
+      idle: "Not verified"
+      busy: "Verifying…"
+      ok: "Verified"
+      failed: "Verification failed"
+      error:
+        auth: "Authentication failed (401). Check your sign-in or access token and try again."
+        permission: "Access denied (403). Check the permissions granted to this connection."
+        endpoint: "MCP endpoint not found (404). Check the server address and path."
+        retry: "Requests are limited or the connection is cooling down. Try again later."
+        service: "The server could not process verification. Try again later."
+        connection: "Could not verify the connection. Check the network, MCP address and transport, then try again."
+      allTools: "All tools"
+      authorization: "QwenNote authorization"
     catalog:
       legacyProtected: "Catalog unavailable for this older authorization. Browsing does not reconnect."
       search: "Search tools"
@@ -588,7 +609,7 @@ settings:
       hint: "Add a server to extend the agent with external tools."
     actions:
       add: "Add MCP server"
-      inspectStatus: "Inspect connection status"
+      verifyConnection: "Verify connection"
       toggle: "Enable server"
       edit: "Edit server"
       delete: "Delete server"
@@ -1728,7 +1749,6 @@ permission:
 # ─── Errors (toasts, thrown messages) ───
 errors:
   mcpCatalogUnavailable: "Could not read the saved tool catalog."
-  mcpStatusUnavailable: "Could not read the connection status."
   qwennote:
     discoveryFailed: "Authorization succeeded, but the tools could not be loaded. Select Connect to retry without signing in again."
     notAuthorized: "Authorization did not complete. You can reopen the authorization window to try again."

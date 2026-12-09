@@ -1,5 +1,6 @@
 import { storage } from '#imports';
 import type { MCPServerConfig } from '@/lib/persistence/storage';
+import { qwennoteSessionKey, readQwennoteCredential, usesQwennoteSession } from './qwennote-constants';
 
 const configured = storage.defineItem<MCPServerConfig[]>('local:mcpServers', { fallback: [] });
 const catalogKey = (id: string) => `local:mcp.catalog:${id}` as const;
@@ -66,4 +67,22 @@ const mcpServers = {
   },
 };
 
-export { catalogKey, configVersion, invalidateCatalogGrant, mcpServers, sameConnection, withCatalogLock };
+// Keep credential values in the worker. Compare the reviewed config generation
+// again after confirmation, so an old settings card cannot sign out a new grant.
+async function localMcpSession(id: string, version: string, signOut: boolean): Promise<boolean> {
+  return withCatalogLock(async () => {
+    const configs = await configured.getValue();
+    const server = configs.find(s => s.id === id);
+    if (!server || configVersion(server) !== version || !usesQwennoteSession(server)) return false;
+    const credential = await readQwennoteCredential();
+    if (!credential || credential.serverId !== id || (server.catalogVersion?.startsWith('oauth:') && credential.catalogGrant !== version)) return false;
+    if (signOut) {
+      await storage.removeItem(catalogKey(id));
+      await chrome.storage.session.remove(qwennoteSessionKey);
+      await configured.setValue(configs.map(s => s.id === id ? { ...s, enabled: false, updatedAt: Date.now(), catalogVersion: crypto.randomUUID() } : s));
+    }
+    return true;
+  });
+}
+
+export { catalogKey, configVersion, invalidateCatalogGrant, localMcpSession, mcpServers, sameConnection, withCatalogLock };

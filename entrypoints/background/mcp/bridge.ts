@@ -9,9 +9,9 @@ import { getBrowserMcpConfig, updateBrowserMcpConfig } from '@/lib/mcp/browser-s
 import { isMcpExtensionId, webMcpOrigin, type BrowserMcpConfig } from '@/lib/mcp/browser-sources';
 import { inspectExtensionMcp } from '@/lib/mcp/extension-source';
 import { inspectWebMcp } from '@/lib/mcp/web-source';
-import { getMCPManager, type ServerStatus } from '@/lib/mcp/manager';
+import { getMCPManager, ThrottleError, type ServerStatus } from '@/lib/mcp/manager';
 import { readCatalog } from '@/lib/mcp/catalog';
-import { invalidateCatalogGrant } from '@/lib/mcp/catalog-storage';
+import { invalidateCatalogGrant, localMcpSession } from '@/lib/mcp/catalog-storage';
 import { parseQwennoteCredential, qwennoteSessionKey } from '@/lib/mcp/qwennote-constants';
 import { registerClientHandlers, type ClientHandlerMap } from '../ipc/client-router';
 import { post } from '../ipc/port-registry';
@@ -84,6 +84,23 @@ function setupMcpBridge(): void {
   });
 
   chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+    if (msg?.type === 'mcp_session_status' || msg?.type === 'mcp_session_signout') {
+      if (!isExtensionPageSender(sender) || typeof msg.serverId !== 'string' || typeof msg.version !== 'string') return false;
+      void localMcpSession(msg.serverId, msg.version, msg.type === 'mcp_session_signout').then(respond, () => respond(false));
+      return true;
+    }
+    if (msg?.type === 'mcp_verify_connection') {
+      if (!isExtensionPageSender(sender) || typeof msg.serverId !== 'string') return false;
+      void getMCPManager().getTools(msg.serverId, true).then(() => respond({ ok: true }), (error: unknown) => {
+        // A remote error body may echo authorization headers. Pass only a diagnostic category.
+        const code = error instanceof Error && 'code' in error ? error.code : undefined;
+        const reason = code === 401 ? 'auth' : code === 403 ? 'permission' : code === 404 ? 'endpoint'
+          : code === 429 || error instanceof ThrottleError ? 'retry'
+          : typeof code === 'number' && code >= 500 && code <= 599 ? 'service' : 'connection';
+        respond({ ok: false, reason });
+      });
+      return true;
+    }
     if (msg?.type === 'mcp_connect_qwennote' && isExtensionPageSender(sender)) {
       void connectQwennote(msg.reauthorize === true).then(respond, () => respond({status:'authorization_failed'}));
       return true;

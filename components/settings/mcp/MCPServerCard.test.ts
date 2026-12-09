@@ -28,7 +28,7 @@ it('distinguishes a source with no successful discovery from a verified empty li
   expect(unknown).not.toContain('<time');
 
   const empty = renderToStaticMarkup(createElement(MCPServerCard, {
-    server, snapshot: { fetchedAt: 1_700_000_000_000, stale: false, tools: [] },
+    server, searching: true, snapshot: { fetchedAt: 1_700_000_000_000, stale: false, tools: [] },
   }));
   expect(empty).toContain('settings.mcp.catalog.discovered 0');
   expect(empty).toContain('settings.mcp.catalog.modelVisibleCount 0');
@@ -57,9 +57,10 @@ it('shows historical and disabled states without calling the source online, and 
   expect(markup).not.toContain('settings.mcp.status.connected');
 });
 
-it('offers connection diagnostics as an explicit action separate from tool verification', () => {
+it('keeps only the header verification action when the tool list is expanded', () => {
   const markup = renderToStaticMarkup(createElement(MCPServerCard, { server, searching: true }));
-  expect(markup).toContain('settings.mcp.actions.inspectStatus');
+  expect(markup.match(/aria-label="settings\.mcp\.actions\.verifyConnection"/g)).toHaveLength(1);
+  expect(markup).not.toContain('settings.mcp.actions.inspectStatus');
   expect(markup).not.toContain('settings.mcp.status.connected');
   expect(markup).not.toContain('settings.mcp.status.lastError');
   const unavailable = renderToStaticMarkup(createElement(MCPServerCard, { server, searching: true, readNotice: 'Cannot read catalog' }));
@@ -67,7 +68,7 @@ it('offers connection diagnostics as an explicit action separate from tool verif
 });
 
 it('identifies the source without displaying credentials or endpoint parameters in the catalog', () => {
-  const html = renderToStaticMarkup(createElement(MCPServerCard, { server: {
+  const html = renderToStaticMarkup(createElement(MCPServerCard, { searching: true, server: {
     ...server, transport: { ...server.transport, url: 'https://user:secret@notes.invalid/private?token=sensitive' },
   } }));
   expect(html).toContain('https://notes.invalid');

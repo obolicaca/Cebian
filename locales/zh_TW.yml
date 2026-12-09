@@ -514,6 +514,27 @@ settings:
       # $1 = 技能名稱（多個時以逗號分隔）
       confirmOverwriteDescription: "「$1」將被取代，且已授予的權限將被清除。是否繼續？"
   mcp:
+    logout:
+      action: "登出"
+      # $1 = 伺服器名稱
+      title: "登出 $1 連線？"
+      hint: "只會移除此瀏覽器的登入憑證並停用連線，保留伺服器設定。不會登出網站帳號，也不代表已撤銷服務端授權。"
+      done: "已在本機登出，伺服器設定已保留。"
+      failed: "無法完成登出，請重新查看連線狀態。"
+    verify:
+      idle: "尚未驗證"
+      busy: "驗證中…"
+      ok: "驗證通過"
+      failed: "驗證失敗"
+      error:
+        auth: "身分驗證失敗（401）。請檢查登入狀態或存取權杖後重試。"
+        permission: "伺服器拒絕存取（403）。請檢查此連線的授權範圍。"
+        endpoint: "找不到 MCP 端點（404）。請檢查伺服器網址與路徑。"
+        retry: "請求受到限制或連線正在冷卻，請稍後再試。"
+        service: "伺服器暫時無法處理驗證請求，請稍後再試。"
+        connection: "無法驗證連線。請檢查網路、MCP 網址與傳輸協定後重試。"
+      allTools: "全部工具"
+      authorization: "千問聽記授權"
     catalog:
       legacyProtected: "無法確認舊授權對應的工具清單。瀏覽設定不會重新連線。"
       search: "搜尋工具"
@@ -583,7 +604,7 @@ settings:
       hint: "新增一個伺服器，用外部工具擴充 agent 的能力。"
     actions:
       add: "新增 MCP 伺服器"
-      inspectStatus: "查看連線狀態"
+      verifyConnection: "驗證連線"
       toggle: "啟用伺服器"
       edit: "編輯伺服器"
       delete: "刪除伺服器"
@@ -1713,7 +1734,6 @@ permission:
 # ─── 錯誤（toast、抛出的錯誤訊息）───
 errors:
   mcpCatalogUnavailable: "無法讀取已儲存的工具清單。"
-  mcpStatusUnavailable: "無法讀取連線狀態。"
   qwennote:
     discoveryFailed: "已取得授權，但無法載入工具。請按「連線」重試，不必重新登入。"
     notAuthorized: "尚未完成授權，可重新開啟授權視窗再試一次。"

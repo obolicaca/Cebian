@@ -118,10 +118,9 @@ async function verify({ context, worker, base }, log) {
   assert.deepEqual(catalog.Empty.tools, []); assert.equal(catalog.Unknown, undefined);
   assert.equal(catalog.Paused.tools.length, 1); assert.equal(catalog.Atlas.tools.find(t => t.name === 'preview').modelVisible, false);
   await checkCatalogUI(page, catalog);
-  await page.getByRole('button', { name: /Browser sources|浏览器来源|浏览器工具来源/i }).click();
   await page.getByText('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', { exact: true }).waitFor();
   await page.clock.install(); await page.reload(); await page.getByText('Atlas', { exact: true }).first().waitFor();
-  await blank.bringToFront(); await page.bringToFront(); await page.locator('time').first().waitFor();
+  await blank.bringToFront(); await page.bringToFront(); await page.getByRole('button', {name:'Atlas', exact:true}).click(); await page.locator('time').first().waitFor();
   const before = await worker.evaluate(() => self.catalogQA.catalogReads);
   await page.clock.fastForward(65_000);
   await page.waitForTimeout(250);
@@ -137,17 +136,18 @@ async function checkCatalogUI(page, catalog) {
   await card('Unknown').getByText('No catalog yet', { exact: true }).waitFor();
   await card('Paused').getByText('Disabled', { exact: true }).waitFor();
   const atlas = card('Atlas');
+  const toggle = atlas.getByRole('button', { name: 'Atlas', exact: true });
+  await toggle.focus(); await page.keyboard.press('Enter');
   await atlas.getByText('Historical catalog', { exact: true }).waitFor();
   await atlas.getByText('Model-visible: 1', { exact: true }).waitFor();
   assert.equal(await atlas.locator('time').getAttribute('datetime'), new Date(catalog.Atlas.fetchedAt).toISOString());
-  const toggle = atlas.getByRole('button', { name: 'Atlas', exact: true });
-  await toggle.focus(); await page.keyboard.press('Enter');
-  await atlas.getByText('App only', { exact: true }).waitFor();
+  await atlas.getByRole('listitem').getByText('App only', { exact: true }).waitFor();
   await atlas.getByText('Atlas app preview', { exact: true }).waitFor();
   await page.keyboard.press('Space');
   await atlas.getByText('Atlas app preview', { exact: true }).waitFor({ state: 'hidden' });
 
-  const search = page.getByRole('searchbox');
+  await page.locator('summary').filter({hasText:/Search/}).first().click();
+  const search = page.locator('details').getByRole('searchbox');
   await search.fill('reading pane');
   await atlas.getByText('Reading pane', { exact: true }).waitFor();
   await atlas.getByText('preview', { exact: true }).waitFor();
@@ -190,4 +190,5 @@ async function main() {
     await fs.rm(profile, { recursive: true, force: true, maxRetries: 3 });
   }
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });
+module.exports = { fixtureServer };

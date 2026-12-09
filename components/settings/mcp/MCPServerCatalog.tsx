@@ -13,9 +13,10 @@ interface CatalogProps {
   servers: MCPServerConfig[];
   catalog: MCPCatalog;
   readNotice?: string;
+  onVerified?: () => void;
 }
 
-function MCPServerCatalog({ servers, catalog, readNotice }: CatalogProps) {
+function MCPServerCatalog({ servers, catalog, readNotice, onVerified }: CatalogProps) {
   const id = useId();
   const [query, setQuery] = useState('');
   const [order, setOrder] = useState<CatalogOrder>('name');
@@ -29,7 +30,7 @@ function MCPServerCatalog({ servers, catalog, readNotice }: CatalogProps) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-2">
+      <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{t('settings.mcp.catalog.search')} · {t('settings.mcp.catalog.sortBy')}</summary><div className="mt-2 flex flex-col gap-2">
         <Label htmlFor={`${id}-search`}>{t('settings.mcp.catalog.search')}</Label>
         <Input id={`${id}-search`} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('settings.mcp.catalog.searchHint')} />
       </div>
@@ -40,13 +41,13 @@ function MCPServerCatalog({ servers, catalog, readNotice }: CatalogProps) {
           <Label><RadioGroupItem value="name" />{t('settings.mcp.form.name')}</Label>
           <Label><RadioGroupItem value="verified" />{t('settings.mcp.catalog.lastVerified')}</Label>
         </RadioGroup>
-      </div>
+      </div></details>
       <div role="status" className="empty:hidden text-xs text-muted-foreground">
         {searching && (searchNotice ?? t('settings.mcp.catalog.matches', sources.reduce((n, source) => n + source.matches.length, 0)))}
       </div>
       {editing && <MCPServerEditForm key={editing.id} server={editing} onDone={() => setEditingId(undefined)} />}
       {sources.filter(({ server }) => server.id !== editingId).map(({ server, snapshot, matches, legacyProtected }) =>
-        <MCPServerCard key={server.id} server={server} snapshot={snapshot ?? undefined} matches={matches} searching={searching}
+        <MCPServerCard key={`${server.id}:${server.updatedAt}:${server.enabled}:${server.catalogVersion ?? ''}`} server={server} snapshot={snapshot ?? undefined} matches={matches} searching={searching} onVerified={onVerified}
           readNotice={readNotice ?? (snapshot === null ? t('errors.mcpCatalogUnavailable') : legacyProtected ? t('settings.mcp.catalog.legacyProtected') : undefined)}
           onEdit={editing ? undefined : () => setEditingId(server.id)} />)}
     </div>
