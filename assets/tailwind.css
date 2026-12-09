@@ -3,6 +3,7 @@
 @import "./code-highlight.css";
 @import "./math.css";
 @import "./ui-fonts.css";
+@import "../components/ui/action-menu.css";
 @import "./image-dialog.css";
 @import "./selection-toolbar.css";
 

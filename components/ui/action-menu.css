@@ -1,21 +1,22 @@
 /* Shared by compact action lists opened from a button or the context menu. */
-.action-menu-surface {
+.action-menu-surface, ::picker(select) {
   box-sizing: border-box;
   width: max-content;
   min-width: 0;
   max-width: min(calc(100vw - 1rem), var(--radix-popper-available-width, 100vw));
   overflow: auto;
   padding: 3px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border, #d6d3d1);
   border-radius: 8px;
-  background: var(--popover);
-  color: var(--popover-foreground);
+  background: var(--popover, white);
+  color: var(--popover-foreground, #1c1917);
   box-shadow: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
   font-size: 14px;
   font-weight: 400;
   line-height: 20px;
 }
 .action-menu-item,
+select:not([multiple]):not([size]) option,
 .action-menu-surface :is([data-slot="dropdown-menu-item"], [data-slot="context-menu-item"]) {
   display: flex;
   align-items: center;
@@ -24,6 +25,12 @@
   padding: 5px 9px;
   border-radius: 5px;
   font: inherit;
+}
+@supports (appearance: base-select) {
+  select:not([multiple]):not([size]), ::picker(select) { appearance: base-select !important; }
+  ::picker(select) { margin-block: 4px; min-width: anchor-size(width); font-family: inherit; }
+  select:not([multiple]):not([size]) option:is(:hover,:focus-visible) { background: var(--accent, #f5f5f4); color: var(--accent-foreground, #1c1917); }
+  .task-select-control::picker-icon { display: none; }
 }
 .action-menu-item > svg,
 .action-menu-surface :is([data-slot="dropdown-menu-item"], [data-slot="context-menu-item"]) > svg {

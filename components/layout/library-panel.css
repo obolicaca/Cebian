@@ -20,6 +20,23 @@
   outline-offset: 2px;
 }
 
+.task-select-control.library-filter-trigger {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding-block: 0;
+}
+
+.library-picker-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, clamp(6.5rem, 21%, 7.5rem));
+  gap: .5rem;
+  align-items: center;
+}
+.library-picker-grid > :nth-child(n+2):is(button, span.truncate) { justify-content: center; text-align: center; }
+/* Match the filename start: checkbox slot (1rem), glyph (18px), two gap-2 spaces. */
+.library-picker-grid > button:first-child { padding-inline-start: calc(2rem + 18px); }
+
 .library-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -52,8 +69,7 @@
 
 @container (min-width: 660px) {
   .library-grid {
-    /* Let the file name and source columns shrink. Extra width goes before the row menu. */
-    grid-template-columns: minmax(0, 16rem) minmax(0, 15rem) 5rem 7.25rem 4.75rem minmax(0, 1fr) 1.5rem;
+    grid-template-columns: minmax(0, 1.5fr) repeat(4, minmax(0, 1fr)) 1.5rem;
   }
   .library-columns {
     display: grid;
@@ -61,8 +77,10 @@
   .library-columns .library-name-heading {
     padding-inline-start: calc(var(--library-file-icon-width) + var(--library-file-icon-gap));
   }
+  .library-columns > button:not(.library-name-heading) { justify-content: center; }
   .library-cell {
     display: block;
+    text-align: center;
   }
   .library-row > :last-child {
     grid-column: -2;

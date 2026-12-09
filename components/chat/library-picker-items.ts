@@ -5,27 +5,29 @@ import { listLatestLibraryEntries, listLibraryDirectory, listLibraryTree, type L
 import { listLibraryFavorites } from '@/lib/library/favorites';
 import { UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
 import { t } from '@/lib/i18n';
+import { vfs } from '@/lib/persistence/vfs';
 
 type LibraryPick = { kind: 'file' | 'folder'; path: string; name: string } | { kind: 'snippet'; title: string; text: string };
 type Tab = 'latest' | 'favorites' | 'directory';
-interface Item { id: string; label: string; source?: string; unsupported?: boolean; pick: LibraryPick }
+interface Item { id: string; label: string; source?: string; unsupported?: boolean; time?: number; pick: LibraryPick }
 function rootLabel(path: string) {
   if (path === UPLOADS_ROOT) return t('vfs.library.uploads');
   if (path === WORKSPACES_ROOT) return t('vfs.library.workspaces');
 }
-function fileItem(file: Pick<LibraryFileEntry, 'name' | 'path' | 'isDirectory' | 'sessionTitle'>): Item {
+function fileItem(file: Pick<LibraryFileEntry, 'name' | 'path' | 'isDirectory' | 'sessionTitle'> & {mtimeMs?: number}): Item {
   const { name, path, isDirectory, sessionTitle } = file;
   const workspace = isDirectory && path.slice(0, path.lastIndexOf('/')) === WORKSPACES_ROOT;
-  return { id: path, label: rootLabel(path) || (workspace && sessionTitle) || name, source: sessionTitle,
+  return { id: path, label: rootLabel(path) || (workspace && sessionTitle) || name, source: sessionTitle, time: file.mtimeMs,
     pick: { kind: isDirectory ? 'folder' : 'file', path, name } };
 }
 async function loadItems(tab: Tab, directory: string, searching: boolean): Promise<Item[]> {
   if (tab === 'favorites' && !directory) {
     const favorites = await listLibraryFavorites();
+    const times = new Map(await Promise.all(favorites.flatMap(f => f.kind === 'file' ? [vfs.lstat(f.path).then(s => [f.path, s.mtimeMs] as const, () => [f.path, undefined] as const)] : [])));
     const titles = new Map((await getSessionLabels([...new Set(favorites.flatMap(f => f.sessionId ? [f.sessionId] : []))])).map(s => [s.id, s.title]));
     return favorites.flatMap((f): Item[] => {
       const source = f.sessionId ? titles.get(f.sessionId) : undefined;
-      if (f.kind === 'file') return [fileItem({ path: f.path, name: f.path.split('/').at(-1)!, isDirectory: 'isDirectory' in f && f.isDirectory === true, sessionTitle: source })];
+      if (f.kind === 'file') return [fileItem({ path: f.path, name: f.path.split('/').at(-1)!, isDirectory: 'isDirectory' in f && f.isDirectory === true, sessionTitle: source, mtimeMs: times.get(f.path) })];
       if (f.kind !== 'messages') return [];
       // The import contract is text-only. Reject the entire selection rather than
       // quietly forwarding only the turns/blocks that happen to have text.
@@ -45,7 +47,7 @@ async function loadItems(tab: Tab, directory: string, searching: boolean): Promi
         return text.trim() ? `${m.role === 'assistant' ? 'Assistant' : `Tool (${m.toolName})`}: ${text}` : undefined;
       });
       const unsupported = !lines.length || lines.includes(undefined) || !!Object.keys(f.files ?? {}).length;
-      return [{ id: f.id, label: f.title, source, unsupported,
+      return [{ id: f.id, label: f.title, source, unsupported, time: f.savedAt,
         pick: { kind: 'snippet', title: f.title, text: unsupported ? '' : lines.join('\n\n') } }];
     });
   }

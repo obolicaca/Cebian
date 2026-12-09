@@ -1,5 +1,6 @@
 @import "../../assets/page-toolbar.css";
 @import "../../assets/image-dialog.css";
+@import "../ui/action-menu.css";
 
 :host {
   all: initial;

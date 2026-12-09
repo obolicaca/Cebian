@@ -30,6 +30,7 @@ vi.mock('@/lib/library/favorites', () => ({ listLibraryFavorites: async () => [
   { id: 'c', kind: 'conversation', title: 'Whole chat' },
 ] }));
 vi.mock('@/lib/persistence/db', () => ({ getSessionLabels: async () => [] }));
+vi.mock('@/lib/persistence/vfs', () => ({ vfs: { lstat: async () => ({ mtimeMs: Date.now() }) } }));
 vi.mock('@/lib/i18n', () => ({ t: (key: string) => key }));
 vi.mock('@/components/ui/dialog', () => ({ Dialog: ({ children }: PropsWithChildren) => children, DialogContent: ({ children }: PropsWithChildren) => children, DialogTitle: ({ children }: PropsWithChildren) => children }));
 let root: Root;

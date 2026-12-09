@@ -1,5 +1,6 @@
 import { ComposerToolTooltip } from './ComposerToolTooltip';
-import { BookOpen, FileUp, FolderUp, Upload } from 'lucide-react';
+import { FileUp, FolderUp, Upload } from 'lucide-react';
+import { LibraryIcon } from '@/components/common/LibraryIcon';
 import { LibraryPicker, type LibraryPick } from './LibraryPicker';
 import { useState } from 'react';
 import { BrowserFilePicker } from '@/components/common/BrowserFilePicker';
@@ -69,7 +70,7 @@ export function ComposerUploadButton({ disabled, accept, folderMaxBytes, onFiles
                     setOpen(false);
                     folder.open();
                   }} />
-                  <ComposerModeOption icon={<BookOpen className="size-4" aria-hidden="true" />} label={t('chat.libraryPicker.title')} onClick={() => {
+                  <ComposerModeOption icon={<LibraryIcon className="size-4" />} label={t('chat.libraryPicker.title')} onClick={() => {
                     setOpen(false);
                     setLibraryOpen(true);
                   }} />

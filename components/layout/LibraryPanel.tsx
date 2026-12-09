@@ -32,6 +32,8 @@ import { libraryFileAnchors } from '@/lib/library/source';
 import { libraryView, rememberLibraryTab, libraryTabs, librarySorts, type LibrarySort, type LibraryTab, type LibraryView } from '@/lib/library/view';
 import { browsingScope, directoryCrumbs, openLibraryDirectory } from './LibraryBrowsing';
 import './library-panel.css';
+import { LibraryFilter } from '@/components/common/LibraryFilter';
+import { timeChoices, withinDays } from '@/lib/library/time-filter';
 
 interface LibraryPanelProps {
   view: LibraryView;
@@ -196,6 +198,7 @@ function useLibraryRows(view: LibraryView) {
 function LibraryPanel({ view, onView, onClose, onSource, displayActions }: LibraryPanelProps) {
   const { files, favorites, titles, pending, failed } = useLibraryRows(view);
   const [upload, setUpload] = useState<'files' | 'folder'>();
+  const [days, setDays] = useState('');
   const previewTab = useRef<number | undefined>(undefined);
   const scroll = useRef<HTMLDivElement>(null);
   const opened = useRef(false);
@@ -224,7 +227,8 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
     }).map(file => toFileRow(file, favoritesByPath.get(file.path)));
   }, [favorites, favoritesByPath, files, filesByPath, titles, view.tab, view.query, view.type, view.directory]);
   const types = [...new Set([...(view.type ? [view.type] : []), ...available.map(row => row.type)])].sort();
-  const rows = available.filter(row => rowMatches(row, view)).sort((a, b) => compareRows(a, b, view));
+  const matchesTime = withinDays(days);
+  const rows = available.filter(row => rowMatches(row, view) && matchesTime(row.file?.mtimeMs ?? row.time)).sort((a, b) => compareRows(a, b, view));
   const groups: { name: string; rows: LibraryRow[] }[] = [];
   for (const row of rows) {
     const name = view.tab === 'latest' && view.sort === 'time' ? dateLabel(row.time, true) : '';
@@ -408,8 +412,8 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
           </OverflowMenuContent>
         </DropdownMenu>
       </div>
-      <div className="flex items-center gap-2 px-5 py-3">
-        <div className="relative min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-2 px-5 py-3">
+        <div className="relative min-w-28 flex-1">
           <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input type="search" value={view.query} aria-label={t('vfs.library.search')} placeholder={t('vfs.library.search')}
             className="h-8 pl-8 pr-8 [&::-webkit-search-cancel-button]:appearance-none"
@@ -417,11 +421,12 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
           {view.query && <Button size="icon-xs" variant="ghost" className="absolute right-1 top-1/2 -translate-y-1/2"
             aria-label={t('vfs.library.clearSearch')} onClick={() => change({ ...view, query: '', scroll: 0 })}><X /></Button>}
         </div>
-        <select className="library-select" aria-label={t('vfs.library.allTypes')} value={view.type}
+        <LibraryFilter aria-label={t('vfs.library.allTypes')} value={view.type}
           onChange={event => change({ ...view, type: event.target.value, scroll: 0 })}>
           <option value="">{t('vfs.library.allTypes')}</option>
           {types.map(type => <option value={type} key={type}>{formatType(type)}</option>)}
-        </select>
+        </LibraryFilter>
+        <LibraryFilter aria-label={t('vfs.library.modifiedAt')} value={days} onChange={event=>{setDays(event.target.value);change({...view,scroll:0});}}>{timeChoices().map(([v,label])=><option value={v} key={v}>{label}</option>)}</LibraryFilter>
         <label className="library-sort-select relative inline-grid size-8 place-items-center rounded-md border border-input">
           <ArrowUpDown className="size-4" aria-hidden />
           <select className="absolute inset-0 size-full cursor-pointer opacity-0" value={view.sort + ':' + view.direction}

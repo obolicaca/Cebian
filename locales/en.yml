@@ -724,6 +724,7 @@ settings:
 # ─── Chat surface ───
 chat:
   libraryPicker:
+    lastDays: "Last $1 days"
     unsupportedSnippet: "This selection cannot be imported as text without losing content. Save a text-only selection, or add its files separately."
     # $1 = selected path or snippet title
     removePick: "Remove $1 from selection"
