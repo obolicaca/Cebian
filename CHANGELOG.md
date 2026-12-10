@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## 1.12.0 - 2026-12-11
+
 ### 新增 / Added
 
 - 在 MCP 设置中按远程服务器查看、搜索和排序上次发现的工具。切换对话后仍能看到本次浏览器会话中的连接测试结果。浏览目录只读取本地数据，不会连接服务器或打开授权窗口。
@@ -33,16 +35,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 从资料库查看最近生成和上传的文件，按 VFS 目录浏览，在浏览器内容区预览，并收藏文件、消息和历史会话。收藏可以跳回仍存在的原对话，上传文件和收藏快照可以随备份恢复。
 - 可以引用自己的消息，也可以在确认后删除单条消息或当前回复版本。对话生成的实体文件仍保存在工作区。
 - 每轮回复结束后，在回复操作栏显示本地完成时间。
-- 历史记录页可切换主题，也可展开到独立标签页。浏览器支持时可返回侧栏，切换视图时保留当前历史分类。
-- 在侧栏通过表单、模板或对话草稿创建定时和网址触发任务。每个任务可独立设置模型、思考强度与审批权限，暂停后仍可手动试跑。
-- 自动任务的执行记录可按日期、任务和状态筛选，并保留每轮启动时的输入。模型或网页预检失败时，仍可打开原始输入对话。恢复备份后，任务对话仍与普通历史和搜索分开。
-- 同一个自动任务每次只运行一轮，上一轮收尾后才能重跑。自动任务不会等待问答表单，工具授权仍可在运行中审批。
-- 聊天中的「上传文件」支持将 `.tar.gz` 和 `.tgz` 项目压缩包解压到对话工作区。
-- 本地备份恢复、提示词和记忆导入支持 `.tar.gz` 和 `.tgz`，macOS 的技能导入也可以直接点选这些压缩包。
-- 聊天支持本地解析 Word、Excel、PowerPoint、Numbers、OpenDocument、文本 PDF、RTF 和 EPUB，也可以读取文件夹和压缩包内的办公文件。
-- 可以在对话中生成可编辑的 Word、Excel 和 PowerPoint 文件，并从会话工作区下载。
-- 聊天上传可解析 Excel 二进制和宏工作簿、Word 和 PowerPoint 格式变体、EML、MSG、Jupyter Notebook、FODS、ET 和 DBF。
-- 聊天上传可读取 Pages、Keynote、OFD、MHTML、Safari 网页归档、draw.io 和 Visio（VSDX）的内容，并可将 RAR、7z 和 TAR 解压到对话工作区。
 
 - Browse, search and sort previously discovered tools by remote server in MCP settings. Connection test results remain visible when switching chats within the same browser session. Browsing reads local data without connecting to servers or opening authorization windows.
 - The empty composer can suggest a follow-up question after a chat reply, using the conversation and enabled memories. Press Tab to use it or Esc to dismiss it. Choose its model or turn it off in chat settings.
@@ -57,16 +49,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Use Library to browse recent files and VFS folders, upload or preview files, and save files, messages, and conversations. Saved items can open available source conversations, and backups can include uploads and saved snapshots.
 - Quote your own messages, or confirm deletion of a message or the current reply version. Generated files stay in the workspace.
 - See the local completion time beside the actions below each finished reply.
-- Change the theme or open History in a browser tab from the History header. Return to the sidebar where supported, with the selected history category preserved across views.
-- Create scheduled and URL-triggered tasks from a form, a template, or a chat draft. Each task has its own model, thinking level, and approval settings and can run manually while paused.
-- Browse automatic task runs by date, task, and status. Each run retains the input it started with, and its original conversation can be opened after a model or webpage preflight failure. Task conversations stay out of ordinary chat history and search after restoring a backup.
-- Each automatic task runs one round at a time. It can run again once the previous round has finished cleaning up. Automatic tasks proceed without waiting for answers to forms and can still pause for tool approval.
-- Chat file uploads support extracting `.tar.gz` and `.tgz` project archives into the conversation workspace.
-- Local backup restore, prompt import, and memory import support `.tar.gz` and `.tgz`. The macOS skill importer can also select these archives directly.
-- Chat can parse Word, Excel, PowerPoint, Numbers, OpenDocument, text PDFs, RTF, and EPUB locally, including office files inside folders and archives.
-- Generate editable Word, Excel, and PowerPoint documents in chat and download them from the conversation workspace.
-- Chat uploads can parse binary and macro-enabled Excel workbooks, additional Word and PowerPoint formats, EML, MSG, Jupyter notebooks, FODS, ET, and DBF.
-- Chat uploads can read Pages, Keynote, OFD, MHTML, Safari web archives, draw.io, and Visio (VSDX) files, and extract RAR, 7z, and TAR archives into the conversation workspace.
 
 ### 变更 / Changed
 
@@ -86,17 +68,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 聊天可从资料库或本地添加最大 300 MB 的文本文件，也可将它与文件夹一起添加。大文本文件保存在当前会话工作区，模型可按需读取。
 - 编辑已发送的消息时，图片、技能、提示词、网页引用等胶囊会按原顺序显示，修改正文后重新发送也会保留胶囊和对应内容。
 - 历史会话引用胶囊的时钟图标与文字居中对齐，尺寸和其他胶囊图标一致。
-- 切换到新对话时，保留草稿里的提示词胶囊和已加载的提示词正文。
-- 生成办公文件、Markdown、HTML 或纯文本后，可从工具卡片直接打开或下载实际写入的文件。同一轮回复中，文件名正确但目标路径不存在时，可用工具回执修正链接。
 - 点击「新开对话」，或从历史记录、自动任务、资料库和设置返回新对话时，输入框自动获得焦点，可以接着打字。
-- 修复 macOS 上 Vivaldi 网页面板的 Enter 快捷键。发送按钮获得焦点时，Shift+Enter 和 macOS 上的 ⌘+Enter 也会在草稿中换行，避免误发。
-- 网页划词工具条的模型不可用时会改用主聊天模型。两者都不可用时会提示重新选择模型。屏幕阅读器可读出划词结果的「已复制」状态。
-- 模型提供商提示未开通或无权限时，划词动作结果和划词对话会说明该模型需要开通。
-- 统一自动任务、历史记录和设置中的操作菜单样式，缩小留白，并对齐图标与文字。
-- 修复 Vivaldi 侧栏中「从文件恢复」无法打开本地 ZIP 文件选择窗口的问题。
-- 未选择模型时也可以将 PNG、JPEG、WebP 等图片加入聊天草稿。发送图片时需选择支持图片输入的模型。
-- 聊天模型菜单中的「前往设置添加更多提供商」直接打开「AI 提供商」。
-- 在可编辑的聊天草稿中，点击上传、粘贴或截图图片的胶囊，都直接打开图片编辑器。
 
 - Select a whole AI reply as one favorite and preserve its thinking, tool cards, and final text in conversation order.
 - Keep Delete visible in message menus while a conversation is running, and enable it again when the turn ends.
@@ -106,9 +78,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Attach text files up to 300 MB from the Library or local storage, including alongside folders. Large text files go into the conversation workspace for the model to read as needed.
 - Show image, skill, prompt, webpage, and other pills in their original order when editing a sent message. Resending the edited text preserves the pills and their contents.
 - Align the history reference clock icon with its label and match the size of other pill icons.
+- The composer takes keyboard focus when you start a new chat or return to it from History, Automatic Tasks, Library, or Settings.
+
+## 1.11.0 - 2026-12-06
+
+### 新增 / Added
+
+- 历史记录页可切换主题，也可展开到独立标签页。浏览器支持时可返回侧栏，切换视图时保留当前历史分类。
+- 在侧栏通过表单、模板或对话草稿创建定时和网址触发任务。每个任务可独立设置模型、思考强度与审批权限，暂停后仍可手动试跑。
+- 自动任务的执行记录可按日期、任务和状态筛选，并保留每轮启动时的输入。模型或网页预检失败时，仍可打开原始输入对话。恢复备份后，任务对话仍与普通历史和搜索分开。
+- 同一个自动任务每次只运行一轮，上一轮收尾后才能重跑。自动任务不会等待问答表单，工具授权仍可在运行中审批。
+- 聊天中的「上传文件」支持将 `.tar.gz` 和 `.tgz` 项目压缩包解压到对话工作区。
+- 本地备份恢复、提示词和记忆导入支持 `.tar.gz` 和 `.tgz`，macOS 的技能导入也可以直接点选这些压缩包。
+- 聊天支持本地解析 Word、Excel、PowerPoint、Numbers、OpenDocument、文本 PDF、RTF 和 EPUB，也可以读取文件夹和压缩包内的办公文件。
+- 可以在对话中生成可编辑的 Word、Excel 和 PowerPoint 文件，并从会话工作区下载。
+- 聊天上传可解析 Excel 二进制和宏工作簿、Word 和 PowerPoint 格式变体、EML、MSG、Jupyter Notebook、FODS、ET 和 DBF。
+- 聊天上传可读取 Pages、Keynote、OFD、MHTML、Safari 网页归档、draw.io 和 Visio（VSDX）的内容，并可将 RAR、7z 和 TAR 解压到对话工作区。
+
+- Change the theme or open History in a browser tab from the History header. Return to the sidebar where supported, with the selected history category preserved across views.
+- Create scheduled and URL-triggered tasks from a form, a template, or a chat draft. Each task has its own model, thinking level, and approval settings and can run manually while paused.
+- Browse automatic task runs by date, task, and status. Each run retains the input it started with, and its original conversation can be opened after a model or webpage preflight failure. Task conversations stay out of ordinary chat history and search after restoring a backup.
+- Each automatic task runs one round at a time. It can run again once the previous round has finished cleaning up. Automatic tasks proceed without waiting for answers to forms and can still pause for tool approval.
+- Chat file uploads support extracting `.tar.gz` and `.tgz` project archives into the conversation workspace.
+- Local backup restore, prompt import, and memory import support `.tar.gz` and `.tgz`. The macOS skill importer can also select these archives directly.
+- Chat can parse Word, Excel, PowerPoint, Numbers, OpenDocument, text PDFs, RTF, and EPUB locally, including office files inside folders and archives.
+- Generate editable Word, Excel, and PowerPoint documents in chat and download them from the conversation workspace.
+- Chat uploads can parse binary and macro-enabled Excel workbooks, additional Word and PowerPoint formats, EML, MSG, Jupyter notebooks, FODS, ET, and DBF.
+- Chat uploads can read Pages, Keynote, OFD, MHTML, Safari web archives, draw.io, and Visio (VSDX) files, and extract RAR, 7z, and TAR archives into the conversation workspace.
+
+### 修复 / Fixed
+
+- 切换到新对话时，保留草稿里的提示词胶囊和已加载的提示词正文。
+- 生成办公文件、Markdown、HTML 或纯文本后，可从工具卡片直接打开或下载实际写入的文件。同一轮回复中，文件名正确但目标路径不存在时，可用工具回执修正链接。
+- 点击侧栏顶部的「新开对话」后，输入框自动获得焦点，可以直接打字。
+- 修复 macOS 上 Vivaldi 网页面板的 Enter 快捷键。发送按钮获得焦点时，Shift+Enter 和 macOS 上的 ⌘+Enter 也会在草稿中换行，避免误发。
+- 网页划词工具条的模型不可用时会改用主聊天模型。两者都不可用时会提示重新选择模型。屏幕阅读器可读出划词结果的「已复制」状态。
+- 模型提供商提示未开通或无权限时，划词动作结果和划词对话会说明该模型需要开通。
+- 统一自动任务、历史记录和设置中的操作菜单样式，缩小留白，并对齐图标与文字。
+- 修复 Vivaldi 侧栏中「从文件恢复」无法打开本地 ZIP 文件选择窗口的问题。
+- 未选择模型时也可以将 PNG、JPEG、WebP 等图片加入聊天草稿。发送图片时需选择支持图片输入的模型。
+- 聊天模型菜单中的「前往设置添加更多提供商」直接打开「AI 提供商」。
+- 在可编辑的聊天草稿中，点击上传、粘贴或截图图片的胶囊，都直接打开图片编辑器。
+
 - Keep selected prompt pills and their loaded content in the draft when starting a new conversation.
 - Open or download saved Office, Markdown, HTML, and plain text files from their tool cards. When a reply names the file correctly but links to a missing path, the link uses the tool's saved path.
-- The composer takes keyboard focus when you start a new chat or return to it from History, Automatic Tasks, Library, or Settings.
+- Clicking New Chat in the sidebar focuses the composer so you can start typing immediately.
 - Fixed Enter shortcuts in Vivaldi's web panel on macOS. Shift+Enter (and ⌘+Enter on macOS) also inserts a line break in the draft when the Send button is focused.
 - Page selection actions fall back to the main chat model when the toolbar model is unavailable. If neither is available, they prompt you to choose a model. Screen readers can identify the copied state of selection results.
 - Selection results and selection chat identify when the provider reports that the model is unavailable to the current account.
