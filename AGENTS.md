@@ -13,7 +13,7 @@ Canonical Agent Skills live in `.agents/skills/`; `.claude/skills/` and `.github
 
 ## Git Commit Identity
 
-- Use **`obolicaca`** as both the author and committer name for every commit you create in Cebian. Use `91877895+obolicaca@users.noreply.github.com` for both email fields so GitHub attributes the commit to that account.
+- Use **`obolicaca`** as both the author and committer name for every commit you create in Cebian. Use only `193662770@qq.com` for both email fields.
 - Before committing, check the effective identities with `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT`. If either differs, set the repository-local Git identity and correct any environment overrides for the command before creating the commit. Verify the recorded identities before pushing.
 
 ## Component & Dependency Reuse
