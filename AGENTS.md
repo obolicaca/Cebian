@@ -11,6 +11,11 @@ These rules are the single source of truth for every AI coding agent working on 
 
 Canonical Agent Skills live in `.agents/skills/`; `.claude/skills/` and `.github/skills/` contain platform adapters only. Invoke reusable workflows as `/<skill-name>` in Claude Code or Copilot and `$<skill-name>` in Codex. Reference skills such as `i18n-naming` and `shadcn` load on demand. Do not confuse these with the top-level `skills/` directory, which ships inside the extension as a product feature.
 
+## Git Commit Identity
+
+- Use **`obolicaca`** as both the author and committer name for every commit you create in Cebian. Use `91877895+obolicaca@users.noreply.github.com` for both email fields so GitHub attributes the commit to that account.
+- Before committing, check the effective identities with `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT`. If either differs, set the repository-local Git identity and correct any environment overrides for the command before creating the commit. Verify the recorded identities before pushing.
+
 ## Component & Dependency Reuse
 
 - Always reuse existing components and libraries before writing new code. Search the codebase first.
