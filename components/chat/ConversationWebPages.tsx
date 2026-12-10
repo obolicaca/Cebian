@@ -95,6 +95,8 @@ export function ConversationWebPages({ sessionId, draft, running, onReference, o
   }
   sorted.push(...remaining.values());
   return <ComposerDisclosure title={t('chat.composer.pages.count', pages.length)}
+    itemKeys={pages.map(pageKey)} dismissTitle={t('chat.composer.pages.hide')}
+    dismissDescription={t('chat.composer.pages.hideDescription')}
     detail={`${!running && current.status === 'done' ? t('chat.composer.pages.complete') : activity(current, running)} · ${current.title}`}
     onExpand={open => setOrder(open ? ranked.map(pageKey) : [])}>
     <ul className="max-h-[min(10rem,18dvh)] space-y-1 overflow-y-auto overscroll-contain">{sorted.map(page =>

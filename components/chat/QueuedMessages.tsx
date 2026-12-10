@@ -33,6 +33,8 @@ function previewText(item: QueuedPromptView): string {
 function QueuedMessages({ queue, paused, disabled, onSendNow, onEdit, onRemove }: QueuedMessagesProps) {
   return (
     <ComposerDisclosure title={t('chat.composer.queue.count', queue.length)}
+      itemKeys={queue.map(item => item.id)} dismissTitle={t('chat.composer.queue.hide')}
+      dismissDescription={t('chat.composer.queue.hideDescription')}
       detail={paused ? t('chat.composer.queue.paused') : undefined}>
       {paused && <p className="px-1 text-xs text-muted-foreground">{t('chat.composer.queue.paused')}</p>}
       <ul className="max-h-[min(10rem,18dvh)] space-y-1 overflow-y-auto overscroll-contain">

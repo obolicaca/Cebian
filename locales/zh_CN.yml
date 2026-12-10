@@ -1156,7 +1156,10 @@ chat:
         queue: "$1 排队 · $2 插话 · Esc 停止"
         # $1 = queue shortcut.
         approvalPending: "$1 排队 · Esc 停止"
+    hideDisclosure: "隐藏"
     pages:
+      hide: "隐藏对话网页折叠条？"
+      hideDescription: "网页记录仍保留在当前对话，使用新网页时会重新显示折叠条。"
       setting: "显示对话网页导航"
       count:
         1: "1 个对话网页"
@@ -1175,6 +1178,8 @@ chat:
       continuePrompt: "请基于这个网页继续"
       complete: "已完成"
     queue:
+      hide: "隐藏任务队列折叠条？"
+      hideDescription: "已有任务仍留在队列中。加入新任务时会重新显示折叠条。"
       count:
         1: "1 个队列任务"
         n: "$1 个队列任务"

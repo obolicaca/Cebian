@@ -1161,7 +1161,10 @@ chat:
         queue: "$1 to queue · $2 to steer · Esc to stop"
         # $1 = queue shortcut.
         approvalPending: "$1 to queue · Esc to stop"
+    hideDisclosure: "Hide"
     pages:
+      hide: "Hide conversation pages?"
+      hideDescription: "Your page history stays in this conversation. The bar returns when a new page is used."
       setting: "Show conversation web navigation"
       count:
         1: "1 conversation page"
@@ -1183,6 +1186,8 @@ chat:
       count:
         1: "1 queued task"
         n: "$1 queued tasks"
+      hide: "Hide queued tasks?"
+      hideDescription: "Existing tasks stay in the queue. The bar returns when another task is queued."
       queued: "Queued"
       steering: "Steering"
       sendNow: "Send now"

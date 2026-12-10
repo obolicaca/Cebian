@@ -1321,6 +1321,83 @@ async function verifyDictation(context) {
   await page.close();
 }
 
+async function verifyDisclosureDismissal(context, origin) {
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  await configureWorker(worker, origin);
+  await context.route(origin + '/disclosure-*', route => route.fulfill({
+    contentType: 'text/html', body: `<title>${new URL(route.request().url()).pathname.slice(1)}</title>`,
+  }));
+  for (const name of ['first', 'second']) {
+    const tab = await context.newPage();
+    await tab.goto(origin + '/disclosure-' + name);
+  }
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  await page.goto('chrome-extension://' + new URL(worker.url()).host + '/sidepanel.html');
+  const footer = page.locator('footer');
+  const draft = footer.locator('.cm-content');
+  const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+  const referenceMenu = footer.getByRole('region', { name: 'Reference tabs and chat history' });
+  async function reference(name) {
+    if (!(await referenceMenu.isVisible())) await button(footer, 'Reference tabs and chat history').click();
+    await referenceMenu.getByRole('button', { name: new RegExp('disclosure-' + name) }).click();
+    await page.keyboard.press('Escape');
+  }
+  async function hide(title, count, cancelWithEscape = false) {
+    const close = button(footer, title);
+    const bar = footer.getByRole('button', { name: count });
+    await close.waitFor();
+    assert.ok((await close.boundingBox()).x >= (await bar.boundingBox()).x + (await bar.boundingBox()).width - 1);
+    await close.click();
+    const dialog = page.getByRole('alertdialog', { name: title });
+    await dialog.waitFor();
+    if (cancelWithEscape) await page.keyboard.press('Escape');
+    else await button(dialog, 'Cancel').click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await bar.isVisible(), true);
+    await close.click();
+    await button(dialog, 'Hide').click();
+    await close.waitFor({ state: 'hidden' });
+  }
+  await reference('first');
+  await hide('Hide conversation pages?', /1 conversation page/);
+  await reference('second');
+  const pages = footer.getByRole('button', { name: /2 conversation pages/ });
+  await pages.click();
+  for (const name of ['first', 'second']) await footer.getByRole('button', { name: 'disclosure-' + name, exact: true }).waitFor();
+  async function assertRightColumn(title, action) {
+    const header = button(footer, title);
+    const disclosure = footer.locator('[data-composer-disclosure]').filter({ has: button(page, title) });
+    const center = async control => {
+      const { x, width } = await control.locator('svg').boundingBox();
+      return x + width / 2;
+    };
+    const headerCenter = await center(header);
+    const rows = await disclosure.getByRole('button', { name: action, exact: true }).all();
+    assert.ok(rows.length > 0);
+    for (const row of rows) assert.ok(Math.abs(await center(row) - headerCenter) < 1, `Misaligned action column: ${action}`);
+    return headerCenter;
+  }
+  const pagesCenter = await assertRightColumn('Hide conversation pages?', 'Continue with this page');
+  await pages.click();
+  await draft.press('End');
+  await page.keyboard.insertText(' ' + heldPrompt);
+  await draft.press('Enter');
+  await footer.locator('button:has(svg.lucide-square)').waitFor();
+  async function queue(text) {
+    await draft.fill(text);
+    await draft.press('Enter');
+  }
+  await queue('First disclosure task');
+  await hide('Hide queued tasks?', /1 queued task/, true);
+  await queue('Second disclosure task');
+  await footer.getByRole('button', { name: /2 queued tasks/ }).click();
+  for (const text of ['First disclosure task', 'Second disclosure task']) await footer.getByText(text, { exact: true }).waitFor();
+  const queueCenter = await assertRightColumn('Hide queued tasks?', 'Delete');
+  assert.ok(Math.abs(queueCenter - pagesCenter) < 1);
+  console.log('PASS: both right-side close buttons align with row actions, confirm, cancel, hide, and show retained items when new entries arrive.');
+}
+
 async function main() {
   assert.ok(existsSync(path.join(extension, 'manifest.json')), 'Build the Chrome extension with pnpm build first.');
   const { chromium } = require(process.env.PLAYWRIGHT_CORE_PATH || playwright);
@@ -1346,6 +1423,10 @@ async function main() {
         args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
       });
       try {
+        if (process.argv.includes('--disclosure-dismissal')) {
+          await verifyDisclosureDismissal(context, origin);
+          break;
+        }
         if (process.argv.includes('--follow-up')) {
           await verifyFollowUpSuggestion(context, origin);
           break;

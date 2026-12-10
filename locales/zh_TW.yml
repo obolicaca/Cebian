@@ -1156,7 +1156,10 @@ chat:
         queue: "$1 排隊 · $2 插話 · Esc 停止"
         # $1 = queue shortcut.
         approvalPending: "$1 排隊 · Esc 停止"
+    hideDisclosure: "隱藏"
     pages:
+      hide: "隱藏對話網頁摺疊列？"
+      hideDescription: "網頁記錄仍保留在目前對話，使用新網頁時會重新顯示摺疊列。"
       setting: "顯示對話網頁導覽"
       count:
         1: "1 個對話網頁"
@@ -1175,6 +1178,8 @@ chat:
       continuePrompt: "請基於這個網頁繼續"
       complete: "已完成"
     queue:
+      hide: "隱藏任務佇列摺疊列？"
+      hideDescription: "現有任務仍保留在佇列中。加入新任務時會重新顯示摺疊列。"
       count:
         1: "1 個佇列任務"
         n: "$1 個佇列任務"
