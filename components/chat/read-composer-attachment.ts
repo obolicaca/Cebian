@@ -32,6 +32,9 @@ export async function readFileAttachment(file: File, kind: FileIntakeKind, sourc
   if (kind === 'text') {
     return { type: 'file', content: await readFile(file, 'text'), name: file.name, mimeType: file.type || 'text/plain', size: file.size };
   }
+  if (kind === 'workspace-file') {
+    return readFolderAttachment(file.name, [{ path: file.name, file }], signal, false);
+  }
   if (kind === 'archive' && /\.(?:rar|7z)$/iu.test(file.name)) {
     const { readChatPackedArchive } = await import('@/lib/content/read-chat-packed-archive');
     const files = await readChatPackedArchive(file);

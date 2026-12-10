@@ -81,6 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 对话运行期间保留消息菜单里的「删除」入口，结束后即可操作。
 - 统一消息操作图标尺寸与菜单位置，用户消息的操作栏在悬停或聚焦时出现。资料库收藏详情沿用对话的气泡、附件与工具卡片样式。
 - 资料库表头与各列内容统一左对齐，收紧文件名称和来源对话之间的间距。
+- 聊天可从资料库或本地添加最大 300 MB 的文本文件，也可将它与文件夹一起添加。大文本文件保存在当前会话工作区，模型可按需读取。
 - 编辑已发送的消息时，图片、技能、提示词、网页引用等胶囊会按原顺序显示，修改正文后重新发送也会保留胶囊和对应内容。
 - 历史会话引用胶囊的时钟图标与文字居中对齐，尺寸和其他胶囊图标一致。
 - 切换到新对话时，保留草稿里的提示词胶囊和已加载的提示词正文。
@@ -100,6 +101,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Preserve original numeric literals in JSON, JSONL and NDJSON previews, including large integer IDs.
 - Match message action icons and center their menus. User message actions appear on hover or focus, and Library favorites use the conversation layout for bubbles, attachments, and tool cards.
 - Align Library column headings with their contents and tighten the spacing between file names and source conversations.
+- Attach text files up to 300 MB from the Library or local storage, including alongside folders. Large text files go into the conversation workspace for the model to read as needed.
 - Show image, skill, prompt, webpage, and other pills in their original order when editing a sent message. Resending the edited text preserves the pills and their contents.
 - Align the history reference clock icon with its label and match the size of other pill icons.
 - Keep selected prompt pills and their loaded content in the draft when starting a new conversation.

@@ -43,7 +43,7 @@ export async function prepareLibraryDraft(picks: readonly LibraryPick[], options
       if (pick.kind === 'file') {
         if (!stat.isFile()) throw Error(t('chat.composer.readFileFailed', [path]));
         const classify = (file: Pick<File, 'type' | 'size' | 'name'>) => {
-          const plan = planFileIntake([file], { remaining: 1, supportsImage: options.images, office: !taskDraft });
+          const plan = planFileIntake([file], { remaining: 1, supportsImage: options.images, office: !taskDraft, workspaceFiles: !taskDraft });
           const rejection = plan.rejected[0];
           if (rejection) throw Error(rejection.reason === 'too-large' ? t('chat.composer.fileTooLarge', [name, formatBytes(rejection.maxSize)]) : rejection.reason === 'no-image-model' ? t('chat.composer.modelNoImage') : t('chat.composer.unsupportedFileType', [name]));
           return plan.accepted[0].kind;

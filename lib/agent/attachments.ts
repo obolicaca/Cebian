@@ -1,4 +1,4 @@
-import { MAX_PROJECT_ARCHIVE_BYTES, type FolderAttachment } from './folder-attachment';
+import { MAX_FOLDER_BYTES, MAX_PROJECT_ARCHIVE_BYTES, type FolderAttachment } from './folder-attachment';
 import { isTarGzipFilename, TAR_GZIP_ACCEPT } from '@/lib/content/archive-types';
 import { isOfficeDocument, MAX_OFFICE_BYTES, OFFICE_EXTENSIONS } from '@/lib/content/office-formats';
 import type { ImageContent } from '@earendil-works/pi-ai';
@@ -124,7 +124,7 @@ function isImageFile(file: IntakeMetadata): boolean {
 
 // ─── File intake rules ───
 
-export type FileIntakeKind = 'image' | 'text' | 'archive' | 'document';
+export type FileIntakeKind = 'image' | 'text' | 'workspace-file' | 'archive' | 'document';
 
 export type FileIntakeRejection<F = File> =
   | { file: F; reason: 'no-image-model' }
@@ -146,7 +146,9 @@ export interface FileIntakePlan<F = File> {
  */
 export function planFileIntake<F extends IntakeMetadata>(
   files: readonly F[],
-  { remaining, supportsImage, office = true }: { remaining: number; supportsImage: boolean; office?: boolean },
+  { remaining, supportsImage, office = true, workspaceFiles = true }: {
+    remaining: number; supportsImage: boolean; office?: boolean; workspaceFiles?: boolean;
+  },
 ): FileIntakePlan<F> {
   const plan: FileIntakePlan<F> = { accepted: [], rejected: [], skipped: 0 };
   for (const file of files) {
@@ -175,11 +177,12 @@ export function planFileIntake<F extends IntakeMetadata>(
       }
       kind = 'document';
     } else if (isTextFile(file.name)) {
-      if (file.size > MAX_TEXT_FILE_SIZE) {
-        plan.rejected.push({ file, reason: 'too-large', maxSize: MAX_TEXT_FILE_SIZE });
+      const maxSize = workspaceFiles ? MAX_FOLDER_BYTES : MAX_TEXT_FILE_SIZE;
+      if (file.size > maxSize) {
+        plan.rejected.push({ file, reason: 'too-large', maxSize });
         continue;
       }
-      kind = 'text';
+      kind = file.size > MAX_TEXT_FILE_SIZE ? 'workspace-file' : 'text';
     } else {
       plan.rejected.push({ file, reason: 'unsupported' });
       continue;

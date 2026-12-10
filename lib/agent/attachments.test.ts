@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { COMPOSER_FILE_EXTENSIONS, COMPOSER_IMAGE_EXTENSIONS, MAX_IMAGE_SIZE, MAX_TEXT_FILE_SIZE, planFileIntake } from '@/lib/agent/attachments';
+import { MAX_FOLDER_BYTES } from '@/lib/agent/folder-attachment';
 
 /** 造一个指定体积的 File；内容无关紧要，只看 name / type / size。 */
 function makeFile(name: string, type: string, size = 10): File {
@@ -87,11 +88,21 @@ describe('planFileIntake', () => {
   });
 
   it('名额用尽后，合格文件计入 skipped；不合格的仍照常报原因', () => {
-    const big = md('big.md', MAX_TEXT_FILE_SIZE + 1);
+    const big = { name: 'big.md', type: 'text/markdown', size: MAX_FOLDER_BYTES + 1 };
     const plan = planFileIntake([md('1.md'), md('2.md'), big, md('3.md')], { remaining: 1, supportsImage: true });
     expect(plan.accepted.map((a) => a.file.name)).toEqual(['1.md']);
     expect(plan.skipped).toBe(2);
-    expect(plan.rejected).toEqual([{ file: big, reason: 'too-large', maxSize: MAX_TEXT_FILE_SIZE }]);
+    expect(plan.rejected).toEqual([{ file: big, reason: 'too-large', maxSize: MAX_FOLDER_BYTES }]);
+  });
+
+  it('accepts a 300 MiB text upload as a workspace file and keeps small text inline', () => {
+    const file = { name: 'big.md', type: 'text/markdown', size: 300 * 1024 * 1024 };
+    const inline = md('inline.md', MAX_TEXT_FILE_SIZE);
+    const options = { remaining: 2, supportsImage: false };
+    expect(planFileIntake([inline, file], options).accepted.map(({ kind }) => kind)).toEqual(['text', 'workspace-file']);
+    expect(planFileIntake([file], { ...options, workspaceFiles: false }).rejected).toEqual([
+      { file, reason: 'too-large', maxSize: MAX_TEXT_FILE_SIZE },
+    ]);
   });
 
   it('remaining 为 0 或负数时一个都不接受', () => {

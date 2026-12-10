@@ -73,10 +73,36 @@ it('resolves a conversation workspace as a selectable business folder, but never
 it('rejects a mixed selection rather than silently dropping an unreadable or over-limit item', async () => {
   const path = '/uploads/selection';
   await vfs.mkdir(path + '/empty', { recursive: true });
-  await vfs.writeFile(path + '/large.log', 'x'.repeat(102401));
   await vfs.symlink('/home/user', path + '/linked');
-  for (const [kind, name] of [['folder', 'empty'], ['file', 'large.log'], ['folder', 'linked'], ['file', 'gone.txt']] as const) {
+  for (const [kind, name] of [['folder', 'empty'], ['folder', 'linked'], ['file', 'gone.txt']] as const) {
     await expect(prepareLibraryDraft([{ kind: 'snippet', title: 'Selected', text: 'Saved' }, { kind, name, path: `${path}/${name}` }], options)).rejects.toThrow(name);
+  }
+});
+
+it('adds a large Markdown file alongside its folder and sends both as workspace snapshots', async () => {
+  const path = '/uploads/large-markdown';
+  const name = 'notes.md';
+  const text = '# Upload regression\n' + 'line of text\n'.repeat(20_000);
+  await vfs.writeFile(`${path}/${name}`, text);
+  try {
+    const { attachments } = await prepareLibraryDraft([
+      { kind: 'folder', name: 'large-markdown', path },
+      { kind: 'file', name, path: `${path}/${name}` },
+    ], options);
+    const sessionId = crypto.randomUUID();
+    for (const attachment of attachments) {
+      if (attachment.type !== 'folder') throw Error('expected a workspace snapshot');
+      const paths: string[] = [];
+      const saved = await saveFolderAttachment(sessionId, attachment, paths);
+      expect(saved.workspacePath).toContain('.library-imports/');
+      expect(await vfs.readFile(`${paths[0]}/${name}`, 'utf8')).toBe(text);
+      const sent = await composeUserMessage('Read the attachment', [saved], false, [], [], [], undefined, false);
+      expect(stripComposerDisplay(sent)).toContain(saved.workspacePath);
+      expect(stripComposerDisplay(sent)).not.toContain(text);
+    }
+    expect(attachments).toHaveLength(2);
+  } finally {
+    await vfs.rm(path, { recursive: true });
   }
 });
 

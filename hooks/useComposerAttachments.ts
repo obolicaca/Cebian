@@ -109,7 +109,7 @@ function useComposerAttachments({ canDraftImages, isLocked, initial = [], taskDr
   ) => {
     if (isLockedRef.current() || signal.aborted || files.length === 0) return;
 
-    const plan = planFileIntake(files, { remaining: freeSlots(), supportsImage: canDraftImagesRef.current, office: !taskDraft });
+    const plan = planFileIntake(files, { remaining: freeSlots(), supportsImage: canDraftImagesRef.current, office: !taskDraft, workspaceFiles: !taskDraft });
     let warnedNoImage = false;
     for (const rejection of plan.rejected) {
       const name = rejection.file.name || t('chat.attachments.image');
