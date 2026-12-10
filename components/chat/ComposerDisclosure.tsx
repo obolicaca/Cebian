@@ -26,11 +26,11 @@ export function ComposerDisclosure({ title, detail, onExpand, children, itemKeys
     className="mb-1.5 overflow-hidden rounded-lg border border-border bg-muted/20">
     <AccordionItem value="list">
       {/* Match the row action center: 4px list padding + 1px row border + 10px row padding + 12px button radius. */}
-      <div className="flex min-w-0 items-center pr-[13px] [&>h3]:min-w-0 [&>h3]:flex-1">
-        <AccordionTrigger className="min-w-0 items-center justify-end gap-2 px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-accent hover:no-underline [&>svg]:order-first [&>svg]:size-3.5 [&>svg]:translate-y-0 [&>svg]:-rotate-90 [&[data-state=open]>svg]:rotate-0">
+      <div className="flex h-6 min-w-0 pr-[13px] [&>h3]:min-w-0 [&>h3]:flex-1">
+        <AccordionTrigger className="min-w-0 items-center justify-end gap-2 px-2.5 py-0 text-xs text-muted-foreground hover:bg-accent hover:no-underline [&>svg]:order-first [&>svg]:size-3.5 [&>svg]:translate-y-0 [&>svg]:-rotate-90 [&[data-state=open]>svg]:rotate-0">
           <span className="shrink-0">{title}</span><span className="flex-1 truncate text-right font-normal">{detail}</span>
         </AccordionTrigger>
-        <Button type="button" variant="ghost" size="icon-xs" className="size-7 shrink-0 text-muted-foreground"
+        <Button type="button" variant="ghost" size="icon-xs" className="h-full w-7 shrink-0 text-muted-foreground"
           aria-label={dismissTitle} title={dismissTitle} onClick={() => void dismiss()}>
           <X className="size-3.5" aria-hidden="true" />
         </Button>

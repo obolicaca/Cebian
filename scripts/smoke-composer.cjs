@@ -1365,9 +1365,15 @@ async function verifyDisclosureDismissal(context, origin) {
   const pages = footer.getByRole('button', { name: /2 conversation pages/ });
   await pages.click();
   for (const name of ['first', 'second']) await footer.getByRole('button', { name: 'disclosure-' + name, exact: true }).waitFor();
-  async function assertRightColumn(title, action) {
+  async function assertRightColumn(title, action, rowHeight) {
     const header = button(footer, title);
     const disclosure = footer.locator('[data-composer-disclosure]').filter({ has: button(page, title) });
+    const trigger = disclosure.locator('[data-slot="accordion-trigger"]');
+    assert.equal((await trigger.boundingBox()).height, 24);
+    assert.equal((await header.boundingBox()).height, 24);
+    assert.equal(await trigger.evaluate(element => getComputedStyle(element).fontSize), '12px');
+    const rowHeights = await disclosure.getByRole('listitem').evaluateAll(items => items.map(item => item.offsetHeight));
+    assert.ok(rowHeights.length && rowHeights.every(height => height === rowHeight));
     const center = async control => {
       const { x, width } = await control.locator('svg').boundingBox();
       return x + width / 2;
@@ -1378,7 +1384,7 @@ async function verifyDisclosureDismissal(context, origin) {
     for (const row of rows) assert.ok(Math.abs(await center(row) - headerCenter) < 1, `Misaligned action column: ${action}`);
     return headerCenter;
   }
-  const pagesCenter = await assertRightColumn('Hide conversation pages?', 'Continue with this page');
+  const pagesCenter = await assertRightColumn('Hide conversation pages?', 'Continue with this page', 34);
   await pages.click();
   await draft.press('End');
   await page.keyboard.insertText(' ' + heldPrompt);
@@ -1393,7 +1399,7 @@ async function verifyDisclosureDismissal(context, origin) {
   await queue('Second disclosure task');
   await footer.getByRole('button', { name: /2 queued tasks/ }).click();
   for (const text of ['First disclosure task', 'Second disclosure task']) await footer.getByText(text, { exact: true }).waitFor();
-  const queueCenter = await assertRightColumn('Hide queued tasks?', 'Delete');
+  const queueCenter = await assertRightColumn('Hide queued tasks?', 'Delete', 38);
   assert.ok(Math.abs(queueCenter - pagesCenter) < 1);
   console.log('PASS: both right-side close buttons align with row actions, confirm, cancel, hide, and show retained items when new entries arrive.');
 }

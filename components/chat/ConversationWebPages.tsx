@@ -52,7 +52,7 @@ function PageRow({ page, onPageSelected, running, onReference, disabled }: PageP
       if (opened !== undefined && opened !== id) onPageSelected?.({ ...page, tabId: opened }, page.tabId);
     } catch { toast.error(t('errors.openTabFailed')); }
   }
-  return <li className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5">
+  return <li className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1">
     <Tooltip><TooltipTrigger asChild>
       <button type="button" className="chat-menu-text flex min-w-0 flex-1 items-center gap-2.5 rounded text-left hover:bg-accent/50"
         aria-label={closed ? `${t('chat.composer.pages.reopen')} · ${title}` : title} onClick={() => void jump()}>

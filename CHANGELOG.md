@@ -71,10 +71,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### 变更 / Changed
 
 - 排队消息默认折叠为数量，展开后可立即发送、编辑或移除。
-- 可通过右侧关闭按钮隐藏对话网页或任务队列折叠条。确认后保留原有项目，出现新网页或新任务时重新显示。
+- 对话网页和任务队列使用更紧凑的折叠条标题栏，展开后的网页列表行也减少了上下留白。可通过右侧按钮确认隐藏，原有项目仍会保留，出现新网页或新任务时重新显示。
 
 - Queued messages now show a collapsed count by default. Expand it to send, edit, or remove an item.
-- Hide conversation pages or the task queue with the close button on the right. After confirmation, existing items are kept, and the bar reappears when a new page or task arrives.
+- Conversation pages and the task queue use more compact disclosure headers. Expanded webpage rows also use less vertical space. Confirm hiding a bar with its right-side close button. Existing items are kept, and the bar reappears when a new page or task arrives.
 
 ### 修复 / Fixed
 
