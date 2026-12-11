@@ -5,6 +5,7 @@ import {
   type MCPAuthConfig,
 } from '@/lib/persistence/storage';
 import { t } from '@/lib/i18n';
+import { mutateMcpServers } from './catalog-storage';
 
 /**
  * CRUD helpers around the `mcpServers` storage item.
@@ -27,7 +28,7 @@ export interface MCPServerInput {
  * Validates and returns a normalized copy of `input` (trimmed name/url/token).
  * Throws on invalid input.
  */
-function validateAndNormalize(input: MCPServerInput): MCPServerInput {
+function validateAndNormalize(input: MCPServerInput): MCPServerInput & { auth: MCPAuthConfig } {
   const name = input.name?.trim();
   if (!name) throw new Error(t('settings.mcp.errors.nameRequired'));
 
@@ -93,88 +94,68 @@ function assertNameUnique(name: string, all: MCPServerConfig[], excludeId?: stri
   }
 }
 
-export async function addMCPServer(input: MCPServerInput, issuedGrant?: string): Promise<MCPServerConfig> {
-  const norm = validateAndNormalize(input);
-  const all = await mcpServers.getValue();
-  assertNameUnique(norm.name, all);
-  const now = Date.now();
-  const config: MCPServerConfig = {
-    id: crypto.randomUUID(),
-    name: norm.name,
-    enabled: norm.enabled ?? true,
-    transport: norm.transport,
-    auth: norm.auth!,
-    schemaVersion: 1,
-    createdAt: now,
-    updatedAt: now,
-  };
-  await mcpServers.setValue([...all, config], issuedGrant ? { id: config.id, grant: issuedGrant } : undefined);
-  return config;
+type MCPServerPatch = Omit<Partial<MCPServerInput>, 'transport'> & { transport?: Partial<MCPTransportConfig> };
+type ServerWrite<T> = ({ input: MCPServerInput; id?: undefined } | { id: string; input: MCPServerPatch }) & {
+  saved: (server: MCPServerConfig) => T;
+};
+
+// 选择目标、复核预览版本和提交，都发生在共享的配置锁内。
+async function writeMCPServer<T>(
+  plan: (all: MCPServerConfig[]) => { value: T } | ServerWrite<T> | Promise<{ value: T } | ServerWrite<T>>,
+  issuedGrant?: string,
+): Promise<T> {
+  return mutateMcpServers(async (all, write) => {
+    const decision = await plan(all);
+    if ('value' in decision) return decision.value;
+    const { id, input, saved } = decision;
+    const current = id === undefined ? undefined : all.find(s => s.id === id);
+    if (id !== undefined && !current) throw new Error(`MCP server not found: ${id}`);
+    const norm = current
+      ? validateAndNormalize({
+        name: input.name ?? current.name,
+        enabled: input.enabled ?? current.enabled,
+        transport: { ...current.transport, ...input.transport },
+        auth: input.auth ?? current.auth,
+      })
+      : validateAndNormalize(input as MCPServerInput);
+    if (norm.name.toLowerCase() !== current?.name.toLowerCase()) assertNameUnique(norm.name, all, id);
+    const now = Date.now();
+    const next: MCPServerConfig = {
+      ...(current ?? { id: crypto.randomUUID(), schemaVersion: 1, createdAt: now }),
+      name: norm.name,
+      enabled: norm.enabled ?? true,
+      transport: norm.transport,
+      auth: norm.auth,
+      updatedAt: current ? Math.max(now, current.updatedAt + 1) : now,
+    };
+    const configs = current ? all.map(s => s.id === id ? next : s) : [...all, next];
+    const written = await write(configs, issuedGrant ? { id: next.id, grant: issuedGrant } : undefined);
+    return saved(written.find(s => s.id === next.id)!);
+  });
 }
 
-/**
- * Patch an MCP server. `transport` and `auth` are SHALLOW-MERGED with the
- * existing record so callers may pass `{ transport: { url: 'new' } }` without
- * clobbering `headers`. To fully replace either object, spread it explicitly.
- */
-export async function updateMCPServer(
-  id: string,
-  patch: {
-    name?: string;
-    enabled?: boolean;
-    transport?: Partial<MCPTransportConfig>;
-    auth?: MCPAuthConfig;
-  },
-  issuedGrant?: string,
-): Promise<MCPServerConfig> {
-  const all = await mcpServers.getValue();
-  const idx = all.findIndex((s) => s.id === id);
-  if (idx === -1) throw new Error(`MCP server not found: ${id}`);
-  const current = all[idx];
-  const mergedTransport: MCPTransportConfig = patch.transport
-    ? { ...current.transport, ...patch.transport }
-    : current.transport;
-  const mergedAuth: MCPAuthConfig = patch.auth ?? current.auth;
-  const norm = validateAndNormalize({
-    name: patch.name ?? current.name,
-    enabled: patch.enabled ?? current.enabled,
-    transport: mergedTransport,
-    auth: mergedAuth,
-  });
-  if (norm.name.toLowerCase() !== current.name.toLowerCase()) {
-    assertNameUnique(norm.name, all, id);
-  }
-  const next: MCPServerConfig = {
-    ...current,
-    name: norm.name,
-    enabled: norm.enabled ?? current.enabled,
-    transport: norm.transport,
-    auth: norm.auth!,
-    updatedAt: Date.now(),
-  };
-  const copy = [...all];
-  copy[idx] = next;
-  await mcpServers.setValue(copy, issuedGrant ? { id, grant: issuedGrant } : undefined);
-  return next;
+export async function addMCPServer(input: MCPServerInput, issuedGrant?: string): Promise<MCPServerConfig> {
+  return writeMCPServer(() => ({ input, saved: server => server }), issuedGrant);
+}
+
+/** transport 内的字段浅合并。显式提供 headers: undefined 可以清空请求头。 */
+export async function updateMCPServer(id: string, patch: MCPServerPatch, issuedGrant?: string): Promise<MCPServerConfig> {
+  return writeMCPServer(() => ({ id, input: patch, saved: server => server }), issuedGrant);
 }
 
 export async function removeMCPServer(id: string): Promise<void> {
-  const all = await mcpServers.getValue();
-  await mcpServers.setValue(all.filter((s) => s.id !== id));
+  return mutateMcpServers(async (all, write) => { await write(all.filter(s => s.id !== id)); });
 }
 
-/**
- * Toggle the `enabled` flag without re-validating transport/auth, so users can
- * disable a record that has become invalid (e.g. expired token, stricter
- * validator shipped in a later version).
- */
+/** 切换开关时允许保留已经失效、按新版规则不能保存的旧配置。 */
 export async function setMCPServerEnabled(id: string, enabled: boolean): Promise<MCPServerConfig> {
-  const all = await mcpServers.getValue();
-  const idx = all.findIndex((s) => s.id === id);
-  if (idx === -1) throw new Error(`MCP server not found: ${id}`);
-  const next: MCPServerConfig = { ...all[idx], enabled, updatedAt: Date.now() };
-  const copy = [...all];
-  copy[idx] = next;
-  await mcpServers.setValue(copy);
-  return next;
+  return mutateMcpServers(async (all, write) => {
+    const current = all.find(s => s.id === id);
+    if (!current) throw new Error(`MCP server not found: ${id}`);
+    const next = { ...current, enabled, updatedAt: Math.max(Date.now(), current.updatedAt + 1) };
+    const written = await write(all.map(s => s.id === id ? next : s));
+    return written.find(s => s.id === id)!;
+  });
 }
+
+export { writeMCPServer };

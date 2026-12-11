@@ -57,31 +57,41 @@ async function invalidateCatalogGrant(id: string, previousGrant: string) {
   });
 }
 
-// Keep the normal storage watch/read API. Enforce versioning at the shared write
-// boundary, including credentials-only restores that bypass the settings form.
-const mcpServers = {
-  ...configured,
-  setValue(next: MCPServerConfig[], issued?: { id: string; grant: string }) {
-    return withCatalogLock(async () => {
-      const previous = new Map((await configured.getValue()).map(s => [s.id, s]));
+type IssuedGrant = { id: string; grant: string };
+
+function mutateMcpServers<T>(work: (
+  current: MCPServerConfig[],
+  write: (next: MCPServerConfig[], issued?: IssuedGrant) => Promise<MCPServerConfig[]>,
+) => Promise<T>): Promise<T> {
+  return withCatalogLock(async () => {
+    const current = await configured.getValue();
+    return work(current, async (next, issued) => {
+      const previous = new Map(current.map(s => [s.id, s]));
       const invalid = new Set(previous.keys());
       const configs = next.map(server => {
         const old = previous.get(server.id);
-        // Only the issuance argument can install a grant. A stale settings write or
-        // imported config cannot replay a catalogVersion from its input object.
+        // 只有 OAuth 签发路径可以安装授权版本。备份或设置不能重放旧版本。
         const grant = issued?.id === server.id ? issued.grant : undefined;
-        // The provider has one session credential slot, even if several configs point to it.
         const displaced = issued && !grant && old?.catalogVersion?.startsWith('oauth:');
         const keep = !grant && !displaced && old && sameConnection(old, server);
         if (keep) invalid.delete(server.id);
         return { ...server, catalogVersion: grant ?? (keep ? configVersion(old) : crypto.randomUUID()) };
       });
-      // Evict first: interruption can lose history, never attribute it to a new identity.
+      // 先移除旧目录，避免中断时将目录归给不同的连接。
       if (invalid.size) await storage.removeItems(Array.from(invalid, catalogKey));
       await configured.setValue(configs);
       const retained = new Set(configs.map(s => s.id));
       await clearVerifications(Array.from(invalid).filter(id => !retained.has(id)));
+      return configs;
     });
+  });
+}
+
+// 备份等完整列表写入也沿用同一版本和目录机制。
+const mcpServers = {
+  ...configured,
+  setValue(next: MCPServerConfig[], issued?: IssuedGrant) {
+    return mutateMcpServers(async (_current, write) => { await write(next, issued); });
   },
   removeValue(options?: Parameters<typeof configured.removeValue>[0]) {
     return withCatalogLock(async () => {
@@ -111,5 +121,5 @@ async function localMcpSession(id: string, version: string, signOut: boolean): P
   });
 }
 
-export { catalogKey, configVersion, invalidateCatalogGrant, localMcpSession, mcpServers, sameConnection, withCatalogLock,
+export { catalogKey, configVersion, invalidateCatalogGrant, localMcpSession, mcpServers, mutateMcpServers, sameConnection, withCatalogLock,
   clearVerifications, saveVerification, verificationItem, verificationVersion, type VerificationResult };
