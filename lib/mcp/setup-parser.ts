@@ -226,21 +226,38 @@ function stripInline(value: string): string {
   return quoted ? quoted[2].trim() : trimmed;
 }
 
+function readFieldPair(line: string): [string, string] | undefined {
+  const text = line.trim();
+  if (httpMethods.test(text)) return;
+  if (text.includes('|')) {
+    const cells = text.replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/);
+    if (cells.length === 2 && !/[:\uff1a]/.test(cells[0])) {
+      return [cells[0], cells[1].replace(/\\\|/g, '|')];
+    }
+    if (text.startsWith('|')) return;
+  }
+  const tabbed = /^[ \t]*([^\t:\uff1a]{1,80})\t+([^\t]*)$/.exec(line);
+  if (tabbed) return [tabbed[1], tabbed[2]];
+  const normalized = line.replace(/^(\s*(?:[-*]\s+)?)\*\*([^*:\uff1a]+)[:\uff1a]\*\*/, '$1$2:');
+  const pair = /^\s*(?:[-*]\s+)?([^:\uff1a]{1,80})[:\uff1a]\s*(.*)$/.exec(normalized);
+  if (pair) return [pair[1], pair[2]];
+}
+
 function parseFields(text: string): SetupCandidate {
   const raw: Record<string, unknown> = {};
   let ambiguous = false;
   let inHeaders = false;
   const headers = new Map<string, string>();
   for (const line of text.split(/\r?\n/)) {
-    const normalized = line.replace(/^(\s*(?:[-*]\s+)?)\*\*([^*:\uff1a]+)[:\uff1a]\*\*/, '$1$2:');
-    const pair = /^\s*(?:[-*]\s+)?([^:\uff1a]{1,80})[:\uff1a]\s*(.*)$/.exec(normalized);
-    if (!pair || httpMethods.test(line.trim())) continue;
-    const fieldName = stripInline(pair[1]).replace(/^\*\*([^*]+)\*\*$/, '$1');
+    const pair = readFieldPair(line);
+    if (!pair) continue;
+    const fieldName = stripInline(pair[0]).replace(/^\*\*([^*]+)\*\*$/, '$1');
+    const rawValue = pair[1];
     const label = fieldName.toLowerCase();
     if (label === 'headers' || label === '\u8bf7\u6c42\u5934') {
-      if (pair[2].trim()) {
+      if (rawValue.trim()) {
         try {
-          const { value: values, duplicates } = parseJsonWithDuplicates(pair[2]);
+          const { value: values, duplicates } = parseJsonWithDuplicates(rawValue);
           if (!isRecord(values) || duplicates.has(values)) ambiguous = true;
           else for (const [name, value] of Object.entries(values)) {
             if (typeof value !== 'string' || headers.has(name)) ambiguous = true;
@@ -254,7 +271,7 @@ function parseFields(text: string): SetupCandidate {
       continue;
     }
     const field = aliases.get(label);
-    const value = stripInline(pair[2]);
+    const value = stripInline(rawValue);
     if (field) {
       if (has(raw, field) && raw[field] !== value) ambiguous = true;
       raw[field] = value;
