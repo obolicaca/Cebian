@@ -170,3 +170,36 @@ it('limits HTTP automation to anonymous loopback while preserving direct setting
   const unsafe = await createMcpDraft({ text: '{"url":"http://127.0.0.1.fixture.invalid/mcp","type":"http"}' }, 'chat-1');
   expect(unsafe.rows[0].state).toBe('unsupported');
 });
+
+it.each([
+  ['two-column Markdown table', [
+    '| 配置项 | 配置值 |',
+    '| :--- | ---: |',
+    '| URL | \x60https://fixture.invalid/mcp?key=hidden-query\x60 |',
+    '| **名称** | 客户服务 |',
+    '| 传输协议 | Streamable HTTP |',
+    '| 认证方式 | Bearer Token |',
+    '| Token | fixture-table-token |',
+  ].join('\n'), 'fixture-table-token'],
+  ['tab-separated DOM rows', [
+    'URL\thttps://fixture.invalid/mcp?key=hidden-query',
+    '名称\t客户服务',
+    '传输协议\tStreamable HTTP',
+    '认证方式\tBearer Token',
+    'Token\tfixture-dom-token',
+  ].join('\n'), 'fixture-dom-token'],
+])('previews and confirms only the declared configuration from %s', async (_format, text, token) => {
+  const draft = await createMcpDraft({ text }, 'chat-customer');
+  expect(draft.rows).toMatchObject([{
+    name: '客户服务',
+    url: 'https://fixture.invalid/mcp?…',
+    transport: 'streamable-http',
+    inferredTransport: false,
+    auth: 'bearer',
+    state: 'ready',
+  }]);
+  expect(JSON.stringify(draft)).not.toMatch(/hidden-query|fixture-(table|dom)-token/);
+  expect(await mcpServers.getValue()).toEqual([]);
+  expect((await saveMcpDraft(draft.draftId, undefined, 'chat-customer')).rows[0].status).toBe('added');
+  expect(await mcpServers.getValue()).toMatchObject([{ auth: { type: 'bearer', token } }]);
+});
