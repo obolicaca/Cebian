@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { addMCPServer, setMCPServerEnabled, updateMCPServer } from './store';
+import { addMCPServer, removeMCPServer, setMCPServerEnabled, updateMCPServer } from './store';
 import { mcpServers } from '@/lib/persistence/storage';
 import { qwennoteEndpoint, qwennoteSessionKey } from './qwennote-constants';
 import { saveVerification, verificationItem, verificationVersion } from './catalog-storage';
@@ -205,6 +205,20 @@ it('drops live availability on transport loss and reconnects early when the netw
   expect(methods.filter(method => method === 'initialize')).toHaveLength(2);
 });
 
+it('restores a legacy enabled server with an empty custom header', async () => {
+  const server = await addMCPServer({ name: 'Legacy', transport: { type: 'streamable-http', url: 'https://fixture.invalid/mcp' } });
+  await mcpServers.setValue([{ ...server, transport: { ...server.transport, headers: { 'X-Legacy': '' } } }]);
+  const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+    expect(new Headers(init?.headers).get('X-Legacy')).toBe('');
+    return mcpReply(init);
+  });
+  const mcp = manager.getMCPManager();
+  await mcp.start();
+  await expect(mcp.getTools(server.id)).resolves.toEqual([]);
+  expect(await mcp.getStatus(server.id)).toMatchObject({ state: 'connected' });
+  expect(wire.mock.calls.filter(([, init]) => String(init?.body).includes('"initialize"'))).toHaveLength(1);
+});
+
 it('never starts incomplete or disabled setups and automatically rechecks completed credentials', async () => {
   const disabled = await addMCPServer({ name: 'Disabled', enabled: false, transport: { type: 'streamable-http', url: 'https://fixture.invalid/disabled' } });
   const complete = await addMCPServer({ name: 'Protected', transport: { type: 'streamable-http', url: 'https://fixture.invalid/mcp' } });
@@ -253,6 +267,136 @@ it('resumes a supported OAuth server only after its existing authorization becom
   await chrome.storage.session.remove(qwennoteSessionKey);
   await vi.waitFor(async () => expect(await mcp.getStatus(config.id)).toMatchObject({ state: 'needs_attention', error: 'auth' }));
   expect(wire.mock.calls.filter(([, init]) => String(init?.body).includes('"initialize"'))).toHaveLength(1);
+});
+
+it.each(['disable', 'delete', 'reconfigure'] as const)('terminates only the old Streamable HTTP session on %s', async action => {
+  const endpoint = 'https://fixture.invalid/mcp/?account=old';
+  const replacement = 'https://replacement.invalid/mcp';
+  const config = await addMCPServer({
+    name: 'Stateful', auth: { type: 'bearer', token: 'old-fixture' },
+    transport: { type: 'streamable-http', url: endpoint, headers: { 'X-Account': 'old' } },
+  });
+  const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (init?.method === 'DELETE') {
+      return new Response(null, { status: 307, headers: { Location: 'https://redirect.invalid/mcp' } });
+    }
+    const response = mcpReply(init);
+    if (String(init?.body).includes('"initialize"') && String(url) === endpoint) response.headers.set('mcp-session-id', 'old-session');
+    return response;
+  });
+  const mcp = manager.getMCPManager();
+  await mcp.start();
+  await mcp.getTools(config.id);
+
+  if (action === 'disable') await setMCPServerEnabled(config.id, false);
+  if (action === 'delete') await removeMCPServer(config.id);
+  if (action === 'reconfigure') await updateMCPServer(config.id, {
+    transport: { url: replacement, headers: { 'X-Account': 'new' } }, auth: { type: 'bearer', token: 'new-fixture' },
+  });
+
+  const deletes = () => wire.mock.calls.filter(([, init]) => init?.method === 'DELETE');
+  await vi.waitFor(() => expect(deletes()).toHaveLength(1));
+  const [[url, init]] = deletes();
+  expect(String(url)).toBe(endpoint);
+  expect(init?.redirect).toBe('error');
+  expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
+    authorization: 'Bearer old-fixture',
+    'mcp-protocol-version': '2025-11-25',
+    'mcp-session-id': 'old-session',
+    'x-account': 'old',
+  });
+  if (action === 'reconfigure') await mcp.getTools(config.id);
+  expect(wire.mock.calls.filter(([url, init]) => String(url) === endpoint && init?.method === 'POST')).toHaveLength(3);
+  expect(wire.mock.calls.some(([url]) => String(url).includes('redirect.invalid'))).toBe(false);
+  expect(deletes()).toHaveLength(1);
+});
+
+it('skips cleanup when a same-origin redirect issued the session at a different endpoint', async () => {
+  const original = 'https://fixture.invalid/original';
+  const config = await addMCPServer({ name: 'Redirected', transport: { type: 'streamable-http', url: original } });
+  const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (String(init?.body).includes('"initialize"') && String(url) === original) {
+      return new Response(null, { status: 307, headers: { Location: '/resolved' } });
+    }
+    const response = mcpReply(init);
+    if (init?.method === 'POST') response.headers.set('mcp-session-id', 'redirected-session');
+    return response;
+  });
+  const mcp = manager.getMCPManager();
+  await mcp.start();
+  await mcp.getTools(config.id);
+  await removeMCPServer(config.id);
+  expect(await mcp.getStatus(config.id)).toBeUndefined();
+  expect(wire.mock.calls.some(([url]) => String(url) === 'https://fixture.invalid/resolved')).toBe(true);
+  expect(wire.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+});
+
+it('does not terminate an OAuth session when publishing a replacement grant invalidates the old binding', async () => {
+  const oldGrant = `oauth:${crypto.randomUUID()}`;
+  const config = await addMCPServer({ name: 'Qwen', transport: { type: 'streamable-http', url: qwennoteEndpoint } }, oldGrant);
+  await chrome.storage.session.set({
+    [qwennoteSessionKey]: { serverId: config.id, access: 'old-grant', catalogGrant: oldGrant, expires: Date.now() + 60_000 },
+  });
+  const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+    if (init?.method === 'DELETE') return new Response(null, { status: 200 });
+    const response = mcpReply(init);
+    if (String(init?.body).includes('"initialize"')) response.headers.set('mcp-session-id', 'old-oauth-session');
+    return response;
+  });
+  const mcp = manager.getMCPManager();
+  await mcp.start();
+  await mcp.getTools(config.id);
+
+  await updateMCPServer(config.id, {}, `oauth:${crypto.randomUUID()}`);
+  await vi.waitFor(async () => expect(await mcp.getStatus(config.id)).toMatchObject({ state: 'needs_attention', error: 'auth' }));
+  expect(wire.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+});
+
+it('aborts a hung DELETE before bringing up a same-origin replacement session', async () => {
+  const config = await addMCPServer({ name: 'Stateful', transport: { type: 'streamable-http', url: 'https://fixture.invalid/mcp' } });
+  let cleanupSignal: AbortSignal | null | undefined;
+  const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+    if (init?.method === 'DELETE') {
+      cleanupSignal = init.signal;
+      return new Promise(() => {});
+    }
+    const response = mcpReply(init);
+    if (String(init?.body).includes('"initialize"')) response.headers.set('mcp-session-id', 'fixture-session');
+    return response;
+  });
+  const initializations = () => wire.mock.calls.filter(([, init]) => String(init?.body).includes('"initialize"'));
+  const mcp = manager.getMCPManager();
+  await mcp.start();
+  await mcp.getTools(config.id);
+  await setMCPServerEnabled(config.id, false);
+  await vi.waitFor(() => expect(cleanupSignal).toBeDefined());
+  expect(await mcp.getStatus(config.id)).toMatchObject({ state: 'disconnected' });
+  await setMCPServerEnabled(config.id, true);
+
+  const restarted = mcp.getTools(config.id);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(initializations()).toHaveLength(1);
+  await expect(restarted).resolves.toEqual([]);
+  expect(cleanupSignal?.aborted).toBe(true);
+  expect(initializations()).toHaveLength(2);
+  expect(wire.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1);
+});
+
+it('skips remote deletion while another same-origin session is active', async () => {
+  const first = await addMCPServer({ name: 'First', transport: { type: 'streamable-http', url: 'https://fixture.invalid/first' } });
+  const second = await addMCPServer({ name: 'Second', transport: { type: 'streamable-http', url: 'https://fixture.invalid/second' } });
+  const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+    const response = mcpReply(init);
+    if (String(init?.body).includes('"initialize"')) response.headers.set('mcp-session-id', 'shared-fixture-session');
+    return response;
+  });
+  const mcp = manager.getMCPManager();
+  await mcp.start();
+  await Promise.all([mcp.getTools(first.id), mcp.getTools(second.id)]);
+  await removeMCPServer(first.id);
+  expect(await mcp.getStatus(first.id)).toBeUndefined();
+  expect(await mcp.getStatus(second.id)).toMatchObject({ state: 'connected' });
+  expect(wire.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
 });
 
 it('cancels an active refresh and rejects old handles across a persisted disable and reenable', async () => {

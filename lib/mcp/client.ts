@@ -132,6 +132,7 @@ export const typeboxSchemaValidator: jsonSchemaValidator = {
 };
 
 const CONNECTION_TIMEOUT_MS = 20_000;
+const TERMINATION_TIMEOUT_MS = 2_000;
 const REDIRECT_CODES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 5;
 
@@ -151,6 +152,8 @@ function blockedRedirect(): Error {
   return new ConnectionError(400, 'MCP redirect blocked. Confirm and configure the final endpoint.');
 }
 
+type AuthorizeTermination = () => Promise<boolean>;
+
 interface ConnectionOptions {
   beforeRequest?: () => Promise<void>;
   onDisconnect?: (error: unknown) => void;
@@ -168,6 +171,7 @@ export class MCPClient {
   private client?: Client;
   private transport?: Transport;
   private lifetime?: AbortController;
+  private terminateRemote?: (authorize: AuthorizeTermination) => Promise<void>;
   private connected = false;
 
   constructor(private readonly config: MCPServerConfig, private readonly options: ConnectionOptions = {}) {}
@@ -212,6 +216,7 @@ export class MCPClient {
       !['streamable-http', 'sse'].includes(this.config.transport.type)) {
       throw new ConnectionError(400, 'Invalid MCP endpoint');
     }
+    url.hash = '';
     const session = usesQwennoteSession(this.config);
     const credential = session ? await readQwennoteCredential() : undefined;
     lifetime.signal.throwIfAborted();
@@ -232,8 +237,7 @@ export class MCPClient {
       if (this.connected) this.options.onDisconnect?.(error);
       else rememberFailure(error);
     };
-    const assertCurrent = async () => {
-      await this.options.beforeRequest?.();
+    const assertAuthorization = async () => {
       if (session) {
         const current = await readQwennoteCredential();
         const binding = (value: typeof current) => value?.serverId === this.config.id ? value : undefined;
@@ -243,6 +247,7 @@ export class MCPClient {
         }
       }
     };
+    let confirmedSessionId: string | null | undefined;
     const wireFetch: typeof fetch = async (input, init) => {
       const method = init?.method ?? 'GET';
       const optionalStream = this.config.transport.type === 'streamable-http' && method === 'GET';
@@ -252,13 +257,15 @@ export class MCPClient {
         for (let redirects = 0; ; redirects++) {
           // SSE 的 POST 端点及每一跳都在真正发请求前校验，重定向由本层处理。
           if (target.origin !== url.origin || target.username || target.password) throw blockedRedirect();
-          await assertCurrent();
+          await this.options.beforeRequest?.();
+          await assertAuthorization();
           signal.throwIfAborted();
           const timeout = new AbortController();
           const timer = setTimeout(() => timeout.abort(new ConnectionError(408, 'MCP request timed out')), CONNECTION_TIMEOUT_MS);
           let response: Response;
           try {
             response = await fetch(target, { ...init, signal: AbortSignal.any([signal, timeout.signal]), redirect: 'manual' });
+            signal.throwIfAborted();
           } finally {
             clearTimeout(timer);
           }
@@ -269,6 +276,11 @@ export class MCPClient {
               (method !== 'GET' && response.status !== 307 && response.status !== 308)) throw blockedRedirect();
             target = new URL(location, target);
             continue;
+          }
+          if (confirmedSessionId === undefined && response.ok && method === 'POST' && response.headers.has('mcp-session-id')) {
+            // 只有首次签发能绑定会话与端点，后续响应回显的 ID 不能更改绑定。
+            confirmedSessionId = target.href === url.href && !response.redirected &&
+              (!response.url || response.url === url.href) ? response.headers.get('mcp-session-id') : null;
           }
           if (response.ok || (optionalStream && response.status === 405)) return response;
           await response.body?.cancel();
@@ -292,6 +304,20 @@ export class MCPClient {
         reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 0, maxReconnectionDelay: 0, reconnectionDelayGrowFactor: 1 },
       });
     this.transport = transport;
+    if (transport instanceof StreamableHTTPClientTransport) {
+      this.terminateRemote = async authorize => {
+        if (!confirmedSessionId || transport.sessionId !== confirmedSessionId ||
+          !transport.protocolVersion || headers.has('mcp-session-id')) return;
+        const cleanupHeaders = new Headers(headers);
+        cleanupHeaders.set('mcp-session-id', confirmedSessionId);
+        if (!cleanupHeaders.has('mcp-protocol-version')) cleanupHeaders.set('mcp-protocol-version', transport.protocolVersion);
+        await terminateSession(url, cleanupHeaders, async () => {
+          if (!await authorize()) return false;
+          await assertAuthorization();
+          return true;
+        });
+      };
+    }
     const client = new Client({ name: CLIENT_NAME, version: CLIENT_VERSION }, {
       capabilities: { extensions: { [MCP_APPS_EXTENSION_ID]: { mimeTypes: [MCP_APPS_MIME_TYPE] } } },
       jsonSchemaValidator: typeboxSchemaValidator,
@@ -374,14 +400,17 @@ export class MCPClient {
     };
   }
 
-  async close(): Promise<void> {
+  async close(authorizeTermination?: AuthorizeTermination): Promise<void> {
     const transport = this.transport;
+    const terminateRemote = this.terminateRemote;
+    this.terminateRemote = undefined;
     this.connected = false;
     this.lifetime?.abort();
     this.lifetime = undefined;
     this.client = undefined;
     this.transport = undefined;
     await transport?.close();
+    if (authorizeTermination) await terminateRemote?.(authorizeTermination);
   }
 
   private assertConnected(): void {
@@ -398,5 +427,27 @@ export class MCPClient {
       h.set('Authorization', `Bearer ${this.config.auth.token}`);
     }
     return h;
+  }
+}
+
+async function terminateSession(url: URL, headers: Headers, authorize: AuthorizeTermination): Promise<void> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>(resolve => {
+    timer = setTimeout(() => { controller.abort(); resolve(); }, TERMINATION_TIMEOUT_MS);
+  });
+  const send = async () => {
+    // 本地传输已关闭。单独发送 DELETE，仍需确认 OAuth 绑定，且禁止所有跳转。
+    if (!await authorize()) return;
+    controller.signal.throwIfAborted();
+    const response = await fetch(url, { method: 'DELETE', headers, signal: controller.signal, redirect: 'error' });
+    await response.body?.cancel();
+  };
+  try {
+    await Promise.race([send(), deadline]);
+  } catch {
+    // 关闭会话是尽力而为。失效授权、跳转、HTTP 或网络失败都不重试。
+  } finally {
+    clearTimeout(timer);
   }
 }
