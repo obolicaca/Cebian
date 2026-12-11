@@ -260,3 +260,80 @@ it('requires explicit deferral and rejects deferral when other fields or headers
   }
   expect(await mcpServers.getValue()).toEqual([]);
 });
+
+it('previews and preserves explicit disabled state for a new imported JSON server', async () => {
+  const draft = await createMcpDraft({ text: '{"mcpServers":{"Import":{"url":"https://fixture.invalid/mcp","enabled":false,"token":"disabled-private-token"}}}' });
+  expect(draft.rows[0]).toMatchObject({ enabled: false, state: 'ready', auth: 'bearer' });
+  expect(JSON.stringify(draft)).not.toContain('disabled-private-token');
+  const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'));
+  try {
+    const result = await saveMcpDraft(draft.draftId);
+    expect(result.rows[0]).toMatchObject({ status: 'added', enabled: false });
+    expect(await mcpServers.getValue()).toMatchObject([{ id: result.rows[0].serverId, enabled: false }]);
+    expect(await getMCPManager().getAllTools()).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    await __resetMCPManager();
+    fetch.mockRestore();
+  }
+});
+
+it('retains empty legacy headers and the connection generation on a manual name-only edit', async () => {
+  const existing = await addMCPServer({
+    name: 'Original',
+    transport: { url: 'https://fixture.invalid/mcp', type: 'streamable-http', headers: { 'X-Empty': '', 'X-Scope': 'private-scope' } },
+  });
+  const draft = await createMcpDraft({
+    serverId: existing.id,
+    version: verificationVersion(existing),
+    input: {
+      name: 'Renamed',
+      transport: { ...existing.transport, headers: { 'x-empty': '', 'x-scope': 'private-scope' } },
+      auth: { type: 'none' },
+    },
+  });
+  expect(draft.rows[0]).toMatchObject({ state: 'ready', credentialsReady: true, update: { changes: ['name'] } });
+  expect(JSON.stringify(draft)).not.toContain('private-scope');
+  expect((await saveMcpDraft(draft.draftId)).rows[0]).toMatchObject({ status: 'updated', serverId: existing.id });
+  expect(await mcpServers.getValue()).toMatchObject([{
+    id: existing.id, name: 'Renamed', transport: { headers: { 'X-Empty': '', 'X-Scope': 'private-scope' } },
+    catalogVersion: existing.catalogVersion,
+  }]);
+});
+
+it('fills only missing headers and bearer in a new preview and never echoes entered values', async () => {
+  const draft = await createMcpDraft({ text: '{"url":"https://fixture.invalid/mcp","auth":"bearer","headers":{"X-Key":"***","X-Existing":"known-private-header"}}' }, 'revise-chat');
+  const { key } = draft.rows[0];
+  expect(draft.rows[0]).toMatchObject({ state: 'incomplete', missingHeaderNames: ['X-Key'] });
+  await expect(reviseMcpDraft(draft.draftId, key, { headers: { 'X-Existing': 'different-private-header' } }, 'revise-chat'))
+    .rejects.toThrow('invalid_source');
+  await expect(reviseMcpDraft(draft.draftId, key, { url: 'https://other.invalid/mcp' }, 'revise-chat'))
+    .rejects.toThrow('invalid_source');
+  const revised = await reviseMcpDraft(draft.draftId, key, {
+    bearerToken: 'filled-private-token', headers: { 'x-key': 'filled-private-header' },
+  }, 'revise-chat');
+  expect(revised.rows[0]).toMatchObject({ state: 'ready', credentialsReady: true, headerNames: ['Authorization', 'X-Key', 'X-Existing'] });
+  expect(revised.rows[0].missingHeaderNames ?? []).toEqual([]);
+  expect(JSON.stringify(revised)).not.toMatch(/(?:known|filled)-private-/);
+  expect(await mcpServers.getValue()).toEqual([]);
+  await expect(saveMcpDraft(draft.draftId, undefined, 'revise-chat')).rejects.toThrow('draft_unavailable');
+  await saveMcpDraft(revised.draftId, undefined, 'revise-chat');
+  expect(await mcpServers.getValue()).toMatchObject([{
+    auth: { type: 'bearer', token: 'filled-private-token' },
+    transport: { headers: { 'X-Key': 'filled-private-header', 'X-Existing': 'known-private-header' } },
+  }]);
+});
+
+it('requires a new preview when correcting a missing endpoint or protocol', async () => {
+  const draft = await createMcpDraft({ text: '{"name":"Remote","auth":"bearer"}' }, 'endpoint-chat');
+  expect(draft.rows[0].issues).toEqual(expect.arrayContaining(['missing_url', 'missing_transport']));
+  const revised = await reviseMcpDraft(draft.draftId, draft.rows[0].key, {
+    url: 'https://corrected.invalid/remote?signature=private-signature', transport: 'sse', bearerToken: 'corrected-private-token',
+  }, 'endpoint-chat');
+  expect(revised.rows[0]).toMatchObject({ state: 'ready', url: 'https://corrected.invalid/remote?…', transport: 'sse' });
+  expect(JSON.stringify(revised)).not.toMatch(/private-signature|corrected-private-token/);
+  expect(await mcpServers.getValue()).toEqual([]);
+  const mixed = await createMcpDraft({ text: '{"url":"https://a.invalid/mcp","endpoint":"https://b.invalid/mcp","auth":"bearer"}' }, 'endpoint-chat');
+  await expect(reviseMcpDraft(mixed.draftId, mixed.rows[0].key, { url: 'https://a.invalid/mcp' }, 'endpoint-chat'))
+    .rejects.toThrow('invalid_source');
+});
