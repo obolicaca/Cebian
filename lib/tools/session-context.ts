@@ -6,6 +6,7 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { createSessionRunCode } from './run-code';
 import { createSessionRunSkill } from './run-skill';
+import { createSessionMcpSetup } from './mcp-setup';
 import type { InteractiveBridge, PendingRequest } from './interactive-bridge';
 
 export type ToolStateCallback = (
@@ -26,10 +27,12 @@ export class SessionToolContext {
   readonly sessionId: string;
   readonly runCode: ReturnType<typeof createSessionRunCode> | undefined;
   readonly runSkill: ReturnType<typeof createSessionRunSkill>;
+  readonly mcpSetup: ReturnType<typeof createSessionMcpSetup>;
 
   constructor(sessionId: string) {
     this.sessionId = sessionId;
     this.runSkill = createSessionRunSkill(sessionId);
+    this.mcpSetup = createSessionMcpSetup(sessionId);
     this.runCode = import.meta.env.CHROME ? createSessionRunCode(sessionId) : undefined;
   }
 

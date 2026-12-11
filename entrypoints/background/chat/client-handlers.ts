@@ -1,5 +1,6 @@
 import { safePageUrl } from '@/lib/agent/conversation-pages';
 import { captureWebMcpPage } from '@/lib/mcp/web-source';
+import { getMcpSetupSource } from '@/lib/mcp/chat-source';
 import { snapshotTabReferences } from '../agent/tab-references';
 import { findTabReferences } from '@/lib/agent/tab-references';
 
@@ -225,7 +226,7 @@ const chatClientHandlers: ClientHandlerMap = {
       post(port, { type: 'prompt_ack', requestId: msg.requestId!, accepted: true });
     } : undefined;
     const prepare = async () => {
-      if (!findTabReferences(msg.text).length) return msg.text;
+      if (!findTabReferences(msg.text).length || getMcpSetupSource(msg.text, msg.attachments)) return msg.text;
       const budget = await sessionManager.tabReferenceBudget(sessionId, msg.model, msg.text).catch(() => 0);
       const { request, context } = await snapshotTabReferences(msg.text, budget);
       return request + '\n<tab-reference-data>' + context + '</tab-reference-data>';

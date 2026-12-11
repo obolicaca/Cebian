@@ -335,7 +335,7 @@ function ConversationMessages({
                 <uiInfo.Component
                   key={`tool-${tc.id}`}
                   toolCallId={tc.id}
-                  args={tc.arguments}
+                  args={isPending ? pending.args : tc.arguments}
                   isPending={isPending}
                   toolResult={toolResult}
                   onResolve={isPending ? (response: any) => live?.resolveTool(tc.name, response) : undefined}

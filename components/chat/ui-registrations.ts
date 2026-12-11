@@ -3,4 +3,5 @@
 // Add new interactive tool UI registrations here — do NOT scatter them in main.tsx.
 
 import './ask-user-registry';
+import './mcp-setup-registry';
 import './TaskDraftCard';

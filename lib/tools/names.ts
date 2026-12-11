@@ -5,6 +5,7 @@
 
 /** Tool that pauses the agent loop to ask the user a question */
 export const TOOL_ASK_USER = 'ask_user' as const;
+export const TOOL_MCP_SETUP = 'prepare_mcp_setup' as const;
 export const TOOL_DRAFT_TASK = 'draft_task' as const;
 /** Tool that executes arbitrary JS in the active tab */
 export const TOOL_EXECUTE_JS = 'execute_js' as const;

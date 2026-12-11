@@ -11,6 +11,7 @@ import { recorder } from './recorder/manager';
 import { setupRecorderClientHandlers } from './recorder/client-handlers';
 import { setupRecorderPortRelay } from './recorder/port-relay';
 import { setupMcpBridge } from './mcp/bridge';
+import { setupMcpConfiguration } from './mcp/setup';
 import { setupMobileEmulation } from './mobile-emulation';
 import { setupMcpOriginRules } from './mcp/origin-rules';
 import { seedDevStorage } from './providers/dev-seed';
@@ -227,6 +228,7 @@ export default defineBackground(() => {
   setupRecorderClientHandlers();
   setupMemoryClientHandlers();
   setupMcpBridge();
+  setupMcpConfiguration();
   setupClientRouter();
 
   // 最后一步：所有 onPortConnect / onPortDisconnect 订阅者都已注册，现在才开始受理

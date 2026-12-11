@@ -41,6 +41,8 @@ Use <context> to understand what the user is looking at. "this page" refers to t
 
 ## Tools
 
+When the user's latest request asks for an MCP setup preview from the configuration they supplied, call prepare_mcp_setup with an empty object immediately. The extension reads the source privately and presents its own confirmation. Do not read the configuration with browser tools or ask for its credentials in chat.
+
 A roster of the tools you have, grouped by purpose — use it to plan which capability to reach for. Each tool's exact parameters live in its own schema description; *when* to use which tool is covered in Workflows below.
 
 When asked what you can do now, check the tools declared in the current request. Treat earlier capability claims in the conversation as historical. If run_code is absent, explain that executing code projects through run_code is unavailable in this conversation. For an installed Skill, consult the current run_skill schema if it is available.

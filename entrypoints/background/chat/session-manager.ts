@@ -56,6 +56,7 @@ import {
 } from '@/lib/agent/session-projection';
 import { extractImages, type Attachment } from '@/lib/agent/attachments';
 import { createSessionTools, buildSessionToolArray, restoreChatQuestions } from '@/lib/tools';
+import { getMcpSetupSource } from '@/lib/mcp/chat-source';
 import { discoverBrowserMcpTools, existingBrowserMcpTools, replaceBrowserMcpTools } from '@/lib/tools/browser-mcp';
 import type { SessionToolContext } from '@/lib/tools/session-context';
 import {
@@ -959,7 +960,7 @@ class SessionManager {
     // 这里不构成与 agent / AgentSession 的循环依赖。
     const permissionBridge = createInteractiveBridge<PermissionRequest, PermissionDecision>();
     const beforeToolCall = createPermissionGate(
-      toolCtx.runCode ? [toolCtx.runSkill.gate, toolCtx.runCode.gate] : [toolCtx.runSkill.gate],
+      [toolCtx.runSkill.gate, toolCtx.mcpSetup.gate, ...(toolCtx.runCode ? [toolCtx.runCode.gate] : [])],
       (request, signal, saveGrant) => this.requestPermissionDecision(sessionId, request, signal, saveGrant),
       () => normalizeApprovalPolicy(this.sessions.get(sessionId)?.approvalPolicy),
       sessionId,
@@ -1545,7 +1546,8 @@ class SessionManager {
 
     // 录制附件里的 HAR 写进会话工作目录，消息里只带相对路径。放在忙碌 / 模型检查之后；
     // 之后这一轮仍可能没发出去（被取消、会话被删、撞上进行中的一轮），见下面的 handedOff
-    const { attachments: sentAttachments, written: writtenAttachmentPaths } = await saveTurnAttachments(sessionId, attachments);
+    const mcpSource = !selection && includeBrowserContext ? getMcpSetupSource(text, attachments, webMcpPage) : undefined;
+    const { attachments: sentAttachments, written: writtenAttachmentPaths } = await saveTurnAttachments(sessionId, mcpSource ? [] : attachments);
     // 这一轮的用户消息是否已经交出去（交给 agent 或已提交进转录）。没交出去就删掉上面写下的
     // HAR，不留没有消息指向的文件；抛错的出口同样适用
     let handedOff = false;
@@ -1560,10 +1562,12 @@ class SessionManager {
       // 本轮记忆开关的单一快照：同时喂给 user 消息注入与 system prompt 刷新，
       // 保证一轮内两处读同一个值（原子门控，避免读到两个快照而前后不一致）。
       const memoryEnabled = !selection && (await memorySettings.getValue()).enabled;
+      const setupRequest = mcpSource && t('chat.mcpSetup.request');
       const enriched = selection ? wrapUserRequest(text)
+        : setupRequest ? await composeUserMessage(setupRequest, [], false, undefined, [], undefined, undefined, false)
         : await composeUserMessage(text, sentAttachments, memoryEnabled, slashPrompts, selectedSkills, resolvedSkills, composerDisplay, includeBrowserContext);
 
-      const images = extractImages(attachments);
+      const images = mcpSource ? [] : extractImages(attachments);
 
       // Check after each preparation step that can overlap a stop or deletion.
       if (!canDispatch()) return false;
@@ -1590,7 +1594,7 @@ class SessionManager {
         acknowledge();
       };
       if (agentSession.permissionBridge.getPending() ||
-          (agentSession.toolCtx.hasPending() && normalizeApprovalPolicy(agentSession.approvalPolicy) !== approvalPolicy)) {
+          (agentSession.toolCtx.hasPending() && (mcpSource || normalizeApprovalPolicy(agentSession.approvalPolicy) !== approvalPolicy))) {
         queuePreparedPrompt();
         return true;
       }
@@ -1663,6 +1667,7 @@ class SessionManager {
         selection?.signal.throwIfAborted();
         if (selection) selection.dispatched = true;
         if (handedOff) agentSession.approvalPolicy = approvalPolicy;
+        if (handedOff) agentSession.toolCtx.mcpSetup.prepare(mcpSource, setupRequest);
         const run = agentSession.agent.prompt(enriched, images.length > 0 ? images : undefined);
         acknowledge();
         await run;
@@ -1758,6 +1763,7 @@ class SessionManager {
    */
   private async steerPrompt(agentSession: AgentSession, prompt: QueuedPrompt): Promise<boolean> {
     const { sessionId } = agentSession;
+    if (getMcpSetupSource(prompt.text, prompt.attachments, prompt.webMcpPage)) return false;
     const canAccept = () => this.canSteer(agentSession) &&
       !agentSession.permissionBridge.getPending() &&
       normalizeApprovalPolicy(prompt.turn.approvalPolicy) === normalizeApprovalPolicy(agentSession.approvalPolicy);

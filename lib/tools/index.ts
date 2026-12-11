@@ -24,7 +24,7 @@ import { createPackageBrowserTabsTool } from './package-browser-tabs';
 import { chromeApiTool } from './chrome-api-tool';
 import { createWebSearchTool } from './web-search';
 import { SessionToolContext } from './session-context';
-import { TOOL_ASK_USER } from '@/lib/tools/names';
+import { TOOL_ASK_USER, TOOL_MCP_SETUP } from '@/lib/tools/names';
 import { getMCPManager } from '@/lib/mcp/manager';
 import { createMCPAgentTool } from './mcp-tool';
 import { resolveSearchEnginesConfig, searchEnginesConfig } from '@/lib/persistence/storage';
@@ -105,6 +105,7 @@ const unattendedContexts = new WeakSet<SessionToolContext>();
 function registerChatQuestions(ctx: SessionToolContext) {
   const { tool, bridge } = createSessionAskUserTool();
   ctx.register(TOOL_ASK_USER, bridge, tool);
+  ctx.register(TOOL_MCP_SETUP, ctx.mcpSetup.bridge, ctx.mcpSetup.tool);
   return tool;
 }
 
