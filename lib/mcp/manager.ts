@@ -68,6 +68,7 @@ class MCPManager {
   private entries = new Map<string, ServerEntry>();
   private handles = new WeakMap<MCPServerConfig, ServerEntry>();
   private transportFailures = new WeakMap<MCPClient, { error: unknown }>();
+  private sessionClosures = new Map<string, Promise<void>>();
   private unwatch?: () => void;
   private initPromise?: Promise<void>;
   private started = false;
@@ -218,7 +219,7 @@ class MCPManager {
     const entries = [...this.entries.values()];
     await this.recoveryWrites;
     this.entries.clear();
-    await Promise.allSettled(entries.map(entry => this.retire(entry)));
+    await Promise.allSettled([...entries.map(entry => this.retire(entry)), ...this.sessionClosures.values()]);
   }
 
   private status(entry: ServerEntry, snapshot?: MCPCatalog[string]): ServerStatus {
@@ -248,7 +249,7 @@ class MCPManager {
     for (const [id, entry] of this.entries) {
       if (ids.has(id)) continue;
       this.entries.delete(id);
-      void this.retire(entry);
+      void this.retire(entry, true);
       changed = true;
     }
     for (const config of configs) {
@@ -260,7 +261,7 @@ class MCPManager {
         continue;
       }
       const recovery = restored && Object.hasOwn(restored, config.id) ? restored[config.id] : undefined;
-      this.install(config, validRecovery(config, recovery) ? recovery : undefined);
+      this.install(config, validRecovery(config, recovery) ? recovery : undefined, true);
       changed = true;
     }
     if (!restored) {
@@ -270,7 +271,7 @@ class MCPManager {
     if (changed) this.notify();
   }
 
-  private install(config: MCPServerConfig, recovery?: Recovery): void {
+  private install(config: MCPServerConfig, recovery?: Recovery, terminateOldSession = false): void {
     const previous = this.entries.get(config.id);
     const entry: ServerEntry = {
       config, recovery, lifetime: new AbortController(), throttle: new ServerThrottle(),
@@ -278,7 +279,7 @@ class MCPManager {
     };
     this.entries.set(config.id, entry);
     this.handles.set(config, entry);
-    if (previous) void this.retire(previous);
+    if (previous) void this.retire(previous, terminateOldSession && !supersedesOAuthGrant(previous.config, config));
   }
 
   private createClient(config: MCPServerConfig): MCPClient {
@@ -385,6 +386,9 @@ class MCPManager {
     const acquired = throttle.acquire();
     try {
       if (!acquired.ok) throw new ThrottleError(acquired);
+      const origin = connectionOrigin(entry.config);
+      const closing = origin && this.sessionClosures.get(origin);
+      if (closing) await closing;
       await this.connectGate?.();
       await this.assertStoredGeneration(entry, client);
       const credential = await credentialFor(entry.config);
@@ -484,9 +488,24 @@ class MCPManager {
     if (credential && !canUseQwennoteCredential(config, current)) throw new VerificationUnavailable('auth');
   }
 
-  private async retire(entry: ServerEntry): Promise<void> {
+  private async retire(entry: ServerEntry, terminateSession = false): Promise<void> {
     entry.lifetime.abort(staleEntryError(entry));
-    await entry.client.close().catch(() => {});
+    const origin = terminateSession && entry.config.transport?.type === 'streamable-http' && connectionOrigin(entry.config);
+    // 同源端点可能重定向到同一个会话服务。已有同源连接或验证任务时只关闭本地传输。
+    if (!origin || this.sessionClosures.has(origin) || [...this.entries.values()].some(other =>
+      (other.verifying || other.client.isConnected()) && connectionOrigin(other.config) === origin)) {
+      await entry.client.close().catch(() => {});
+      return;
+    }
+    const closing = entry.client.close(async () => {
+      // 重新授权先写配置，随后才替换会话凭据。发出 DELETE 前再次检查签发版本。
+      if (!usesQwennoteSession(entry.config)) return true;
+      const current = (await mcpServers.getValue()).find(config => config.id === entry.config.id);
+      return !current || !supersedesOAuthGrant(entry.config, current);
+    }).catch(() => {});
+    this.sessionClosures.set(origin, closing);
+    await closing;
+    this.sessionClosures.delete(origin);
   }
 
   private connectionFailed(entry: ServerEntry, client: MCPClient, failure: unknown, recordThrottle = true): void {
@@ -586,10 +605,19 @@ async function credentialFor(config: MCPServerConfig) {
   if (credential?.serverId === config.id) return credential;
 }
 
+function supersedesOAuthGrant(previous: MCPServerConfig, next: MCPServerConfig): boolean {
+  return usesQwennoteSession(previous) && next.catalogVersion?.startsWith('oauth:') === true &&
+    next.catalogVersion !== previous.catalogVersion;
+}
+
+function connectionOrigin(config: MCPServerConfig): string | undefined {
+  const endpoint = config.transport?.url;
+  return endpoint && URL.canParse(endpoint) ? new URL(endpoint).origin : undefined;
+}
+
 function isComplete(config: MCPServerConfig): boolean {
-  return Boolean(config.name?.trim() && config.transport?.url?.trim() && config.auth
-    && (config.auth.type !== 'bearer' || config.auth.token?.trim())
-    && Object.values(config.transport.headers ?? {}).every(value => value?.trim()));
+  return Boolean(!config.pendingSetup && config.name?.trim() && config.transport?.url?.trim() && config.auth
+    && (config.auth.type !== 'bearer' || config.auth.token?.trim()));
 }
 
 function isEligible(entry: ServerEntry): boolean {
@@ -597,7 +625,8 @@ function isEligible(entry: ServerEntry): boolean {
 }
 
 function sameGeneration(a: MCPServerConfig, b: MCPServerConfig): boolean {
-  return a.enabled === b.enabled && configVersion(a) === configVersion(b) && sameConnection(a, b);
+  return a.enabled === b.enabled && !!a.pendingSetup === !!b.pendingSetup &&
+    configVersion(a) === configVersion(b) && sameConnection(a, b);
 }
 
 function validRecovery(config: MCPServerConfig, value: Recovery | undefined): value is Recovery {
