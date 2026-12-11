@@ -598,11 +598,14 @@ settings:
       allowSite: "允許 $1"
       revoke: "撤銷"
     title: "MCP 伺服器"
-    description: "離線也能查看各伺服器上次儲存的工具清單。「模型可見」是指來源允許顯示，不表示目前的對話已啟用；已停用的來源不會提供工具。"
+    description: "管理 MCP 連線，並查看上次驗證時找到的工具。已開啟的伺服器會自動連線。"
     empty:
       title: "尚未設定 MCP 伺服器"
       hint: "新增一個伺服器，用外部工具擴充 agent 的能力。"
     actions:
+      refreshTools: "重新整理工具"
+      disconnect: "中斷伺服器連線"
+      reconnect: "開啟伺服器"
       add: "新增 MCP 伺服器"
       verifyConnection: "驗證連線"
       toggle: "啟用伺服器"
@@ -612,6 +615,10 @@ settings:
       # $1 = 伺服器名稱
       deleteConfirmDescription: "「$1」將被刪除，此操作無法復原。"
     errors:
+      setupPreview: "無法產生預覽。請檢查 JSON 或伺服器欄位後再試一次。"
+      setupFile: "無法讀取 JSON 檔案。請重新選擇檔案，或貼上檔案內容。"
+      setupExpired: "此預覽已無法使用。請返回並重新產生預覽。"
+      setupSave: "無法儲存選取的設定。請再試一次，或返回並重新產生預覽。"
       # $1 = 伺服器名稱
       nameTaken: "已存在名為「$1」的 MCP 伺服器。"
       nameRequired: "伺服器名稱不能為空。"
@@ -623,6 +630,11 @@ settings:
       bearerTokenRequired: "Bearer Token 不能為空。"
       authHeaderConflict: "使用 Bearer 認證時請勿手動設定 Authorization header，請在認證欄位填寫 token。"
     status:
+      connecting: "正在連線"
+      connectedEmpty: "已連線 · 沒有可用工具"
+      needsAttention: "需要處理"
+      incomplete: "待補齊"
+      retryAt: "下次重試：$1"
       disabled: "已停用"
       idle: "等待首次呼叫"
       notRecorded: "尚無連線狀態紀錄。"
@@ -632,6 +644,60 @@ settings:
       circuitOpen: "暫時無法使用"
       # $1 = 伺服器或連線回傳的錯誤訊息
       lastError: "最近一次錯誤：$1"
+    setup:
+      importJson: "匯入 JSON"
+      uploadJson: "上傳 JSON"
+      json: "貼上 MCP 設定 JSON"
+      preview: "預覽設定"
+      saveHint: "選擇要儲存的伺服器。已開啟的伺服器會在儲存後自動驗證。"
+      manualHint: "新增的伺服器會在儲存後自動連線並驗證。"
+      saved: "設定已儲存。請在伺服器清單查看連線狀態。"
+      # $1 = server name
+      saveFailed: "無法儲存 $1。請檢查該伺服器的設定後再試一次。"
+      # $1 = server name
+      saveStale: "$1 在預覽後已變更。請查看最新設定後再儲存。"
+      noSelection: "請至少選取一台設定有效的伺服器。"
+      # $1 = 項目編號
+      unnamed: "伺服器 $1"
+      # $1 = 推斷的通訊協定
+      inferredTransport: "建議的通訊協定：$1"
+      oauth: "OAuth"
+      noAuth: "無須驗證"
+      revise: "更新預覽"
+      credentialsReady: "憑證齊備"
+      credentialsMissing: "需要補充憑證"
+      # $1 = 標頭名稱
+      headers: "標頭：$1"
+      # $1 = 伺服器名稱
+      conflictFor: "處理 $1 的名稱衝突"
+      skip: "略過"
+      update: "更新現有伺服器"
+      renameAdd: "以新名稱新增"
+      newName: "新伺服器名稱"
+      # $1 = server name
+      editing: "編輯 $1"
+      # $1 = changed fields
+      changed: "變更欄位：$1"
+      credentialReplacement: "更換憑證"
+      issues:
+        unrecognized: "無法辨識 MCP 設定。請檢查 JSON 後重新預覽。"
+        ambiguous: "名稱已被使用或符合多台伺服器。請使用其他名稱。"
+        invalidUrl: "請輸入有效的 HTTP 或 HTTPS 伺服器 URL。"
+        missingTransport: "請指定 Streamable HTTP 或 SSE。"
+        invalidHeaders: "請檢查標頭名稱與值。"
+        unsupportedStdio: "擴充功能無法連線至透過 stdio 執行的本機伺服器。"
+        unsupportedTransport: "請選擇 Streamable HTTP 或 SSE。"
+        oauth: "請使用設定中的服務授權以連線至此伺服器。"
+        unsupportedAuth: "目前不支援此驗證方式。"
+        unsafeHttp: "請使用 HTTPS，或在設定中手動輸入此 URL。"
+        targetChanged: "更新伺服器前，請重新輸入新端點的憑證。"
+        stale: "該伺服器在編輯期間已變更。請關閉表單後重新開啟。"
+      row:
+        ready: "新增"
+        duplicate: "沿用現有伺服器"
+        conflict: "名稱衝突"
+        unsupported: "設定無效"
+        incomplete: "待補齊"
     form:
       name: "名稱"
       namePlaceholder: "例如：weather、github、my-tools"

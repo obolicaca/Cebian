@@ -1,13 +1,10 @@
-import { useState } from 'react';
-import { Plus } from 'lucide-react';
-import { toast } from 'sonner';
+import { useId } from 'react';
 import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/ui/password-input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import type { MCPAuthConfig, MCPServerConfig, MCPTransportConfig } from '@/lib/persistence/storage';
-import { addMCPServer, updateMCPServer } from '@/lib/mcp/store';
 import { HeadersEditor, headerRowsToRecord, recordToHeaderRows, type HeaderRow } from '@/components/settings/HeadersEditor';
 import { t } from '@/lib/i18n';
 
@@ -36,10 +33,7 @@ const makeEmpty = (): MCPFormValues => ({
   headers: [],
 });
 
-/**
- * Build a store-shaped input from form values. Throws on missing required
- * fields. The store layer (`validateAndNormalize`) does final URL/auth checks.
- */
+/** 将表单字段整理为配置输入，最终校验由后台完成。 */
 export function formToInput(values: MCPFormValues): {
   name: string;
   transport: MCPTransportConfig;
@@ -67,7 +61,9 @@ interface FormBodyProps {
   onSubmit: () => void;
   onCancel: () => void;
   submitLabel: string;
+  hint?: string;
   submitDisabled: boolean;
+  busy?: boolean;
 }
 
 export function MCPFormBody({
@@ -76,21 +72,26 @@ export function MCPFormBody({
   onSubmit,
   onCancel,
   submitLabel,
+  hint,
   submitDisabled,
+  busy,
 }: FormBodyProps) {
+  const id = useId();
+  const disabled = busy || submitDisabled;
   const onEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && !submitDisabled) {
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing && !disabled) {
       e.preventDefault();
       onSubmit();
     }
   };
   return (
-    <div className="space-y-3 border border-border rounded-lg p-3">
+    <fieldset className="min-w-0 space-y-3" disabled={busy}>
       <div className="space-y-2">
-        <Label className="text-xs">{t('settings.mcp.form.name')}</Label>
+        <Label htmlFor={`${id}-name`} className="text-xs">{t('settings.mcp.form.name')}</Label>
         <Input
+          id={`${id}-name`}
           value={values.name}
-          onChange={(e) => onChange({ name: e.target.value })}
+          onInput={(e) => onChange({ name: e.currentTarget.value })}
           onKeyDown={onEnter}
           placeholder={t('settings.mcp.form.namePlaceholder')}
           className="h-8 text-sm"
@@ -106,6 +107,7 @@ export function MCPFormBody({
               <Button
                 key={tt}
                 type="button"
+                aria-pressed={active}
                 variant={active ? 'default' : 'outline'}
                 size="sm"
                 className={active ? 'border border-transparent' : undefined}
@@ -119,10 +121,11 @@ export function MCPFormBody({
       </div>
 
       <div className="space-y-2">
-        <Label className="text-xs">{t('settings.mcp.form.url')}</Label>
+        <Label htmlFor={`${id}-url`} className="text-xs">{t('settings.mcp.form.url')}</Label>
         <Input
+          id={`${id}-url`}
           value={values.url}
-          onChange={(e) => onChange({ url: e.target.value })}
+          onInput={(e) => onChange({ url: e.currentTarget.value })}
           onKeyDown={onEnter}
           placeholder={t('settings.mcp.form.urlPlaceholder')}
           className="h-8 text-sm font-mono"
@@ -136,6 +139,7 @@ export function MCPFormBody({
         <div className="flex gap-1">
           <Button
             type="button"
+            aria-pressed={values.authType === 'none'}
             variant={values.authType === 'none' ? 'default' : 'outline'}
             size="sm"
             className={values.authType === 'none' ? 'border border-transparent' : undefined}
@@ -145,6 +149,7 @@ export function MCPFormBody({
           </Button>
           <Button
             type="button"
+            aria-pressed={values.authType === 'bearer'}
             variant={values.authType === 'bearer' ? 'default' : 'outline'}
             size="sm"
             className={values.authType === 'bearer' ? 'border border-transparent' : undefined}
@@ -157,10 +162,12 @@ export function MCPFormBody({
 
       {values.authType === 'bearer' && (
         <div className="space-y-2">
-          <Label className="text-xs">{t('settings.mcp.form.bearerToken')}</Label>
+          <Label htmlFor={`${id}-bearerToken`} className="text-xs">{t('settings.mcp.form.bearerToken')}</Label>
           <PasswordInput
+            id={`${id}-bearerToken`}
+            autoComplete="off"
             value={values.bearerToken}
-            onChange={(e) => onChange({ bearerToken: e.target.value })}
+            onInput={(e) => onChange({ bearerToken: e.currentTarget.value })}
             onKeyDown={onEnter}
             placeholder={t('settings.mcp.form.bearerTokenPlaceholder')}
             className="h-8 text-sm font-mono"
@@ -175,66 +182,19 @@ export function MCPFormBody({
         <HeadersEditor rows={values.headers} onChange={(headers) => onChange({ headers })} />
       </div>
 
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       <div className="flex justify-end gap-2 pt-1">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>{t('common.cancel')}</Button>
-        <Button type="button" size="sm" onClick={onSubmit} disabled={submitDisabled}>{submitLabel}</Button>
+        <Button type="button" size="sm" onClick={onSubmit} disabled={disabled}>{submitLabel}</Button>
       </div>
-    </div>
+    </fieldset>
   );
 }
 
-// ─── Add server: collapsed button → expanded form ───
-
-export function MCPServerAddForm() {
-  const [expanded, setExpanded] = useState(false);
-  const [values, setValues] = useState<MCPFormValues>(makeEmpty);
-  const [busy, setBusy] = useState(false);
-
-  const reset = () => {
-    setValues(makeEmpty());
-    setExpanded(false);
-  };
-
-  const handleSubmit = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await addMCPServer(formToInput(values));
-      reset();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (!expanded) {
-    return (
-      <Button variant="outline" size="sm" className="w-full" onClick={() => setExpanded(true)}>
-        <Plus className="size-3.5" />
-        {t('settings.mcp.actions.add')}
-      </Button>
-    );
-  }
-
-  const submitDisabled = busy
-    || !values.name.trim()
-    || !values.url.trim()
-    || (values.authType === 'bearer' && !values.bearerToken.trim());
-
-  return (
-    <MCPFormBody
-      values={values}
-      onChange={(patch) => setValues((v) => ({ ...v, ...patch }))}
-      onSubmit={handleSubmit}
-      onCancel={reset}
-      submitLabel={t('common.add')}
-      submitDisabled={submitDisabled}
-    />
-  );
+function isComplete(values: MCPFormValues) {
+  return Boolean(values.name.trim() && values.url.trim()
+    && (values.authType !== 'bearer' || values.bearerToken.trim()));
 }
-
-// ─── Edit existing server ───
 
 function configToValues(server: MCPServerConfig): MCPFormValues {
   return {
@@ -247,46 +207,4 @@ function configToValues(server: MCPServerConfig): MCPFormValues {
   };
 }
 
-interface MCPServerEditFormProps {
-  server: MCPServerConfig;
-  onDone: () => void;
-}
-
-export function MCPServerEditForm({ server, onDone }: MCPServerEditFormProps) {
-  const [values, setValues] = useState<MCPFormValues>(() => configToValues(server));
-  const [busy, setBusy] = useState(false);
-
-  const handleSubmit = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const input = formToInput(values);
-      await updateMCPServer(server.id, {
-        name: input.name,
-        transport: input.transport,
-        auth: input.auth,
-      });
-      onDone();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const submitDisabled = busy
-    || !values.name.trim()
-    || !values.url.trim()
-    || (values.authType === 'bearer' && !values.bearerToken.trim());
-
-  return (
-    <MCPFormBody
-      values={values}
-      onChange={(patch) => setValues((v) => ({ ...v, ...patch }))}
-      onSubmit={handleSubmit}
-      onCancel={onDone}
-      submitLabel={t('common.save')}
-      submitDisabled={submitDisabled}
-    />
-  );
-}
+export { makeEmpty, isComplete, configToValues };

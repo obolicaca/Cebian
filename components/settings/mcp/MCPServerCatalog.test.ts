@@ -4,6 +4,8 @@ import { expect, it, vi } from 'vitest';
 import { MCPServerCatalog } from './MCPServerCatalog';
 import type { MCPServerConfig } from '@/lib/persistence/storage';
 
+vi.mock('@/lib/browser/file-picker', () => ({ filePicker: {} }));
+
 vi.mock('@/lib/i18n', () => ({ getDisplayLanguage: () => 'en', t: (key: string) => key }));
 
 it('makes the catalog keyboard-searchable and sortable without selecting an active model', () => {

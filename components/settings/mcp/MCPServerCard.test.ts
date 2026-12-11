@@ -46,7 +46,7 @@ it('shows historical and disabled states without calling the source online, and 
     matches: [tools[1]], searching: true,
   }));
   expect(markup).toContain('settings.mcp.catalog.historical');
-  expect(markup).toContain('settings.mcp.status.disabled');
+  expect(markup).toContain('settings.mcp.status.disconnected');
   expect(markup).toContain('settings.mcp.catalog.discovered 2');
   expect(markup).toContain('settings.mcp.catalog.modelVisibleCount 1');
   expect(markup).toContain('aria-expanded="true"');
@@ -57,9 +57,9 @@ it('shows historical and disabled states without calling the source online, and 
   expect(markup).not.toContain('settings.mcp.status.connected');
 });
 
-it('keeps only the header verification action when the tool list is expanded', () => {
+it('keeps only the header refresh action when the tool list is expanded', () => {
   const markup = renderToStaticMarkup(createElement(MCPServerCard, { server, searching: true }));
-  expect(markup.match(/aria-label="settings\.mcp\.actions\.verifyConnection"/g)).toHaveLength(1);
+  expect(markup.match(/aria-label="settings\.mcp\.actions\.refreshTools"/g)).toHaveLength(1);
   expect(markup).not.toContain('settings.mcp.actions.inspectStatus');
   expect(markup).not.toContain('settings.mcp.status.connected');
   expect(markup).not.toContain('settings.mcp.status.lastError');

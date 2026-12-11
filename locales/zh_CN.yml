@@ -598,11 +598,14 @@ settings:
       allowSite: "允许 $1"
       revoke: "撤销"
     title: "MCP 服务器"
-    description: "查看各服务器上次保存的工具清单，无需连接。模型可见仅指来源允许展示，不代表当前对话已启用；已停用的来源不提供工具。"
+    description: "管理 MCP 连接并查看上次验证时发现的工具。开启的服务器会自动连接。"
     empty:
       title: "尚未配置 MCP 服务器"
       hint: "添加一个服务器，用外部工具扩展 agent 的能力。"
     actions:
+      refreshTools: "刷新工具"
+      disconnect: "断开服务器"
+      reconnect: "开启服务器"
       add: "添加 MCP 服务器"
       verifyConnection: "验证连接"
       toggle: "启用服务器"
@@ -612,6 +615,10 @@ settings:
       # $1 = 服务器名称
       deleteConfirmDescription: "“$1”将被删除，此操作不可撤销。"
     errors:
+      setupPreview: "无法生成预览。请检查 JSON 或服务器字段后重试。"
+      setupFile: "无法读取 JSON 文件。请重新选择文件，或粘贴文件内容。"
+      setupExpired: "此预览已不可用。请返回并重新生成预览。"
+      setupSave: "无法保存所选配置。请重试，或返回重新生成预览。"
       # $1 = 服务器名称
       nameTaken: "已存在名为“$1”的 MCP 服务器。"
       nameRequired: "服务器名称不能为空。"
@@ -623,6 +630,11 @@ settings:
       bearerTokenRequired: "Bearer Token 不能为空。"
       authHeaderConflict: "使用 Bearer 认证时请勿手动设置 Authorization header，请在认证字段中填写 token。"
     status:
+      connecting: "正在连接"
+      connectedEmpty: "已连接 · 无可用工具"
+      needsAttention: "需要处理"
+      incomplete: "待补齐"
+      retryAt: "下次重试：$1"
       disabled: "已停用"
       idle: "等待首次调用"
       notRecorded: "尚无连接状态记录。"
@@ -632,6 +644,60 @@ settings:
       circuitOpen: "暂时不可用"
       # $1 = 服务器或连接返回的错误信息
       lastError: "最近一次错误：$1"
+    setup:
+      importJson: "导入 JSON"
+      uploadJson: "上传 JSON"
+      json: "粘贴 MCP 配置 JSON"
+      preview: "预览配置"
+      saveHint: "选择要保存的服务器。已开启的服务器会在保存后自动验证。"
+      manualHint: "新增服务器在保存后会自动连接并验证。"
+      saved: "配置已保存。可在服务器列表查看连接状态。"
+      # $1 = server name
+      saveFailed: "无法保存 $1。请检查它的配置后重试。"
+      # $1 = server name
+      saveStale: "$1 在预览后已变更。请查看最新配置后再保存。"
+      noSelection: "请至少选择一个配置有效的服务器。"
+      # $1 = 条目序号
+      unnamed: "服务器 $1"
+      # $1 = 推断的协议
+      inferredTransport: "建议协议：$1"
+      oauth: "OAuth"
+      noAuth: "无认证"
+      revise: "更新预览"
+      credentialsReady: "凭据齐备"
+      credentialsMissing: "待补充凭据"
+      # $1 = 请求头名称
+      headers: "请求头：$1"
+      # $1 = 服务器名称
+      conflictFor: "处理 $1 的名称冲突"
+      skip: "跳过"
+      update: "更新已有服务器"
+      renameAdd: "改名后新增"
+      newName: "新服务器名称"
+      # $1 = server name
+      editing: "编辑 $1"
+      # $1 = changed fields
+      changed: "变更字段：$1"
+      credentialReplacement: "替换凭据"
+      issues:
+        unrecognized: "无法识别 MCP 配置。请检查 JSON 后重新预览。"
+        ambiguous: "名称已被占用或匹配到多个服务器。请换一个名称。"
+        invalidUrl: "请输入有效的 HTTP 或 HTTPS 服务器 URL。"
+        missingTransport: "请指定 Streamable HTTP 或 SSE。"
+        invalidHeaders: "请检查请求头名称和值。"
+        unsupportedStdio: "扩展无法连接通过 stdio 运行的本地服务器。"
+        unsupportedTransport: "请选择 Streamable HTTP 或 SSE。"
+        oauth: "请通过设置中的服务授权连接此服务器。"
+        unsupportedAuth: "暂不支持此认证方式。"
+        unsafeHttp: "请使用 HTTPS，或在设置中手动输入该 URL。"
+        targetChanged: "更新服务器前，请为新端点重新填写凭据。"
+        stale: "该服务器在编辑期间已变更。请关闭表单后重新打开。"
+      row:
+        ready: "新增"
+        duplicate: "复用已有服务器"
+        conflict: "名称冲突"
+        unsupported: "配置无效"
+        incomplete: "待补齐"
     form:
       name: "名称"
       namePlaceholder: "例如：weather、github、my-tools"
