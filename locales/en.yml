@@ -603,11 +603,14 @@ settings:
       allowSite: "Allow $1"
       revoke: "Revoke"
     title: "MCP Servers"
-    description: "Browse the last saved tools from each server without connecting. Model visibility is what the source allows, not what is enabled in a chat. Disabled sources provide no tools."
+    description: "Manage connections and browse their last verified tools. Enabled servers connect automatically."
     empty:
       title: "No MCP servers configured"
       hint: "Add a server to extend the agent with external tools."
     actions:
+      refreshTools: "Refresh tools"
+      disconnect: "Disconnect server"
+      reconnect: "Turn server on"
       add: "Add MCP server"
       verifyConnection: "Verify connection"
       toggle: "Enable server"
@@ -617,6 +620,10 @@ settings:
       # $1 = server name
       deleteConfirmDescription: "\"$1\" will be removed. This cannot be undone."
     errors:
+      setupPreview: "Could not preview the configuration. Check the JSON or server fields and try again."
+      setupFile: "Could not read the JSON file. Choose it again or paste its contents."
+      setupExpired: "This preview is no longer available. Go back and create a new preview."
+      setupSave: "Could not save this selection. Try again, or go back to create a fresh preview."
       # $1 = server name
       nameTaken: "An MCP server named \"$1\" already exists."
       nameRequired: "Server name is required."
@@ -628,6 +635,11 @@ settings:
       bearerTokenRequired: "Bearer token is required."
       authHeaderConflict: "Do not set the Authorization header manually when using bearer auth — set the token in the auth field instead."
     status:
+      connecting: "Connecting…"
+      connectedEmpty: "Connected · no tools"
+      needsAttention: "Needs attention"
+      incomplete: "Setup incomplete"
+      retryAt: "Next retry: $1"
       disabled: "Disabled"
       idle: "Awaiting first call"
       notRecorded: "No connection status recorded."
@@ -637,6 +649,60 @@ settings:
       circuitOpen: "Unavailable"
       # $1 = error message returned by the server or the connection
       lastError: "Last error: $1"
+    setup:
+      importJson: "Import JSON"
+      uploadJson: "Upload JSON"
+      json: "Paste MCP configuration JSON"
+      preview: "Preview configuration"
+      saveHint: "Choose the servers to save. Enabled servers verify automatically after saving."
+      manualHint: "New servers connect and verify automatically when saved."
+      saved: "Configuration saved. See each server for its connection status."
+      # $1 = server name
+      saveFailed: "Could not save $1. Review its configuration and try again."
+      # $1 = server name
+      saveStale: "$1 changed after preview. Review the latest configuration before saving."
+      noSelection: "Choose at least one valid server to save."
+      # $1 = row number
+      unnamed: "Server $1"
+      # $1 = inferred protocol
+      inferredTransport: "Suggested transport: $1"
+      oauth: "OAuth"
+      noAuth: "No authentication"
+      revise: "Update preview"
+      credentialsReady: "Credentials ready"
+      credentialsMissing: "Credentials needed"
+      # $1 = header names
+      headers: "Headers: $1"
+      # $1 = server name
+      conflictFor: "Resolve the name conflict for $1"
+      skip: "Skip"
+      update: "Update existing server"
+      renameAdd: "Add with a new name"
+      newName: "New server name"
+      # $1 = server name
+      editing: "Editing $1"
+      # $1 = changed fields
+      changed: "Changes: $1"
+      credentialReplacement: "Replace credentials"
+      issues:
+        unrecognized: "Could not read an MCP configuration. Check the JSON and preview again."
+        ambiguous: "This name matches more than one server or is already in use. Choose a different name."
+        invalidUrl: "Enter a valid HTTP or HTTPS server URL."
+        missingTransport: "Specify Streamable HTTP or SSE."
+        invalidHeaders: "Check the header names and values."
+        unsupportedStdio: "Local stdio servers cannot connect from the extension."
+        unsupportedTransport: "Choose Streamable HTTP or SSE."
+        oauth: "Use the provider authorization in settings to connect this service."
+        unsupportedAuth: "This authentication method is unsupported."
+        unsafeHttp: "Use HTTPS or enter this URL in the manual settings form."
+        targetChanged: "Re-enter the credentials for the new endpoint before updating this server."
+        stale: "This server changed while you were editing. Close the form and reopen it."
+      row:
+        ready: "Add"
+        duplicate: "Reuse existing server"
+        conflict: "Name conflict"
+        unsupported: "Invalid configuration"
+        incomplete: "Needs more information"
     form:
       name: "Name"
       namePlaceholder: "e.g. weather, github, my-tools"
