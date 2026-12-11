@@ -15,7 +15,7 @@ const changedFieldLabels = {
   auth: 'settings.mcp.form.authType',
   credentials: 'settings.mcp.setup.credentialReplacement',
   headers: 'settings.mcp.form.headers',
-} satisfies Record<NonNullable<McpDraftRow['update']>['changes'][number], string>;
+} as const satisfies Record<NonNullable<McpDraftRow['update']>['changes'][number], string>;
 
 const issueLabels = {
   unrecognized: 'settings.mcp.setup.issues.unrecognized',
@@ -33,14 +33,14 @@ const issueLabels = {
   unsafe_http: 'settings.mcp.setup.issues.unsafeHttp',
   target_changed: 'settings.mcp.setup.issues.targetChanged',
   stale: 'settings.mcp.setup.issues.stale',
-} satisfies Record<McpDraftRow['issues'][number], string>;
+} as const satisfies Record<McpDraftRow['issues'][number], string>;
 
 const authLabels = {
   none: 'settings.mcp.setup.noAuth',
   bearer: 'settings.mcp.form.authBearer',
   headers: 'settings.mcp.form.headers',
   oauth: 'settings.mcp.setup.oauth',
-} satisfies Record<McpDraftRow['auth'], string>;
+} as const satisfies Record<McpDraftRow['auth'], string>;
 
 interface Props {
   preview: McpDraft;
