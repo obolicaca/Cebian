@@ -9,7 +9,7 @@ import { getBrowserMcpConfig, updateBrowserMcpConfig } from '@/lib/mcp/browser-s
 import { isMcpExtensionId, webMcpOrigin, type BrowserMcpConfig } from '@/lib/mcp/browser-sources';
 import { inspectExtensionMcp } from '@/lib/mcp/extension-source';
 import { inspectWebMcp } from '@/lib/mcp/web-source';
-import { getMCPManager, ThrottleError, type ServerStatus } from '@/lib/mcp/manager';
+import { getMCPManager, verificationErrorCategory } from '@/lib/mcp/manager';
 import { getMCPServer } from '@/lib/mcp/store';
 import { readCatalog } from '@/lib/mcp/catalog';
 import { clearVerifications, invalidateCatalogGrant, localMcpSession, saveVerification, verificationVersion, withCatalogLock, type VerificationResult } from '@/lib/mcp/catalog-storage';
@@ -23,13 +23,9 @@ async function verifyMcpConnection(id: string, version: string) {
   const credential = usesQwennoteSession(server) ? await readQwennoteCredential() : undefined;
   let result: VerificationResult = 'ok';
   try {
-    await getMCPManager().getTools(id, true, version);
+    await getMCPManager().verifyConnection(id, version);
   } catch (error) {
-    // A remote error body may echo authorization headers. Keep only a diagnostic category.
-    const code = error instanceof Error && 'code' in error ? error.code : undefined;
-    result = code === 401 ? 'auth' : code === 403 ? 'permission' : code === 404 ? 'endpoint'
-      : code === 429 || error instanceof ThrottleError ? 'retry'
-      : typeof code === 'number' && code >= 500 && code <= 599 ? 'service' : 'connection';
+    result = verificationErrorCategory(error);
   }
   return await saveVerification(id, version, result, credential) ? { ok: result === 'ok' } : null;
 }
@@ -89,6 +85,7 @@ const mcpClientHandlers: ClientHandlerMap = {
  */
 function setupMcpBridge(): void {
   registerClientHandlers(mcpClientHandlers);
+  void getMCPManager().start().catch(() => console.warn('[mcp] Could not start connections'));
 
   // Observe live credential changes only in the worker. Settings already watches
   // the local config generation; it does not need session credentials or a poll.
@@ -163,25 +160,7 @@ function setupMcpBridge(): void {
       void readCatalog().then(sendResponse, () => sendResponse(null));
       return true;
     }
-    // One-shot status query for the Settings UI. Returns a map keyed by
-    // server id, only for currently-enabled servers (disabled ones never
-    // connect, so the UI handles them via `!server.enabled` first).
-    void (async () => {
-      try {
-        const mgr = getMCPManager();
-        const servers = await mgr.getEnabledServers();
-        const out: Record<string, ServerStatus> = Object.create(null);
-        for (const s of servers) {
-          const st = await mgr.getStatus(s.id);
-          if (!st) continue;
-          out[s.id] = st;
-        }
-        sendResponse(out);
-      } catch (err) {
-        console.warn('[background] mcp_status query failed:', err);
-        sendResponse({});
-      }
-    })();
+    void getMCPManager().getStatuses().then(sendResponse, () => sendResponse({}));
     return true; // async response
   });
 }
