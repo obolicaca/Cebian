@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { canUseQwennoteCredential, qwennoteEndpoint, readQwennoteCredential, usesQwennoteSession } from './qwennote-constants';
+import { canUseQwennoteCredential, readQwennoteCredential, sameQwennoteCredential, usesQwennoteSession } from './qwennote-constants';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
+import { SSEClientTransport, SseError } from '@modelcontextprotocol/sdk/client/sse.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type {
   jsonSchemaValidator,
@@ -131,6 +131,31 @@ export const typeboxSchemaValidator: jsonSchemaValidator = {
   },
 };
 
+const CONNECTION_TIMEOUT_MS = 20_000;
+const REDIRECT_CODES = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECTS = 5;
+
+class ConnectionError extends Error {
+  constructor(readonly code: number, message: string, readonly retryAt?: number) {
+    super(message);
+  }
+}
+
+function retryAfter(value: string | null): number | undefined {
+  if (!value) return;
+  const date = /^\d+$/.test(value.trim()) ? Date.now() + Number(value) * 1000 : Date.parse(value);
+  if (Number.isFinite(date) && date > Date.now()) return date;
+}
+
+function blockedRedirect(): Error {
+  return new ConnectionError(400, 'MCP redirect blocked. Confirm and configure the final endpoint.');
+}
+
+interface ConnectionOptions {
+  beforeRequest?: () => Promise<void>;
+  onDisconnect?: (error: unknown) => void;
+}
+
 /**
  * Thin wrapper around `@modelcontextprotocol/sdk` Client + transport.
  *
@@ -140,14 +165,12 @@ export const typeboxSchemaValidator: jsonSchemaValidator = {
  * Construct, `connect()`, use `listTools()` / `callTool()`, then `close()`.
  */
 export class MCPClient {
-  private readonly config: MCPServerConfig;
   private client?: Client;
   private transport?: Transport;
+  private lifetime?: AbortController;
   private connected = false;
 
-  constructor(config: MCPServerConfig) {
-    this.config = config;
-  }
+  constructor(private readonly config: MCPServerConfig, private readonly options: ConnectionOptions = {}) {}
 
   isConnected(): boolean {
     return this.connected;
@@ -155,57 +178,146 @@ export class MCPClient {
 
   async connect(): Promise<void> {
     if (this.connected) return;
-    const url = new URL(this.config.transport.url);
-    let requestInit = this.buildRequestInit();
-    if (usesQwennoteSession(this.config)) {
-      const token = await readQwennoteCredential();
-      const bound = this.config.catalogVersion?.startsWith('oauth:') || (token?.serverId === this.config.id && token.catalogGrant?.startsWith('oauth:'));
-      if (canUseQwennoteCredential(this.config, token)) {
-        const headers = new Headers(requestInit?.headers);
-        headers.set('Authorization', `Bearer ${token.access}`);
-        requestInit = {headers};
-      } else if (bound) throw new Error('The MCP authorization changed or is unavailable');
-    }
-    // SDK 1.32 起 transport 默认只跟随同源重定向，靠 redirect: 'manual' 实现；浏览器对
-    // manual 只返回不透明响应、拿不到跳转目标，结果任何重定向（含 /mcp → /mcp/、http → https）
-    // 都会连接失败。显式 'follow' 保持 1.32 之前的行为：交给 fetch 照常跟随。代价是跨源重定向
-    // 也会跟随，自定义鉴权头（如 X-API-Key）会带到新地址（Fetch 规范只在跨源时丢弃
-    // Authorization）——与 1.32 之前一致，是有意保留，不要改回默认值。
-    const redirectPolicy = url.href === qwennoteEndpoint ? 'same-origin' : 'follow';
-    this.transport = this.config.transport.type === 'sse'
-      ? new SSEClientTransport(url, { requestInit, redirectPolicy })
-      : new StreamableHTTPClientTransport(url, { requestInit, redirectPolicy });
-    // Declare MCP Apps support so servers will attach `_meta.ui.resourceUri`
-    // to tools that ship an interactive view.
-    const capabilities = {
-      extensions: {
-        [MCP_APPS_EXTENSION_ID]: { mimeTypes: [MCP_APPS_MIME_TYPE] },
-      },
-    };
-    this.client = new Client(
-      { name: CLIENT_NAME, version: CLIENT_VERSION },
-      {
-        capabilities,
-        jsonSchemaValidator: typeboxSchemaValidator,
-      },
-    );
+    const lifetime = new AbortController();
+    this.lifetime = lifetime;
+    let startupError: unknown;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let abort: () => void;
+    const interrupted = new Promise<never>((_resolve, reject) => {
+      abort = () => reject(lifetime.signal.reason);
+      lifetime.signal.addEventListener('abort', abort, { once: true });
+      timer = setTimeout(() => lifetime.abort(new ConnectionError(408, 'MCP connection timed out')), CONNECTION_TIMEOUT_MS);
+    });
     try {
-      await this.client.connect(this.transport);
+      await Promise.race([this.initialize(lifetime, error => { startupError ??= error; }), interrupted]);
+      lifetime.signal.throwIfAborted();
+      if (startupError) throw startupError;
       this.connected = true;
-    } catch (err) {
-      try { await this.transport.close?.(); } catch { /* swallow */ }
-      this.client = undefined;
-      this.transport = undefined;
-      throw err;
+    } catch (error) {
+      if (this.lifetime === lifetime) await this.close();
+      if (error instanceof Error && error.message.startsWith("Server's protocol version is not supported")) {
+        throw new ConnectionError(422, 'The MCP protocol version is unsupported');
+      }
+      throw startupError ?? error;
+    } finally {
+      clearTimeout(timer);
+      lifetime.signal.removeEventListener('abort', abort!);
     }
+  }
+
+  private async initialize(lifetime: AbortController, rememberFailure: (error: unknown) => void): Promise<void> {
+    const endpoint = this.config.transport.url;
+    const url = URL.canParse(endpoint) ? new URL(endpoint) : undefined;
+    if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+      !['streamable-http', 'sse'].includes(this.config.transport.type)) {
+      throw new ConnectionError(400, 'Invalid MCP endpoint');
+    }
+    const session = usesQwennoteSession(this.config);
+    const credential = session ? await readQwennoteCredential() : undefined;
+    lifetime.signal.throwIfAborted();
+    let headers: Headers;
+    try { headers = this.buildHeaders(); } catch {
+      throw new ConnectionError(400, 'Invalid MCP request header');
+    }
+    const credentialForServer = credential?.serverId === this.config.id;
+    if (session) {
+      if (canUseQwennoteCredential(this.config, credential)) {
+        headers.set('Authorization', `Bearer ${credential.access}`);
+      } else if (this.config.catalogVersion?.startsWith('oauth:') || credentialForServer) {
+        throw new ConnectionError(401, 'The MCP authorization changed or is unavailable');
+      }
+    }
+    const report = (error: unknown) => {
+      if (lifetime.signal.aborted) return;
+      if (this.connected) this.options.onDisconnect?.(error);
+      else rememberFailure(error);
+    };
+    const assertCurrent = async () => {
+      await this.options.beforeRequest?.();
+      if (session) {
+        const current = await readQwennoteCredential();
+        const binding = (value: typeof current) => value?.serverId === this.config.id ? value : undefined;
+        if (!sameQwennoteCredential(binding(current), binding(credential)) ||
+          (credentialForServer && !canUseQwennoteCredential(this.config, current))) {
+          throw new ConnectionError(401, 'The MCP authorization changed or is unavailable');
+        }
+      }
+    };
+    const wireFetch: typeof fetch = async (input, init) => {
+      const method = init?.method ?? 'GET';
+      const optionalStream = this.config.transport.type === 'streamable-http' && method === 'GET';
+      const signal = init?.signal ? AbortSignal.any([lifetime.signal, init.signal]) : lifetime.signal;
+      try {
+        let target = new URL(String(input));
+        for (let redirects = 0; ; redirects++) {
+          // SSE 的 POST 端点及每一跳都在真正发请求前校验，重定向由本层处理。
+          if (target.origin !== url.origin || target.username || target.password) throw blockedRedirect();
+          await assertCurrent();
+          signal.throwIfAborted();
+          const timeout = new AbortController();
+          const timer = setTimeout(() => timeout.abort(new ConnectionError(408, 'MCP request timed out')), CONNECTION_TIMEOUT_MS);
+          let response: Response;
+          try {
+            response = await fetch(target, { ...init, signal: AbortSignal.any([signal, timeout.signal]), redirect: 'manual' });
+          } finally {
+            clearTimeout(timer);
+          }
+          if (response.type === 'opaqueredirect' || REDIRECT_CODES.has(response.status)) {
+            const location = response.headers.get('location');
+            await response.body?.cancel();
+            if (!location || !URL.canParse(location, target) || redirects >= MAX_REDIRECTS ||
+              (method !== 'GET' && response.status !== 307 && response.status !== 308)) throw blockedRedirect();
+            target = new URL(location, target);
+            continue;
+          }
+          if (response.ok || (optionalStream && response.status === 405)) return response;
+          await response.body?.cancel();
+          const sessionId = this.transport instanceof StreamableHTTPClientTransport ? this.transport.sessionId : undefined;
+          if (optionalStream && response.status === 404 && !sessionId) return new Response(null, { status: 405 });
+          const expired = response.status === 404 && this.connected && sessionId;
+          throw new ConnectionError(expired ? 408 : response.status, `MCP request failed (HTTP ${response.status})`, retryAfter(response.headers.get('retry-after')));
+        }
+      } catch (error) {
+        if (method === 'GET') report(error);
+        throw error;
+      }
+    };
+    // 交由 wireFetch 检查每个跳转，SDK 不再调用自己的重定向处理。
+    const options = { requestInit: { headers }, fetch: wireFetch, redirectPolicy: 'follow' as const };
+    const transport = this.config.transport.type === 'sse'
+      ? new SSEClientTransport(url, options)
+      : new StreamableHTTPClientTransport(url, {
+        ...options,
+        // 由后台安排重连，禁止 SDK 在旧会话上恢复未完成的请求。
+        reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 0, maxReconnectionDelay: 0, reconnectionDelayGrowFactor: 1 },
+      });
+    this.transport = transport;
+    const client = new Client({ name: CLIENT_NAME, version: CLIENT_VERSION }, {
+      capabilities: { extensions: { [MCP_APPS_EXTENSION_ID]: { mimeTypes: [MCP_APPS_MIME_TYPE] } } },
+      jsonSchemaValidator: typeboxSchemaValidator,
+    });
+    this.client = client;
+    transport.onerror = error => {
+      // 端点被拒绝、SSE 断流和 SDK 报告的流恢复失败属于传输故障。
+      // JSON-RPC 诊断（例如迟到的响应）由 SDK 处理，不应关闭整个连接。
+      if (error.message.startsWith('Endpoint origin does not match')) report(blockedRedirect());
+      else if (error instanceof SseError || error.message.startsWith('SSE stream disconnected:') ||
+        error.message.startsWith('Maximum reconnection attempts')) report(error);
+    };
+    client.onclose = () => {
+      if (this.connected) report(new Error('MCP transport closed'));
+    };
+    await client.connect(transport);
   }
 
   async listTools(): Promise<MCPTool[]> {
     this.assertConnected();
+    if (!this.client!.getServerCapabilities()?.tools) return [];
     const tools: MCPTool[] = [];
+    const seen = new Set<string>();
     let cursor: string | undefined;
     do {
-      const page = await this.client!.listTools(cursor ? { cursor } : undefined);
+      const page = await this.client!.listTools(cursor ? { cursor } : undefined, { timeout: CONNECTION_TIMEOUT_MS });
       for (const t of page.tools) {
         // `_meta` is a standard MCP field on Tool; the SDK preserves it
         // through `tools/list`. Cast keeps us source-compatible with older
@@ -220,7 +332,11 @@ export class MCPClient {
           _meta: raw._meta as MCPTool['_meta'],
         });
       }
-      cursor = page.nextCursor as string | undefined;
+      cursor = page.nextCursor;
+      if (cursor) {
+        if (seen.has(cursor) || seen.size >= 256) throw new ConnectionError(422, 'Invalid MCP tool pagination');
+        seen.add(cursor);
+      }
     } while (cursor);
     return tools;
   }
@@ -259,14 +375,13 @@ export class MCPClient {
   }
 
   async close(): Promise<void> {
-    if (!this.connected) return;
-    try {
-      await this.client?.close();
-    } finally {
-      this.connected = false;
-      this.client = undefined;
-      this.transport = undefined;
-    }
+    const transport = this.transport;
+    this.connected = false;
+    this.lifetime?.abort();
+    this.lifetime = undefined;
+    this.client = undefined;
+    this.transport = undefined;
+    await transport?.close();
   }
 
   private assertConnected(): void {
@@ -275,15 +390,13 @@ export class MCPClient {
     }
   }
 
-  private buildRequestInit(): RequestInit | undefined {
+  private buildHeaders(): Headers {
     // Use Headers to handle case-insensitive collision (e.g. user supplied
     // 'authorization' lowercase + bearer auth wants 'Authorization').
     const h = new Headers(this.config.transport.headers ?? {});
     if (this.config.auth.type === 'bearer') {
       h.set('Authorization', `Bearer ${this.config.auth.token}`);
     }
-    let empty = true;
-    h.forEach(() => { empty = false; });
-    return empty ? undefined : { headers: h };
+    return h;
   }
 }

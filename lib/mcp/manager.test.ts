@@ -4,7 +4,7 @@ import { mcpServers, type MCPServerConfig } from '@/lib/persistence/storage';
 import { __resetMCPManager, getMCPManager } from './manager';
 import { readCatalog, type MCPCatalog } from './catalog';
 import type { MCPTool } from './client';
-import { updateMCPServer, removeMCPServer, setMCPServerEnabled } from './store';
+import { addMCPServer, updateMCPServer, removeMCPServer, setMCPServerEnabled } from './store';
 import { qwennoteEndpoint, qwennoteSessionKey } from './qwennote-constants';
 import { collectStorage } from '@/lib/backup/sources/storage';
 
@@ -84,6 +84,33 @@ beforeEach(async () => {
   fakeBrowser.reset();
   clients.length = 0;
   vi.useRealTimers();
+});
+
+it('allows chat to join discovery when a save returns before the config watch runs', async () => {
+  const watch = mcpServers.watch;
+  let reconcile!: () => void;
+  const deferred = vi.spyOn(mcpServers, 'watch').mockImplementationOnce(callback => watch((next, previous) => {
+    reconcile = () => callback(next, previous);
+  }));
+  try {
+    const manager = getMCPManager();
+    await manager.init();
+    const saved = await addMCPServer({ name: 'Just saved', transport: { type: 'streamable-http', url: 'https://mcp.example.com/mcp' } });
+    const outcomes = Promise.allSettled([manager.getTools(saved.id), manager.verifyConnection(saved.id)]);
+    await vi.waitFor(() => expect(reconcile).toBeDefined());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    reconcile();
+    await vi.waitFor(() => expect(clients[0]?.connect).toHaveBeenCalled());
+    clients[0].finishConnect();
+    expect(await outcomes).toEqual([
+      { status: 'fulfilled', value: [{ name: 'echo', inputSchema: { type: 'object' } }] },
+      { status: 'fulfilled', value: [{ name: 'echo', inputSchema: { type: 'object' } }] },
+    ]);
+    expect(clients[0].connect).toHaveBeenCalledTimes(1);
+    expect(clients[0].listTools).toHaveBeenCalledTimes(1);
+  } finally {
+    deferred.mockRestore();
+  }
 });
 
 it('reads only completed discovery offline after a worker restart, including App-only tools', async () => {
@@ -229,7 +256,7 @@ describe('MCPManager 连接期间配置变化', () => {
   it('late completion from the removed client cannot replace the new empty result or reach chat', async () => {
     await mcpServers.setValue([server()]);
     const manager = getMCPManager();
-    const old = manager.getTools('s1');
+    const old = expect(manager.getTools('s1')).rejects.toThrow(/reconfigured or removed/);
     const first = await connectStarted(0);
     let finish!: (tools: MCPTool[]) => void;
     first.listTools.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -243,7 +270,7 @@ describe('MCPManager 连接期间配置变化', () => {
     second.finishConnect();
     await current;
     finish([{ name: 'obsolete', inputSchema: { type: 'object' } }]);
-    await expect(old).rejects.toThrow(/reconfigured or removed/);
+    await old;
     expect(snapshotFor(await readCatalog()).tools).toEqual([]);
   });
   it('keeps verified offline history after expiry/restart, but not after replacement or disconnect', async () => {
@@ -253,7 +280,7 @@ describe('MCPManager 连接期间配置变化', () => {
       await fakeBrowser.storage.session.set({ [qwennoteSessionKey]: credential });
       await mcpServers.setValue([server({ transport: { type: 'streamable-http', url: qwennoteEndpoint } })], { id: 's1', grant: credential.catalogGrant });
       const first = getMCPManager().verifyConnection('s1');
-      (await connectStarted(1)).finishConnect();
+      (await connectStarted(0)).finishConnect();
       await first;
       await __resetMCPManager();
       expect(snapshotFor(await readCatalog()).tools[0].name).toBe('echo');
@@ -266,7 +293,7 @@ describe('MCPManager 连接期间配置变化', () => {
       await fakeBrowser.storage.session.set({ [qwennoteSessionKey]: legacy });
       expect(await readCatalog()).toEqual({});
       const second = getMCPManager().verifyConnection('s1');
-      (await connectStarted(3)).failConnect('offline');
+      (await connectStarted(1)).failConnect('offline');
       await expect(second).rejects.toThrow('offline');
       expect(await readCatalog()).toEqual({});
       expect((await fakeBrowser.storage.session.get(qwennoteSessionKey))[qwennoteSessionKey]).toEqual(legacy);
@@ -305,12 +332,12 @@ describe('MCPManager 连接期间配置变化', () => {
 
     oldClient.finishConnect();
     await expect(pending).rejects.toThrow(/reconfigured or removed while connecting/);
-    // 删改时的 closeEntry 对还没连上的 client 是空操作，连上之后得由请求方自己关掉
+    // 测试 client 会在收到关闭后仍返回迟到的连接结果，管理器必须再关闭它。
     expect(oldClient.isConnected()).toBe(false);
     expect(oldClient.listTools).not.toHaveBeenCalled();
 
     const status = await mgr.getStatus('s1');
-    expect(status).toEqual({ connected: false, breaker: 'CLOSED' });
+    expect(status).toEqual({ state: 'connecting', connected: false, breaker: 'CLOSED' });
 
     // 新配置的连接与旧那一轮互不干扰：能正常连上并拿到工具
     const fresh = mgr.getTools('s1');
@@ -333,6 +360,19 @@ describe('MCPManager 连接期间配置变化', () => {
     expect(client.isConnected()).toBe(false);
     expect(client.listTools).not.toHaveBeenCalled();
   });
+});
+
+it('leaves the current verified session open when a refresh is locally rate limited', async () => {
+  await mcpServers.setValue([server()]);
+  const mcp = getMCPManager();
+  const run = mcp.getTools('s1');
+  const client = await connectStarted(0);
+  client.finishConnect();
+  await run;
+  for (let attempt = 1; attempt < 60; attempt++) await mcp.verifyConnection('s1');
+  await expect(mcp.verifyConnection('s1')).rejects.toThrow(/rate-limited/);
+  expect(await mcp.getStatus('s1')).toMatchObject({ state: 'connected' });
+  expect(client.close).not.toHaveBeenCalled();
 });
 
 it('an incomplete refresh leaves the last successful list and its verification time intact', async () => {
