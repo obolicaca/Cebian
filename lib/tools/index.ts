@@ -60,7 +60,7 @@ export async function discoverMCPTools(): Promise<AgentTool<any>[]> {
   const out: AgentTool<any>[] = [];
   for (const result of mcpResults) {
     if (result.error) {
-      console.warn(`[mcp] failed to load tools from "${result.server.name}":`, result.error);
+      console.warn('[mcp] Tool discovery could not complete');
       continue;
     }
     for (const t of result.tools) {

@@ -7,6 +7,7 @@ import './ui-registrations';
 
 const { clicks } = vi.hoisted(() => ({ clicks: new Map<string, () => void>() }));
 vi.mock('@/lib/i18n', () => ({ getDisplayLanguage: () => 'en', t: (key: string) => key }));
+vi.mock('@/lib/browser/file-picker', () => ({ filePicker: {} }));
 vi.mock('@/components/ui/button', () => ({
   Button: ({ onClick, children }: ComponentProps<'button'>) => {
     if (onClick) clicks.set(String(children), () => onClick({} as never));

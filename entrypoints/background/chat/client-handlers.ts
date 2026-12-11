@@ -1,6 +1,6 @@
 import { safePageUrl } from '@/lib/agent/conversation-pages';
 import { captureWebMcpPage } from '@/lib/mcp/web-source';
-import { getMcpSetupSource } from '@/lib/mcp/chat-source';
+import { captureMcpSetupReference, getMcpSetupSource } from '@/lib/mcp/chat-source';
 import { snapshotTabReferences } from '../agent/tab-references';
 import { findTabReferences } from '@/lib/agent/tab-references';
 
@@ -225,8 +225,9 @@ const chatClientHandlers: ClientHandlerMap = {
       acknowledged = true;
       post(port, { type: 'prompt_ack', requestId: msg.requestId!, accepted: true });
     } : undefined;
+    const setupSource = getMcpSetupSource(msg.text, msg.attachments);
     const prepare = async () => {
-      if (!findTabReferences(msg.text).length || getMcpSetupSource(msg.text, msg.attachments)) return msg.text;
+      if (!findTabReferences(msg.text).length || setupSource) return msg.text;
       const budget = await sessionManager.tabReferenceBudget(sessionId, msg.model, msg.text).catch(() => 0);
       const { request, context } = await snapshotTabReferences(msg.text, budget);
       return request + '\n<tab-reference-data>' + context + '</tab-reference-data>';
@@ -237,7 +238,8 @@ const chatClientHandlers: ClientHandlerMap = {
       approvalPolicy: msg.approvalPolicy,
     }, msg.slashPrompts, msg.delivery, msg.selectedSkills, accept, msg.composerDisplay, undefined, {
       prepare: async () => {
-        const [text, webMcpPage] = await Promise.all([prepare(), captureWebMcpPage(port.sender?.tab?.windowId)]);
+        const page = setupSource?.kind === 'reference' ? captureMcpSetupReference(setupSource) : captureWebMcpPage(port.sender?.tab?.windowId);
+        const [text, webMcpPage] = await Promise.all([prepare(), page]);
         retained = msg.attachments && await retainFolderUploads(msg.attachments);
         return { text, attachments: retained ?? [], webMcpPage };
       },

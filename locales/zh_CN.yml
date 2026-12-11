@@ -645,6 +645,7 @@ settings:
       # $1 = 服务器或连接返回的错误信息
       lastError: "最近一次错误：$1"
     setup:
+      saveIncomplete: "保存为待补齐"
       importJson: "导入 JSON"
       uploadJson: "上传 JSON"
       json: "粘贴 MCP 配置 JSON"
@@ -1308,6 +1309,8 @@ chat:
     networkAborted: "调试提示条被取消，网络录制已停止。"
     networkAbortedFirefox: "查看网络请求的权限已被移除，网络录制已停止。"
   mcpSetup:
+    readLink: "读取配置页面"
+    useEndpoint: "用作 MCP 端点"
     invalid: "请检查配置后重试。"
     origin: "来源 $1"
     request: "预览我提供的 MCP 配置，请打开 MCP 配置卡片供我保存。"
@@ -1318,6 +1321,7 @@ chat:
     needsAttention: "已保存 · 请在设置中查看连接状态"
     disconnected: "已保存 · 已断开"
     result:
+      saved_incomplete: "已保存 · 待补齐凭据"
       added: "已保存"
       updated: "已更新"
       reused: "已配置"

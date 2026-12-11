@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { MCPSetupPreview } from '@/components/settings/mcp/MCPSetupPreview';
+import { BrowserFilePicker } from '@/components/common/BrowserFilePicker';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useMCPCatalog } from '@/hooks/useMCPCatalog';
@@ -12,6 +13,7 @@ function DraftPreview({ request, onResolve }: { request: McpSetupChatRequest; on
   const [source, setSource] = useState('');
   const [showSource, setShowSource] = useState(!request.draft);
   const [sent, setSent] = useState(false);
+  const [fileError, setFileError] = useState(false);
 
   function resolve(value: McpSetupChatResponse) {
     if (sent) return;
@@ -26,21 +28,35 @@ function DraftPreview({ request, onResolve }: { request: McpSetupChatRequest; on
       <h3 className="font-medium">{t('chat.mcpSetup.title')}</h3>
       {request.origin && <p className="break-all text-xs text-muted-foreground">{t('chat.mcpSetup.origin', [request.origin])}</p>}
       {request.invalidInput && <p className="text-xs text-destructive" role="alert">{t('chat.mcpSetup.invalid')}</p>}
+      {request.chooseLink && <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" disabled={sent}
+          onClick={() => resolve({ kind: 'read_link', requestId: request.requestId })}>{t('chat.mcpSetup.readLink')}</Button>
+        <Button size="sm" variant="outline" disabled={sent}
+          onClick={() => resolve({ kind: 'use_endpoint', requestId: request.requestId })}>{t('chat.mcpSetup.useEndpoint')}</Button>
+      </div>}
       {preview && !showSource ? (
         <MCPSetupPreview preview={preview} busy={sent} hideTitle backLabel={t('chat.mcpSetup.paste')}
           onBack={() => setShowSource(true)} onCancel={cancel}
           onSave={selections => resolve({ kind: 'save', requestId: request.requestId, selections })}
-          onProvideBearerToken={(key, bearerToken) => resolve({ kind: 'credential', requestId: request.requestId, key, bearerToken })} />
+          onRevise={(key, patch) => resolve({ kind: 'revise', requestId: request.requestId, key, patch })} />
       ) : (
         <div className="space-y-2">
           <Textarea aria-label={t('chat.mcpSetup.paste')} placeholder={t('chat.mcpSetup.paste')} value={source}
             autoComplete="off" spellCheck={false} onChange={event => setSource(event.target.value)} />
           <div className="flex flex-wrap justify-end gap-2">
+            <BrowserFilePicker kind="files" accept=".json,application/json" label={t('settings.mcp.setup.uploadJson')}
+              disabled={sent} onError={() => setFileError(true)} onSelect={([file]) => {
+                if (file) void file.text().then(text => resolve({ kind: 'preview', requestId: request.requestId, text }), () => setFileError(true));
+              }}>
+              {({ ready, picking, open }) => <Button size="sm" variant="outline" className="mr-auto"
+                disabled={sent || !ready || picking} onClick={open}>{t('settings.mcp.setup.uploadJson')}</Button>}
+            </BrowserFilePicker>
             {preview && <Button size="sm" variant="outline" disabled={sent} onClick={() => setShowSource(false)}>{t('common.back')}</Button>}
             <Button size="sm" variant="ghost" disabled={sent} onClick={cancel}>{t('common.cancel')}</Button>
             <Button size="sm" disabled={sent || !source.trim()}
               onClick={() => resolve({ kind: 'preview', requestId: request.requestId, text: source })}>{t('settings.mcp.setup.preview')}</Button>
           </div>
+          {fileError && <p className="text-xs text-destructive" role="alert">{t('settings.mcp.errors.setupFile')}</p>}
         </div>
       )}
     </section>
@@ -72,6 +88,9 @@ function McpSetupResult({ rows }: { rows: McpSetupChatDetails['rows'] }) {
           <div key={row.key} className="flex flex-wrap items-center justify-between gap-1">
             <span className="break-all font-medium">{row.name}</span>
             <span className="text-xs text-muted-foreground" role="status">{live ?? outcome}</span>
+            {live && row.status !== 'saved_incomplete' && <span className="text-xs text-muted-foreground">
+              {t(`chat.mcpSetup.result.${row.status}`)}
+            </span>}
             {status === 'connected' && tools && <span className="basis-full text-xs text-muted-foreground">
               {t('settings.mcp.catalog.modelVisibleCount', [String(tools.filter(tool => tool.modelVisible).length)])}
             </span>}

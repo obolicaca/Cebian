@@ -1,5 +1,5 @@
 import type {
-  McpDraft, McpDraftSaveResult, McpDraftSelection, McpDraftSource, McpSetupErrorCode,
+  McpDraft, McpDraftRevision, McpDraftSaveResult, McpDraftSelection, McpDraftSource, McpSetupErrorCode,
 } from '@/lib/mcp/setup';
 
 type SetupReply<T> = { ok: true; value: T } | { ok: false; error: McpSetupErrorCode };
@@ -12,6 +12,10 @@ function saveSetup(draftId: string, selections: McpDraftSelection[]): Promise<Se
   return chrome.runtime.sendMessage({ type: 'mcp_setup_save', draftId, selections });
 }
 
+function reviseSetup(draftId: string, key: string, patch: McpDraftRevision): Promise<SetupReply<McpDraft> | undefined> {
+  return chrome.runtime.sendMessage({ type: 'mcp_setup_revise', draftId, key, patch });
+}
+
 async function cancelSetup(draftId: string) {
   try {
     await chrome.runtime.sendMessage({ type: 'mcp_setup_cancel', draftId });
@@ -20,4 +24,4 @@ async function cancelSetup(draftId: string) {
   }
 }
 
-export { previewSetup, saveSetup, cancelSetup };
+export { previewSetup, reviseSetup, saveSetup, cancelSetup };

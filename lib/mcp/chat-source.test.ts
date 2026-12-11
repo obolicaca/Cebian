@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { quoteToken } from '@/lib/agent/quote-tokens';
+import { tabReferenceToken } from '@/lib/agent/tab-references';
 import { getMcpSetupSource } from './chat-source';
 
 const activePage = { tabId: 3, origin: 'https://docs.example', documentId: 'doc-1' };
@@ -29,14 +30,25 @@ describe('MCP setup requested in chat', () => {
 
   it('distinguishes an explicitly supplied MCP endpoint from a configuration page', () => {
     const url = 'https://service.example/custom-endpoint';
-    expect(getMcpSetupSource(`Add this MCP ${url}`, [], activePage))
+    expect(getMcpSetupSource(`Add this MCP endpoint ${url}`, [], activePage))
       .toEqual({ kind: 'text', text: `URL: ${url}` });
+    expect(getMcpSetupSource(`Add this MCP ${url}`, [], activePage))
+      .toEqual({ kind: 'link', url });
     expect(getMcpSetupSource(`Add this MCP from the configuration page ${url}`, [], activePage))
       .toEqual({ kind: 'url', url });
+  });
+
+  it('never substitutes the active document for an explicitly referenced tab', () => {
+    const url = 'https://docs.example/configuration';
+    const reference = tabReferenceToken({ id: 'ref', tabId: 9, url, title: 'Setup' });
+    expect(getMcpSetupSource(`Configure the MCP in ${reference}`, [], activePage))
+      .toEqual({ kind: 'reference', tabId: 9, url });
   });
 
   it('keeps discussions and the existing dedicated OAuth flow in ordinary chat', () => {
     expect(getMcpSetupSource('为什么你不能配置这个 MCP？', [], activePage)).toBeUndefined();
     expect(getMcpSetupSource('帮我连接千问听记 MCP', [], activePage)).toBeUndefined();
+    expect(getMcpSetupSource('Add MCP tests for this repo', [], activePage)).toBeUndefined();
+    expect(getMcpSetupSource('Please do not configure this MCP', [], activePage)).toBeUndefined();
   });
 });

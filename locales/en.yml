@@ -650,6 +650,7 @@ settings:
       # $1 = error message returned by the server or the connection
       lastError: "Last error: $1"
     setup:
+      saveIncomplete: "Save as incomplete"
       importJson: "Import JSON"
       uploadJson: "Upload JSON"
       json: "Paste MCP configuration JSON"
@@ -1313,6 +1314,8 @@ chat:
     networkAborted: "Network recording stopped because the debugging bar was cancelled."
     networkAbortedFirefox: "Network recording stopped because the permission to observe requests was removed."
   mcpSetup:
+    readLink: "Read the configuration page"
+    useEndpoint: "Use as the MCP endpoint"
     invalid: "Check this configuration and try again."
     origin: "Source: $1"
     request: "Preview the MCP configuration I supplied. Open the MCP setup card so I can save it."
@@ -1323,6 +1326,7 @@ chat:
     needsAttention: "Saved · Check connection status in Settings"
     disconnected: "Saved · Disconnected"
     result:
+      saved_incomplete: "Saved · Credentials needed"
       added: "Saved"
       updated: "Updated"
       reused: "Already configured"

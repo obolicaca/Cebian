@@ -9,8 +9,8 @@ import type { MCPServerConfig } from '@/lib/persistence/storage';
 import { t } from '@/lib/i18n';
 import { makeEmpty, formToInput, MCPFormBody, isComplete, configToValues } from './MCPServerForm';
 import { MCPSetupPreview } from './MCPSetupPreview';
-import type { McpDraft, McpDraftSelection, McpDraftSource } from '@/lib/mcp/setup';
-import { cancelSetup, previewSetup, saveSetup } from './setup-channel';
+import type { McpDraft, McpDraftRevision, McpDraftSelection, McpDraftSource } from '@/lib/mcp/setup';
+import { cancelSetup, previewSetup, reviseSetup, saveSetup } from './setup-channel';
 
 interface Props {
   onSaved?: () => void;
@@ -91,6 +91,25 @@ function MCPSetupForm({ onSaved, server, onDone }: Props) {
     }
   }
 
+  async function revise(draftId: string, key: string, patch: McpDraftRevision) {
+    setBusy(true);
+    setError('');
+    try {
+      const reply = await reviseSetup(draftId, key, patch);
+      if (!reply?.ok) throw new Error();
+      if (!mounted.current || activeDraft.current !== draftId) {
+        void cancelSetup(reply.value.draftId);
+        return;
+      }
+      activeDraft.current = reply.value.draftId;
+      setPreview(reply.value);
+    } catch {
+      setError(t('settings.mcp.errors.setupPreview'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function readFile(file: File) {
     setBusy(true);
     setError('');
@@ -124,7 +143,7 @@ function MCPSetupForm({ onSaved, server, onDone }: Props) {
       }
       activeDraft.current = undefined;
       const failedRows = reply.value.rows.filter(row => row.status === 'failed' || row.status === 'blocked' || row.status === 'stale');
-      const saved = reply.value.rows.some(row => row.status === 'added' || row.status === 'updated' || row.status === 'reused');
+      const saved = reply.value.rows.some(row => ['added', 'updated', 'reused', 'saved_incomplete'].includes(row.status));
       if (failedRows.length) {
         setPreview(undefined);
         setFailures(failedRows.map(({ key, status }) => {
@@ -163,6 +182,7 @@ function MCPSetupForm({ onSaved, server, onDone }: Props) {
           {editingServer && <h3 className="break-words text-sm font-medium">{t('settings.mcp.setup.editing', [editingServer.name])}</h3>}
           {preview ? (
             <MCPSetupPreview key={preview.draftId} preview={preview} busy={busy} onBack={closePreview} onCancel={close}
+              onRevise={(key, patch) => void revise(preview.draftId, key, patch)}
               onSave={selections => void save(preview, selections)} />
           ) : mode === 'manual' ? (
             <MCPFormBody values={manual} onChange={patch => setManual(values => ({ ...values, ...patch }))}

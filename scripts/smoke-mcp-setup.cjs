@@ -1,7 +1,10 @@
 // Run after pnpm build. Pass --keep-open to leave a headed, isolated demo running.
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const { createHash, X509Certificate } = require('node:crypto');
 const fs = require('node:fs/promises');
 const http = require('node:http');
+const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
 
@@ -12,6 +15,7 @@ const keepOpen = process.argv.includes('--keep-open');
 const attempts = [];
 const modelMessages = [];
 const unavailable = new Set();
+const fixtureToken = 'fixture-only-mcp-bearer';
 const fixtures = {
   'mcp-chat': ['search_notes', 'list_notes', 'open_note'],
   'mcp-manual': ['lookup_fixture'],
@@ -37,12 +41,12 @@ function modelReply(res, request) {
   res.end('data: [DONE]\n\n');
 }
 
-const server = http.createServer(async (req, res) => {
+async function fixture(req, res) {
   try {
     const route = req.url.slice(1);
     if (route === 'configuration') {
       const configuration = JSON.stringify({ mcpServers: { 'Chat Notes Fixture': {
-        type: 'streamable-http', url: `http://${req.headers.host}/mcp-chat`,
+        type: 'streamable-http', url: `https://${req.headers.host}/mcp-chat`, headers: { Authorization: `Bearer ${fixtureToken}` },
       } } }, null, 2);
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(`<!doctype html><html lang="en"><head><title>MCP configuration fixture</title></head><body><main><h1>MCP configuration fixture</h1><pre>${configuration}</pre></main></body></html>`);
@@ -57,6 +61,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (!(route in fixtures)) return res.writeHead(404).end();
     attempts.push({ route, method: body.method ?? req.method, at: Date.now() });
+    if (route === 'mcp-chat' && req.headers.authorization !== `Bearer ${fixtureToken}`) return res.writeHead(401).end();
     if (unavailable.has(route)) return res.writeHead(503).end();
     if (req.method !== 'POST') return res.writeHead(405).end();
     if (body.id === undefined) return res.writeHead(202).end();
@@ -71,18 +76,26 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) res.writeHead(400);
     res.end();
   }
-});
+}
 
-async function launch(profile, origin) {
+async function launch(profile, origin, certificatePin) {
   const context = await chromium.launchPersistentContext(profile, {
     ...(process.env.CHROME_EXECUTABLE_PATH ? { executablePath: process.env.CHROME_EXECUTABLE_PATH } : { channel: 'chromium' }),
     headless: !keepOpen,
+    timeout: 15_000,
     viewport: { width: 1280, height: 930 },
     args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension,
-      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost', '--no-proxy-server'],
+      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost', '--no-proxy-server',
+      '--ignore-certificate-errors-spki-list=' + certificatePin],
   });
   context.setDefaultTimeout(15_000);
-  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  let worker;
+  try {
+    worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker', { timeout: 12_000 });
+  } catch (error) {
+    await context.close();
+    throw error;
+  }
   assert(worker);
   await worker.evaluate(async origin => {
     await chrome.storage.local.set({ language: 'en', customProviders: [{ id: 'setup-fixture', name: 'Setup fixture', baseUrl: origin + '/v1', models: [{ modelId: 'setup-fixture', name: 'Setup fixture', reasoning: false, toolCalling: true }] }],
@@ -105,29 +118,40 @@ async function waitFor(check, description, timeout = 15_000) {
 
 async function run() {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'cebian-mcp-setup-'));
-  await new Promise((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject));
+  const keyPath = path.join(profile, 'mcp-test-key.pem');
+  const certPath = path.join(profile, 'mcp-test-cert.pem');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=127.0.0.1',
+    '-keyout', keyPath, '-out', certPath], { stdio: 'ignore' });
+  const [key, cert] = await Promise.all([fs.readFile(keyPath), fs.readFile(certPath)]);
+  const certificatePin = createHash('sha256').update(new X509Certificate(cert).publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
+  const server = http.createServer(fixture);
+  const tlsServer = https.createServer({ key, cert }, fixture);
+  const listen = server => new Promise((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject));
+  await Promise.all([listen(server), listen(tlsServer)]);
   const origin = `http://127.0.0.1:${server.address().port}`;
+  const sourceUrl = `https://127.0.0.1:${tlsServer.address().port}/configuration`;
   let context;
   let leaveOpen = false;
   try {
-    ({ context } = await launch(profile, origin));
+    ({ context } = await launch(profile, origin, certificatePin));
     const [worker] = context.serviceWorkers();
     const base = 'chrome-extension://' + new URL(worker.url()).host;
     const source = await context.newPage();
-    await source.goto(origin + '/configuration');
+    await source.goto(sourceUrl);
     const chat = await context.newPage();
     await chat.goto(base + '/sidepanel.html');
-    await chat.locator('footer .cm-content').fill('Configure this MCP from the configuration page ' + origin + '/configuration');
+    await chat.locator('footer .cm-content').fill('Configure this MCP from the configuration page ' + sourceUrl);
     await chat.locator('footer .cm-content').press('Enter');
     const preview = chat.getByRole('region', { name: 'MCP setup' });
     await preview.getByText('Chat Notes Fixture', { exact: true }).waitFor();
+    assert(!(await preview.innerText()).includes(fixtureToken), 'Preview must mask the token');
     assert.equal(requestCount('mcp-chat', 'initialize'), 0, 'Preview cannot contact the MCP server');
     await preview.getByRole('button', { name: 'Save', exact: true }).click();
     await chat.getByText(/Connected.*3 tools found/i).waitFor();
     assert.equal(requestCount('mcp-chat', 'initialize'), 1, 'Always reuse the in-flight connection after save');
     assert.equal(requestCount('mcp-chat', 'tools/list'), 1);
     assert(modelMessages.some(request => request.tools?.some(tool => tool.function?.name === 'prepare_mcp_setup')));
-    assert(!JSON.stringify(modelMessages).includes(origin + '/mcp-chat'), 'Source extraction must stay outside model context');
+    assert(!JSON.stringify(modelMessages).includes(fixtureToken), 'The token must stay outside model context');
     console.log('PASS chat: webpage → preview → one save → three discovered tools');
     if (process.argv.includes('--chat-only')) return;
 
@@ -158,21 +182,20 @@ async function run() {
     console.log('PASS settings: JSON import starts automatically and recovers after 503');
 
     await manual.getByRole('switch').click();
-    assert.equal(await manual.getByRole('switch').getAttribute('aria-checked'), 'false');
+    await manual.getByRole('switch', { checked: false }).waitFor();
     const manualBefore = requestCount('mcp-manual', 'initialize');
     const chatBefore = requestCount('mcp-chat', 'initialize');
     const savedChatUrl = chat.url();
     await context.close();
 
-    let relaunched;
-    relaunched = await launch(profile, origin);
+    const relaunched = await launch(profile, origin, certificatePin);
     context = relaunched.context;
     await waitFor(() => requestCount('mcp-chat', 'initialize') > chatBefore, 'automatic recovery after restart');
     assert.equal(requestCount('mcp-manual', 'initialize'), manualBefore);
     const overview = await context.newPage();
     await overview.goto(relaunched.base + '/settings.html#/mcp');
     const paused = overview.getByRole('region', { name: 'Manual Fixture', exact: true });
-    assert.equal(await paused.getByRole('switch').getAttribute('aria-checked'), 'false');
+    await paused.getByRole('switch', { checked: false }).waitFor();
     await paused.getByRole('switch').click();
     await waitFor(() => requestCount('mcp-manual', 'initialize') > manualBefore, 're-enabling must reconnect');
     assert.equal(attempts.filter(attempt => attempt.method === 'tools/call').length, 0);
@@ -182,14 +205,17 @@ async function run() {
       const demoWorker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
       await demoWorker.evaluate(() => chrome.storage.local.set({ language: 'zh_CN' }));
       const instructions = await context.newPage();
-      await instructions.goto(origin + '/configuration');
+      await instructions.goto(sourceUrl);
       if (savedChatUrl.startsWith(relaunched.base)) {
         const originalChat = await context.newPage();
         await originalChat.goto(savedChatUrl);
       }
       await overview.bringToFront();
+      if (process.env.MCP_SETUP_SCREENSHOT) {
+        await overview.screenshot({ path: process.env.MCP_SETUP_SCREENSHOT, animations: 'disabled' });
+      }
       leaveOpen = true;
-      console.log(`DEMO OPEN ${overview.url()} | configuration ${origin}/configuration | profile ${profile}`);
+      console.log(`DEMO OPEN ${overview.url()} | configuration ${sourceUrl} | profile ${profile}`);
       await new Promise(resolve => context.once('close', resolve));
     }
   } catch (error) {
@@ -197,8 +223,9 @@ async function run() {
     throw error;
   } finally {
     if (!leaveOpen) await context?.close();
-    if (!keepOpen) await fs.rm(profile, { recursive: true, force: true });
+    if (!keepOpen) await fs.rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
     server.close();
+    tlsServer.close();
   }
 }
 

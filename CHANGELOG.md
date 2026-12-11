@@ -22,7 +22,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - 可以从聊天中的网页配置或在设置中粘贴 JSON 导入 MCP。手动添加、聊天配置和导入在保存后自动连接并验证工具。已开启的连接会尝试自动恢复，主动断开的状态在浏览器重启后仍保留。
 
-- Configure MCP from a webpage in chat or import JSON in Settings. Saving a manual, chat or imported configuration automatically connects and discovers tools. Enabled connections recover automatically, and a manual disconnect is remembered after restart.
+- Configure MCP from a webpage in chat or import JSON in Settings. Saving a manual, chat or imported configuration automatically connects and discovers tools. Cebian retries enabled connections after temporary failures and remembers a manual disconnect after restart.
+
+### 变更 / Changed
+
+- 自动连接校验 MCP 实际请求目标。如果服务地址发生浏览器无法校验的跳转，请在设置中填写最终端点。
+
+- Automatic connections check the MCP request destination. If the browser cannot verify a redirect, enter the final endpoint in Settings.
 
 ## 1.12.0 - 2026-12-11
 

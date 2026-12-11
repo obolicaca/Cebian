@@ -5,7 +5,7 @@ import type { ToolGate } from '@/lib/agent/tool-permissions';
 import { t } from '@/lib/i18n';
 import { readMcpSetupSource, type McpSetupSource } from '@/lib/mcp/chat-source';
 import { getMCPManager } from '@/lib/mcp/manager';
-import { cancelMcpDraft, createMcpDraft, reviseMcpDraft, saveMcpDraft, type McpDraft,
+import { cancelMcpDraft, createMcpDraft, reviseMcpDraft, saveMcpDraft, type McpDraft, type McpDraftRevision,
   type McpDraftSaveRow, type McpDraftSelection } from '@/lib/mcp/setup';
 import { createInteractiveBridge, INTERACTIVE_CANCELLED } from './interactive-bridge';
 import { TOOL_MCP_SETUP } from './names';
@@ -17,12 +17,14 @@ interface McpSetupChatRequest {
   draft?: McpDraft;
   invalidInput?: boolean;
   origin?: string;
+  chooseLink?: boolean;
 }
 
 type McpSetupChatResponse = { requestId: string } & (
   { kind: 'cancel' }
   | { kind: 'preview'; text: string }
-  | { kind: 'credential'; key: string; bearerToken: string }
+  | { kind: 'revise'; key: string; patch: McpDraftRevision }
+  | { kind: 'read_link' | 'use_endpoint' }
   | { kind: 'save'; selections: McpDraftSelection[] }
 );
 
@@ -42,7 +44,7 @@ function output(details: McpSetupChatDetails) {
 }
 
 async function verify(row: McpDraftSaveRow, name: string): Promise<McpSetupChatRow> {
-  if (!row.serverId) return { ...row, name };
+  if (!row.serverId || row.status === 'saved_incomplete') return { ...row, name };
   if (row.enabled === false) return { ...row, name, verification: 'disconnected' };
   let timer: number | undefined;
   try {
@@ -97,8 +99,8 @@ function createSessionMcpSetup(sessionId: string) {
       calls.delete(id);
       if (!source) throw new Error('MCP setup must start from the current user request.');
       signal?.throwIfAborted();
-      const origin = source.kind === 'page' ? source.page?.origin
-        : source.kind === 'url' ? URL.parse(source.url)?.origin : undefined;
+      const origin = 'url' in source ? URL.parse(source.url)?.origin : source.kind === 'page' ? source.page?.origin : undefined;
+      let unresolvedLink = source.kind === 'link' ? source.url : undefined;
       let draft = await readMcpSetupSource(source).then(text => text.trim() ? createMcpDraft({ text }, owner) : undefined)
         .catch(() => undefined);
       source = undefined;
@@ -106,17 +108,25 @@ function createSessionMcpSetup(sessionId: string) {
       try {
         while (!signal?.aborted) {
           const requestId = crypto.randomUUID();
-          const answer = await bridge.request(id, { draft, requestId, invalidInput, origin }, signal);
+          const answer = await bridge.request(id, { draft, requestId, invalidInput, origin, chooseLink: !!unresolvedLink }, signal);
           if (answer === INTERACTIVE_CANCELLED || answer?.kind === 'cancel' || answer?.requestId !== requestId) break;
           invalidInput = false;
+          if (unresolvedLink && (answer.kind === 'read_link' || answer.kind === 'use_endpoint')) {
+            const url = unresolvedLink;
+            unresolvedLink = undefined;
+            const text = answer.kind === 'read_link' ? await readMcpSetupSource({ kind: 'url', url }).catch(() => '') : `URL: ${url}`;
+            draft = text.trim() ? await createMcpDraft({ text }, owner).catch(() => undefined) : undefined;
+            continue;
+          }
           if (answer.kind === 'preview' && typeof answer.text === 'string') {
+            unresolvedLink = undefined;
             if (draft) await cancelMcpDraft(draft.draftId, owner).catch(() => undefined);
             draft = await createMcpDraft({ text: answer.text }, owner).catch(() => undefined);
             invalidInput = !draft;
             continue;
           }
-          if (draft && answer.kind === 'credential') {
-            const updated = await reviseMcpDraft(draft.draftId, answer.key, { bearerToken: answer.bearerToken }, owner).catch(() => undefined);
+          if (draft && answer.kind === 'revise') {
+            const updated = await reviseMcpDraft(draft.draftId, answer.key, answer.patch, owner).catch(() => undefined);
             if (updated) draft = updated;
             else invalidInput = true;
             continue;
@@ -132,6 +142,9 @@ function createSessionMcpSetup(sessionId: string) {
           }
           const names = new Map(draft.rows.map(row => [row.key, row.name]));
           draft = undefined;
+          if (saved.rows.every(row => ['blocked', 'failed', 'stale', 'skipped'].includes(row.status))) {
+            throw new Error('No MCP configuration was saved. Open a fresh preview and check the selected servers.');
+          }
           const rows = await Promise.all(saved.rows.map(row => verify(row, names.get(row.key) ?? 'MCP')));
           return output({ rows });
         }

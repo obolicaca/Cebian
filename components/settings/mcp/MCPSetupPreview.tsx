@@ -6,7 +6,7 @@ import { PasswordInput } from '@/components/ui/password-input';
 import { Label } from '@/components/ui/label';
 import { TaskSelect } from '@/components/tasks/TaskSelect';
 import { t } from '@/lib/i18n';
-import type { McpDraft, McpDraftRow, McpDraftSelection } from '@/lib/mcp/setup';
+import type { McpDraft, McpDraftRevision, McpDraftRow, McpDraftSelection } from '@/lib/mcp/setup';
 
 const changedFieldLabels = {
   name: 'settings.mcp.form.name',
@@ -50,11 +50,54 @@ interface Props {
   hideTitle?: boolean;
   onCancel: () => void;
   onSave: (selections: McpDraftSelection[]) => void;
-  onProvideBearerToken?: (key: string, token: string) => void;
+  onRevise?: (key: string, patch: McpDraftRevision) => void;
 }
 
-function MCPSetupPreview({ preview, busy, onBack, backLabel, hideTitle, onCancel, onSave, onProvideBearerToken }: Props) {
-  const [tokenByKey, setTokenByKey] = useState<Record<string, string>>({});
+function SetupRowRevision({ row, busy, onRevise }: { row: McpDraftRow; busy: boolean; onRevise: NonNullable<Props['onRevise']> }) {
+  const [url, setUrl] = useState('');
+  const [transport, setTransport] = useState<McpDraftRevision['transport']>();
+  const [bearerToken, setToken] = useState('');
+  const [headers, setHeaders] = useState<Record<string, string>>({});
+  const missingHeaders = row.missingHeaderNames ?? [];
+  const fillUrl = row.issues.includes('missing_url') || row.issues.includes('invalid_url');
+  const selectTransport = row.inferredTransport || row.issues.includes('missing_transport') || row.issues.includes('unsupported_transport');
+  const fillToken = row.auth === 'bearer' && row.issues.includes('missing_credentials') && !missingHeaders.length;
+  if ((!fillUrl && !selectTransport && !fillToken && !missingHeaders.length) ||
+    row.issues.some(issue => ['unrecognized', 'ambiguous', 'unsupported_stdio', 'auth_conflict'].includes(issue))) return null;
+  const headerValues = Object.fromEntries(Object.entries(headers).filter(([, value]) => value.trim()));
+  const patch: McpDraftRevision = {
+    ...(url.trim() && { url: url.trim() }),
+    ...(transport && { transport }),
+    ...(bearerToken.trim() && { bearerToken: bearerToken.trim() }),
+    ...(Object.keys(headerValues).length > 0 && { headers: headerValues }),
+  };
+  return (
+    <div className="space-y-2">
+      {fillUrl && <Input aria-label={t('settings.mcp.form.url')} placeholder={t('settings.mcp.form.urlPlaceholder')}
+        value={url} disabled={busy} onInput={event => setUrl(event.currentTarget.value)} />}
+      {selectTransport && <TaskSelect aria-label={t('settings.mcp.form.transport')} disabled={busy}
+        value={transport ?? (row.inferredTransport ? row.transport ?? '' : '')} onChange={event => {
+          const value = event.target.value;
+          setTransport(value === 'sse' || value === 'streamable-http' ? value : undefined);
+        }}>
+        <option value="">{t('settings.mcp.form.transport')}</option>
+        <option value="streamable-http">Streamable HTTP</option>
+        <option value="sse">SSE</option>
+      </TaskSelect>}
+      {fillToken && <PasswordInput aria-label={t('settings.mcp.form.bearerToken')} placeholder={t('settings.mcp.form.bearerToken')}
+        autoComplete="off" value={bearerToken} disabled={busy} onInput={event => setToken(event.currentTarget.value)} />}
+      {missingHeaders.map(name => <PasswordInput key={name} aria-label={name} placeholder={name}
+        autoComplete="off" value={headers[name] ?? ''} disabled={busy} onInput={event => {
+          const value = event.currentTarget.value;
+          setHeaders(current => ({ ...current, [name]: value }));
+        }} />)}
+      <Button size="sm" variant="outline" disabled={busy || !Object.keys(patch).length}
+        onClick={() => onRevise(row.key, patch)}>{t('settings.mcp.setup.revise')}</Button>
+    </div>
+  );
+}
+
+function MCPSetupPreview({ preview, busy, onBack, backLabel, hideTitle, onCancel, onSave, onRevise }: Props) {
   const [draftEdits, setDraftEdits] = useState<{ draftId: string; rows: Record<string, Omit<McpDraftSelection, 'key'>> }>();
   const edits = draftEdits?.draftId === preview.draftId ? draftEdits.rows : undefined;
   const rows = preview.rows.map(row => {
@@ -109,20 +152,14 @@ function MCPSetupPreview({ preview, busy, onBack, backLabel, hideTitle, onCancel
                   {[...new Set(issues)].map(issue => <li key={issue}>{t(issueLabels[issue])}</li>)}
                 </ul>
               )}
-              {row.state === 'incomplete' && row.auth === 'bearer' && row.issues.includes('missing_credentials') && onProvideBearerToken && (
-                <div className="flex flex-wrap gap-2">
-                  <div className="min-w-32 flex-1">
-                    <PasswordInput aria-label={t('settings.mcp.form.bearerToken')} autoComplete="off"
-                      value={tokenByKey[row.key] ?? ''} disabled={busy} onInput={event => {
-                        const token = event.currentTarget.value;
-                        setTokenByKey(current => ({ ...current, [row.key]: token }));
-                      }} />
-                  </div>
-                  <Button size="sm" variant="outline" disabled={busy || !tokenByKey[row.key]?.trim()} onClick={() => {
-                    onProvideBearerToken(row.key, tokenByKey[row.key].trim());
-                    setTokenByKey(current => ({ ...current, [row.key]: '' }));
-                  }}>{t('settings.mcp.setup.revise')}</Button>
-                </div>
+              {onRevise && <SetupRowRevision row={row} busy={busy} onRevise={onRevise} />}
+              {row.enabled === false && <span className="text-xs text-muted-foreground">{t('settings.mcp.status.disconnected')}</span>}
+              {row.canSaveIncomplete && (
+                <Label className="flex items-center gap-2 text-xs font-normal">
+                  <Checkbox checked={selection.action === 'save_incomplete'} disabled={busy}
+                    onCheckedChange={checked => change(row.key, { action: checked ? 'save_incomplete' : 'skip' })} />
+                  {t('settings.mcp.setup.saveIncomplete')}
+                </Label>
               )}
               {row.state === 'conflict' && (
                 <div className="space-y-2">
