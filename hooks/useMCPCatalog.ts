@@ -1,25 +1,19 @@
 import { useEffect, useReducer, useState } from 'react';
-import type { MCPServerConfig } from '@/lib/persistence/storage';
 import type { MCPCatalog } from '@/lib/mcp/catalog';
 import { browser } from 'wxt/browser';
-import type { VerificationResult } from '@/lib/mcp/catalog-storage';
+import type { ServerStatus } from '@/lib/mcp/manager';
 
-interface MCPConnectionStatus {
-  state?: 'connecting' | 'connected' | 'reconnecting' | 'needs_attention' | 'disconnected' | 'incomplete';
-  connected?: boolean;
-  error?: Exclude<VerificationResult, 'ok'>;
-  lastValidatedAt?: number;
-  retryAt?: number;
-}
+type MCPConnectionStatus = Partial<Pick<ServerStatus, 'state' | 'connected' | 'error' | 'lastValidatedAt' | 'nextRetryAt'>>;
 
 type MCPConnectionStatuses = Record<string, MCPConnectionStatus>;
+type CatalogSources = readonly { id: string }[];
 const empty: MCPCatalog = {};
 const emptyStatuses: MCPConnectionStatuses = {};
 
-function useMCPCatalog(servers: MCPServerConfig[]) {
+function useMCPCatalog(servers: CatalogSources) {
   const [version, reload] = useReducer(n => n + 1, 0);
   const [result, setResult] = useState<{
-    servers: MCPServerConfig[];
+    servers: CatalogSources;
     catalog: MCPCatalog | null;
     statuses: MCPConnectionStatuses | null;
   }>();

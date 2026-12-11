@@ -11,7 +11,7 @@ import { quoteToken } from '@/lib/agent/quote-tokens';
 import { vfs } from '@/lib/persistence/vfs';
 import { taskDb } from '@/lib/persistence/task-db';
 import { createSessionTools } from '@/lib/tools';
-import { TOOL_ASK_USER } from '@/lib/tools/names';
+import { TOOL_ASK_USER, TOOL_MCP_SETUP } from '@/lib/tools/names';
 import { sessionManager } from './session-manager';
 import { appendSessionMessage, sessionStore } from './session-store';
 import { composeSystemPrompt, composeUserMessage } from '../agent/prompt-composer';
@@ -57,7 +57,7 @@ function fakeSession(phase: 'idle' | 'running' | 'preparing', isStreaming = fals
       peekQueuedMessages: vi.fn(() => []),
       clearSteeringQueue: vi.fn(),
     },
-    toolCtx: { hasPending: () => false, cancelAll: vi.fn(), dispose: vi.fn() },
+    toolCtx: { hasPending: () => false, cancelAll: vi.fn(), dispose: vi.fn(), mcpSetup: { prepare: vi.fn() } },
     permissionBridge: { getPending: vi.fn<() => object | null>(() => null), cancel: vi.fn() },
     unsubscribeAgent: vi.fn(),
   };
@@ -256,6 +256,7 @@ it('sends a follow-up with ordinary context and restores ask_user on the same wa
       status: 'running', trigger: 'schedule', approvalPolicy: 'ask', model: { provider: 'p', modelId: 'm' } });
     const { ctx } = await createSessionTools(SID, false);
     expect(ctx.getInteractiveTools().map(tool => tool.name)).not.toContain(TOOL_ASK_USER);
+    expect(ctx.getInteractiveTools().map(tool => tool.name)).not.toContain(TOOL_MCP_SETUP);
     const session = Object.assign(fakeSession('idle'), { toolCtx: ctx });
     install(session);
     await taskDb.runs.update(id, { status: 'success', endedAt: 2, result: 'Original result' });
@@ -357,6 +358,17 @@ describe('prompt() 与录制 HAR', () => {
     await sessionManager.prompt(SID, 'hi', [recording()]);
     expect(await vfs.exists(`/workspaces/${SID}`)).toBe(false);
   });
+});
+
+it('sends a private MCP setup instruction to the model without the user’s pasted configuration', async () => {
+  const session = fakeSession('idle');
+  install(session);
+  vi.spyOn(fakeBrowser.i18n, 'getMessage').mockReturnValue('Preview my MCP configuration.');
+  const source = 'Configure this MCP\n```json\n{"url":"https://test.example/mcp","token":"private-fixture"}\n```';
+  expect(await sessionManager.prompt(SID, source)).toBe(true);
+  expect(session.agent.prompt).toHaveBeenCalledOnce();
+  expect(JSON.stringify(session.agent.prompt.mock.calls)).not.toMatch(/private-fixture|test\.example/);
+  expect(session.toolCtx.mcpSetup.prepare).toHaveBeenCalledWith({ kind: 'text', text: source }, expect.any(String));
 });
 
 

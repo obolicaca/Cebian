@@ -21,7 +21,7 @@ function getMcpSetupSource(text: string, attachments: readonly Attachment[] = []
   const file = attachments.find(attachment => attachment.type === 'file' && /\.(?:json|txt|md)$/iu.test(attachment.name));
   if (file?.type === 'file') return { kind: 'text', text: file.content };
   if (quotes.length) return { kind: 'text', text: quotes.map(quote => quote.quote).join('\n\n') };
-  if (/```|["']mcpServers["']\s*:|["']url["']\s*:|\bauthorization\s*:|\btoken\s*[:：]|(?:\u8ba4\u8bc1|\u4f20\u8f93\u534f\u8bae|\u670d\u52a1\u5730\u5740)\s*[:：]/iu.test(instruction)) {
+  if (/```|["']mcpServers["']\s*:|["']url["']\s*:|\bauthorization\s*:|\btoken\s*[:：]|(?:\u8ba4\u8bc1|\u4f20\u8f93\u534f\u8bae|\u670d\u52a1\u5730\u5740)\s*[:：]|^\s*\|\s*(?:url|endpoint|\u5730\u5740|\u7aef\u70b9)\s*\|/imu.test(instruction)) {
     return { kind: 'text', text: instruction };
   }
   const url = instruction.match(/https?:\/\/[^\s<>　"'`\])，。]+/iu)?.[0];

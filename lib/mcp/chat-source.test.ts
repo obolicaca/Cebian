@@ -22,6 +22,11 @@ describe('MCP setup requested in chat', () => {
     expect(getMcpSetupSource(text, [], activePage)).toEqual({ kind: 'text', text });
   });
 
+  it('routes a pasted configuration table to the private draft parser', () => {
+    const text = '帮我配置这个 MCP\n\n| 字段 | 值 |\n| --- | --- |\n| URL | `https://service.example/mcp` |';
+    expect(getMcpSetupSource(text, [], activePage)).toEqual({ kind: 'text', text });
+  });
+
   it('distinguishes an explicitly supplied MCP endpoint from a configuration page', () => {
     const url = 'https://service.example/custom-endpoint';
     expect(getMcpSetupSource(`Add this MCP ${url}`, [], activePage))

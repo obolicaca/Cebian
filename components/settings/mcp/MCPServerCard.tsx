@@ -140,9 +140,9 @@ export function MCPServerCard({ server, snapshot, status, statusFailed, matches 
               {t('settings.mcp.catalog.verifiedAt', [verified.toLocaleString(getDisplayLanguage() || undefined)])}
             </time>
           )}
-          {server.enabled && state === 'reconnecting' && status?.retryAt !== undefined && (
+          {server.enabled && state === 'reconnecting' && status?.nextRetryAt !== undefined && (
             <p className="text-xs text-muted-foreground">
-              {t('settings.mcp.status.retryAt', [new Date(status.retryAt).toLocaleString(getDisplayLanguage() || undefined)])}
+              {t('settings.mcp.status.retryAt', [new Date(status.nextRetryAt).toLocaleString(getDisplayLanguage() || undefined)])}
             </p>
           )}
           <AccordionContent className="mt-1 border-t pt-3 pb-1">

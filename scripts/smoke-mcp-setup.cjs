@@ -19,13 +19,15 @@ const fixtures = {
 };
 
 function modelReply(res, request) {
-  const called = request.messages.some(message => message.role === 'tool' && message.tool_call_id === 'setup-call');
+  const lastUserIndex = request.messages.findLastIndex(message => message.role === 'user');
+  const callId = `setup-call-${lastUserIndex}`;
+  const called = request.messages.slice(lastUserIndex + 1).some(message => message.role === 'tool' && message.tool_call_id === callId);
   const enabled = request.tools?.some(tool => tool.function?.name === 'prepare_mcp_setup');
   const latest = request.messages.findLast(message => message.role === 'user');
-  const previewRequested = JSON.stringify(latest).includes('Preview the MCP configuration I supplied');
+  const previewRequested = /Preview the MCP configuration I supplied|预览我提供的 MCP 配置|預覽我提供的 MCP 設定/u.test(JSON.stringify(latest));
   const setup = !called && enabled && previewRequested;
   const chunks = setup ? [
-    [{ role: 'assistant', tool_calls: [{ index: 0, id: 'setup-call', type: 'function', function: { name: 'prepare_mcp_setup', arguments: '{}' } }] }, null],
+    [{ role: 'assistant', tool_calls: [{ index: 0, id: callId, type: 'function', function: { name: 'prepare_mcp_setup', arguments: '{}' } }] }, null],
     [{}, 'tool_calls'],
   ] : [[{ role: 'assistant', content: 'See the MCP setup card for the connection result.' }, null], [{}, 'stop']];
   res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -127,6 +129,7 @@ async function run() {
     assert(modelMessages.some(request => request.tools?.some(tool => tool.function?.name === 'prepare_mcp_setup')));
     assert(!JSON.stringify(modelMessages).includes(origin + '/mcp-chat'), 'Source extraction must stay outside model context');
     console.log('PASS chat: webpage → preview → one save → three discovered tools');
+    if (process.argv.includes('--chat-only')) return;
 
     const settings = await context.newPage();
     await settings.goto(base + '/settings.html#/mcp');
@@ -144,11 +147,15 @@ async function run() {
     await settings.getByRole('button', { name: /paste or import|paste.*json|import.*json/i }).first().click();
     await settings.locator('textarea').fill(JSON.stringify({ mcpServers: { 'Imported Fixture': { url: origin + '/mcp-import', type: 'streamable-http' } } }));
     await settings.getByRole('button', { name: /^Preview/i }).click();
+    unavailable.add('mcp-import');
     await settings.getByRole('button', { name: 'Save', exact: true }).click();
     const imported = settings.getByRole('region', { name: 'Imported Fixture', exact: true });
+    await waitFor(() => requestCount('mcp-import', 'initialize') > 0, 'the initial import connection');
+    unavailable.delete('mcp-import');
+    await waitFor(() => requestCount('mcp-import', 'tools/list') > 0, 'automatic recovery of imported server', 55_000);
     await imported.getByText('2 tools', { exact: true }).waitFor();
-    assert.equal(requestCount('mcp-import', 'initialize'), 1);
-    console.log('PASS settings: JSON import automatically connects after Save');
+    assert.equal(requestCount('mcp-import', 'initialize'), 2, 'The failed attempt is followed by one automatic retry');
+    console.log('PASS settings: JSON import starts automatically and recovers after 503');
 
     await manual.getByRole('switch').click();
     assert.equal(await manual.getByRole('switch').getAttribute('aria-checked'), 'false');
@@ -172,6 +179,8 @@ async function run() {
     console.log('PASS restart: enabled services recover, manual disconnect persists, re-enable reconnects');
 
     if (keepOpen) {
+      const demoWorker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+      await demoWorker.evaluate(() => chrome.storage.local.set({ language: 'zh_CN' }));
       const instructions = await context.newPage();
       await instructions.goto(origin + '/configuration');
       if (savedChatUrl.startsWith(relaunched.base)) {

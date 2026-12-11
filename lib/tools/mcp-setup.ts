@@ -44,7 +44,7 @@ function output(details: McpSetupChatDetails) {
 async function verify(row: McpDraftSaveRow, name: string): Promise<McpSetupChatRow> {
   if (!row.serverId) return { ...row, name };
   if (row.enabled === false) return { ...row, name, verification: 'disconnected' };
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: number | undefined;
   try {
     const tools = await Promise.race([
       getMCPManager().getTools(row.serverId),
@@ -93,15 +93,16 @@ function createSessionMcpSetup(sessionId: string) {
     parameters,
     executionMode: 'sequential',
     async execute(id, _args, signal) {
-      const source = calls.get(id);
+      let source = calls.get(id);
       calls.delete(id);
       if (!source) throw new Error('MCP setup must start from the current user request.');
       signal?.throwIfAborted();
-      const text = await readMcpSetupSource(source).catch(() => '');
-      let draft = text.trim() ? await createMcpDraft({ text }, owner).catch(() => undefined) : undefined;
-      let invalidInput = false;
       const origin = source.kind === 'page' ? source.page?.origin
         : source.kind === 'url' ? URL.parse(source.url)?.origin : undefined;
+      let draft = await readMcpSetupSource(source).then(text => text.trim() ? createMcpDraft({ text }, owner) : undefined)
+        .catch(() => undefined);
+      source = undefined;
+      let invalidInput = false;
       try {
         while (!signal?.aborted) {
           const requestId = crypto.randomUUID();
@@ -122,7 +123,13 @@ function createSessionMcpSetup(sessionId: string) {
           }
           if (answer.kind !== 'save' || !draft || !Array.isArray(answer.selections) || !answer.selections.length) break;
           signal?.throwIfAborted();
-          const saved = await saveMcpDraft(draft.draftId, answer.selections, owner);
+          const saved = await saveMcpDraft(draft.draftId, answer.selections, owner).catch(() => undefined);
+          if (!saved) {
+            await cancelMcpDraft(draft.draftId, owner).catch(() => undefined);
+            draft = undefined;
+            invalidInput = true;
+            continue;
+          }
           const names = new Map(draft.rows.map(row => [row.key, row.name]));
           draft = undefined;
           const rows = await Promise.all(saved.rows.map(row => verify(row, names.get(row.key) ?? 'MCP')));
