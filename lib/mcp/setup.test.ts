@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { addMCPServer, updateMCPServer } from '@/lib/mcp/store';
+import { addMCPServer, setMCPServerEnabled, updateMCPServer } from '@/lib/mcp/store';
 import { mcpServers } from '@/lib/persistence/storage';
+import { verificationVersion } from '@/lib/mcp/catalog-storage';
+import { __resetMCPManager, getMCPManager } from '@/lib/mcp/manager';
 import { cancelMcpDraft, createMcpDraft, getMcpDraft, reviseMcpDraft, saveMcpDraft } from '@/lib/mcp/setup';
 
 beforeEach(() => fakeBrowser.reset());
@@ -202,4 +204,59 @@ it.each([
   expect(await mcpServers.getValue()).toEqual([]);
   expect((await saveMcpDraft(draft.draftId, undefined, 'chat-customer')).rows[0].status).toBe('added');
   expect(await mcpServers.getValue()).toMatchObject([{ auth: { type: 'bearer', token } }]);
+});
+
+it.each([false, true])('persistently saves a missing bearer and applies the user connection choice on completion (switched off: %s)', async (off) => {
+  const draft = await createMcpDraft({ text: '{"name":"Team","url":"https://fixture.invalid/mcp","auth":"bearer"}' });
+  expect(draft.rows[0]).toMatchObject({ state: 'incomplete', canSaveIncomplete: true, issues: ['missing_credentials'] });
+  expect(await mcpServers.getValue()).toEqual([]);
+  const selections = [{ key: draft.rows[0].key, action: 'save_incomplete' as const }];
+  const receipt = await saveMcpDraft(draft.draftId, selections);
+  expect(receipt.rows[0]).toMatchObject({ status: 'saved_incomplete', enabled: false });
+  expect(await saveMcpDraft(draft.draftId, selections)).toEqual(receipt);
+
+  await chrome.storage.session.clear();
+  const retained = (await mcpServers.getValue())[0];
+  expect(retained).toMatchObject({
+    id: receipt.rows[0].serverId, enabled: false, auth: { type: 'bearer', token: '' }, pendingSetup: { enableOnCompletion: true },
+  });
+  const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'));
+  try {
+    expect(await getMCPManager().getEnabledServers()).toEqual([]);
+    expect(await setMCPServerEnabled(retained.id, true)).toMatchObject({ enabled: false });
+    expect(await getMCPManager().getAllTools()).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    await __resetMCPManager();
+    fetch.mockRestore();
+  }
+
+  if (off) await setMCPServerEnabled(retained.id, false);
+  const latest = (await mcpServers.getValue())[0];
+  const preview = await createMcpDraft({
+    input: { name: latest.name, transport: latest.transport, auth: { type: 'bearer', token: 'replacement-token' } },
+    serverId: latest.id,
+    version: verificationVersion(latest),
+  });
+  expect((await saveMcpDraft(preview.draftId)).rows[0]).toMatchObject({
+    status: 'updated', serverId: retained.id, enabled: !off,
+  });
+  expect((await mcpServers.getValue())[0].pendingSetup).toBeUndefined();
+});
+
+it('requires explicit deferral and rejects deferral when other fields or headers need repair', async () => {
+  const missingBearer = await createMcpDraft({ text: '{"url":"https://fixture.invalid/mcp","auth":"bearer"}' });
+  expect((await saveMcpDraft(missingBearer.draftId)).rows[0].status).toBe('blocked');
+  for (const text of [
+    '{"name":"No URL","type":"sse","auth":"bearer"}',
+    '{"url":"https://fixture.invalid/mcp","auth":"bearer","headers":{"X-Key":"${MISSING}"}}',
+    '{"url":"https://fixture.invalid/mcp","auth":"bearer","token":"already-complete"}',
+    '{"url":"http://127.0.0.1:4213/mcp","type":"sse","auth":"bearer"}',
+  ]) {
+    const draft = await createMcpDraft({ text }, 'chat-missing');
+    expect(draft.rows[0].canSaveIncomplete).toBeFalsy();
+    expect((await saveMcpDraft(draft.draftId, [{ key: draft.rows[0].key, action: 'save_incomplete' }], 'chat-missing')).rows[0].status)
+      .toBe('blocked');
+  }
+  expect(await mcpServers.getValue()).toEqual([]);
 });

@@ -6,6 +6,7 @@ import {
 } from '@/lib/persistence/storage';
 import { t } from '@/lib/i18n';
 import { mutateMcpServers } from './catalog-storage';
+import { isBearerToken } from './setup-parser';
 
 /**
  * CRUD helpers around the `mcpServers` storage item.
@@ -28,7 +29,7 @@ export interface MCPServerInput {
  * Validates and returns a normalized copy of `input` (trimmed name/url/token).
  * Throws on invalid input.
  */
-function validateAndNormalize(input: MCPServerInput): MCPServerInput & { auth: MCPAuthConfig } {
+function validateAndNormalize(input: MCPServerInput, saveIncomplete = false): MCPServerInput & { auth: MCPAuthConfig } {
   const name = input.name?.trim();
   if (!name) throw new Error(t('settings.mcp.errors.nameRequired'));
 
@@ -52,8 +53,8 @@ function validateAndNormalize(input: MCPServerInput): MCPServerInput & { auth: M
   let auth: MCPAuthConfig = input.auth ?? { type: 'none' };
   if (auth.type === 'bearer') {
     const token = auth.token?.trim();
-    if (!token) throw new Error(t('settings.mcp.errors.bearerTokenRequired'));
-    auth = { type: 'bearer', token };
+    if (!token && !saveIncomplete) throw new Error(t('settings.mcp.errors.bearerTokenRequired'));
+    auth = { type: 'bearer', token: token ?? '' };
   }
 
   // Reject Authorization in transport.headers when bearer auth is set —
@@ -95,7 +96,10 @@ function assertNameUnique(name: string, all: MCPServerConfig[], excludeId?: stri
 }
 
 type MCPServerPatch = Omit<Partial<MCPServerInput>, 'transport'> & { transport?: Partial<MCPTransportConfig> };
-type ServerWrite<T> = ({ input: MCPServerInput; id?: undefined } | { id: string; input: MCPServerPatch }) & {
+type ServerWrite<T> = (
+  { input: MCPServerInput; id?: undefined; saveIncomplete?: true }
+  | { id: string; input: MCPServerPatch; saveIncomplete?: never }
+) & {
   saved: (server: MCPServerConfig) => T;
 };
 
@@ -107,7 +111,7 @@ async function writeMCPServer<T>(
   return mutateMcpServers(async (all, write) => {
     const decision = await plan(all);
     if ('value' in decision) return decision.value;
-    const { id, input, saved } = decision;
+    const { id, input, saved, saveIncomplete } = decision;
     const current = id === undefined ? undefined : all.find(s => s.id === id);
     if (id !== undefined && !current) throw new Error(`MCP server not found: ${id}`);
     const norm = current
@@ -117,13 +121,19 @@ async function writeMCPServer<T>(
         transport: { ...current.transport, ...input.transport },
         auth: input.auth ?? current.auth,
       })
-      : validateAndNormalize(input as MCPServerInput);
+      : validateAndNormalize(input as MCPServerInput, saveIncomplete);
+    if (saveIncomplete && (norm.auth.type !== 'bearer' || norm.auth.token !== '') ||
+        current?.pendingSetup && (norm.auth.type !== 'bearer' || !isBearerToken(norm.auth.token))) {
+      throw new Error(t('settings.mcp.errors.bearerTokenRequired'));
+    }
     if (norm.name.toLowerCase() !== current?.name.toLowerCase()) assertNameUnique(norm.name, all, id);
     const now = Date.now();
+    const pendingSetup = saveIncomplete ? { enableOnCompletion: norm.enabled ?? true } : undefined;
     const next: MCPServerConfig = {
       ...(current ?? { id: crypto.randomUUID(), schemaVersion: 1, createdAt: now }),
       name: norm.name,
-      enabled: norm.enabled ?? true,
+      enabled: pendingSetup ? false : (input.enabled ?? current?.pendingSetup?.enableOnCompletion ?? norm.enabled ?? true),
+      pendingSetup,
       transport: norm.transport,
       auth: norm.auth,
       updatedAt: current ? Math.max(now, current.updatedAt + 1) : now,
@@ -152,7 +162,12 @@ export async function setMCPServerEnabled(id: string, enabled: boolean): Promise
   return mutateMcpServers(async (all, write) => {
     const current = all.find(s => s.id === id);
     if (!current) throw new Error(`MCP server not found: ${id}`);
-    const next = { ...current, enabled, updatedAt: Math.max(Date.now(), current.updatedAt + 1) };
+    const next = {
+      ...current,
+      enabled: !current.pendingSetup && enabled,
+      ...(current.pendingSetup && { pendingSetup: { enableOnCompletion: enabled } }),
+      updatedAt: Math.max(Date.now(), current.updatedAt + 1),
+    };
     const written = await write(all.map(s => s.id === id ? next : s));
     return written.find(s => s.id === id)!;
   });

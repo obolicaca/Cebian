@@ -132,7 +132,7 @@ export function splitMcpTokens(
         safeAuth = { type: 'none' };
         break;
       case 'bearer':
-        entrySecret.token = s.auth.token;
+        if (!s.pendingSetup) entrySecret.token = s.auth.token;
         safeAuth = { type: 'bearer', token: '' };
         break;
       default: {
@@ -183,7 +183,7 @@ export function restoreMcpSecrets(
 
     // token：replace 覆盖；merge 仅本地 token 为空时补。
     let auth = s.auth;
-    if (sec.token != null && s.auth.type === 'bearer') {
+    if (!s.pendingSetup && sec.token != null && s.auth.type === 'bearer') {
       const token = strategy === 'replace' ? sec.token : s.auth.token || sec.token;
       auth = { type: 'bearer', token };
     }
