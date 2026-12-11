@@ -8,6 +8,7 @@ type DraftIssue = 'unrecognized' | 'ambiguous' | 'missing_url' | 'invalid_url' |
 
 interface SetupCandidate {
   name: string;
+  inferredName?: boolean;
   url?: string;
   transport?: MCPTransportConfig['type'];
   inferredTransport?: boolean;
@@ -18,6 +19,13 @@ interface SetupCandidate {
   oauth?: boolean;
   expectsBearer?: boolean;
   issues: DraftIssue[];
+}
+
+interface McpDraftRevision {
+  bearerToken?: string;
+  headers?: Record<string, string>;
+  url?: string;
+  transport?: MCPTransportConfig['type'];
 }
 
 const httpMethods = /^(?:https?):\/\//i;
@@ -135,6 +143,7 @@ function parseCandidate(raw: Record<string, unknown>, manual = false): SetupCand
   const name = typeof raw.name === 'string' ? raw.name.trim() : '';
   const candidate: SetupCandidate = {
     name: name || endpoint?.hostname || '',
+    inferredName: !name,
     url: endpoint?.href,
     transport: inferredTransport ? 'streamable-http' : transport === 'stdio' ? undefined : transport,
     inferredTransport: !!inferredTransport,
@@ -182,6 +191,13 @@ function parseJsonWithDuplicates(text: string) {
   return { value, duplicates };
 }
 
+function parseJsonCandidate(raw: Record<string, unknown>): SetupCandidate {
+  const candidate = parseCandidate(raw);
+  if (typeof raw.enabled === 'boolean') candidate.enabled = raw.enabled;
+  else if (has(raw, 'enabled')) candidate.issues.push('ambiguous');
+  return candidate;
+}
+
 function parseJson(text: string): SetupCandidate[] {
   const { value: raw, duplicates } = parseJsonWithDuplicates(text);
   if (!isRecord(raw)) return [unrecognized()];
@@ -189,7 +205,7 @@ function parseJson(text: string): SetupCandidate[] {
     return !!value && typeof value === 'object' && (duplicates.has(value) || Object.values(value).some(hasDuplicates));
   }
   if (!has(raw, 'mcpServers')) {
-    const row = parseCandidate(raw);
+    const row = parseJsonCandidate(raw);
     if (hasDuplicates(raw)) row.issues.push('ambiguous');
     return [row];
   }
@@ -199,7 +215,7 @@ function parseJson(text: string): SetupCandidate[] {
   const repeatedNames = duplicates.get(raw.mcpServers);
   return entries.map(([name, value]) => {
     if (!isRecord(value)) return { ...unrecognized(), name };
-    const row = parseCandidate({ ...value, name });
+    const row = parseJsonCandidate({ ...value, name });
     if (duplicates.has(raw) || repeatedNames?.has(name) || hasDuplicates(value) ||
         typeof value.name === 'string' && value.name.trim() !== name) row.issues.push('ambiguous');
     return row;
@@ -322,4 +338,65 @@ function parseSetupInput(input: MCPServerInput): SetupCandidate {
   );
 }
 
-export { allowsEndpoint, isBearerToken, parseSetupInput, parseSetupText, placeholder, readEndpoint, type DraftIssue, type SetupCandidate };
+function missingHeaderNames(headers: Record<string, string> | undefined): string[] {
+  return Object.entries(headers ?? {}).filter(([, value]) => !value || placeholder(value)).map(([name]) => name);
+}
+
+function reviseSetupCandidate(candidate: SetupCandidate, patch: McpDraftRevision, manual: boolean): SetupCandidate | undefined {
+  if (!isRecord(patch) || Object.keys(patch).some(key => !['bearerToken', 'headers', 'url', 'transport'].includes(key)) ||
+      candidate.issues.some(issue => ['ambiguous', 'auth_conflict', 'unsupported_stdio', 'unrecognized'].includes(issue))) return;
+  const { bearerToken, headers, url, transport } = patch;
+  if (bearerToken === undefined && headers === undefined && url === undefined && transport === undefined) return;
+  if (bearerToken !== undefined && (typeof bearerToken !== 'string' || !isBearerToken(bearerToken.trim()) ||
+      !candidate.expectsBearer || candidate.auth?.type === 'bearer')) return;
+
+  const endpoint = typeof url === 'string' ? readEndpoint(url.trim()) : undefined;
+  if (url !== undefined && (typeof url !== 'string' || !endpoint || endpoint.username || endpoint.password || placeholder(url) ||
+      !candidate.issues.some(issue => issue === 'missing_url' || issue === 'invalid_url'))) return;
+  if (transport !== undefined && (transport !== 'sse' && transport !== 'streamable-http' ||
+      !candidate.inferredTransport && !candidate.issues.some(issue => issue === 'missing_transport' || issue === 'unsupported_transport'))) return;
+
+  const nextHeaders = { ...candidate.headers };
+  if (headers !== undefined) {
+    if (!isRecord(headers) || !Object.keys(headers).length) return;
+    const missing = new Map(missingHeaderNames(candidate.headers).map(name => [name.toLowerCase(), name]));
+    for (const [name, value] of Object.entries(headers)) {
+      const key = name.toLowerCase();
+      const existing = missing.get(key);
+      if (!existing || typeof value !== 'string' || !value.trim() || badHeaderValue.test(value) || placeholder(value)) return;
+      nextHeaders[existing] = value.trim();
+      missing.delete(key);
+    }
+  }
+
+  const issues = candidate.issues.filter(issue => issue !== 'missing_credentials' && issue !== 'unsafe_http' &&
+    !(endpoint && (issue === 'missing_url' || issue === 'invalid_url')) &&
+    !(transport && (issue === 'missing_transport' || issue === 'unsupported_transport')));
+  const next: SetupCandidate = {
+    ...candidate,
+    name: endpoint && candidate.inferredName ? endpoint.hostname : candidate.name,
+    url: endpoint?.href ?? candidate.url,
+    transport: transport ?? candidate.transport,
+    inferredTransport: !transport && candidate.inferredTransport,
+    auth: undefined,
+    headers: candidate.headers || headers ? nextHeaders : undefined,
+    issues,
+  };
+  if (endpoint && !transport && (!candidate.transport || candidate.inferredTransport) && !issues.includes('unsupported_transport')) {
+    next.inferredTransport = endpoint.protocol === 'https:' && conventionalEndpoint.test(endpoint.pathname);
+    next.transport = next.inferredTransport ? 'streamable-http' : undefined;
+    next.issues = issues.filter(issue => issue !== 'missing_transport');
+    if (!next.transport) next.issues.push('missing_transport');
+  }
+  parseAuth({
+    auth: candidate.auth ?? (candidate.expectsBearer ? 'bearer' : candidate.oauth ? 'oauth' : undefined),
+    bearerToken,
+  }, manual, next);
+  if (missingHeaderNames(next.headers).length) next.issues.push('missing_credentials');
+  const target = readEndpoint(next.url);
+  if (target && !allowsEndpoint(target, manual, next.auth, next.headers)) next.issues.push('unsafe_http');
+  return next;
+}
+
+export { allowsEndpoint, isBearerToken, missingHeaderNames, parseSetupInput, parseSetupText, placeholder, readEndpoint,
+  reviseSetupCandidate, type DraftIssue, type McpDraftRevision, type SetupCandidate };

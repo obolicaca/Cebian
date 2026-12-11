@@ -2,7 +2,8 @@ import { storage } from '#imports';
 import type { MCPAuthConfig, MCPServerConfig, MCPTransportConfig } from '@/lib/persistence/storage';
 import { mcpServers, verificationVersion } from './catalog-storage';
 import { qwennoteEndpoint } from './qwennote-constants';
-import { allowsEndpoint, isBearerToken, parseSetupInput, parseSetupText, placeholder, readEndpoint, type DraftIssue, type SetupCandidate } from './setup-parser';
+import { allowsEndpoint, isBearerToken, missingHeaderNames, parseSetupInput, parseSetupText, placeholder, readEndpoint,
+  reviseSetupCandidate, type DraftIssue, type McpDraftRevision, type SetupCandidate } from './setup-parser';
 import { writeMCPServer, type MCPServerInput } from './store';
 
 type McpDraftSource = { text: string } | { input: MCPServerInput; serverId?: string; version?: string };
@@ -25,6 +26,8 @@ interface McpDraftRow extends McpDraftFields {
   state: McpDraftState;
   issues: DraftIssue[];
   inferredTransport: boolean;
+  enabled?: boolean;
+  missingHeaderNames?: string[];
   canSaveIncomplete?: true;
   serverId?: string;
   update?: McpDraftFields & {
@@ -238,15 +241,16 @@ async function reviewVersion(server: MCPServerConfig): Promise<string> {
 
 function serverInput(candidate: SetupCandidate, current?: MCPServerConfig): MCPServerInput & { auth: MCPAuthConfig } {
   const url = candidate.url!;
-  const type = candidate.transport!;
+  const transport = {
+    url: current && normalizedUrl(current.transport.url) === url ? current.transport.url : url,
+    type: candidate.transport!,
+    headers: candidate.replaceHeaders ? candidate.headers : current?.transport.headers,
+  };
+  if (current && sameHeaders(transport, current.transport)) transport.headers = current.transport.headers;
   return {
     name: candidate.name,
     enabled: current ? undefined : candidate.enabled,
-    transport: {
-      url: current && normalizedUrl(current.transport.url) === url ? current.transport.url : url,
-      type,
-      headers: candidate.replaceHeaders ? candidate.headers : current?.transport.headers,
-    },
+    transport,
     auth: candidate.auth ?? current?.auth ?? { type: 'none' },
   };
 }
@@ -294,6 +298,13 @@ function canSaveIncomplete(candidate: SetupCandidate, issues: DraftIssue[], sour
       .every(change => change === 'name'));
 }
 
+function canKeepLegacyHeaders(candidate: SetupCandidate, existing: MCPServerConfig): boolean {
+  if (!candidate.url || !candidate.transport || candidate.expectsBearer && !candidate.auth) return false;
+  const missingHeaders = Object.entries(candidate.headers ?? {}).filter(([, value]) => !value || placeholder(value));
+  return missingHeaders.length > 0 && missingHeaders.every(([name, value]) => !value && name.toLowerCase() !== 'authorization') &&
+    connectionChanges(serverInput(candidate, existing), existing).every(change => change === 'name');
+}
+
 async function reviewRows(
   candidates: SetupCandidate[], all: MCPServerConfig[], source: ReviewSource,
 ): Promise<DraftRow[]> {
@@ -304,7 +315,8 @@ async function reviewRows(
     const matches = source.serverId ? [] : matchingNames(all, candidate.name);
     const existing = source.serverId ? explicit : matches.length === 1 ? matches[0] : undefined;
     const secrets = [...sourceSecrets, ...(existing ? ownSecrets({ ...existing.transport, auth: existing.auth }) : [])];
-    const issues = [...new Set(candidate.issues)];
+    const legacyHeaders = source.manual && !!explicit && canKeepLegacyHeaders(candidate, explicit);
+    const issues = [...new Set(candidate.issues)].filter(issue => issue !== 'missing_credentials' || !legacyHeaders);
     if (matches.length > 1) issues.push('ambiguous');
     if (explicit?.pendingSetup && candidate.auth?.type !== 'bearer' && !issues.includes('missing_credentials')) {
       issues.push('missing_credentials');
@@ -320,6 +332,7 @@ async function reviewRows(
       (!explicit || input.name === explicit.name);
     if (knownOauth && !canReuse && !explicit) issues.push('oauth_required');
     const state = stateFor(issues);
+    const missingHeaders = legacyHeaders ? [] : missingHeaderNames(candidate.headers).map(name => redact(name, secrets));
     const review: McpDraftRow = {
       key,
       name: redact(candidate.name, secrets) || 'MCP server ' + (index + 1),
@@ -327,6 +340,8 @@ async function reviewRows(
       issues,
       state: state === 'ready' && canReuse ? 'duplicate' : state === 'ready' && existing && !explicit ? 'conflict' : state,
       inferredTransport: !!candidate.inferredTransport,
+      enabled: candidate.enabled,
+      missingHeaderNames: missingHeaders.length ? missingHeaders : undefined,
       ...(canSaveIncomplete(candidate, issues, source, existing) && { canSaveIncomplete: true as const }),
       serverId: existing?.id,
     };
@@ -468,22 +483,13 @@ async function cancelMcpDraft(draftId: string, owner?: string): Promise<boolean>
   });
 }
 
-async function reviseMcpDraft(draftId: string, key: string, patch: { bearerToken: string }, owner?: string): Promise<McpDraft> {
+async function reviseMcpDraft(draftId: string, key: string, patch: McpDraftRevision, owner?: string): Promise<McpDraft> {
   return withDrafts(async drafts => {
     const entry = ownerEntry(drafts, draftId, owner);
     if (!('draftRows' in entry)) throw new McpSetupError('draft_unavailable');
     const row = entry.draftRows.find(item => item.key === key);
-    const token = typeof patch?.bearerToken === 'string' ? patch.bearerToken.trim() : '';
-    if (!row?.candidate.expectsBearer || row.candidate.auth?.type === 'bearer' || row.candidate.issues.includes('auth_conflict') ||
-        !Object.keys(patch ?? {}).every(field => field === 'bearerToken') || !isBearerToken(token)) {
-      throw new McpSetupError('invalid_source');
-    }
-    const candidate: SetupCandidate = { ...row.candidate, auth: { type: 'bearer', token }, issues: [...row.candidate.issues] };
-    if (Object.values(candidate.headers ?? {}).every(value => value && !placeholder(value))) {
-      candidate.issues = candidate.issues.filter(issue => issue !== 'missing_credentials');
-    }
-    const endpoint = readEndpoint(candidate.url);
-    if (endpoint && !allowsEndpoint(endpoint, entry.manual, candidate.auth, candidate.headers)) candidate.issues.push('unsafe_http');
+    const candidate = row && reviseSetupCandidate(row.candidate, patch, entry.manual);
+    if (!candidate) throw new McpSetupError('invalid_source');
     const draftRows = await reviewRows(entry.draftRows.map(item => item === row ? candidate : item.candidate), await mcpServers.getValue(), entry);
     const newId = crypto.randomUUID();
     const expiresAt = Date.now() + ttl;
@@ -496,4 +502,4 @@ async function reviseMcpDraft(draftId: string, key: string, patch: { bearerToken
 }
 
 export { createMcpDraft, getMcpDraft, saveMcpDraft, cancelMcpDraft, reviseMcpDraft, sweepMcpDrafts, mcpDraftExpiryAlarm, McpSetupError, type McpSetupErrorCode, type McpDraft, type McpDraftRow,
-  type McpDraftState, type McpDraftSource, type McpDraftSelection, type McpDraftSaveResult, type McpDraftSaveRow };
+  type McpDraftState, type McpDraftSource, type McpDraftRevision, type McpDraftSelection, type McpDraftSaveResult, type McpDraftSaveRow };
