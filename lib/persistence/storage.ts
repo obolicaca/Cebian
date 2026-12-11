@@ -116,6 +116,8 @@ export interface MCPServerConfig {
   auth: MCPAuthConfig;
   /** Schema version for forward-compatible migrations. */
   schemaVersion: 1;
+  /** 显式暂存的 Bearer 配置。补齐前始终停用，保留用户补齐后的连接选择。 */
+  pendingSetup?: { enableOnCompletion: boolean };
   /** Local connection generation; never derived from the endpoint or credentials. */
   catalogVersion?: string;
   createdAt: number;

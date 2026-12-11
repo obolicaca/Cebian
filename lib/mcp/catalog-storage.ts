@@ -68,7 +68,12 @@ function mutateMcpServers<T>(work: (
     return work(current, async (next, issued) => {
       const previous = new Map(current.map(s => [s.id, s]));
       const invalid = new Set(previous.keys());
-      const configs = next.map(server => {
+      const configs = next.map(proposed => {
+        // 备份恢复等完整列表写入也不能让待补齐记录发出请求。
+        const server: MCPServerConfig = proposed.pendingSetup ? {
+          ...proposed, enabled: false, auth: { type: 'bearer', token: '' },
+          pendingSetup: { enableOnCompletion: proposed.pendingSetup.enableOnCompletion === true },
+        } : proposed;
         const old = previous.get(server.id);
         // 只有 OAuth 签发路径可以安装授权版本。备份或设置不能重放旧版本。
         const grant = issued?.id === server.id ? issued.grant : undefined;

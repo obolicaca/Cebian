@@ -433,3 +433,32 @@ describe('restoreStorage — merge', () => {
     expect((await webdavConfig.getValue())!.url).toBe('https://dav');
   });
 });
+
+it('round-trips a pending MCP record without exporting or installing a bearer token', async () => {
+  const pending = {
+    ...bearerServer('waiting', ''),
+    enabled: false,
+    pendingSetup: { enableOnCompletion: false },
+    transport: { type: 'sse' as const, url: 'https://fixture.invalid/sse', headers: { 'X-Key': 'fixture-private-header' } },
+  };
+  const legacy = { ...bearerServer('legacy', ''), enabled: false };
+  await mcpServers.setValue([pending, legacy]);
+  const backup = await collectStorage({ settings: true, credentials: true });
+  expect(backup.config?.[SK.mcpServers]).toMatchObject([
+    { id: pending.id, enabled: false, pendingSetup: { enableOnCompletion: false }, auth: { type: 'bearer', token: '' } },
+    { id: legacy.id, enabled: false },
+  ]);
+  expect(JSON.stringify(backup.config)).not.toContain('fixture-private-header');
+  const secrets = backup.credentials?.[SK.mcpServers] as Record<string, unknown>;
+  expect(secrets[pending.id]).toEqual({ headers: { 'X-Key': 'fixture-private-header' } });
+
+  await mcpServers.removeValue();
+  await restoreStorage(backup, { strategy: 'replace', settings: true, credentials: true });
+  await restoreStorage({ credentials: { [SK.mcpServers]: { [pending.id]: { token: 'unreviewed-token' } } } }, {
+    strategy: 'replace', settings: false, credentials: true,
+  });
+  const [restored, restoredLegacy] = await mcpServers.getValue();
+  expect(restored).toMatchObject(pending);
+  expect(restoredLegacy.pendingSetup).toBeUndefined();
+  expect(restoredLegacy.enabled).toBe(false);
+});

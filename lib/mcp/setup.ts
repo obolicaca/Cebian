@@ -6,7 +6,7 @@ import { allowsEndpoint, isBearerToken, parseSetupInput, parseSetupText, placeho
 import { writeMCPServer, type MCPServerInput } from './store';
 
 type McpDraftSource = { text: string } | { input: MCPServerInput; serverId?: string; version?: string };
-type McpDraftSelection = { key: string; action?: 'add' | 'update' | 'skip'; name?: string };
+type McpDraftSelection = { key: string; action?: 'add' | 'update' | 'skip' | 'save_incomplete'; name?: string };
 type McpDraftState = 'ready' | 'duplicate' | 'conflict' | 'incomplete' | 'unsupported';
 type McpDraftAuth = 'none' | 'bearer' | 'headers' | 'oauth';
 
@@ -25,6 +25,7 @@ interface McpDraftRow extends McpDraftFields {
   state: McpDraftState;
   issues: DraftIssue[];
   inferredTransport: boolean;
+  canSaveIncomplete?: true;
   serverId?: string;
   update?: McpDraftFields & {
     changes: Array<'name' | 'url' | 'transport' | 'auth' | 'headers' | 'credentials'>;
@@ -40,7 +41,7 @@ interface McpDraft {
 
 interface McpDraftSaveRow {
   key: string;
-  status: 'added' | 'updated' | 'reused' | 'skipped' | 'blocked' | 'stale' | 'failed';
+  status: 'added' | 'updated' | 'reused' | 'skipped' | 'blocked' | 'stale' | 'failed' | 'saved_incomplete';
   serverId?: string;
   enabled?: boolean;
 }
@@ -76,6 +77,7 @@ interface DraftReceipt {
   result: McpDraftSaveResult;
 }
 
+const missingBearer = { type: 'bearer' as const, token: '' };
 const ttl = 15 * 60_000;
 const maxDrafts = 32;
 const mcpDraftExpiryAlarm = 'mcp:setup-drafts:expiry';
@@ -268,6 +270,7 @@ function isQwennoteRoute(input: Pick<MCPServerConfig, 'auth' | 'transport'>): bo
 function updateIssues(candidate: SetupCandidate, input: ReturnType<typeof serverInput>, existing: MCPServerConfig, manual: boolean): DraftIssue[] {
   const { auth, transport: { headers, url } } = input;
   const issues: DraftIssue[] = [];
+  if (existing.pendingSetup && (auth.type !== 'bearer' || !isBearerToken(auth.token))) issues.push('missing_credentials');
   const changed = normalizedUrl(existing.transport.url) !== normalizedUrl(url) || existing.transport.type !== input.transport.type;
   if (changed && (!candidate.auth && auth.type === 'bearer' || !candidate.replaceHeaders && Object.keys(headers ?? {}).length)) {
     issues.push('target_changed');
@@ -279,6 +282,16 @@ function updateIssues(candidate: SetupCandidate, input: ReturnType<typeof server
   if (endpoint && !allowsEndpoint(endpoint, manual, auth, headers)) issues.push('unsafe_http');
   if (isQwennoteRoute(input) && (changed || !isQwennoteRoute(existing))) issues.push('oauth_required');
   return issues;
+}
+
+function canSaveIncomplete(candidate: SetupCandidate, issues: DraftIssue[], source: ReviewSource, existing?: MCPServerConfig): boolean {
+  const endpoint = readEndpoint(candidate.url);
+  return !source.serverId && !!endpoint && !!candidate.transport && !!candidate.expectsBearer && !candidate.auth &&
+    issues.length === 1 && issues[0] === 'missing_credentials' &&
+    Object.values(candidate.headers ?? {}).every(value => !!value && !placeholder(value)) &&
+    allowsEndpoint(endpoint, source.manual, missingBearer, candidate.headers) &&
+    (!existing || !!existing.pendingSetup && connectionChanges({ ...serverInput(candidate), auth: missingBearer }, existing)
+      .every(change => change === 'name'));
 }
 
 async function reviewRows(
@@ -293,6 +306,9 @@ async function reviewRows(
     const secrets = [...sourceSecrets, ...(existing ? ownSecrets({ ...existing.transport, auth: existing.auth }) : [])];
     const issues = [...new Set(candidate.issues)];
     if (matches.length > 1) issues.push('ambiguous');
+    if (explicit?.pendingSetup && candidate.auth?.type !== 'bearer' && !issues.includes('missing_credentials')) {
+      issues.push('missing_credentials');
+    }
     if (source.serverId && (!explicit || source.version !== undefined && source.version !== verificationVersion(explicit))) issues.push('stale');
     if (candidate.name && !validName(candidate.name)) issues.push('unrecognized');
     const input = candidate.url && candidate.transport ? serverInput(candidate) : undefined;
@@ -307,10 +323,11 @@ async function reviewRows(
     const review: McpDraftRow = {
       key,
       name: redact(candidate.name, secrets) || 'MCP server ' + (index + 1),
-      ...publicFields({ ...candidate, oauth, issues }, secrets),
+      ...publicFields({ ...candidate, expectsBearer: candidate.expectsBearer || !!explicit?.pendingSetup, oauth, issues }, secrets),
       issues,
       state: state === 'ready' && canReuse ? 'duplicate' : state === 'ready' && existing && !explicit ? 'conflict' : state,
       inferredTransport: !!candidate.inferredTransport,
+      ...(canSaveIncomplete(candidate, issues, source, existing) && { canSaveIncomplete: true as const }),
       serverId: existing?.id,
     };
     if (existing && input && state === 'ready' && !canReuse) {
@@ -365,7 +382,7 @@ function validateSelections(rows: DraftRow[], selections?: McpDraftSelection[]):
   const selected = new Map<string, McpDraftSelection>();
   for (const selection of selections) {
     if (!selection || !rows.some(row => row.key === selection.key) || selected.has(selection.key) ||
-        selection.action !== undefined && !['add', 'update', 'skip'].includes(selection.action) ||
+        selection.action !== undefined && !['add', 'update', 'skip', 'save_incomplete'].includes(selection.action) ||
         selection.name !== undefined && (selection.action !== 'add' || typeof selection.name !== 'string' || !validName(selection.name)) ||
         Object.keys(selection).some(key => !['key', 'action', 'name'].includes(key))) {
       throw new McpSetupError('invalid_selection');
@@ -379,7 +396,10 @@ async function saveRow(row: DraftRow, selection: McpDraftSelection | undefined, 
   const { key, candidate, review, target } = row;
   if (!selection || selection.action === 'skip') return { key, status: 'skipped' };
   if (review.issues.includes('stale')) return { key, status: 'stale' };
-  if (review.state === 'incomplete' || review.state === 'unsupported') return { key, status: 'blocked' };
+  const defer = selection.action === 'save_incomplete';
+  if (defer ? !review.canSaveIncomplete : review.state === 'incomplete' || review.state === 'unsupported') {
+    return { key, status: 'blocked' };
+  }
   const name = selection.name?.trim() ?? candidate.name;
   const update = review.state !== 'duplicate' && (selection.action === 'update' || !!entry.serverId);
   const rename = !sameName(name, candidate.name);
@@ -400,6 +420,12 @@ async function saveRow(row: DraftRow, selection: McpDraftSelection | undefined, 
         return stale;
       }
       const input = { ...serverInput(candidate, update ? existing : undefined), name };
+      if (defer) {
+        input.auth = missingBearer;
+        if (!existing) return { input, saveIncomplete: true, saved: serverStatus('saved_incomplete') };
+        return existing.pendingSetup && connectionChanges(input, existing).every(change => change === 'name')
+          ? { value: serverStatus('saved_incomplete')(existing) } : stale;
+      }
       if (existing && connectionChanges(input, existing).every(change => !update && change === 'name')) {
         return { value: serverStatus('reused')(existing) };
       }
