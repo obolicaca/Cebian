@@ -7,9 +7,11 @@
 // - `--chat-font-family`：字体栈。默认预设写成 `initial`（无效值），消费方回退 `inherit`——
 //   必须显式写而不是省略：省略时会从外层继承（如设置页预览嵌在侧边栏根节点里，会拿到已保存的字体）。
 
-import type { CSSProperties } from 'react';
+import { createContext, type CSSProperties } from 'react';
 import { browser } from 'wxt/browser';
-import { chatAppearance, resolveChatAppearance, type ChatAppearance } from '@/lib/persistence/storage';
+import { chatAppearance, DEFAULT_CHAT_LINK_STYLE, resolveChatAppearance, type ChatAppearance, type ChatLinkStyle } from '@/lib/persistence/storage';
+
+export const ChatLinkStyleContext = createContext<ChatLinkStyle>(DEFAULT_CHAT_LINK_STYLE);
 
 /** 衬线预设：优先系统衬线，再给中文宋体 / 思源宋体兜底，避免中文落回无衬线。 */
 const SERIF_STACK =

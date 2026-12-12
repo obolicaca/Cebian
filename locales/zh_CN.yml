@@ -317,10 +317,17 @@ settings:
       searchPlaceholder: "搜索字体…"
       loading: "正在读取本机字体…"
       notFound: "没有找到字体"
+    linkStyle:
+      label: "链接样式"
+      badge: "灰底描边"
+      soft: "正文浅底"
+      underline: "细下划线"
+      outline: "轮廓标签"
     preview:
       label: "预览"
       question: "怎样让对话文字更易读？"
-      answer: "调整上方的字号和字体，改动会立即应用到所有对话。"
+      answer: "试试调整上方的字体、字号或链接样式。"
+      link: "查看 Cebian 项目"
   chat:
     title: "对话"
     instructions:

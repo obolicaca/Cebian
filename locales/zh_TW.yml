@@ -317,10 +317,17 @@ settings:
       searchPlaceholder: "搜尋字型…"
       loading: "正在讀取本機字型…"
       notFound: "找不到字型"
+    linkStyle:
+      label: "連結樣式"
+      badge: "灰底描邊"
+      soft: "正文淺底"
+      underline: "細底線"
+      outline: "輪廓標籤"
     preview:
       label: "預覽"
       question: "怎麼讓對話文字更容易閱讀？"
-      answer: "調整上方的字型大小與字型，變更會立即套用到所有對話。"
+      answer: "試著調整上方的字型、字型大小或連結樣式。"
+      link: "查看 Cebian 專案"
   chat:
     title: "對話"
     instructions:

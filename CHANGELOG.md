@@ -30,11 +30,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - 自动连接校验 MCP 实际请求目标。如果服务地址发生浏览器无法校验的跳转，请在设置中填写最终端点。
 - 页面元素标签在输入框和消息中使用与录制标签相同的黄色配色。
-- AI 回复中的网页链接以行内标签显示。浏览器已有网站图标时优先展示，否则显示地球图标。
+- 可在「外观」中为 AI 回复的网页链接选择并预览四种样式，默认使用细下划线。链接跟随对话字体和字号缩放。
 
 - Automatic connections check the MCP request destination. If the browser cannot verify a redirect, enter the final endpoint in Settings.
 - Page element chips now use the same yellow colors as recording chips in the composer and sent messages.
-- Web links in AI replies appear as inline chips with the site's favicon when the browser has it, or a globe otherwise.
+- Choose and preview one of four styles for web links in AI replies in Appearance. Thin underline is the default, and links follow the chat font and text scale.
 
 ### 修复 / Fixed
 

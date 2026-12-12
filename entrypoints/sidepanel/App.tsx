@@ -19,7 +19,7 @@ import { useChangelogOnUpdate } from '@/hooks/useChangelogOnUpdate';
 import { useChatAppearance } from '@/hooks/useChatAppearance';
 import { useFileDropGuard } from '@/hooks/useFileDropZone';
 import { pendingSidePanelHandoff, themePreference, type HistoryTab, type SidePanelHandoff } from '@/lib/persistence/storage';
-import { chatAppearanceStyle } from '@/lib/ui/chat-appearance';
+import { ChatLinkStyleContext, chatAppearanceStyle } from '@/lib/ui/chat-appearance';
 import { sessionListChannel } from '@/lib/agent/session-list-channel';
 import { t } from '@/lib/i18n';
 import { ChatPage } from './pages/chat';
@@ -322,19 +322,23 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
           {/* Keep the composer and its in-memory attachments mounted while settings is open. */}
           <div className={inSettings || tasksOpen ? 'hidden' : 'contents'} inert={inSettings || tasksOpen}>
             <Routes location={chatLocation}>
-              <Route path="/chat/:sessionId" element={<ChatPage
-                visible={!historyOpen && !tasksOpen && !libraryOpen && !inSettings}
-                taskTranscript={!!currentRun}
-                transcriptRun={currentRun}
-                newChatFocusRequest={newChatFocusRequest}
-                pageQuoteTabId={standaloneTab?.id}
-                onPageQuote={inSettings ? handleExitSettings : undefined}
-                onOpenSettings={(section) => navigate(section ? `/settings/${section}` : '/settings')}
-                onNavigateChat={handleChatNavigation}
-                onTitleChange={setChatTitle}
-                onOpenLibrary={openLibrary}
-                sourceAnchor={sourceAnchor}
-              />} />
+              <Route path="/chat/:sessionId" element={
+                <ChatLinkStyleContext.Provider value={appearance.linkStyle}>
+                  <ChatPage
+                    visible={!historyOpen && !tasksOpen && !libraryOpen && !inSettings}
+                    taskTranscript={!!currentRun}
+                    transcriptRun={currentRun}
+                    newChatFocusRequest={newChatFocusRequest}
+                    pageQuoteTabId={standaloneTab?.id}
+                    onPageQuote={inSettings ? handleExitSettings : undefined}
+                    onOpenSettings={(section) => navigate(section ? `/settings/${section}` : '/settings')}
+                    onNavigateChat={handleChatNavigation}
+                    onTitleChange={setChatTitle}
+                    onOpenLibrary={openLibrary}
+                    sourceAnchor={sourceAnchor}
+                  />
+                </ChatLinkStyleContext.Provider>
+              } />
               <Route path="*" element={<Navigate to="/chat/new" replace />} />
             </Routes>
           </div>
@@ -370,8 +374,10 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
         />
         {libraryOpen && <Suspense fallback={<div className="absolute inset-0 z-40 grid place-items-center bg-background text-sm text-muted-foreground"
           role="status">{t('common.loading')}</div>}>
-          <LibraryPanel view={library} onView={setLibrary} displayActions={displayActions}
-            onClose={() => setLibraryOpen(false)} onSource={openLibrarySource} />
+          <ChatLinkStyleContext.Provider value={appearance.linkStyle}>
+            <LibraryPanel view={library} onView={setLibrary} displayActions={displayActions}
+              onClose={() => setLibraryOpen(false)} onSource={openLibrarySource} />
+          </ChatLinkStyleContext.Provider>
         </Suspense>}
 
         <Toaster theme={resolveTheme(theme)} />

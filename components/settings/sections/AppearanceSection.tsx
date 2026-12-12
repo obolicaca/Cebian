@@ -8,6 +8,7 @@ import { InlineRadioGroup, type RadioOption } from '@/components/settings/Inline
 import { useStorageItem } from '@/hooks/useStorageItem';
 import {
   CHAT_FONT_SCALE_STEP,
+  CHAT_LINK_STYLES,
   MAX_CHAT_FONT_SCALE_PERCENT,
   MIN_CHAT_FONT_SCALE_PERCENT,
   chatAppearance,
@@ -15,9 +16,10 @@ import {
   themePreference,
   type ChatAppearance,
   type ChatFontPreset,
+  type ChatLinkStyle,
   type ThemePreference,
 } from '@/lib/persistence/storage';
-import { chatAppearanceStyle } from '@/lib/ui/chat-appearance';
+import { ChatLinkStyleContext, chatAppearanceStyle } from '@/lib/ui/chat-appearance';
 import { isLocalFontAccessSupported } from '@/lib/ui/local-fonts';
 import { getActiveLanguagePreference, setLanguagePreference, t } from '@/lib/i18n';
 import { UI_LOCALES, toLanguageTag, type LanguagePreference } from '@/lib/i18n/locales';
@@ -52,6 +54,17 @@ const FONT_OPTIONS: RadioOption<ChatFontPreset>[] = [
   { value: 'mono', getLabel: () => t('settings.appearance.font.mono') },
   { value: 'custom', getLabel: () => t('settings.appearance.font.custom') },
 ];
+
+const LINK_STYLE_LABELS: Record<ChatLinkStyle, () => string> = {
+  badge: () => t('settings.appearance.linkStyle.badge'),
+  soft: () => t('settings.appearance.linkStyle.soft'),
+  underline: () => t('settings.appearance.linkStyle.underline'),
+  outline: () => t('settings.appearance.linkStyle.outline'),
+};
+const LINK_STYLE_OPTIONS: RadioOption<ChatLinkStyle>[] = CHAT_LINK_STYLES.map(value => ({
+  value,
+  getLabel: LINK_STYLE_LABELS[value],
+}));
 
 /** 预览里的代码块：代码本身不翻译，只用来展示代码字号跟着缩放。 */
 const PREVIEW_CODE = "```ts\nconst greeting = 'Hello, Cebian';\n```";
@@ -228,6 +241,7 @@ export function AppearanceSection() {
   const themeLabelId = useId();
   const fontLabelId = useId();
   const fontHintId = useId();
+  const linkStyleLabelId = useId();
 
   // 不支持读取本机字体时隐藏「自定义」；但当前已是自定义（如从别的浏览器恢复的备份）时仍列出它，
   // 让单选组如实显示当前状态——对话区照常按保存的字体名渲染。此时选择器禁用，
@@ -324,6 +338,17 @@ export function AppearanceSection() {
       </div>
 
       <div className="space-y-2">
+        <Label id={linkStyleLabelId} className="text-sm">{t('settings.appearance.linkStyle.label')}</Label>
+        <InlineRadioGroup
+          value={current.linkStyle}
+          options={LINK_STYLE_OPTIONS}
+          onChange={(linkStyle) => updateAppearance({ linkStyle })}
+          labelId={linkStyleLabelId}
+          disabled={!loaded}
+        />
+      </div>
+
+      <div className="space-y-2">
         <p className="text-sm font-medium">{t('settings.appearance.preview.label')}</p>
         <div
           style={chatAppearanceStyle(preview)}
@@ -333,7 +358,9 @@ export function AppearanceSection() {
         >
           <UserMessageBubble>{t('settings.appearance.preview.question')}</UserMessageBubble>
           <AgentMessage>
-            <AgentTextBlock content={`${t('settings.appearance.preview.answer')}\n\n${PREVIEW_CODE}`} />
+            <ChatLinkStyleContext.Provider value={preview.linkStyle}>
+              <AgentTextBlock content={`${t('settings.appearance.preview.answer')} [${t('settings.appearance.preview.link')}](https://github.com/maotoumao/Cebian)\n\n${PREVIEW_CODE}`} />
+            </ChatLinkStyleContext.Provider>
           </AgentMessage>
         </div>
       </div>

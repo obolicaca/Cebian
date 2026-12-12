@@ -168,7 +168,7 @@ describe('resolvePageInteractionSettings — 工具条位置', () => {
 });
 
 describe('resolveChatAppearance', () => {
-  const DEFAULT = { fontScalePercent: 100, fontPreset: 'default', customFontName: '' };
+  const DEFAULT = { fontScalePercent: 100, fontPreset: 'default', customFontName: '', linkStyle: 'underline' };
 
   it('缺失 / 空对象 → 默认值（100%、默认字体）', () => {
     expect(resolveChatAppearance(undefined)).toEqual(DEFAULT);
@@ -177,8 +177,15 @@ describe('resolveChatAppearance', () => {
   });
 
   it('合法值原样保留', () => {
-    const v = { fontScalePercent: 120, fontPreset: 'custom' as const, customFontName: 'LXGW WenKai' };
+    const v = { fontScalePercent: 120, fontPreset: 'custom' as const, customFontName: 'LXGW WenKai', linkStyle: 'outline' as const };
     expect(resolveChatAppearance(v)).toEqual(v);
+  });
+
+  it('defaults the link style for legacy or invalid preferences and keeps the saved font', () => {
+    const legacy = { fontScalePercent: 125, fontPreset: 'serif' as const, customFontName: '' };
+    expect(resolveChatAppearance(legacy)).toEqual({ ...legacy, linkStyle: 'underline' });
+    expect(resolveChatAppearance({ ...legacy, linkStyle: 'invalid' as never }))
+      .toEqual({ ...legacy, linkStyle: 'underline' });
   });
 
   it('字号夹到 80–150 并吸附到 5 的倍数', () => {

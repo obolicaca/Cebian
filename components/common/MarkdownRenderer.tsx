@@ -1,4 +1,5 @@
 import { createContext, memo, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { ArrowUpRight } from 'lucide-react';
 import Markdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
@@ -17,6 +18,8 @@ import { extensionSettingsUrl } from '@/lib/browser/file-access';
 import { normalizeMathDelimiters } from '@/lib/content/math-delimiters';
 import { splitMarkdownBlocks } from '@/lib/content/markdown-blocks';
 import { safePageUrl } from '@/lib/agent/conversation-pages';
+import type { ChatLinkStyle } from '@/lib/persistence/storage';
+import { ChatLinkStyleContext } from '@/lib/ui/chat-appearance';
 
 /**
  * Minimal structural types for the hast (HTML AST) nodes react-markdown passes
@@ -513,6 +516,12 @@ const FileOutputPaths = createContext<readonly string[] | undefined>(undefined);
 const ArchivedFilePaths = createContext<Readonly<Record<string, string>> | undefined>(undefined);
 const WebLinkChips = createContext<'streaming' | 'complete' | undefined>(undefined);
 const INLINE_MARKDOWN_BACKGROUND = 'bg-accent/50';
+const WEB_LINK_STYLES: Record<ChatLinkStyle, string> = {
+  badge: `rounded-[7px] border border-border/65 px-[0.44em] py-[0.09em] font-semibold ${INLINE_MARKDOWN_BACKGROUND}`,
+  soft: `rounded-[7px] border border-transparent px-[0.44em] py-[0.09em] ${INLINE_MARKDOWN_BACKGROUND}`,
+  underline: 'rounded-sm px-[0.12em] py-[0.1em]',
+  outline: 'rounded-full border border-border px-[0.42em] py-[0.08em] hover:border-muted-foreground',
+};
 
 function archivedFileHref(href: string | undefined, archives: Readonly<Record<string, string>> | undefined) {
   if (!archives || !href) return;
@@ -540,6 +549,7 @@ function MarkdownLink({ href, children, node, className, title, ...props }: Reac
   const paths = useContext(FileOutputPaths);
   const archives = useContext(ArchivedFilePaths);
   const chips = useContext(WebLinkChips);
+  const linkStyle = useContext(ChatLinkStyleContext);
   const label = paths && node?.children.flatMap(function linkText(child): string[] {
     if (child.type === 'text') return [child.value];
     if (child.type === 'element') return child.children.flatMap(linkText);
@@ -573,7 +583,7 @@ function MarkdownLink({ href, children, node, className, title, ...props }: Reac
       target="_blank"
       rel="noopener noreferrer"
       className={website
-        ? `inline-flex items-center gap-[0.36em] rounded-[7px] border border-border/65 px-[0.45em] py-[0.11em] align-baseline text-[0.93em] leading-[1.35] font-semibold text-foreground no-underline hover:border-border hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${INLINE_MARKDOWN_BACKGROUND} ${bareUrl ? 'max-w-[min(100%,17em)]' : 'max-w-full'} ${className ?? ''}`
+        ? `chat-web-link inline-flex items-center gap-[0.35em] leading-[1.33] text-foreground no-underline hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${WEB_LINK_STYLES[linkStyle]} ${bareUrl ? 'max-w-[min(100%,17em)]' : 'max-w-full'} ${className ?? ''}`
         : className ?? 'text-info underline underline-offset-2 hover:text-info/80'}
       title={title || (website ? resolved : undefined)}
       {...props}
@@ -592,8 +602,11 @@ function MarkdownLink({ href, children, node, className, title, ...props }: Reac
       }}
     >
       {website ? <>
-        <WebsiteLinkIcon key={website.href} href={website.href} enabled={chips === 'complete'} />
-        <span className="min-w-0 truncate">{bareUrl ? children.replace(/^https?:\/\//i, '') : children}</span>
+        {linkStyle !== 'outline' && <WebsiteLinkIcon key={website.href} href={website.href} enabled={chips === 'complete'} />}
+        <span className={`chat-web-link-label min-w-0 text-[0.92em] text-ellipsis whitespace-nowrap ${linkStyle === 'underline' ? 'underline decoration-muted-foreground underline-offset-[0.2em]' : ''}`}>
+          {bareUrl ? children.replace(/^https?:\/\//i, '') : children}
+        </span>
+        {linkStyle === 'outline' && <ArrowUpRight aria-hidden="true" data-copy-ignore className="size-[0.84em] shrink-0 text-muted-foreground" />}
       </> : children}
     </a>
   );

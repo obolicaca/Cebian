@@ -322,10 +322,17 @@ settings:
       searchPlaceholder: "Search fonts…"
       loading: "Reading installed fonts…"
       notFound: "No fonts found"
+    linkStyle:
+      label: "Link style"
+      badge: "Bordered badge"
+      soft: "Soft background"
+      underline: "Thin underline"
+      outline: "Outline pill"
     preview:
       label: "Preview"
       question: "How can I make chat text easier to read?"
-      answer: "Adjust the font size and font above. Changes apply to all chats right away."
+      answer: "Try changing the font, text size, or link style above."
+      link: "View the Cebian project"
   chat:
     title: "Chat"
     instructions:
