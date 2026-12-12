@@ -7,6 +7,7 @@ import type { Components, Options as MarkdownOptions } from 'react-markdown';
 import { findFileLinkCorrection, fileOutputHash } from '@/lib/tools/file-output';
 import { showDialog } from '@/lib/ui/dialog';
 import { CopyButton } from './CopyButton';
+import { WebsiteLinkIcon } from './WebsiteLinkIcon';
 import { t } from '@/lib/i18n';
 import { CEBIAN_SKILLS_DIR, CEBIAN_PROMPTS_DIR } from '@/lib/persistence/vfs-paths';
 import { encodeRelPath, vfs } from '@/lib/persistence/vfs';
@@ -15,6 +16,7 @@ import { formatBytes } from '@/lib/utils';
 import { extensionSettingsUrl } from '@/lib/browser/file-access';
 import { normalizeMathDelimiters } from '@/lib/content/math-delimiters';
 import { splitMarkdownBlocks } from '@/lib/content/markdown-blocks';
+import { safePageUrl } from '@/lib/agent/conversation-pages';
 
 /**
  * Minimal structural types for the hast (HTML AST) nodes react-markdown passes
@@ -509,6 +511,8 @@ function useMathPlugins(content: string): MathPlugins | null {
 
 const FileOutputPaths = createContext<readonly string[] | undefined>(undefined);
 const ArchivedFilePaths = createContext<Readonly<Record<string, string>> | undefined>(undefined);
+const WebLinkChips = createContext<'streaming' | 'complete' | undefined>(undefined);
+const INLINE_MARKDOWN_BACKGROUND = 'bg-accent/50';
 
 function archivedFileHref(href: string | undefined, archives: Readonly<Record<string, string>> | undefined) {
   if (!archives || !href) return;
@@ -532,9 +536,10 @@ async function isMissingFileLink(path: string): Promise<boolean> {
   }
 }
 
-function MarkdownLink({ href, children, node, ...props }: React.ComponentProps<'a'> & { node?: Parameters<NonNullable<MarkdownOptions['urlTransform']>>[2] }) {
+function MarkdownLink({ href, children, node, className, title, ...props }: React.ComponentProps<'a'> & { node?: Parameters<NonNullable<MarkdownOptions['urlTransform']>>[2] }) {
   const paths = useContext(FileOutputPaths);
   const archives = useContext(ArchivedFilePaths);
+  const chips = useContext(WebLinkChips);
   const label = paths && node?.children.flatMap(function linkText(child): string[] {
     if (child.type === 'text') return [child.value];
     if (child.type === 'element') return child.children.flatMap(linkText);
@@ -544,6 +549,11 @@ function MarkdownLink({ href, children, node, ...props }: React.ComponentProps<'
   const archived = archivedFileHref(href, archives)
     ?? archivedFileHref(correction ? fileOutputHash(correction.saved) : undefined, archives);
   const resolved = resolveVfsHref(archived ?? href);
+  const imageLink = node?.children.some(child => child.type === 'element' && child.tagName === 'img');
+  const website = chips && !correction && !imageLink && safePageUrl(resolved) ? new URL(resolved) : undefined;
+  const bareUrl = website && typeof children === 'string' && (
+    children === href || website.href === children || website.href === 'http://' + children
+  );
   function openFileLink(event: React.MouseEvent<HTMLAnchorElement>) {
     if (archived || !correction || event.defaultPrevented) return;
     event.preventDefault();
@@ -562,7 +572,10 @@ function MarkdownLink({ href, children, node, ...props }: React.ComponentProps<'
       href={resolved}
       target="_blank"
       rel="noopener noreferrer"
-      className="text-info underline underline-offset-2 hover:text-info/80"
+      className={website
+        ? `inline-flex items-center gap-[0.36em] rounded-[7px] border border-border/65 px-[0.45em] py-[0.11em] align-baseline text-[0.93em] leading-[1.35] font-semibold text-foreground no-underline hover:border-border hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${INLINE_MARKDOWN_BACKGROUND} ${bareUrl ? 'max-w-[min(100%,17em)]' : 'max-w-full'} ${className ?? ''}`
+        : className ?? 'text-info underline underline-offset-2 hover:text-info/80'}
+      title={title || (website ? resolved : undefined)}
       {...props}
       onClick={isOwnSettingsPage
         ? e => {
@@ -578,7 +591,10 @@ function MarkdownLink({ href, children, node, ...props }: React.ComponentProps<'
         if (event.button === 1) openFileLink(event);
       }}
     >
-      {children}
+      {website ? <>
+        <WebsiteLinkIcon key={website.href} href={website.href} enabled={chips === 'complete'} />
+        <span className="min-w-0 truncate">{bareUrl ? children.replace(/^https?:\/\//i, '') : children}</span>
+      </> : children}
     </a>
   );
 }
@@ -664,7 +680,7 @@ const components: Components = {
       );
     }
     return (
-      <code className="rounded bg-accent/50 px-1.5 py-0.5 chat-text-code font-mono" {...props}>
+      <code className={`rounded px-1.5 py-0.5 chat-text-code font-mono ${INLINE_MARKDOWN_BACKGROUND}`} {...props}>
         {children}
       </code>
     );
@@ -742,6 +758,7 @@ const MarkdownDoc = memo(function MarkdownDoc({
 
 interface MarkdownRendererProps {
   content: string;
+  webLinkChips?: boolean;
   fileOutputPaths?: readonly string[];
   archivedFilePaths?: Readonly<Record<string, string>>;
   className?: string;
@@ -759,6 +776,7 @@ interface MarkdownRendererProps {
 
 export const MarkdownRenderer = memo(function MarkdownRenderer({
   content: rawContent,
+  webLinkChips = false,
   fileOutputPaths,
   archivedFilePaths,
   className,
@@ -772,16 +790,18 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   return (
     <ArchivedFilePaths.Provider value={archivedFilePaths}>
       <FileOutputPaths.Provider value={fileOutputPaths}>
-        <div className={`max-w-none wrap-break-word ${className ?? ''}`}>
-          {streaming ? (
-            splitMarkdownBlocks(content).map((block, idx) => (
-              // 前缀稳定（块边界不随追加移动），index 作 key 安全
-              <MarkdownDoc key={idx} content={block} math={math} />
-            ))
-          ) : (
-            <MarkdownDoc content={content} math={math} />
-          )}
-        </div>
+        <WebLinkChips.Provider value={webLinkChips ? (streaming ? 'streaming' : 'complete') : undefined}>
+          <div className={`max-w-none wrap-break-word ${className ?? ''}`}>
+            {streaming ? (
+              splitMarkdownBlocks(content).map((block, idx) => (
+                // 前缀稳定（块边界不随追加移动），index 作 key 安全
+                <MarkdownDoc key={idx} content={block} math={math} />
+              ))
+            ) : (
+              <MarkdownDoc content={content} math={math} />
+            )}
+          </div>
+        </WebLinkChips.Provider>
       </FileOutputPaths.Provider>
     </ArchivedFilePaths.Provider>
   );

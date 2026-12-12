@@ -636,7 +636,7 @@ export function AgentTextBlock({ content, streaming, fileOutputPaths, archivedFi
   // 从而跳过 thinking / 工具卡片 / 错误提示等同处一个容器下的其它块。
   return (
     <div data-speech-content data-quote-source={streaming ? undefined : true} className="chat-text-body chat-font">
-      <MarkdownRenderer content={content} normalizeMath streaming={streaming} fileOutputPaths={fileOutputPaths} archivedFilePaths={archivedFilePaths} />
+      <MarkdownRenderer content={content} normalizeMath webLinkChips streaming={streaming} fileOutputPaths={fileOutputPaths} archivedFilePaths={archivedFilePaths} />
     </div>
   );
 }
