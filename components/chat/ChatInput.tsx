@@ -2,7 +2,7 @@ import { TabIdentity } from './TabIdentity';
 import { ConversationWebPages } from './ConversationWebPages';
 import { composeInstruction, composerSnapshot } from './composer-content';
 import type { TaskContent } from '@/lib/tasks/types';
-import { prepareLibraryDraft } from './library-import';
+import { prepareLibraryDraft, restoreCopiedFolder } from './library-import';
 import { ComposerUploadButton } from './ComposerUploadButton';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useImperativeHandle, forwardRef, type KeyboardEvent, type Ref } from 'react';
@@ -436,6 +436,12 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     return ids;
   });
   const attachmentIds = useRef(savedIds);
+  const pastedAttachmentIds = useRef(new Set<string>());
+  const removedPastes = useRef(new Map<string, Attachment>());
+  useEffect(() => {
+    const stash = removedPastes.current;
+    return () => { void releaseFolderUploads([...stash.values()]); };
+  }, []);
   const inlineAttachments = useMemo(() => {
     const inline = new Map<string, Attachment>();
     for (const att of attachments) {
@@ -717,6 +723,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   }, [snapshotDraft, value, attachments]);
 
   useImperativeHandle(readDraft, () => async () => {
+    await editorRef.current?.pendingPaste();
     const outgoing = await finishAttachments();
     return snapshotDraft(valueRef.current, outgoing);
 
@@ -724,8 +731,15 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
 
   /** `delivery`：任务运行中发送时的交付方式；空闲时不传。 */
   const handleSend = async (delivery?: FollowUpDelivery) => {
-    if (!onSend || !canSend) return;
+    if (!onSend) return;
     if (isDispatchingRef.current || sendingDictationRef.current) return;
+    const dispatchSessionId = sessionIdRef.current;
+    const pending = editorRef.current?.pendingPaste();
+    if (pending) {
+      await pending;
+      if (dispatchSessionId !== sessionIdRef.current || isDispatchingRef.current || sendingDictationRef.current) return;
+    }
+    if (!stripAttachmentTokens(valueRef.current).trim() && !slashPrompts.length && !getAttachments().length) return;
     // 没选模型 → 引导去选；选了但已失效（下架 / 凭据被删）→ 说明原因并让用户重选。
     // 在这里拦住，用户输入的文案就还留在输入框里，不会因为后台 throw 而白打一遍。
     if (!currentModel || !modelUsable) {
@@ -735,7 +749,6 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       return;
     }
 
-    const dispatchSessionId = sessionIdRef.current;
     polishRequestRef.current++;
     if (dictationRef.current) {
       const micRequest = micRequestRef.current;
@@ -749,6 +762,11 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     } else {
       micRequestRef.current++;
       awaitingMicPermission.current?.();
+    }
+    const paste = editorRef.current?.pendingPaste();
+    if (paste) {
+      await paste;
+      if (dispatchSessionId !== sessionIdRef.current || isDispatchingRef.current || sendingDictationRef.current) return;
     }
     const outgoingText = valueRef.current;
 
@@ -821,6 +839,9 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       if (sessionIdRef.current !== dispatchSessionId && sessionIdRef.current !== landedSessionId) return;
 
       setValue('');
+      void releaseFolderUploads([...removedPastes.current.values()]);
+      removedPastes.current.clear();
+      pastedAttachmentIds.current.clear();
       updateAttachments(() => []);
       setSlashPrompts([]);
       setSlashToken(null);
@@ -1106,7 +1127,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     }
   };
 
-  const handleEditorUpdate = (text: string, caret: number, userTyped: boolean) => {
+  const handleEditorUpdate = (text: string, caret: number, userTyped: boolean, historyAction?: 'undo' | 'redo') => {
     if (text !== valueRef.current) {
       if (dictationRef.current) dictationRef.current.edited = true;
       interimSuffixRef.current = '';
@@ -1115,14 +1136,38 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     }
     setValue(text);
     const activeIds = new Set(findAttachmentTokens(text).map(({ id }) => id));
-    const removed = [...previousAttachmentTokens.current].filter((id) => !activeIds.has(id) && inlineAttachments.has(id));
+    const removed = getAttachments().filter((att) => {
+      const id = attachmentIds.current.get(att);
+      return id && previousAttachmentTokens.current.has(id) && !activeIds.has(id);
+    });
     previousAttachmentTokens.current = activeIds;
     if (removed.length) {
-      const removedAttachments = new Set(removed.map((id) => inlineAttachments.get(id)));
+      const removedAttachments = new Set(removed);
+      const released = removed.filter((attachment) => {
+        const id = attachmentIds.current.get(attachment)!;
+        if (!pastedAttachmentIds.current.delete(id) || !userTyped || isDispatchingRef.current) return true;
+        removedPastes.current.set(id, attachment);
+        return false;
+      });
       if (userTyped && !isDispatchingRef.current) {
-        void releaseFolderUploads(getAttachments().filter(attachment => removedAttachments.has(attachment)));
+        void releaseFolderUploads(released);
       }
       updateAttachments((prev) => prev.filter((att) => !removedAttachments.has(att)));
+    }
+    if (historyAction) {
+      const restored: Attachment[] = [];
+      const slots = freeSlots();
+      for (const [id, attachment] of removedPastes.current) {
+        if (!activeIds.has(id)) continue;
+        removedPastes.current.delete(id);
+        if (restored.length >= slots || (attachment.type === 'image' && !canDraftImagesRef.current)) {
+          void releaseFolderUploads([attachment]);
+        } else {
+          pastedAttachmentIds.current.add(id);
+          restored.push(attachment);
+        }
+      }
+      if (restored.length) updateAttachments((prev) => [...prev, ...restored]);
     }
     if (userTyped) {
       const mention = /(?:^|[^a-zA-Z0-9_@])@([^@\s⟦⟧]*)$/u.exec(text.slice(0, caret));
@@ -1460,24 +1505,56 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     }));
   };
 
-  const restorePastedAttachments = (text: string, copied: Record<string, CopyableAttachment>) => {
-    const restored = new Map<string, CopyableAttachment>();
+  const restorePastedAttachments = async (
+    text: string,
+    copied: ReadonlyMap<string, CopyableAttachment>,
+    apply: (text: string) => boolean,
+  ) => {
+    const signal = webDropDraft.current?.signal;
+    const generation = libraryDraftGeneration.current;
+    const isCurrent = () => signal && !signal.aborted && generation === libraryDraftGeneration.current
+      && !isDispatchingRef.current;
+    if (!signal || !isCurrent()) return;
+    const restored = new Map<string, Attachment>();
     const tokens = findAttachmentTokens(text);
-    let remaining = Math.max(0, freeSlots());
-    for (const { id } of tokens) {
-      if (restored.has(id) || remaining === 0) continue;
-      const att = validateCopiedAttachment(copied[id], canDraftImages);
-      if (!att) continue;
-      restored.set(id, att);
-      attachmentIds.current.set(att, crypto.randomUUID());
-      remaining--;
+    const accepted = new Map<string, string>();
+    const unavailable: string[] = [];
+    let applied = false;
+    try {
+      for (const id of new Set(tokens.map((token) => token.id))) {
+        if (!isCurrent() || restored.size >= freeSlots()) break;
+        const attachment = validateCopiedAttachment(copied.get(id), canDraftImagesRef.current);
+        if (!attachment) continue;
+        try {
+          restored.set(id, attachment.type === 'folder' ? await restoreCopiedFolder(attachment, !!initialDraft, signal) : attachment);
+        } catch {
+          unavailable.push(copiedAttachmentLabel(attachment));
+        }
+      }
+      if (!isCurrent()) return;
+      const slots = Math.max(0, freeSlots());
+      for (const [id, attachment] of restored) {
+        if (accepted.size >= slots || (attachment.type === 'image' && !canDraftImagesRef.current)) continue;
+        const newId = crypto.randomUUID();
+        attachmentIds.current.set(attachment, newId);
+        accepted.set(id, newId);
+      }
+      const rich = tokens.reverse().reduce((result, { id, from, to }) => {
+        const newId = accepted.get(id);
+        const replacement = newId ? attachmentToken(newId) : copiedAttachmentLabel(copied.get(id));
+        return result.slice(0, from) + replacement + result.slice(to);
+      }, text);
+      applied = apply(rich);
+      if (applied) {
+        if (accepted.size) {
+          for (const id of accepted.values()) pastedAttachmentIds.current.add(id);
+          updateAttachments((prev) => [...prev, ...Array.from(accepted.keys(), (id) => restored.get(id)!)]);
+        }
+        for (const name of unavailable) toast.error(t('chat.composer.readFileFailed', [name]));
+      }
+    } finally {
+      void releaseFolderUploads([...restored].flatMap(([id, attachment]) => !applied || !accepted.has(id) ? [attachment] : []));
     }
-    if (restored.size) updateAttachments((prev) => [...prev, ...restored.values()]);
-    return tokens.reverse().reduce((result, { id, from, to }) => {
-      const att = restored.get(id);
-      const replacement = att ? attachmentToken(attachmentIds.current.get(att)!) : copiedAttachmentLabel(copied[id]);
-      return result.slice(0, from) + replacement + result.slice(to);
-    }, text);
   };
 
   const handlePasteImages = (e: ClipboardEvent) => {

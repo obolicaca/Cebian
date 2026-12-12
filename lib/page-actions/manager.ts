@@ -12,6 +12,8 @@
 import { browser, type Browser } from 'wxt/browser';
 import { resolveSearchEnginesConfig, searchEnginesConfig } from '@/lib/persistence/storage';
 import { buildSearchUrl, enabledSearchEngines } from '@/lib/search/engines';
+import { safePageUrl } from '@/lib/agent/conversation-pages';
+import { saveSnippetFavorite } from '@/lib/library/favorites';
 import {
   isPageActionMessage,
   isPageActionRequest,
@@ -271,7 +273,7 @@ export function setupPageActions(handlers: PageActionHandlers): void {
   browser.runtime.onConnect.addListener((port) => {
     if (port.name === PAGE_ACTION_PORT) handlePageActionPort(port, handlers.runStream);
   });
-  browser.runtime.onMessage.addListener((msg, sender) => {
+  browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!isPageActionMessage(msg)) return;
     switch (msg.type) {
       case 'open_search_engine':
@@ -319,6 +321,20 @@ export function setupPageActions(handlers: PageActionHandlers): void {
         }).finally(() => pendingQuotes.delete(requestKey));
         pendingQuotes.set(requestKey, delivery);
         return delivery;
+      }
+      case 'favorite_selection': {
+        const url = sender.url ?? sender.tab?.url;
+        if (sender.tab?.id == null || typeof url !== 'string' || !safePageUrl(url)) {
+          sendResponse(false);
+          return;
+        }
+        const title = msg.title.trim() || (url === sender.tab.url ? sender.tab.title?.trim() : '') || new URL(url).hostname;
+        void saveSnippetFavorite({ text: msg.text, markdown: msg.markdown, source: { kind: 'web', url, title } })
+          .then(() => sendResponse(true), error => {
+            console.warn('[library] Webpage snippet save failed', error instanceof Error ? error.name : 'Unknown error');
+            sendResponse(false);
+          });
+        return true;
       }
       case 'toggle_sidepanel': {
         const windowId = sender.tab?.windowId;

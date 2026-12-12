@@ -18,6 +18,7 @@ import { projectConversationTurns } from '@/lib/agent/conversation-turns';
 import { projectFavoriteChoices } from '@/lib/library/message-selection';
 import { MessageFavoriteDialog } from '@/components/chat/MessageFavoriteDialog';
 import { ReplySelectionToolbar } from '@/components/chat/ReplySelectionToolbar';
+import { saveSnippetFavorite } from '@/lib/library/favorites';
 import { WelcomeScreen } from '@/components/chat/WelcomeScreen';
 import { AgentMessage, CompactionPlaceholder } from '@/components/chat/Message';
 import { ConversationMessages } from '@/components/chat/ConversationMessages';
@@ -580,7 +581,17 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
       </div>
       {taskTranscript && !sessionLoading && <div key={`task-composer-${routeSessionId}`} className="contents">{composer}</div>}
       <ReplySelectionToolbar key={routeSessionId} root={selectionRoot} model={turnModel}
-        onQuote={(text) => inputRef.current?.insertQuote(text) ?? false} />
+        onQuote={(text) => inputRef.current?.insertQuote(text) ?? false}
+        onFavorite={activeSessionId && !sessionLoading ? async ({ entryId, text, markdown }) => {
+          try {
+            const favorite = await saveSnippetFavorite({ text, markdown, source: {
+              kind: 'chat', sessionId: activeSessionId, entryId, title: sessionTitle.trim() || t('common.newChat'),
+            } });
+            toast.success(t('vfs.library.saved'), {
+              action: onOpenLibrary ? { label: t('vfs.library.viewFavorite'), onClick: () => onOpenLibrary(favorite.id) } : undefined,
+            });
+          } catch { toast.error(t('vfs.library.actionFailed')); }
+        } : undefined} />
 
       {favoriteTarget && favoriteTarget.sessionId === activeSessionId && !sessionLoading && (
         <MessageFavoriteDialog key={favoriteTarget.entryId}

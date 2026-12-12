@@ -8,11 +8,79 @@ import { listLatestLibraryEntries, listLibraryDirectory, listLibraryTree } from 
 import { vfs } from '@/lib/persistence/vfs';
 import { findQuoteTokens } from '@/lib/agent/quote-tokens';
 import { saveFolderAttachment } from '@/entrypoints/background/chat/folder-attachments';
-import { prepareLibraryDraft } from './library-import';
+import { prepareLibraryDraft, restoreCopiedFolder } from './library-import';
+import { readFolderUploadContents, releaseFolderUploads } from '@/lib/persistence/folder-uploads';
+import { collectLibraryFavorites, listLibraryFavorites, removeLibraryFavorite, restoreLibraryFavorites, saveSnippetFavorite } from '@/lib/library/favorites';
+import { validateFavorites } from '@/lib/library/favorite-backup';
+import { loadItems } from './library-picker-items';
 
 vi.mock('@/lib/i18n', () => ({ t: (key: string) => key }));
 
 const options = { slots: 5, images: true, signal: new AbortController().signal };
+
+it('deduplicates selected text at the same source and carries the snippet and readable source through backup and import', async () => {
+  const text = 'Chosen heading\n\nSelected example only.';
+  const markdown = '## Chosen heading\n\nSelected **example** only.';
+  const web = { kind: 'web' as const, url: 'https://example.test/help#examples', title: 'Example help' };
+  const chat = { kind: 'chat' as const, sessionId: crypto.randomUUID(), entryId: 'selected-message', title: 'Original chat' };
+  const [page, duplicate, reply] = await Promise.all([
+    saveSnippetFavorite({ text, markdown, source: web }),
+    saveSnippetFavorite({ text, markdown, source: web }),
+    saveSnippetFavorite({ text, source: chat }),
+  ]);
+  try {
+    expect(duplicate.id).toBe(page.id);
+    expect(reply.id).not.toBe(page.id);
+    const backup = await collectLibraryFavorites();
+    const records = backup.records.filter(({ favorite }) => favorite.id === page.id || favorite.id === reply.id);
+    expect(records).toHaveLength(2);
+    expect(validateFavorites(records, {})).toBe(true);
+    await removeLibraryFavorite(page.id);
+    await removeLibraryFavorite(reply.id);
+    await restoreLibraryFavorites(records, {}, 'merge');
+    expect(await listLibraryFavorites()).toEqual(expect.arrayContaining([page, reply]));
+    const items = await loadItems('favorites', '', false);
+    expect(items.find(item => item.id === page.id)?.source).toBe('example.test');
+    expect(items.find(item => item.id === reply.id)?.source).toBe(chat.title);
+    const picks = [page.id, reply.id].map(id => items.find(item => item.id === id)!.pick);
+    const { tokens } = await prepareLibraryDraft(picks, options);
+    expect(findQuoteTokens(tokens.join(' '))).toMatchObject([
+      { quote: markdown, source: { title: web.title, url: web.url } },
+      { quote: text, source: { title: chat.title } },
+    ]);
+    const message = await composeUserMessage(tokens.join(' '), [], false, [], [], [], undefined, false);
+    expect(message).toContain(JSON.stringify({ title: page.title, transcript: markdown, source: { title: web.title, url: web.url } }));
+    expect(message).toContain(JSON.stringify({ title: reply.title, transcript: text, source: { title: chat.title } }));
+    expect(message).not.toContain(chat.sessionId);
+    expect(message).not.toContain(chat.entryId);
+  } finally {
+    await removeLibraryFavorite(page.id);
+    await removeLibraryFavorite(reply.id);
+  }
+});
+
+it('restages the original Office file and its preview for sending in another chat', async () => {
+  const sessionId = crypto.randomUUID();
+  const path = `/workspaces/${sessionId}/uploads/${crypto.randomUUID()}`;
+  const name = 'report.xlsx';
+  await vfs.writeFile(`${path}/${name}`, new Uint8Array([0, 255, 5]));
+  await vfs.writeFile(`${path}/parsed.md`, '# Sheet One');
+  const attachment = await restoreCopiedFolder({ type: 'folder', name, path, officeTextPath: 'parsed.md' }, false, options.signal);
+  try {
+    const upload = await readFolderUploadContents(attachment);
+    expect(upload.files.map(file => file.path)).toEqual([name]);
+    expect(new Uint8Array(await upload.files[0].blob.arrayBuffer())).toEqual(new Uint8Array([0, 255, 5]));
+    expect(upload.officeText).toBe('# Sheet One');
+    expect(attachment.office?.preview).toBe('# Sheet One');
+    const written: string[] = [];
+    const saved = await saveFolderAttachment(crypto.randomUUID(), attachment, written);
+    expect(saved.name).toBe(name);
+    expect(await vfs.readFile(`${written[0]}/parsed.md`, 'utf8')).toBe('# Sheet One');
+    await expect(restoreCopiedFolder({ type: 'folder', name, path: '/home/user' }, false, options.signal)).rejects.toThrow();
+  } finally {
+    await releaseFolderUploads([attachment]);
+  }
+});
 it('sends a staged folder snapshot after its source disappears and keeps the entire selected transcript', async () => {
   const path = '/uploads/selected';
   const text = 'User: selected\nAssistant: ' + '完整'.repeat(8000);

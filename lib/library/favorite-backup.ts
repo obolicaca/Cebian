@@ -3,6 +3,7 @@ import { UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
 import { isValidSessionId } from '@/lib/utils';
 import { isSnapshotSource, type Assets } from './favorite-assets';
 import type { LibraryFavorite } from './favorites';
+import { isSnippetSource } from './snippet';
 
 type BackupFavorite = { favorite: LibraryFavorite; assets: Assets };
 
@@ -22,6 +23,11 @@ function isLibraryFilePath(path: string): boolean {
 function favoriteIdentity(favorite: LibraryFavorite): string {
   if (favorite.kind === 'file') return favorite.path;
   if (favorite.kind === 'conversation') return JSON.stringify(['conversation', favorite.sessionId]);
+  if (favorite.kind === 'snippet') {
+    const { source, text } = favorite;
+    const origin = source.kind === 'web' ? [source.url] : [source.sessionId, source.entryId];
+    return JSON.stringify(['snippet', source.kind, ...origin, text.replace(/\r\n/g, '\n')]);
+  }
   return JSON.stringify(['messages', favorite.sessionId, [...new Set(favorite.anchors)].sort()]);
 }
 
@@ -37,6 +43,12 @@ function isFavorite(value: unknown): value is LibraryFavorite {
     return typeof value.path === 'string' && isLibraryFilePath(value.path) &&
       (value.sessionId === undefined || isSessionId(value.sessionId)) &&
       value.messages === undefined && value.anchors === undefined;
+  }
+  if (value.kind === 'snippet') {
+    return isSnippetSource(value.source) && typeof value.text === 'string' && !!value.text.trim()
+      && (value.markdown === undefined || typeof value.markdown === 'string')
+      && value.sessionId === (value.source.kind === 'chat' ? value.source.sessionId : undefined)
+      && value.path === undefined && value.messages === undefined && value.anchors === undefined;
   }
   if (value.kind !== 'conversation' && value.kind !== 'messages') return false;
   return isSessionId(value.sessionId) && value.path === undefined &&
@@ -57,7 +69,7 @@ function validateFavorites(value: unknown, files: Record<string, Uint8Array>): v
     ids.add(favorite.id);
     identities.add(identity);
     for (const [path, kind] of Object.entries(assets)) {
-      if (favorite.kind === 'file' || !isSnapshotSource(path, favorite.sessionId) ||
+      if (favorite.kind === 'file' || favorite.kind === 'snippet' || !isSnapshotSource(path, favorite.sessionId) ||
           (kind !== 'file' && kind !== 'directory') ||
           (kind === 'file' && !Object.hasOwn(files, assetKey(favorite.id, path)))) return false;
       for (let separator = path.lastIndexOf('/'); separator > 0; separator = path.lastIndexOf('/', separator - 1)) {

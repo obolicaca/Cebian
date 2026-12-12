@@ -8,6 +8,8 @@ import { taskDb, taskHistoryMeta } from '@/lib/persistence/task-db';
 import { archiveAssets, archivePath, removeArchive, type Assets } from './favorite-assets';
 import { normalizePath, vfs } from '@/lib/persistence/vfs';
 import { assetKey, favoriteIdentity, isLibraryFilePath, isSessionId, type BackupFavorite } from './favorite-backup';
+import { isSnippetSource, type SnippetSource } from './snippet';
+import { compactTabText } from '@/lib/agent/tab-references';
 import { UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
 
 type FavoriteBase = {
@@ -34,6 +36,17 @@ type SnapshotFavorite = FavoriteBase & {
   messages: AgentMessage[];
   anchors: string[];
   files?: Record<string, string>;
+};
+
+type SnippetFavorite = FavoriteBase & {
+  kind: 'snippet';
+  text: string;
+  markdown?: string;
+  source: SnippetSource;
+  path?: never;
+  messages?: never;
+  anchors?: never;
+  files?: never;
 };
 
 type MessageFavoriteInput = Pick<SnapshotFavorite, 'sessionId' | 'messages' | 'anchors'> & { title?: string };
@@ -164,7 +177,7 @@ function subscribeLibraryFavorites(listener: () => void): () => void {
 }
 
 function publicFavorite({ favorite, archive }: FavoriteRow): LibraryFavorite {
-  if (favorite.kind === 'file' || !archive) return favorite;
+  if (favorite.kind === 'file' || favorite.kind === 'snippet' || !archive) return favorite;
   const files = Object.fromEntries(Object.keys(archive.assets)
     .map(source => [source, archivePath(archive.id, source)]));
   return { ...favorite, files };
@@ -214,6 +227,27 @@ async function saveMessageFavorite(input: MessageFavoriteInput): Promise<Library
   const messages = structuredClone(input.messages);
   const identity = JSON.stringify(['messages', sessionId, [...anchors].sort()]);
   return saveSnapshot('messages', sessionId, identity, async () => ({ sessionId, title, anchors, messages }));
+}
+
+async function saveSnippetFavorite(input: Pick<SnippetFavorite, 'text' | 'markdown' | 'source'>): Promise<SnippetFavorite> {
+  const { text, source, markdown } = input;
+  if (!text.trim() || !isSnippetSource(source)) throw new Error('A snippet requires selected text and its source');
+  const favorite: SnippetFavorite = {
+    kind: 'snippet', id: crypto.randomUUID(), title: compactTabText(text, 64), savedAt: Date.now(),
+    text, source, ...(markdown?.trim() && { markdown }),
+    ...(source.kind === 'chat' && { sessionId: source.sessionId }),
+  };
+  const identity = favoriteIdentity(favorite);
+  return serialize(async () => {
+    const saved = await db.transaction('rw', db.favorites, async () => {
+      const existing = await db.favorites.where('identity').equals(identity).first();
+      if (existing?.favorite.kind === 'snippet') return existing.favorite;
+      await db.favorites.add({ id: favorite.id, identity, favorite });
+      return favorite;
+    });
+    if (saved === favorite) publish();
+    return saved;
+  });
 }
 
 async function saveConversationFavorite(sessionId: string): Promise<LibraryFavorite> {
@@ -295,9 +329,9 @@ async function restoreLibraryFavorites(
   });
 }
 
-type LibraryFavorite = FileFavorite | SnapshotFavorite;
+type LibraryFavorite = FileFavorite | SnapshotFavorite | SnippetFavorite;
 
 export type { LibraryFavorite };
-export { listLibraryFavorites, removeLibraryFavorite, saveConversationFavorite, saveFileFavorite, saveMessageFavorite, subscribeLibraryFavorites };
+export { listLibraryFavorites, removeLibraryFavorite, saveConversationFavorite, saveFileFavorite, saveMessageFavorite, saveSnippetFavorite, subscribeLibraryFavorites };
 
 export { collectLibraryFavorites, restoreLibraryFavorites };

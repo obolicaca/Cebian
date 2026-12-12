@@ -534,7 +534,6 @@ settings:
         service: "服务器暂时无法处理验证请求，请稍后再试。"
         connection: "未能验证连接。请检查网络、MCP 地址和传输协议后重试。"
       allTools: "全部工具"
-      authorization: "千问听记授权"
     catalog:
       legacyProtected: "无法确认旧授权对应的工具清单。浏览设置不会重新连接。"
       search: "搜索工具"
@@ -560,10 +559,6 @@ settings:
       # $1 = 本地格式的日期和时间
       verifiedAt: "上次验证：$1"
     qwennote:
-      # $1 = 发现的工具数
-      connected: "已连接千问听记，发现 $1 个工具。"
-      reopen: "重新打开授权窗口"
-      connectReadOnly: "以只读权限连接千问听记"
       approvalTitle: "连接千问听记 MCP（minutes.qwennote.cn）"
       approvalScope: "浏览器登录授权：只读听记"
     browserSources:
@@ -1689,6 +1684,7 @@ vfs:
     workspaces: "会话工作区"
     noExtension: "无后缀"
     message: "消息"
+    snippet: "片段"
     folder: "文件夹"
     savedAt: "收藏时间"
     modifiedAt: "修改时间"
@@ -1702,6 +1698,7 @@ vfs:
     # $1 = item name
     rowMore: "$1的更多操作"
     viewSource: "查看原对话"
+    viewWebSource: "打开来源网页"
     removeFavorite: "取消收藏"
     favorite: "收藏"
     downloadFolder: "打包下载"
@@ -1733,7 +1730,7 @@ vfs:
     sort:
       title: "排序"
       name: "名称"
-      source: "来源对话"
+      source: "来源"
       type: "文件类型"
       size: "大小"
       asc: "升序"
@@ -1829,7 +1826,6 @@ permission:
 errors:
   mcpCatalogUnavailable: "无法读取已保存的工具清单。"
   qwennote:
-    discoveryFailed: "已授权，工具加载失败。点击连接重试，无需重新登录。"
     notAuthorized: "授权未完成，可重新打开授权窗口再试。"
     backgroundUnavailable: "无法联系扩展后台，请重试。"
     unsupportedUrl: "该地址尚不支持从聊天自动配置。未添加服务。"

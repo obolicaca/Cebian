@@ -21,14 +21,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### 新增 / Added
 
 - 可以从聊天中的网页配置或在设置中粘贴 JSON 导入 MCP。手动添加、聊天配置和导入在保存后自动连接并验证工具。已开启的连接会尝试自动恢复，主动断开的状态在浏览器重启后仍保留。
+- 可以从网页和聊天回复的划词工具条收藏选中的片段。在资料库里查看并跳回来源，或通过「从资料库添加」将片段和来源引用到新消息中。
 
 - Configure MCP from a webpage in chat or import JSON in Settings. Saving a manual, chat or imported configuration automatically connects and discovers tools. Cebian retries enabled connections after temporary failures and remembers a manual disconnect after restart.
+- Save a selection from a webpage or chat reply to Library favorites. Reopen the source from the Library or insert the snippet and its source into a new message with Add from Library.
 
 ### 变更 / Changed
 
 - 自动连接校验 MCP 实际请求目标。如果服务地址发生浏览器无法校验的跳转，请在设置中填写最终端点。
+- 页面元素标签在输入框和消息中使用与录制标签相同的黄色配色。
 
 - Automatic connections check the MCP request destination. If the browser cannot verify a redirect, enter the final endpoint in Settings.
+- Page element chips now use the same yellow colors as recording chips in the composer and sent messages.
+
+### 修复 / Fixed
+
+- 从已发送的消息复制并粘贴回输入框时，网页、截图、文件、目录、元素、录制和历史引用会恢复为可交互的标签。Office 文件与大文件可继续作为附件发送。
+- 窄侧栏会为会话标题留出独立一行，并把部分工具栏和对话网页操作收进更多菜单，避免文字和图标挤在一起。
+
+- Pasting a copied sent message back into the composer restores interactive chips for pages, screenshots, files, folders, elements, recordings, and chat history. Office documents and large files can be sent again as attachments.
+- In narrow side panels, the chat title gets its own row and some header and conversation-page actions move into overflow menus to prevent crowding.
+
+### 移除 / Removed
+
+- 移除 MCP 设置中的千问听记专属授权区。已配置的服务统一从服务器列表管理和验证。
+
+- Remove the dedicated QwenNote authorization section from MCP settings. Manage and verify configured services in the shared server list.
 
 ## 1.12.0 - 2026-12-11
 

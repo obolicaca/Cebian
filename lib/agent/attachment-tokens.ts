@@ -1,10 +1,19 @@
 import { MAX_IMAGE_SIZE, MAX_RECORDING_SIZE, MAX_TEXT_FILE_SIZE, planFileIntake, type ElementAttachment, type ImageAttachment, type RecordingAttachment, type TextFileAttachment } from './attachments';
+import { isFolderRelativePath, MAX_FOLDER_FILES, type FolderOfficeMetadata } from './folder-attachment';
+import { displayQuotedText } from './quote-tokens';
+import { describeTabReferences } from './tab-references';
 
 export type InlineAttachment = ImageAttachment | TextFileAttachment;
-export type CopyableAttachment = InlineAttachment | RecordingAttachment | ElementAttachment;
+export interface CopiedFolder extends FolderOfficeMetadata {
+  type: 'folder';
+  name: string;
+  path?: string;
+}
+export type CopyableAttachment = InlineAttachment | RecordingAttachment | ElementAttachment | CopiedFolder;
 
 export function copiedAttachmentLabel(attachment: CopyableAttachment | undefined): string {
-  return attachment?.type === 'element' ? attachment.selector : attachment?.name ?? '';
+  const label = attachment?.type === 'element' ? attachment.selector : attachment?.name;
+  return typeof label === 'string' ? label : '';
 }
 
 export function attachmentToken(id: string): string {
@@ -24,6 +33,12 @@ export function describeAttachmentTokens(text: string, names: ReadonlyMap<string
     result.slice(0, from) + (names.get(id) ?? '') + result.slice(to), text);
 }
 
+export function describeCopiedChatText(text: string, attachments: ReadonlyMap<string, CopyableAttachment>): string {
+  return displayQuotedText(describeAttachmentTokens(describeTabReferences(text), new Map(
+    Array.from(attachments, ([id, attachment]) => [id, copiedAttachmentLabel(attachment)]),
+  ))).replace(/\r\n/g, '\n');
+}
+
 export function validateCopiedAttachment(value: unknown, supportsImage: boolean): CopyableAttachment | undefined {
   if (!value || typeof value !== 'object') return;
   const att = value as CopyableAttachment;
@@ -38,6 +53,18 @@ export function validateCopiedAttachment(value: unknown, supportsImage: boolean)
     return { type: 'element', selector: att.selector, path, tagName, attributes, textContent };
   }
   if (typeof att.name !== 'string' || !att.name) return;
+  if (att.type === 'folder') {
+    if (isFolderRelativePath(att.name) && !att.name.includes('/') && typeof att.path === 'string') {
+      const officeTextPath = typeof att.officeTextPath === 'string' && isFolderRelativePath(att.officeTextPath) ? att.officeTextPath : undefined;
+      const officeEntries = Array.isArray(att.officeEntries) ? att.officeEntries.slice(0, MAX_FOLDER_FILES).flatMap(entry => {
+        if (typeof entry?.path !== 'string' || !isFolderRelativePath(entry.path)) return [];
+        const textPath = typeof entry.textPath === 'string' && isFolderRelativePath(entry.textPath) ? entry.textPath : undefined;
+        return [{ path: entry.path, textPath, error: typeof entry.error === 'string' ? entry.error : undefined }];
+      }) : undefined;
+      return { type: 'folder', name: att.name, path: att.path, officeTextPath, officeEntries };
+    }
+    return;
+  }
   if (att.type === 'recording') {
     if (typeof att.json !== 'string' || att.json.length > MAX_RECORDING_SIZE ||
       !Number.isSafeInteger(att.eventCount) || att.eventCount < 0 ||
@@ -48,7 +75,11 @@ export function validateCopiedAttachment(value: unknown, supportsImage: boolean)
       if (!Array.isArray(JSON.parse(att.json)?.events)) return;
     } catch { return; }
     return { type: 'recording', name: att.name, json: att.json, sizeBytes,
-      eventCount: att.eventCount, durationMs: att.durationMs, truncatedAttachment: att.truncatedAttachment === true };
+      eventCount: att.eventCount, durationMs: att.durationMs, truncatedAttachment: att.truncatedAttachment === true,
+      networkCount: Number.isSafeInteger(att.networkCount) && att.networkCount! >= 0 ? att.networkCount : undefined,
+      filteredCount: Number.isSafeInteger(att.filteredCount) && att.filteredCount! >= 0 ? att.filteredCount : undefined,
+      networkState: att.networkState === 'active' || att.networkState === 'aborted' || att.networkState === 'unavailable'
+        ? att.networkState : undefined };
   }
   if (typeof att.mimeType !== 'string') return;
   if (att.type === 'image' && supportsImage && typeof att.data === 'string'

@@ -1,4 +1,4 @@
-import { attachmentToken, copiedAttachmentLabel, describeAttachmentTokens, findAttachmentTokens, type CopyableAttachment, type InlineAttachment } from '@/lib/agent/attachment-tokens';
+import { attachmentToken, describeCopiedChatText, findAttachmentTokens, type CopiedFolder, type CopyableAttachment, type InlineAttachment } from '@/lib/agent/attachment-tokens';
 import { ATTACHMENT_LABEL_CLASS, attachmentName, attachmentPillClass, attachAttachmentPreview, imageAttachmentSrc, previewImageAttachment } from './attachment-pill';
 import { Bot, Globe, ChevronLeft, ChevronRight, Clock, Lightbulb, Crosshair, FileText, Film, FoldVertical, Network, Pencil, Quote, Scissors, ShieldAlert } from 'lucide-react';
 import { memo, useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
@@ -10,9 +10,9 @@ import { MessageActions } from './MessageActions';
 import { MessageMetaRow, type MessageMetaProps } from '@/components/chat/MessageMetaRow';
 import { extractUserText, extractUserAttachments, extractFolderAttachments, extractSlashPrompts, extractSelectedSkillNames, extractComposerDisplay, type ParsedRecording } from '@/lib/agent/message-helpers';
 import type { ComposerDisplay, MessageEdit } from '@/lib/agent/composer-display';
-import { compactTabText, describeTabReferences, findTabReferences, tabLink, type TabReference } from '@/lib/agent/tab-references';
+import { compactTabText, findTabReferences, tabLink, type TabReference } from '@/lib/agent/tab-references';
 import { attachPillPreview, attachTabPreview, handleTabLinkClick, QUOTE_PILL_STYLE, TAB_TITLE_LINK_CLASS } from './tab-preview';
-import { displayQuotedText, findQuoteTokens, historyReferenceTitle } from '@/lib/agent/quote-tokens';
+import { findQuoteTokens, historyReferenceTitle } from '@/lib/agent/quote-tokens';
 import { RECORDING_MIME, type ElementAttachment } from '@/lib/agent/attachments';
 import { t } from '@/lib/i18n';
 import { describePermission } from '@/lib/agent/tool-permissions';
@@ -45,14 +45,14 @@ function HistoryCapturePill({ selector, recording, sessionId, archivedFilePaths 
     if (preview) return attachPillPreview(ref.current, preview, undefined, undefined, 'full');
   }, [selector, recording]);
   if (!recording) return (
-    <span ref={ref} data-attachment-pill="element" className="chat-inline-pill bg-info/10 text-info">
+    <span ref={ref} data-attachment-pill="element" className={attachmentPillClass('element')}>
       <Crosshair className="size-3.5 shrink-0" />
       <span className={ATTACHMENT_LABEL_CLASS}>{selector}</span>
     </span>
   );
   const harUrl = sessionId && recording.harPath ? harFileUrl(sessionId, recording.harPath, archivedFilePaths) : null;
   return (
-    <span ref={ref} data-attachment-pill="recording" className="chat-inline-pill bg-amber-500/10 text-amber-600 dark:text-amber-400">
+    <span ref={ref} data-attachment-pill="recording" className={attachmentPillClass('recording')}>
       <button type="button" className="flex min-w-0 items-center gap-1"
         aria-label={t('chat.attachments.recordingDownload')}
         onClick={() => {
@@ -247,11 +247,18 @@ export function UserMessageBubble({
   const files = attachments?.files ?? [];
   const elements = attachments?.elements ?? [];
   const recordings = attachments?.recordings ?? [];
+  const folderAttachments = useMemo(() => msg ? extractFolderAttachments(msg) : [], [msg]);
   const displayAttachments = new Map<string, InlineAttachment>();
-  const folders = new Map<string, string>();
+  const folders = new Map<string, CopiedFolder>();
   const captures = new Map<string, ElementAttachment | ParsedRecording>();
+  const folderReference = (name: string, folder?: typeof folderAttachments[number]): CopiedFolder => {
+    const { workspacePath, ...metadata } = folder ?? {};
+    const path = sessionId && workspacePath ? `${workspaceRootForSession(sessionId)}/${workspacePath}` : undefined;
+    return { ...metadata, type: 'folder', name, path: path && archivedFilePaths ? archivedFilePaths[path] : path };
+  };
   let imageIndex = 0;
   let fileIndex = 0;
+  let folderIndex = 0;
   let elementIndex = 0;
   let recordingIndex = 0;
   for (const ref of composerDisplay?.attachments ?? []) {
@@ -259,7 +266,7 @@ export function UserMessageBubble({
       const image = images[imageIndex++];
       if (image) displayAttachments.set(ref.id, { ...image, type: 'image', source: 'upload', name: ref.name });
     } else if (ref.type === 'folder') {
-      folders.set(ref.id, ref.name);
+      folders.set(ref.id, folderReference(ref.name, folderAttachments[folderIndex++]));
     } else if (ref.type === 'file') {
       const file = files[fileIndex++];
       if (file) displayAttachments.set(ref.id, { type: 'file', name: file.name, mimeType: file.type, content: file.content ?? '', size: 0 });
@@ -290,10 +297,11 @@ export function UserMessageBubble({
     const element = 'selector' in capture;
     attachmentRefs.push({ id, type: element ? 'element' : 'recording', name: element ? capture.selector : capture.name });
   });
-  if (!composerDisplay && msg) {
-    extractFolderAttachments(msg).forEach(({ name }, index) => {
+  if (!composerDisplay) {
+    folderAttachments.forEach((folder, index) => {
+      const { name } = folder;
       const id = `00000000-0000-0002-0000-${index.toString(16).padStart(12, '0')}`;
-      folders.set(id, name);
+      folders.set(id, folderReference(name, folder));
       trailingTokens.push(attachmentToken(id));
       attachmentRefs.push({ id, type: 'folder', name });
     });
@@ -308,7 +316,7 @@ export function UserMessageBubble({
       const folder = folders.get(id);
       if (folder) return { from, to, node: (
         <span key={from} data-attachment-pill="folder" className={attachmentPillClass('file')}>
-          {folder}
+          {folder.name}
         </span>
       ) };
       return { from, to, node: attachment ? <HistoryAttachmentPill key={from} attachment={attachment} />
@@ -366,21 +374,25 @@ export function UserMessageBubble({
       </div>
     );
   }
-  const copiedAttachments = new Map<string, CopyableAttachment>(displayAttachments);
+  const copiedAttachments = new Map<string, CopyableAttachment>(folders);
+  for (const [id, attachment] of displayAttachments) {
+    copiedAttachments.set(id, { ...attachment, name: attachmentName(attachment) });
+  }
   for (const [id, capture] of captures) {
     if ('selector' in capture) {
       copiedAttachments.set(id, capture);
       continue;
     }
-    copiedAttachments.set(id, { type: 'recording', name: capture.name, json: capture.json,
-      sizeBytes: new Blob([capture.json]).size, eventCount: capture.eventCount, durationMs: capture.durationMs,
-      truncatedAttachment: capture.truncated });
+    const { harPath, harFailed, truncated, ...recording } = capture;
+    copiedAttachments.set(id, { ...recording, type: 'recording', sizeBytes: new Blob([capture.json]).size,
+      truncatedAttachment: truncated });
   }
-  const copySource = [...legacyPills.map(({ name }) => `/${name}`), bubbleText].filter(Boolean).join(' ');
-  const copyText = displayQuotedText(describeAttachmentTokens(describeTabReferences(copySource), new Map(
-    [...folders, ...[...copiedAttachments].map(([id, att]): [string, string] =>
-      [id, att.type === 'image' || att.type === 'file' ? attachmentName(att) : copiedAttachmentLabel(att)])],
-  )));
+  const copyBubble = findTabReferences(bubbleText).reverse().reduce((result, { ref, from, to }) => {
+    const sent = sentTabs.get(ref.id);
+    return sent ? result.slice(0, from) + sent.token + result.slice(to) : result;
+  }, bubbleText);
+  const copySource = [...legacyPills.map(({ name }) => `/${name}`), copyBubble].filter(Boolean).join(' ');
+  const copyText = describeCopiedChatText(copySource, copiedAttachments);
   const hasBubble = bubbleText.length > 0 || legacyPills.length > 0 || children != null;
 
   return (

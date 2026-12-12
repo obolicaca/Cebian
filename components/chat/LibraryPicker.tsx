@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import '@/components/layout/library-panel.css';
 import { LibraryFilter } from '@/components/common/LibraryFilter';
+import { MarkdownRenderer } from '@/components/common/MarkdownRenderer';
 import { timeChoices, withinDays } from '@/lib/library/time-filter';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Folder, Bookmark, Search, X } from 'lucide-react';
 import { browser } from 'wxt/browser';
@@ -17,7 +18,8 @@ import { covers, loadItems, rootLabel, toggle, type Item, type LibraryPick, type
 const tabs: Tab[] = ['latest', 'favorites', 'directory'];
 const grid = 'library-picker-grid';
 function typeLabel(pick: LibraryPick) {
-  if (pick.kind !== 'file') return t(pick.kind === 'folder' ? 'vfs.library.folder' : 'vfs.library.message');
+  if (pick.kind === 'folder') return t('vfs.library.folder');
+  if (pick.kind === 'snippet') return t(pick.source ? 'vfs.library.snippet' : 'vfs.library.message');
   const ext = fileExtension(pick.name);
   return ext ? '.' + ext : t('vfs.library.noExtension');
 }
@@ -98,7 +100,11 @@ function LibraryPicker({ onClose, onConfirm }: LibraryPickerProps) {
             {t(`vfs.library.tab.${value}`)}</button>)}
         </div>
         {preview?.pick.kind === 'snippet' ? <><Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setPreview(undefined)}>{t('common.back')}</Button>
-          <strong className="truncate text-sm">{preview.label}</strong><div className="max-h-[45dvh] overflow-auto whitespace-pre-wrap break-words text-sm">{preview.unsupported ? t('chat.libraryPicker.unsupportedSnippet') : preview.pick.text}</div></> : <>
+          <strong className="truncate text-sm">{preview.label}</strong>
+          <div className="max-h-[45dvh] overflow-auto break-words text-sm">
+            {preview.pick.markdown ? <MarkdownRenderer content={preview.pick.text} />
+              : <p className="whitespace-pre-wrap">{preview.unsupported ? t('chat.libraryPicker.unsupportedSnippet') : preview.pick.text}</p>}
+          </div></> : <>
           <div className={grid}><div className="relative min-w-0"><Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"/><Input className="h-8 pl-8" type="search" value={query} onInput={e => setQuery(e.currentTarget.value)} aria-label={t('vfs.library.search')} placeholder={t('vfs.library.search')} /></div>
             <LibraryFilter aria-label={t('vfs.library.allTypes')} value={type} onChange={e=>setType(e.target.value)}><option value="">{t('vfs.library.allTypes')}</option>{types.map(v=><option key={v}>{v}</option>)}</LibraryFilter>
             <LibraryFilter aria-label={t('vfs.library.modifiedAt')} value={days} onChange={e=>setDays(e.target.value)}>{timeChoices().map(([v,label])=><option key={v} value={v}>{label}</option>)}</LibraryFilter></div>

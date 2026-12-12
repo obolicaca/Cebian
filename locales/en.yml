@@ -539,7 +539,6 @@ settings:
         service: "The server could not process verification. Try again later."
         connection: "Could not verify the connection. Check the network, MCP address and transport, then try again."
       allTools: "All tools"
-      authorization: "QwenNote authorization"
     catalog:
       legacyProtected: "Catalog unavailable for this older authorization. Browsing does not reconnect."
       search: "Search tools"
@@ -565,10 +564,6 @@ settings:
       # $1 = localized date and time
       verifiedAt: "Last verified: $1"
     qwennote:
-      # $1 = number of tools discovered
-      connected: "Connected to QwenNote. Tools found: $1."
-      reopen: "Reopen authorization window"
-      connectReadOnly: "Connect to QwenNote with read-only access"
       approvalTitle: "Connect to QwenNote MCP (minutes.qwennote.cn)"
       approvalScope: "Browser sign-in for read-only access to notes"
     browserSources:
@@ -1704,6 +1699,7 @@ vfs:
     workspaces: "Conversation workspaces"
     noExtension: "No extension"
     message: "Message"
+    snippet: "Snippet"
     folder: "Folder"
     savedAt: "Saved time"
     modifiedAt: "Modified time"
@@ -1717,6 +1713,7 @@ vfs:
     # $1 = item name
     rowMore: "More actions for $1"
     viewSource: "View original conversation"
+    viewWebSource: "Open original webpage"
     removeFavorite: "Remove from favorites"
     favorite: "Favorite"
     downloadFolder: "Download as ZIP"
@@ -1748,7 +1745,7 @@ vfs:
     sort:
       title: "Sort"
       name: "Name"
-      source: "Source conversation"
+      source: "Source"
       type: "File type"
       size: "Size"
       asc: "Ascending"
@@ -1843,7 +1840,6 @@ permission:
 errors:
   mcpCatalogUnavailable: "Could not read the saved tool catalog."
   qwennote:
-    discoveryFailed: "Authorization succeeded, but the tools could not be loaded. Select Connect to retry without signing in again."
     notAuthorized: "Authorization did not complete. You can reopen the authorization window to try again."
     backgroundUnavailable: "Could not reach the extension background service. Please try again."
     unsupportedUrl: "This URL cannot be configured from chat. No service was added."

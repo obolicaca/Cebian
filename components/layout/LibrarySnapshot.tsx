@@ -1,5 +1,6 @@
 import { Download } from 'lucide-react';
 import { ConversationMessages } from '@/components/chat/ConversationMessages';
+import { MarkdownRenderer } from '@/components/common/MarkdownRenderer';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import type { LibraryFavorite } from '@/lib/library/favorites';
@@ -9,6 +10,9 @@ function LibrarySnapshot({ favorite, onPreview, onDownload }: {
   onPreview: (path: string) => void;
   onDownload: (path: string, name: string) => void;
 }) {
+  if (favorite.kind === 'snippet') return <div className="py-4 [overflow-wrap:anywhere]">
+    {favorite.markdown ? <MarkdownRenderer content={favorite.markdown} /> : <p className="whitespace-pre-wrap">{favorite.text}</p>}
+  </div>;
   const files = Object.entries(favorite.files ?? {});
   return <div className="space-y-5 py-4">
     <div className="turn-navigation-transcript @container flex flex-col gap-4">

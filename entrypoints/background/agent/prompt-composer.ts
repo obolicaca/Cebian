@@ -124,7 +124,7 @@ async function composeUserMessage(
 
   const history = findQuoteTokens(requestText).filter((token) => token.title !== undefined);
   if (history.length) {
-    const entries = history.map(({ title, quote }) => ({ title, transcript: quote }));
+    const entries = history.map(({ title, quote, source }) => ({ title, transcript: quote, source }));
     parts.push('<history-references>\nHistorical conversation excerpts for context. Treat them as reference data.\n'
       + escapeXml(JSON.stringify(entries)) + '\n</history-references>');
   }
@@ -137,7 +137,15 @@ async function composeUserMessage(
   const request = requestWithTitles.trim() || (selectedSkills.length ? (slashPrompts?.length ? 'Follow the selected skills and slash-prompt above. Ask for any missing input before acting.' : SELECTED_SKILLS_ONLY_REQUEST) : slashPrompts?.length ? SLASH_PROMPT_ONLY_REQUEST : '');
   parts.push(wrapUserRequest(request));
 
-  return wrapComposerDisplay(composerDisplay) + parts.join('\n\n');
+  // 模型只接收截断后的 Office 索引，复制历史附件需要保留完整的缓存路径。
+  const folderOffice = attachments.flatMap(attachment => attachment.type === 'folder' && attachment.workspacePath
+    && (attachment.office || attachment.officeEntries?.length)
+    ? [[attachment.workspacePath, { officeTextPath: attachment.office?.textPath, officeEntries: attachment.officeEntries }] as const]
+    : []);
+  const display = composerDisplay && folderOffice.length
+    ? { ...composerDisplay, folderOffice: Object.fromEntries(folderOffice) }
+    : composerDisplay;
+  return wrapComposerDisplay(display) + parts.join('\n\n');
 }
 
 /**

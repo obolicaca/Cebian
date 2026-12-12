@@ -6,8 +6,11 @@ import { listLibraryFavorites } from '@/lib/library/favorites';
 import { UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
 import { t } from '@/lib/i18n';
 import { vfs } from '@/lib/persistence/vfs';
+import { snippetSourceLabel } from '@/lib/library/snippet';
+import type { QuoteSource } from '@/lib/agent/quote-tokens';
 
-type LibraryPick = { kind: 'file' | 'folder'; path: string; name: string } | { kind: 'snippet'; title: string; text: string };
+type LibraryPick = { kind: 'file' | 'folder'; path: string; name: string }
+  | { kind: 'snippet'; title: string; text: string; source?: QuoteSource; markdown?: boolean };
 type Tab = 'latest' | 'favorites' | 'directory';
 interface Item { id: string; label: string; source?: string; unsupported?: boolean; time?: number; pick: LibraryPick }
 function rootLabel(path: string) {
@@ -28,6 +31,13 @@ async function loadItems(tab: Tab, directory: string, searching: boolean): Promi
     return favorites.flatMap((f): Item[] => {
       const source = f.sessionId ? titles.get(f.sessionId) : undefined;
       if (f.kind === 'file') return [fileItem({ path: f.path, name: f.path.split('/').at(-1)!, isDirectory: 'isDirectory' in f && f.isDirectory === true, sessionTitle: source, mtimeMs: times.get(f.path) })];
+      if (f.kind === 'snippet') return [{
+        id: f.id, label: f.title, source: source || snippetSourceLabel(f.source), time: f.savedAt,
+        pick: {
+          kind: 'snippet', title: f.title, text: f.markdown ?? f.text, markdown: !!f.markdown,
+          source: { title: source || f.source.title, ...(f.source.kind === 'web' && { url: f.source.url }) },
+        },
+      }];
       if (f.kind !== 'messages') return [];
       // The import contract is text-only. Reject the entire selection rather than
       // quietly forwarding only the turns/blocks that happen to have text.

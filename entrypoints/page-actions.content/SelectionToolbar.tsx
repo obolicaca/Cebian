@@ -8,8 +8,9 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { Copy, Check, Sparkles, Languages, ScrollText, Wand2, GripVertical, Quote, Search, MessageSquare } from 'lucide-react';
-import { openSearchEngine, quotePageSelection } from '@/lib/page-actions/channel';
+import { Bookmark, Copy, Check, Sparkles, Languages, ScrollText, Wand2, GripVertical, Quote, Search, MessageSquare } from 'lucide-react';
+import { favoritePageSelection, openSearchEngine, quotePageSelection } from '@/lib/page-actions/channel';
+import { selectionToMarkdown } from '@/lib/ui/selection-markdown';
 import { useChatAppearance } from '@/hooks/useChatAppearance';
 import { chatAppearanceStyle } from '@/lib/ui/chat-appearance';
 import { setupToolbarTooltips } from '@/lib/ui/toolbar-tooltip.js';
@@ -33,6 +34,7 @@ import { useCurrentUrl } from './useCurrentUrl';
 /** 选区锚点：选中的文本 + 其首末行在视口中的矩形。 */
 interface SelectionAnchor extends SelectionLines {
   text: string;
+  range?: Range;
 }
 
 /** 工具条相对视口的固定位置。 */
@@ -114,10 +116,10 @@ function getActiveSelection(): SelectionAnchor | null {
       const range = sel.getRangeAt(0);
       const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
       if (rects.length > 0) {
-        return { text, first: rects[0], last: rects[rects.length - 1] };
+        return { text, range: range.cloneRange(), first: rects[0], last: rects[rects.length - 1] };
       }
       const rect = range.getBoundingClientRect();
-      return { text, first: rect, last: rect };
+      return { text, range: range.cloneRange(), first: rect, last: rect };
     }
   }
   return null;
@@ -282,6 +284,12 @@ export function SelectionToolbar() {
   const [computed, setComputed] = useState<Position | null>(null);
   const [dragPos, setDragPos] = useState<Position | null>(null);
   const [copied, setCopied] = useState(false);
+  const [favorite, setFavorite] = useState<{ url: string; text: string; status: 'saving' | 'saved' | 'failed' }>();
+  useEffect(() => {
+    if (favorite?.status !== 'saved') return;
+    const timer = window.setTimeout(() => setFavorite(undefined), 1600);
+    return () => window.clearTimeout(timer);
+  }, [favorite]);
   const [engineError, setEngineError] = useState<'disabled' | 'failed'>();
   // 当前打开的结果卡（解释 / 翻译 / 总结）；非 null 时展示卡片、隐藏工具条。
   // text / context / lines 在点击时捕获，卡片独立于后续选区变化。
@@ -466,6 +474,27 @@ export function SelectionToolbar() {
 
   if (!anchor) return null;
 
+  const favoriteStatus = favorite?.url === url && favorite.text === anchor.text ? favorite.status : undefined;
+  async function saveFavorite() {
+    if (!anchor || favoriteStatus === 'saving') return;
+    const selection = { url, text: anchor.text };
+    setFavorite({ ...selection, status: 'saving' });
+    let markdown: string | undefined;
+    try {
+      if (anchor.range?.toString() === anchor.text && document.body) markdown = selectionToMarkdown(anchor.range, document.body, true);
+    } catch {
+      // 使用原始选中文本。
+    }
+    let saved = false;
+    try {
+      saved = await favoritePageSelection(anchor.text, document.title, markdown);
+    } catch {
+      // 页面切换或扩展重载时也通过工具条提示保存失败。
+    }
+    setFavorite(current => current?.url === selection.url && current.text === selection.text
+      ? { ...selection, status: saved ? 'saved' : 'failed' } : current);
+  }
+
   const pos = dragPos ?? computed;
   const style: CSSProperties = {
     ...(appearance && chatAppearanceStyle(appearance)),
@@ -506,6 +535,10 @@ export function SelectionToolbar() {
           onClick={(event) => { if (event.nativeEvent.isTrusted) startAction(a.id, a.label); }}
         />
       ))}
+      <ToolButton icon={favoriteStatus === 'saved' ? <Check /> : <Bookmark />}
+        label={t(favoriteStatus === 'saved' ? 'vfs.library.saved' : 'vfs.library.favorite')}
+        onClick={event => { if (event.nativeEvent.isTrusted) void saveFavorite(); }} />
+      {favoriteStatus === 'failed' && <span role="alert">{t('vfs.library.actionFailed')}</span>}
       {engineError && <span role="alert">{engineError === 'disabled'
         ? t('settings.chat.search.allDisabled') : t('errors.openTabFailed')}</span>}
     </div>

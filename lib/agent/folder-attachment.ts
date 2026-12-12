@@ -14,6 +14,8 @@ export interface FolderAttachment {
   officeEntries?: { path: string; textPath?: string; error?: string }[];
 }
 
+export type FolderOfficeMetadata = Pick<FolderAttachment, 'officeEntries'> & { officeTextPath?: string };
+
 export function isFolderRelativePath(path: string): boolean {
   return path.length > 0 && path.length <= 1024 && !/^[A-Za-z]:|[\\\u0000-\u001f]/u.test(path)
     && path.split('/').every((segment) => segment && segment !== '.' && segment !== '..');

@@ -1,7 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { Copy, Files, MessageSquare, Quote, Search } from 'lucide-react';
-import TurndownService from 'turndown';
-import { gfm } from 'turndown-plugin-gfm';
+import { Bookmark, Copy, Files, MessageSquare, Quote, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { t } from '@/lib/i18n';
 import { pageActionsConfig, pageInteractionSettings, resolvePageActionsConfig, resolvePageInteractionSettings, type ModelIdentity } from '@/lib/persistence/storage';
@@ -9,6 +7,7 @@ import { findPageAction } from '@/lib/page-actions/actions';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { openSearchEngine } from '@/lib/page-actions/channel';
 import { copyText } from '@/lib/ui/clipboard';
+import { selectionToMarkdown } from '@/lib/ui/selection-markdown';
 import { ResultCard, SelectionChatCard, type SelectionLines } from './SelectionActionCard';
 
 const SEARCH_VARS = {};
@@ -21,29 +20,10 @@ interface SelectedReply {
   rect: DOMRect;
 }
 
-function selectionToMarkdown({ range, block }: SelectedReply): string {
-  let contents: Node = range.cloneContents();
-  // A Range inside a single formatted element does not clone that element.
-  let ancestor = range.commonAncestorContainer instanceof Element
-    ? range.commonAncestorContainer
-    : range.commonAncestorContainer.parentElement;
-  while (ancestor && ancestor !== block) {
-    const wrapper = ancestor.cloneNode(false);
-    wrapper.appendChild(contents);
-    contents = wrapper;
-    ancestor = ancestor.parentElement;
-  }
-  const container = document.createElement('div');
-  container.appendChild(contents);
-  container.querySelectorAll('button, [data-copy-ignore]').forEach((node) => node.remove());
-  const converter = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
-  converter.use(gfm);
-  return converter.turndown(container);
-}
-
-export function ReplySelectionToolbar({ root, onQuote, model }: {
+export function ReplySelectionToolbar({ root, onQuote, onFavorite, model }: {
   root: RefObject<HTMLDivElement | null>;
   onQuote: (text: string) => boolean;
+  onFavorite?: (selection: { entryId: string; text: string; markdown?: string }) => Promise<void>;
   model: ModelIdentity | null;
 }) {
   const [selected, setSelected] = useState<SelectedReply | null>(null);
@@ -119,7 +99,8 @@ export function ReplySelectionToolbar({ root, onQuote, model }: {
   if (search) return <ResultCard actionId="search" title={t('pageActions.toolbar.search')} text={search.text}
     vars={SEARCH_VARS} lines={search.lines} onClose={() => setSearch(null)} copyText={(value) => copyText(value)} inSidebar />;
   if (!selected) return null;
-  const { text } = selected;
+  const { text, range, block } = selected;
+  const entryId = block.closest<HTMLElement>('[data-message-entry-id]')?.dataset.messageEntryId;
   const dismiss = () => {
     setSelected(null);
     window.getSelection()?.removeAllRanges();
@@ -134,7 +115,7 @@ export function ReplySelectionToolbar({ root, onQuote, model }: {
       }}><Copy />{t('chat.copyPlainText')}</button>
       <button type="button" className={classes} onClick={() => {
         try {
-          const markdown = selectionToMarkdown(selected);
+          const markdown = selectionToMarkdown(range, block);
           dismiss();
           void copyText(markdown || text);
         } catch {
@@ -142,7 +123,7 @@ export function ReplySelectionToolbar({ root, onQuote, model }: {
         }
       }}><Files />{t('chat.copySelectionMarkdown')}</button>
       <button type="button" className={classes} onClick={() => {
-        if (onQuote(selectionToMarkdown(selected) || text)) dismiss();
+        if (onQuote(selectionToMarkdown(range, block) || text)) dismiss();
       }}><Quote />{t('chat.quoteSelection')}</button>
       <button type="button" className={classes} onClick={async (event) => {
         if (!event.nativeEvent.isTrusted) return;
@@ -168,6 +149,14 @@ export function ReplySelectionToolbar({ root, onQuote, model }: {
         setChat({ text, lines: { first: rect, last: rect } });
         dismiss();
       }}><MessageSquare />{t('pageActions.toolbar.chat')}</button>}
+      {onFavorite && entryId && <button type="button" className={classes} onClick={() => {
+        let markdown: string | undefined;
+        try { markdown = selectionToMarkdown(range, block, true); } catch {
+          // 转换失败时仍可收藏原始文本。
+        }
+        dismiss();
+        void onFavorite({ entryId, text, markdown });
+      }}><Bookmark />{t('vfs.library.favorite')}</button>}
     </div>
   );
 }

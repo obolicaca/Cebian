@@ -1,11 +1,11 @@
-import { attachmentToken, copiedAttachmentLabel, describeAttachmentTokens, findAttachmentTokens, type CopyableAttachment } from '@/lib/agent/attachment-tokens';
+import { attachmentToken, describeCopiedChatText, findAttachmentTokens, type CopyableAttachment } from '@/lib/agent/attachment-tokens';
 import { RECORDING_MIME, type Attachment, type ImageAttachment } from '@/lib/agent/attachments';
 import { toast } from 'sonner';
 import { downloadFile } from '@/lib/browser/downloads';
 import { recordingMetaText, recordingTitle } from './recording-meta';
 import { ATTACHMENT_LABEL_CLASS, attachmentName, attachmentPillClass, attachAttachmentPreview, imageAttachmentSrc, previewImageAttachment } from './attachment-pill';
-import { compactTabText, describeTabReferences, findTabReferences, tabLink, tabReferenceToken, type TabReference } from '@/lib/agent/tab-references';
-import { displayQuotedText, findQuoteTokens } from '@/lib/agent/quote-tokens';
+import { compactTabText, findTabReferences, tabLink, tabReferenceToken, type TabReference } from '@/lib/agent/tab-references';
+import { findQuoteTokens } from '@/lib/agent/quote-tokens';
 import { readCopiedChatReferences } from '@/lib/ui/clipboard';
 import { attachHistoryPreview, attachPillPreview, attachTabPreview, handleTabLinkClick, QUOTE_PILL_STYLE, TAB_PILL_LAYOUT, TAB_TITLE_LINK_CLASS } from './tab-preview';
 
@@ -124,9 +124,7 @@ class AttachmentPillWidget extends WidgetType {
     if (!att) return pill;
     pill.dataset.attachmentPill = att.type;
     const name = att.type === 'element' ? att.selector : (att.type === 'recording' || att.type === 'folder') ? att.name : attachmentName(att);
-    pill.className = att.type === 'element' ? 'chat-inline-pill bg-info/10 text-info'
-      : att.type === 'recording' ? 'chat-inline-pill bg-amber-500/10 text-amber-600 dark:text-amber-400'
-      : attachmentPillClass(att.type === 'folder' ? 'file' : att.type);
+    pill.className = attachmentPillClass(att.type);
     const icon = document.createElement('span');
     icon.className = 'group relative size-3.5 shrink-0';
     const visual = document.createElement('span');
@@ -288,7 +286,8 @@ class TabPillWidget extends WidgetType {
       label.rel = 'noopener noreferrer';
       label.addEventListener('click', (event) => handleTabLinkClick(event, this.reference));
     }
-    label.textContent = compactTabText(this.reference.title, 28) + (this.failure ? ' · ' + this.failure : '');
+    const status = this.failure ?? (this.reference.bodyUnavailable ? t('chat.composer.tabBodyUnavailable') : undefined);
+    label.textContent = compactTabText(this.reference.title, 28) + (status ? ' · ' + status : '');
     span.append(icon, label);
     icon.removeAttribute('aria-hidden');
     icon.append(remove);
@@ -360,6 +359,7 @@ class PillPlugin implements PluginValue {
 }
 
 export interface ComposerEditorHandle {
+  pendingPaste(): Promise<void> | undefined;
   focus(): void;
   canAcceptSuggestion(): boolean;
   insertLineBreak(): void;
@@ -382,7 +382,7 @@ interface ComposerEditorProps {
   tabFailures?: Readonly<Record<string, string>>;
   value: string;
   /** doc / caret updates; `userTyped` false for programmatic whole-doc writes. */
-  onUpdate: (text: string, caret: number, userTyped: boolean) => void;
+  onUpdate: (text: string, caret: number, userTyped: boolean, historyAction?: 'undo' | 'redo') => void;
   skills: readonly ComposerSkill[];
   promptNames: readonly string[];
   slashPrompts: readonly SlashPrompt[];
@@ -391,7 +391,11 @@ interface ComposerEditorProps {
   disabled?: boolean;
   /** Return true when the key was consumed (send / menu nav / history…). */
   onKeyDown: (e: KeyboardEvent) => boolean;
-  onPasteAttachments?: (text: string, attachments: Record<string, CopyableAttachment>) => string;
+  onPasteAttachments?: (
+    text: string,
+    attachments: ReadonlyMap<string, CopyableAttachment>,
+    apply: (text: string) => boolean,
+  ) => Promise<void>;
   onPasteText?: (text: string, promptNames: readonly string[]) => void;
   onPasteImages?: (e: ClipboardEvent) => void;
   onDropFiles?: (files: File[]) => void;
@@ -404,6 +408,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const pasteJobs = useRef(new Set<Promise<void>>());
   const propsRef = useRef({ onUpdate, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, onEditImage });
   propsRef.current = { onUpdate, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, onEditImage };
   const editImage = useCallback((attachment: ImageAttachment) => propsRef.current.onEditImage?.(attachment), []);
@@ -414,6 +419,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
 
   useEffect(() => {
     if (!containerRef.current) return;
+    const pendingPastes = new Set<{ from: number; to: number }>();
     const { keydown, listen } = composerKeydown((event, view) => {
       if (isComposerLineBreak(event)) return insertNewline(view);
       return propsRef.current.onKeyDown(event);
@@ -455,32 +461,55 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
           e.preventDefault();
           const text = e.clipboardData?.getData('text/plain') ?? '';
           const view = viewRef.current;
-          if (view && text) {
-            const plain = text.replace(/\r\n/g, '\n');
-            const from = view.state.selection.main.from;
-            view.dispatch(view.state.replaceSelection(plain));
-            const pastedDoc = view.state.doc;
-            {
-              void readCopiedChatReferences(plain).then(({ promptNames, quotedText, attachments }) => {
-                if (viewRef.current !== view || view.state.doc !== pastedDoc || view.state.readOnly) return;
-                const described = quotedText && describeAttachmentTokens(quotedText, new Map(
-                  Object.entries(attachments ?? {}).map(([id, att]) => [id, copiedAttachmentLabel(att)]),
-                ));
-                const restored = quotedText && described && displayQuotedText(describeTabReferences(described)) === plain
-                  ? (attachments ? propsRef.current.onPasteAttachments?.(quotedText, attachments) ?? plain : quotedText)
-                  : plain;
-                // Each pasted occurrence owns its remove action and send-time status.
+          if (!view?.state.facet(EditorView.editable)) return true;
+          if (text) {
+            const plain = view.state.toText(text).toString();
+            const { from, to } = view.state.selection.main;
+            const range = { from, to };
+            pendingPastes.add(range);
+            const isCurrent = () => pendingPastes.has(range) && viewRef.current === view
+              && view.state.facet(EditorView.editable);
+            const apply = (text: string, promptNames?: readonly string[]) => {
+              if (!isCurrent()) return false;
+              pendingPastes.delete(range);
+              const atPaste = view.state.selection.main.from === range.from && view.state.selection.main.to === range.to;
+              view.dispatch({
+                changes: { ...range, insert: text },
+                selection: atPaste ? { anchor: range.from + text.length } : undefined,
+                userEvent: 'input.paste',
+                scrollIntoView: atPaste,
+              });
+              if (promptNames?.length) propsRef.current.onPasteText?.(text, promptNames);
+              return true;
+            };
+            const preceding = Array.from(pasteJobs.current).at(-1);
+            const job = readCopiedChatReferences(plain).then(async ({ promptNames, quotedText, attachments }) => {
+              await preceding;
+              if (!isCurrent()) return;
+              const copied = new Map(Object.entries(attachments ?? {}));
+              const applyRich = (restored: string) => {
+                // 粘贴得到独立的网页引用，发送时会重新读取页面。
                 const rich = restored === plain ? plain : findTabReferences(restored).reverse().reduce(
-                  (text, { ref: { tabId, title, url }, from, to }) =>
-                    text.slice(0, from) + tabReferenceToken({ id: crypto.randomUUID(), tabId, title, url }) + text.slice(to),
+                  (result, { ref: { id, source, ...tab }, from, to }) =>
+                    result.slice(0, from) + tabReferenceToken({ ...tab, id: crypto.randomUUID() }) + result.slice(to),
                   restored,
                 );
-                if (rich !== plain) {
-                  view.dispatch({ changes: { from, to: from + plain.length, insert: rich } });
-                }
-                if (promptNames?.length) propsRef.current.onPasteText?.(rich, promptNames);
-              });
-            }
+                return apply(rich, promptNames);
+              };
+              if (quotedText && describeCopiedChatText(quotedText, copied) === plain) {
+                const pasteAttachments = propsRef.current.onPasteAttachments;
+                if (copied.size && pasteAttachments) await pasteAttachments(quotedText, copied, applyRich);
+                else applyRich(quotedText);
+              } else {
+                apply(plain, promptNames);
+              }
+            }).catch(() => {
+              apply(plain);
+            }).finally(() => {
+              pendingPastes.delete(range);
+              pasteJobs.current.delete(job);
+            });
+            pasteJobs.current.add(job);
           }
           propsRef.current.onPasteImages?.(e);
           return true;
@@ -494,12 +523,29 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
         },
       })),
       EditorView.updateListener.of((update) => {
+        if (update.docChanged) {
+          const isPaste = update.transactions.some(tr => tr.isUserEvent('input.paste'));
+          for (const range of pendingPastes) {
+            const from = update.changes.mapPos(range.from, range.from === range.to && !isPaste ? -1 : 1);
+            const to = range.from === range.to ? from : update.changes.mapPos(range.to, -1);
+            if (from > to || update.changes.touchesRange(range.from, range.to) === 'cover'
+              || update.startState.sliceDoc(range.from, range.to) !== update.state.sliceDoc(from, to)) {
+              pendingPastes.delete(range);
+            } else {
+              range.from = from;
+              range.to = to;
+            }
+          }
+        }
         if (!update.docChanged && !update.selectionSet) return;
         const external = update.transactions.some((tr) => tr.annotation(externalSync) === true);
+        const historyAction = update.transactions.some((tr) => tr.isUserEvent('undo')) ? 'undo'
+          : update.transactions.some((tr) => tr.isUserEvent('redo')) ? 'redo' : undefined;
         propsRef.current.onUpdate(
           update.state.doc.toString(),
           update.state.selection.main.head,
           update.docChanged && !external,
+          historyAction,
         );
       }),
     ];
@@ -584,6 +630,13 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
   }, [disabled, editableComp]);
 
   useImperativeHandle(ref, () => ({
+    pendingPaste: () => {
+      const jobs = pasteJobs.current;
+      if (!jobs.size) return;
+      return (async () => {
+        while (jobs.size) await Promise.all(jobs);
+      })();
+    },
     focus: () => viewRef.current?.focus(),
     canAcceptSuggestion: () => {
       const view = viewRef.current;

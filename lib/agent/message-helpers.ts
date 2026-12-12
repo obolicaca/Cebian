@@ -15,6 +15,7 @@ import { readComposerDisplay, stripComposerDisplay, wrapComposerDisplay, type Co
 import { USER_REQUEST_CLOSE, USER_REQUEST_OPEN, wrapUserRequest } from '@/lib/agent/prompt-envelope';
 import type { NetworkCaptureState } from '@/lib/recorder/network-types';
 import type { ElementAttachment } from './attachments';
+import { isFolderRelativePath, type FolderOfficeMetadata } from './folder-attachment';
 
 // ─── Parsed attachment metadata for UI display ───
 
@@ -244,7 +245,12 @@ function findAttachmentsEnd(text: string, start: number): number {
   return -1;
 }
 
-export function extractFolderAttachments(msg: Message): { name: string; workspacePath: string }[] {
+type ParsedFolder = FolderOfficeMetadata & {
+  name: string;
+  workspacePath: string;
+};
+
+export function extractFolderAttachments(msg: Message): ParsedFolder[] {
   if (msg.role !== 'user') return [];
   const raw = getRawUserText(msg);
   const start = raw.indexOf('<attachments>');
@@ -252,10 +258,39 @@ export function extractFolderAttachments(msg: Message): { name: string; workspac
   if (start < 0 || end < start) return [];
   const text = raw.slice(start, end);
   const pattern = new RegExp(FILE_RE.source + '|' + FOLDER_RE.source, 'g');
-  const folders: { name: string; workspacePath: string }[] = [];
+  const folders: ParsedFolder[] = [];
+  const folderOffice = extractComposerDisplay(msg)?.folderOffice;
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     if (match[4] !== undefined) {
-      folders.push({ name: unescapeXml(match[4]), workspacePath: unescapeXml(match[5]) });
+      const workspacePath = unescapeXml(match[5]);
+      const folder: ParsedFolder = { name: unescapeXml(match[4]), workspacePath };
+      const relative = (full: string) => {
+        const path = full.slice(workspacePath.length + 1);
+        return full.startsWith(workspacePath + '/') && isFolderRelativePath(path) ? path : undefined;
+      };
+      const office = /^\n{1,2}<office-preview path="([^"]*)">[^]*?\n<\/office-preview>/.exec(text.slice(pattern.lastIndex));
+      if (office) {
+        folder.officeTextPath = relative(unescapeXml(office[1]));
+        pattern.lastIndex += office[0].length;
+      }
+      const manifest = /^\n{1,2}<office-manifest>\n([^\n]*)\n<\/office-manifest>/.exec(text.slice(pattern.lastIndex));
+      if (manifest) {
+        try {
+          const data = JSON.parse(unescapeXml(manifest[1]));
+          if (Array.isArray(data?.entries)) {
+            folder.officeEntries = data.entries.flatMap((entry: { path?: unknown; textPath?: unknown; error?: unknown } | null) => {
+              if (typeof entry?.path !== 'string' || !isFolderRelativePath(entry.path)) return [];
+              const textPath = typeof entry.textPath === 'string' ? relative(entry.textPath) : undefined;
+              return [{ path: entry.path, textPath, error: typeof entry.error === 'string' ? entry.error : undefined }];
+            });
+          }
+        } catch {
+          // 旧消息里的预览索引损坏时仍可读取原文件。
+        }
+        pattern.lastIndex += manifest[0].length;
+      }
+      const saved = folderOffice && Object.hasOwn(folderOffice, workspacePath) ? folderOffice[workspacePath] : undefined;
+      folders.push({ ...folder, ...saved, name: folder.name, workspacePath });
       continue;
     }
     const file = attachedFileEnd(text, pattern.lastIndex, match[3]);
@@ -383,7 +418,8 @@ export function truncateForRetry<M extends { role: string }>(messages: M[]): M[]
 export function replaceUserText<M extends Message>(msg: M, newText: string, display?: ComposerDisplay): M {
   // 只替换**末尾**那个 `<user-request>`（理由见 matchUserRequest）。按下标切片而非
   // String.replace，顺带也避开了 newText 里的 `$&` / `$1` 被当特殊模式展开。
-  const displayPrefix = wrapComposerDisplay(display);
+  const folderOffice = extractComposerDisplay(msg)?.folderOffice;
+  const displayPrefix = wrapComposerDisplay(display && folderOffice ? { ...display, folderOffice } : display);
   const replaceInRaw = (raw: string): string => {
     const match = matchUserRequest(raw);
     if (!match) return displayPrefix + newText;

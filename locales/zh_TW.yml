@@ -534,7 +534,6 @@ settings:
         service: "伺服器暫時無法處理驗證請求，請稍後再試。"
         connection: "無法驗證連線。請檢查網路、MCP 網址與傳輸協定後重試。"
       allTools: "全部工具"
-      authorization: "千問聽記授權"
     catalog:
       legacyProtected: "無法確認舊授權對應的工具清單。瀏覽設定不會重新連線。"
       search: "搜尋工具"
@@ -560,10 +559,6 @@ settings:
       # $1 = 本機格式的日期與時間
       verifiedAt: "上次驗證：$1"
     qwennote:
-      # $1 = 找到的工具數量
-      connected: "已連線至千問聽記，找到 $1 個工具。"
-      reopen: "重新開啟授權視窗"
-      connectReadOnly: "以唯讀權限連線至千問聽記"
       approvalTitle: "連線至千問聽記 MCP（minutes.qwennote.cn）"
       approvalScope: "在瀏覽器登入並授權唯讀存取聽記"
     browserSources:
@@ -1689,6 +1684,7 @@ vfs:
     workspaces: "對話工作區"
     noExtension: "無副檔名"
     message: "訊息"
+    snippet: "片段"
     folder: "資料夾"
     savedAt: "收藏時間"
     modifiedAt: "修改時間"
@@ -1702,6 +1698,7 @@ vfs:
     # $1 = item name
     rowMore: "$1的更多操作"
     viewSource: "查看原對話"
+    viewWebSource: "開啟來源網頁"
     removeFavorite: "取消收藏"
     favorite: "收藏"
     downloadFolder: "打包下載"
@@ -1733,7 +1730,7 @@ vfs:
     sort:
       title: "排序"
       name: "名稱"
-      source: "來源對話"
+      source: "來源"
       type: "檔案類型"
       size: "大小"
       asc: "遞增"
@@ -1828,7 +1825,6 @@ permission:
 errors:
   mcpCatalogUnavailable: "無法讀取已儲存的工具清單。"
   qwennote:
-    discoveryFailed: "已取得授權，但無法載入工具。請按「連線」重試，不必重新登入。"
     notAuthorized: "尚未完成授權，可重新開啟授權視窗再試一次。"
     backgroundUnavailable: "無法連上擴充功能的背景服務，請再試一次。"
     unsupportedUrl: "目前無法從對話設定這個網址。未新增服務。"

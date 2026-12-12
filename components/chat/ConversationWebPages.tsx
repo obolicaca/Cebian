@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { liveQuery } from 'dexie';
-import { AtSign, CornerDownRight, Copy } from 'lucide-react';
+import { AtSign, CornerDownRight, Copy, RotateCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { pageKey, rankConversationPages, referencedPages, type ConversationPage } from '@/lib/agent/conversation-pages';
@@ -9,6 +9,8 @@ import { showConversationPages } from '@/lib/persistence/storage';
 import { t } from '@/lib/i18n';
 import { copyText } from '@/lib/ui/clipboard';
 import { Button } from '@/components/ui/button';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { ResponsiveOverflowMenu } from '@/components/common/ResponsiveOverflowMenu';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { ComposerDisclosure } from './ComposerDisclosure';
 import { openTabReference } from './tab-preview';
@@ -27,6 +29,8 @@ function activity(page: ConversationPage, running: boolean) {
 type PageProps = { disabled: boolean; page: ConversationPage; sessionId?: string | null; onPageSelected?: (page: ConversationPage, reboundFrom: number) => void; running: boolean; onReference: (page: ConversationPage, continueHere: boolean) => void };
 function PageRow({ page, onPageSelected, running, onReference, disabled }: PageProps) {
   const [tab, setTab] = useState<chrome.tabs.Tab | null>();
+  const pageButtonRef = useRef<HTMLButtonElement>(null);
+  const afterMenuClose = useRef<(() => void) | undefined>(undefined);
   const id = page.boundTabId ?? page.tabId;
   useEffect(() => {
     let current = true, revision = 0;
@@ -46,25 +50,50 @@ function PageRow({ page, onPageSelected, running, onReference, disabled }: PageP
   const ref = { ...page, title, tabId: id };
   const details = [title, page.url, activity(page, running), page.operation === 'reference' ? '' : page.operation,
     closed ? t('chat.composer.pages.closed') : ''].filter(Boolean).join('\n');
+  const actions = [
+    { label: t('chat.composer.pages.copy'), Icon: Copy, run: () => void copyText(page.url), disabled: false, focusComposer: false },
+    { label: t('chat.composer.pages.quote'), Icon: AtSign, run: () => onReference(ref, false), disabled, focusComposer: true },
+    { label: t('chat.composer.pages.continue'), Icon: CornerDownRight, run: () => onReference(ref, true), disabled, focusComposer: true },
+  ];
   async function jump() {
     try {
       const opened = await openTabReference(ref);
       if (opened !== undefined && opened !== id) onPageSelected?.({ ...page, tabId: opened }, page.tabId);
     } catch { toast.error(t('errors.openTabFailed')); }
   }
-  return <li className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1">
+  return <li className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1 @max-[18rem]/composer-disclosure:gap-1 @max-[18rem]/composer-disclosure:px-2 @max-[10rem]/composer-disclosure:px-1.5">
     <Tooltip><TooltipTrigger asChild>
-      <button type="button" className="chat-menu-text flex min-w-0 flex-1 items-center gap-2.5 rounded text-left hover:bg-accent/50"
+      <button ref={pageButtonRef} type="button" className="chat-menu-text flex min-w-0 flex-1 items-center gap-2 rounded text-left hover:bg-accent/50 @max-[10rem]/composer-disclosure:gap-1"
         aria-label={closed ? `${t('chat.composer.pages.reopen')} · ${title}` : title} onClick={() => void jump()}>
-        <TabIdentity title={title} domain={domain} icon={(matches && tab.favIconUrl) || page.icon} />
-        {closed && <span className="shrink-0 text-xs text-muted-foreground">{t('chat.composer.pages.reopen')}</span>}
+        <TabIdentity title={title} domain={domain} icon={(matches && tab.favIconUrl) || page.icon}
+          domainClassName="@max-[20rem]/composer-disclosure:hidden" />
+        {closed && <>
+          <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground @max-[20rem]/composer-disclosure:hidden">{t('chat.composer.pages.reopen')}</span>
+          <RotateCw aria-hidden="true" className="hidden size-3 shrink-0 text-muted-foreground @max-[20rem]/composer-disclosure:block" />
+        </>}
       </button>
     </TooltipTrigger><TooltipContent className="max-w-72 break-all whitespace-pre-line">{details}</TooltipContent></Tooltip>
-    {[
-      { label: t('chat.composer.pages.copy'), Icon: Copy, run: () => void copyText(page.url) },
-      { label: t('chat.composer.pages.quote'), Icon: AtSign, run: () => onReference(ref, false) },
-      { label: t('chat.composer.pages.continue'), Icon: CornerDownRight, run: () => onReference(ref, true) },
-    ].map(({ label, Icon, run }) => <Button key={label} type="button" variant="ghost" size="icon-xs" className="size-6 shrink-0" disabled={disabled && Icon !== Copy} title={label} aria-label={label} onClick={run}><Icon className="size-3.5" /></Button>)}
+    <div className="flex shrink-0 gap-2 @max-[18rem]/composer-disclosure:hidden">
+      {actions.map(({ label, Icon, run, disabled }) => <Button key={label} type="button" variant="ghost" size="icon-xs"
+        disabled={disabled} title={label} aria-label={label} onClick={run}><Icon className="size-3.5" /></Button>)}
+    </div>
+    <ResponsiveOverflowMenu label={`${t('common.moreActions')} · ${title}`} fallbackRef={pageButtonRef}
+      triggerClassName="hidden @max-[18rem]/composer-disclosure:inline-flex"
+      onCloseAutoFocus={event => {
+        const action = afterMenuClose.current;
+        afterMenuClose.current = undefined;
+        if (!action) return;
+        event.preventDefault();
+        action();
+      }}>
+      {actions.map(({ label, Icon, run, disabled, focusComposer }) => <DropdownMenuItem key={label} disabled={disabled}
+        onSelect={() => {
+          if (focusComposer) afterMenuClose.current = run;
+          else run();
+        }}>
+        <Icon />{label}
+      </DropdownMenuItem>)}
+    </ResponsiveOverflowMenu>
   </li>;
 }
 

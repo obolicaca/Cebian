@@ -32,7 +32,7 @@ export async function readCopiedChatReferences(text: string): Promise<CopiedChat
   try {
     const items = await navigator.clipboard.read();
     const item = items.find(({ types }) => types.includes(CHAT_REFERENCES_FORMAT) && types.includes('text/plain'));
-    if (!item) return fallback();
+    if (!item) return {};
     if (normalize(await (await item.getType('text/plain')).text()) !== normalize(text)) return {};
     const data = JSON.parse(await (await item.getType(CHAT_REFERENCES_FORMAT)).text());
     return {
@@ -54,7 +54,11 @@ interface CopyOptions {
 
 export async function copyText(text: string, opts: CopyOptions = {}): Promise<boolean> {
   const ok = await tryCopy(text, opts.references);
-  if (ok) lastCopy = opts.references ? { text: normalize(text), references: opts.references } : undefined;
+  if (ok) {
+    // 同名文件无法靠纯文本匹配，附件只能从当前剪贴板的富格式恢复。
+    lastCopy = opts.references && !Object.keys(opts.references.attachments ?? {}).length
+      ? { text: normalize(text), references: opts.references } : undefined;
+  }
   if (!opts.silent) {
     if (ok) toast.success(t('common.copied'));
     else toast.error(t('common.copyFailed'));
@@ -90,7 +94,7 @@ export async function readText(): Promise<string> {
 }
 
 async function tryCopy(text: string, references?: CopiedChatReferences): Promise<boolean> {
-  if (references?.promptNames?.length || references?.quotedText) {
+  if (references?.promptNames?.length || references?.quotedText || Object.keys(references?.attachments ?? {}).length) {
     try {
       await navigator.clipboard.write([new ClipboardItem({
         'text/plain': new Blob([text], { type: 'text/plain' }),

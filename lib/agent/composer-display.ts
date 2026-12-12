@@ -1,8 +1,11 @@
+import type { FolderOfficeMetadata } from './folder-attachment';
+
 // UI-only snapshot stored ahead of the prompt envelope and removed at the model boundary.
 export interface ComposerDisplay {
   text: string;
   attachments?: { id: string; type: 'file' | 'image' | 'element' | 'recording' | 'folder'; name: string }[];
   references: { kind: 'skill' | 'prompt'; name: string; from: number; to: number }[];
+  folderOffice?: Record<string, FolderOfficeMetadata>;
 }
 
 export interface MessageEdit {

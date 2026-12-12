@@ -31,6 +31,7 @@ export type PageActionMessage =
   | { kind: typeof PAGE_ACTION_KIND; type: 'present' }
   | { kind: typeof PAGE_ACTION_KIND; type: 'open_search_engine'; text: string }
   | { kind: typeof PAGE_ACTION_KIND; type: 'quote_selection'; text: string; requestId: string }
+  | { kind: typeof PAGE_ACTION_KIND; type: 'favorite_selection'; text: string; markdown?: string; title: string }
   | {
       kind: typeof PAGE_ACTION_KIND;
       type: 'continue_in_sidepanel';
@@ -81,6 +82,8 @@ export function isPageActionMessage(m: unknown): m is PageActionMessage {
   if (r.type === 'toggle_sidepanel' || r.type === 'present') return true;
   if (r.type === 'continue_selection_chat') return typeof r.sessionId === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(r.sessionId);
   if (r.type === 'open_search_engine') return typeof r.text === 'string' && !!r.text.trim() && r.text.length <= 20_000;
+  if (r.type === 'favorite_selection') return typeof r.text === 'string' && !!r.text.trim()
+    && typeof r.title === 'string' && (r.markdown === undefined || typeof r.markdown === 'string');
   if (r.type === 'quote_selection') return typeof r.text === 'string' && !!r.text.trim() && r.text.length <= 20_000
     && typeof r.requestId === 'string' && /^[0-9a-f-]{36}$/.test(r.requestId);
   if (r.type === 'sidepanel_present' || r.type === 'sidepanel_gone') {

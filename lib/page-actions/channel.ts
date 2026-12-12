@@ -23,6 +23,12 @@ async function post(msg: PageActionMessage): Promise<void> {
   } catch {}
 }
 
+export async function favoritePageSelection(text: string, title: string, markdown?: string): Promise<boolean> {
+  return (await browser.runtime.sendMessage({
+    kind: PAGE_ACTION_KIND, type: 'favorite_selection', text, markdown, title,
+  } satisfies PageActionMessage)) === true;
+}
+
 /** 内容脚本：点击悬浮球，请求 toggle 当前窗口的侧边栏。 */
 export function toggleSidePanel(): void {
   void post({ kind: PAGE_ACTION_KIND, type: 'toggle_sidepanel' });

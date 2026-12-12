@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MCPSection } from './MCPSection';
 import { setupMcpConfiguration } from '@/entrypoints/background/mcp/setup';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { mcpServers } from '@/lib/persistence/storage';
+import { mcpServers, type MCPServerConfig } from '@/lib/persistence/storage';
+import { qwennoteEndpoint } from '@/lib/mcp/qwennote-constants';
 import * as storageHook from '@/hooks/useStorageItem';
 
 vi.mock('@/lib/browser/file-picker', () => ({ filePicker: {} }));
@@ -21,6 +22,21 @@ it('shows extension services and WebMCP alongside manual server management', () 
     expect(html).toContain('settings.mcp.browserSources.extensionsHint');
     expect(html).toContain('settings.mcp.actions.add');
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('shows saved QwenNote connections in the standard server list without a dedicated authorization section', () => {
+  vi.stubGlobal('chrome', { runtime: { id: 'test' } });
+  const server: MCPServerConfig = {
+    id: 'notes', name: 'qwennote', enabled: true, schemaVersion: 1, createdAt: 1, updatedAt: 1,
+    transport: { type: 'streamable-http', url: qwennoteEndpoint }, auth: { type: 'none' },
+  };
+  const hook = vi.spyOn(storageHook, 'useStorageItem').mockReturnValue([[server], vi.fn(), false, false]);
+  try {
+    const html = renderToStaticMarkup(createElement(MCPSection));
+    expect(html).toContain('qwennote<');
+    expect(html).toContain('settings.mcp.actions.refreshTools');
+    expect(html).not.toMatch(/settings\.mcp\.(?:verify\.authorization|qwennote\.(?:connectReadOnly|reopen|connected))/);
+  } finally { hook.mockRestore(); vi.unstubAllGlobals(); }
 });
 
 it('does not report an empty server list when reading local configuration failed', () => {
