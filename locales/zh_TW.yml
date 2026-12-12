@@ -1690,7 +1690,7 @@ vfs:
     modifiedAt: "修改時間"
     localUpload: "本機上傳"
     snapshotImage: "收藏圖片"
-    sourceMissing: "原對話已無法使用。"
+    sourceMissing: "來源已無法使用。"
     actionFailed: "資料庫操作失敗，請重試。"
     saved: "已收藏"
     viewFavorite: "查看收藏"

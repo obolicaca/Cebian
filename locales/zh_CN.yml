@@ -1690,7 +1690,7 @@ vfs:
     modifiedAt: "修改时间"
     localUpload: "本地上传"
     snapshotImage: "收藏图片"
-    sourceMissing: "原对话已不可用。"
+    sourceMissing: "来源已不可用。"
     actionFailed: "资料库操作失败，请重试。"
     saved: "已收藏"
     viewFavorite: "查看收藏"

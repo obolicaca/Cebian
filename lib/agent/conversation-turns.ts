@@ -43,7 +43,7 @@ function questionPreview(message: Extract<BroadcastMessage, { role: 'user' }>): 
     .map(attachment => attachment.name).filter(Boolean).join(', ');
 }
 
-type ToolResult = Extract<BroadcastMessage, { role: 'toolResult' }>;
+type ToolResult = Pick<Extract<BroadcastMessage, { role: 'toolResult' }>, 'toolName' | 'content' | 'details'>;
 
 type OutputCall = { name: string; path: string };
 
@@ -148,5 +148,5 @@ function projectConversationTurns(messages: readonly BroadcastMessage[]): Conver
   });
 }
 
-export { projectConversationTurns };
+export { projectConversationTurns, writtenFile };
 export type { ConversationTurn };

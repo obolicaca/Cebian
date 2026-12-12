@@ -38,9 +38,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - 从已发送的消息复制并粘贴回输入框时，网页、截图、文件、目录、元素、录制和历史引用会恢复为可交互的标签。Office 文件与大文件可继续作为附件发送。
 - 窄侧栏会为会话标题留出独立一行，并把部分工具栏和对话网页操作收进更多菜单，避免文字和图标挤在一起。
+- 资料库的「最新」「收藏」和「文件目录」都支持点击来源。上传文件定位到目录，对话生成的文件优先定位到生成消息，聊天收藏和网页片段仍可回到原处。窄侧栏也可点击名称下方的来源。
 
 - Pasting a copied sent message back into the composer restores interactive chips for pages, screenshots, files, folders, elements, recordings, and chat history. Office documents and large files can be sent again as attachments.
 - In narrow side panels, the chat title gets its own row and some header and conversation-page actions move into overflow menus to prevent crowding.
+- Open sources from Latest, Favorites, and File directory, including in narrow side panels. Uploads locate the file in its folder, generated files link to their originating message when available, and chat and web favorites reopen their original source.
 
 ### 移除 / Removed
 

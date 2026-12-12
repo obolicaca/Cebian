@@ -1705,7 +1705,7 @@ vfs:
     modifiedAt: "Modified time"
     localUpload: "Local upload"
     snapshotImage: "Saved image"
-    sourceMissing: "The original conversation is unavailable."
+    sourceMissing: "The original source is unavailable."
     actionFailed: "The library operation failed. Try again."
     saved: "Added to favorites"
     viewFavorite: "View favorites"

@@ -12,6 +12,7 @@ interface LibraryFileEntry {
   mtimeMs: number;
   sessionId?: string;
   sessionTitle?: string;
+  localUpload?: true;
 }
 
 const LIBRARY_ROOTS = [UPLOADS_ROOT, WORKSPACES_ROOT] as const;
@@ -21,9 +22,47 @@ const LIBRARY_ROOTS = [UPLOADS_ROOT, WORKSPACES_ROOT] as const;
 interface FolderUpload extends VfsDirectoryIdentity {
   path: string;
   members: string[];
+  indexedItems?: true;
 }
-const uploads = new Dexie('cebian-library-uploads') as Dexie & { roots: EntityTable<FolderUpload, 'path'> };
+type LocalUpload = { path: string; ino: number; isDirectory: boolean };
+const uploads = new Dexie('cebian-library-uploads') as Dexie & {
+  roots: EntityTable<FolderUpload, 'path'>;
+  items: EntityTable<LocalUpload, 'path'>;
+};
 uploads.version(1).stores({ roots: 'path' });
+uploads.version(2).stores({ roots: 'path', items: 'path' });
+
+vfs.onChange(event => {
+  if (event.kind === 'write') return;
+  const previous = event.kind === 'rename' ? event.oldPath : event.path;
+  if (!libraryRootForPath(previous)) return;
+  void uploads.transaction('rw', uploads.items, uploads.roots, async () => {
+    const descendants = await uploads.items.where('path').startsWith(previous + '/').toArray();
+    const root = await uploads.items.get(previous);
+    const records = root ? [root, ...descendants] : descendants;
+    await uploads.items.bulkDelete(records.map(record => record.path));
+    if (event.kind === 'rename' && libraryRootForPath(event.path)) {
+      await uploads.items.bulkPut(records.map(record => ({ ...record, path: event.path + record.path.slice(previous.length) })));
+    }
+    const ancestors = [];
+    for (let path = previous; libraryRootForPath(path); path = path.slice(0, path.lastIndexOf('/'))) {
+      ancestors.push(path);
+    }
+    for (const folder of await uploads.roots.bulkGet(ancestors)) {
+      if (!folder) continue;
+      const members = folder.members.filter(member => member !== previous && !member.startsWith(previous + '/'));
+      if (members.length !== folder.members.length) await uploads.roots.update(folder.path, { members });
+    }
+  }).catch(error => console.warn('[library] Could not update upload sources', error));
+});
+
+async function recordLocalLibraryUploads(paths: readonly string[]) {
+  const records = await Promise.all(paths.map(async path => {
+    const stat = await vfs.lstat(path);
+    return { path, ino: stat.ino, isDirectory: stat.isDirectory() };
+  }));
+  await uploads.items.bulkPut(records);
+}
 
 async function listLatestLibraryEntries(): Promise<LibraryFileEntry[]> {
   const entries = await readLibraryTree('latest');
@@ -61,6 +100,7 @@ function toLibraryEntry(path: string, info: Awaited<ReturnType<typeof vfs.lstat>
     size: info.size,
     mtimeMs: info.mtimeMs,
     ...(sessionId ? { sessionId } : {}),
+    ...(path.startsWith(UPLOADS_ROOT + '/') ? { localUpload: true as const } : {}),
   };
 }
 
@@ -79,7 +119,34 @@ async function readEntries(path: string): Promise<LibraryFileEntry[]> {
 
 async function labelEntries(entries: LibraryFileEntry[]): Promise<LibraryFileEntry[]> {
   const ids = [...new Set(entries.flatMap(entry => entry.sessionId ? [entry.sessionId] : []))];
-  const labels = new Map((await getSessionLabels(ids)).map(row => [row.id, row.title]));
+  const workspaceEntries = entries.filter(entry => entry.sessionId && !entry.localUpload);
+  const candidates = new Set<string>();
+  for (const { path } of workspaceEntries) {
+    let prefix = path;
+    while (prefix.startsWith(WORKSPACES_ROOT + '/')) {
+      candidates.add(prefix);
+      prefix = prefix.slice(0, prefix.lastIndexOf('/'));
+    }
+  }
+  const [sessionLabels, uploaded, uploadedFolders] = await Promise.all([
+    getSessionLabels(ids),
+    uploads.items.bulkGet(workspaceEntries.map(entry => entry.path)).catch(() => []),
+    uploads.roots.bulkGet([...candidates]).catch(() => []),
+  ]);
+  const labels = new Map(sessionLabels.map(row => [row.id, row.title]));
+  const legacyMembers = new Set<string>();
+  await Promise.all(uploadedFolders.flatMap(folder => folder && !folder.indexedItems ? [vfs.identifyDirectory(folder.path).then(identity => {
+    if (identity.ino !== folder.ino || identity.mtimeMs !== folder.mtimeMs) return;
+    legacyMembers.add(folder.path);
+    for (const member of folder.members) legacyMembers.add(member);
+  }, () => {})] : []));
+  await Promise.all(workspaceEntries.map(async (entry, index) => {
+    const record = uploaded[index];
+    if (record && record.isDirectory === entry.isDirectory) {
+      const stat = await vfs.lstat(entry.path).catch(() => undefined);
+      if (stat?.ino === record.ino && stat.mtimeMs === entry.mtimeMs) entry.localUpload = true;
+    } else if (legacyMembers.has(entry.path)) entry.localUpload = true;
+  }));
   for (const entry of entries) {
     const title = entry.sessionId && labels.get(entry.sessionId);
     if (title !== undefined && entry.sessionId) entry.sessionTitle = title;
@@ -132,7 +199,7 @@ function filterLibraryFiles(entries: LibraryFileEntry[], query: string, uploadLa
   const term = query.trim().toLowerCase();
   if (!term) return entries;
   return entries.filter(entry => {
-    const source = entry.sessionTitle ?? entry.sessionId ?? (libraryRootForPath(entry.path) === UPLOADS_ROOT ? uploadLabel : '');
+    const source = entry.localUpload ? uploadLabel : entry.sessionTitle ?? entry.sessionId ?? '';
     return [entry.path, entry.name, source].some(value => value.toLowerCase().includes(term));
   });
 }
@@ -228,6 +295,7 @@ async function saveUpload(
   destinationError: string | undefined,
   previous: LibraryUploadItem[],
   directories: Map<string, VfsDirectoryIdentity>,
+  localUploads: LocalUpload[],
 ): Promise<LibraryUploadResult> {
   const items: LibraryUploadItem[] = [];
   const savedDirectories = new Map<string, string>();
@@ -247,10 +315,11 @@ async function saveUpload(
       const identity = parent && directories.get(parent);
       if (!parent || !identity) throw new Error('The parent directory was not saved.');
       const bytes = file === undefined ? undefined : new Uint8Array(await file.arrayBuffer());
-      const { path, directoryIdentity } = await vfs.createUniqueEntry(parent, relativePath.slice(split + 1), identity, bytes);
+      const { path, ino, directoryIdentity } = await vfs.createUniqueEntry(parent, relativePath.slice(split + 1), identity, bytes);
       if (directoryIdentity) directories.set(path, directoryIdentity);
       if (item.isDirectory) savedDirectories.set(relativePath, path);
       items.push({ ...item, status: 'saved', path });
+      if (workspaceIdForPath(path)) localUploads.push({ path, ino, isDirectory: item.isDirectory });
     } catch (error) {
       items.push({ ...item, status: 'failed', error: messageForError(error) });
     }
@@ -285,15 +354,18 @@ async function uploadLibraryItems(
         destinationError = messageForError(error);
       }
     }
-    const result = await saveUpload(path, plan, destinationError, previous?.items ?? [], directories);
+    const localUploads: LocalUpload[] = [];
+    const result = await saveUpload(path, plan, destinationError, previous?.items ?? [], directories, localUploads);
     const root = result.items[0];
     const savedPaths = new Set(result.items.flatMap((item, index) =>
       item.status === 'saved' && !item.isDirectory && previous?.items[index]?.status !== 'saved' ? [item.path] : []));
-    await uploads.transaction('rw', uploads.roots, async () => {
+    await uploads.transaction('rw', uploads.roots, uploads.items, async () => {
+      if (localUploads.length) await uploads.items.bulkPut(localUploads);
       if ('name' in input && root?.status === 'saved') {
         const existing = previous && await uploads.roots.get(root.path);
         await uploads.roots.put({ path: root.path, ...directories.get(root.path)!,
           members: [...(existing?.members ?? []), ...savedPaths],
+          indexedItems: true,
         });
       }
       // A separately uploaded file can reuse a removed member's exact path. Only
@@ -322,6 +394,6 @@ async function uploadLibraryItems(
 export {
   LIBRARY_ROOTS, UPLOADS_ROOT, WORKSPACES_ROOT,
   listLatestLibraryEntries, filterLibraryFiles, listLibraryDirectory, listLibraryFiles, listLibraryTree, searchLibraryFiles,
-  uploadLibraryItems,
+  uploadLibraryItems, recordLocalLibraryUploads,
   type LibraryFileEntry, type LibraryUploadInput, type LibraryUploadResult,
 };

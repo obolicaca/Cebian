@@ -1,5 +1,6 @@
 import { LIBRARY_IMPORT_DIR, FOLDER_UPLOAD_DIR, MAX_PROJECT_ARCHIVE_BYTES, MAX_FOLDER_FILES, isFolderRelativePath, type FolderAttachment } from '@/lib/agent/folder-attachment';
 import { readFolderUploadContents } from '@/lib/persistence/folder-uploads';
+import { recordLocalLibraryUploads } from '@/lib/library/files';
 import { vfs } from '@/lib/persistence/vfs';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { base64ToBytes, isValidSessionId } from '@/lib/utils';
@@ -61,6 +62,19 @@ export async function saveFolderAttachment(sessionId: string, folder: FolderAtta
     }
     // 返回工作区路径前落盘目录索引，确保浏览器立即退出后仍能读取历史附件。
     await vfs.flush();
+    const localPaths = new Set([root]);
+    for (const { path } of files) {
+      let current = `${root}/${path}`;
+      while (current !== root && !localPaths.has(current)) {
+        localPaths.add(current);
+        current = current.slice(0, current.lastIndexOf('/'));
+      }
+    }
+    if (office) localPaths.add(`${root}/${office.textPath}`);
+    for (const entry of parsed) {
+      if (entry.textPath) localPaths.add(`${root}/${entry.textPath}`);
+    }
+    await recordLocalLibraryUploads([...localPaths]).catch(error => console.warn('[library] Could not record attachment sources', error));
     written.push(root);
     return { type: 'folder', name: folder.name, fileCount: files.length, workspacePath, ...(office ? { office } : {}),
       ...(parsed.length ? { officeEntries: parsed } : {}) };

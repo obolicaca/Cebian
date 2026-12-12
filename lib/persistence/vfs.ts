@@ -535,7 +535,7 @@ async function createUniqueEntry(
   name: string,
   parentIdentity: VfsDirectoryIdentity,
   data?: Uint8Array,
-): Promise<{ path: string; directoryIdentity?: VfsDirectoryIdentity }> {
+): Promise<{ path: string; ino: number; directoryIdentity?: VfsDirectoryIdentity }> {
   if (!isSafeRelPath(name) || name.includes('/')) throw new Error('Invalid VFS entry name.');
   return serializeMutation(async () => {
     await ensureDefaults();
@@ -562,11 +562,11 @@ async function createUniqueEntry(
     let directoryIdentity: VfsDirectoryIdentity | undefined;
     if (data === undefined) {
       await fs.mkdir(candidate);
-      const { ino, mtimeMs } = await fs.lstat(candidate);
-      directoryIdentity = { ino, mtimeMs };
     } else {
       await fs.writeFile(candidate, data);
     }
+    const { ino, mtimeMs } = await fs.lstat(candidate);
+    if (data === undefined) directoryIdentity = { ino, mtimeMs };
     try {
       // LightningFS 延迟保存目录索引，需要在广播成功前显式落盘。
       await fs.flush();
@@ -576,7 +576,7 @@ async function createUniqueEntry(
       throw error;
     }
     emitChange({ kind: 'write', path: candidate });
-    return { path: candidate, directoryIdentity };
+    return { path: candidate, ino, directoryIdentity };
   });
 }
 

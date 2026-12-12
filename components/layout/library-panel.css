@@ -63,6 +63,10 @@
   border-top-width: 1px;
 }
 
+.library-name-meta {
+  padding-inline-start: calc(var(--library-file-icon-width) + var(--library-file-icon-gap));
+}
+
 .library-columns, .library-cell {
   display: none;
 }

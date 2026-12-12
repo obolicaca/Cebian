@@ -28,7 +28,7 @@ import { LIBRARY_ROOTS, listLibraryDirectory, listLatestLibraryEntries, listLibr
 import {
   listLibraryFavorites, removeLibraryFavorite, saveFileFavorite, subscribeLibraryFavorites, type LibraryFavorite,
 } from '@/lib/library/favorites';
-import { libraryFileAnchors } from '@/lib/library/source';
+import { locateLibraryFile, resolveLibraryFileSource } from '@/lib/library/source';
 import { snippetSourceLabel } from '@/lib/library/snippet';
 import { libraryView, rememberLibraryTab, libraryTabs, librarySorts, type LibrarySort, type LibraryTab, type LibraryView } from '@/lib/library/view';
 import { browsingScope, directoryCrumbs, openLibraryDirectory } from './LibraryBrowsing';
@@ -60,6 +60,19 @@ const messageType = ':message';
 const snippetType = ':snippet';
 const folderType = ':folder';
 
+function librarySource(row: LibraryRow) {
+  const favorite = row.favorite;
+  if (favorite?.kind === 'snippet' && favorite.source.kind === 'web') return favorite.source;
+  const sessionId = favorite?.sessionId || row.file?.sessionId;
+  const path = row.file?.path ?? favorite?.path;
+  if (path && !LIBRARY_ROOTS.some(root => root === path)) {
+    return { kind: 'file' as const, path, sessionId, localUpload: !!row.file?.localUpload || !sessionId };
+  }
+  if (!sessionId) return;
+  const anchors = favorite?.kind === 'snippet' && favorite.source.kind === 'chat' ? [favorite.source.entryId] : favorite?.anchors ?? [];
+  return { kind: 'chat' as const, sessionId, anchors };
+}
+
 function displayName(path: string, fallback: string): string {
   if (path === UPLOADS_ROOT) return t('vfs.library.uploads');
   if (path === WORKSPACES_ROOT) return t('vfs.library.workspaces');
@@ -80,8 +93,7 @@ function sortLabel(sort: LibrarySort, tab: LibraryTab): string {
 }
 
 function fileSource(file: LibraryFileEntry): string {
-  return file.sessionTitle || (file.path === UPLOADS_ROOT || file.path.startsWith(UPLOADS_ROOT + '/')
-    ? t('vfs.library.localUpload') : '');
+  return file.localUpload || file.path === UPLOADS_ROOT ? t('vfs.library.localUpload') : file.sessionTitle ?? '';
 }
 
 function fileType(file: LibraryFileEntry): string {
@@ -210,13 +222,17 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
   const { files, favorites, titles, pending, failed } = useLibraryRows(view);
   const [upload, setUpload] = useState<'files' | 'folder'>();
   const [days, setDays] = useState('');
+  const [locateRevision, setLocateRevision] = useState(0);
   const previewTab = useRef<number | undefined>(undefined);
+  const sourceRequest = useRef(0);
   const scroll = useRef<HTMLDivElement>(null);
   const opened = useRef(false);
   const viewRef = useRef(view);
   viewRef.current = view;
   const enteredRoot = useRef('');
   const selected = favorites.find(item => item.id === view.selected && item.kind !== 'file');
+
+  useEffect(() => () => { sourceRequest.current++; }, []);
 
   useLayoutEffect(() => {
     if (!pending && scroll.current && !opened.current) {
@@ -249,6 +265,7 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
   }
 
   function change(next: LibraryView, restore = false) {
+    sourceRequest.current++;
     if (scroll.current) scroll.current.scrollTop = restore ? next.scroll : 0;
     onView(next);
   }
@@ -301,26 +318,35 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
     }
   }
 
-  async function jump(row: LibraryRow) {
-    if (row.favorite?.kind === 'snippet' && row.favorite.source.kind === 'web') {
-      try { await createWebTab({ url: row.favorite.source.url, active: true }); }
+  function showFileDirectory(path: string) {
+    rememberLibraryTab('directory');
+    setDays('');
+    change({ ...libraryView('directory'), directory: parentOf(path), selected: path });
+    setLocateRevision(revision => revision + 1);
+  }
+
+  async function jump(row: LibraryRow, preferDirectory = false) {
+    const source = librarySource(row);
+    if (!source) return;
+    const request = ++sourceRequest.current;
+    if (source.kind === 'web') {
+      try { await createWebTab({ url: source.url, active: true }); }
       catch { toast.error(t('errors.openTabFailed')); }
       return;
     }
-    const sessionId = row.favorite?.sessionId || row.file?.sessionId;
-    if (!sessionId) return;
-    try {
-      if (!await getSession(sessionId)) {
-        toast.error(t('vfs.library.sourceMissing'));
-        return;
-      }
-      const anchors = row.favorite?.kind === 'snippet' && row.favorite.source.kind === 'chat' ? [row.favorite.source.entryId]
-        : row.favorite?.anchors?.length ? row.favorite.anchors
-        : row.file && !row.file.isDirectory ? await libraryFileAnchors(sessionId, row.file.path) : [];
-      onSource(sessionId, anchors);
-    } catch {
-      toast.error(t('vfs.library.sourceMissing'));
+    if (source.kind === 'file') {
+      const destination = preferDirectory ? await locateLibraryFile(source.path)
+        : await resolveLibraryFileSource(source.path, source.sessionId, source.localUpload);
+      if (request !== sourceRequest.current) return;
+      if (destination?.kind === 'directory') showFileDirectory(destination.path);
+      else if (destination?.kind === 'chat') onSource(destination.sessionId, destination.anchors);
+      else toast.error(t('vfs.library.sourceMissing'));
+      return;
     }
+    const session = await getSession(source.sessionId).catch(() => undefined);
+    if (request !== sourceRequest.current) return;
+    if (session) onSource(source.sessionId, source.anchors);
+    else toast.error(t('vfs.library.sourceMissing'));
   }
 
   async function download(path: string, name: string, isDirectory = false) {
@@ -365,15 +391,17 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
   }
 
   function rowMenu(row: LibraryRow): ReactNode {
-    const source = row.favorite?.sessionId || row.file?.sessionId;
-    const web = row.favorite?.kind === 'snippet' && row.favorite.source.kind === 'web';
+    const source = librarySource(row);
+    const web = source?.kind === 'web';
+    const directory = source?.kind === 'file' && source.localUpload;
     return <DropdownMenu>
       <DropdownMenuTrigger asChild><Button size="icon-xs" variant="ghost"
         className="text-muted-foreground"
         aria-label={t('vfs.library.rowMore', [row.name])}><Ellipsis /></Button></DropdownMenuTrigger>
       <OverflowMenuContent align="end">
-        {(source || web) && <DropdownMenuItem onSelect={() => void jump(row)}>
-          {web ? <ExternalLink /> : <History />}{t(web ? 'vfs.library.viewWebSource' : 'vfs.library.viewSource')}
+        {source && <DropdownMenuItem onSelect={() => void jump(row)}>
+          {web ? <ExternalLink /> : directory ? <Folder /> : <History />}
+          {t(web ? 'vfs.library.viewWebSource' : directory ? 'vfs.library.locate' : 'vfs.library.viewSource')}
         </DropdownMenuItem>}
         {(row.favorite || (row.file && !LIBRARY_ROOTS.some(root => root === row.file?.path))) && <DropdownMenuItem onSelect={() => void toggleFavorite(row)}>
           <Bookmark />{t(row.favorite ? 'vfs.library.removeFavorite' : 'vfs.library.favorite')}
@@ -384,11 +412,9 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
           <DropdownMenuItem onSelect={() => { void copyText(row.file!.path).then(ok => {
             if (ok) toast.success(t('vfs.library.pathCopied'));
           }); }}><Copy />{t('vfs.library.copyPath')}</DropdownMenuItem>
-          {!row.file.isDirectory && <DropdownMenuItem onSelect={() => {
-            const next = libraryView('directory');
-            rememberLibraryTab('directory');
-            change({ ...next, directory: parentOf(row.file!.path), selected: row.file!.path });
-          }}><Folder />{t('vfs.library.locate')}</DropdownMenuItem>}
+          {source?.kind === 'file' && !directory && <DropdownMenuItem onSelect={() => void jump(row, true)}>
+            <Folder />{t('vfs.library.locate')}
+          </DropdownMenuItem>}
         </>}
       </OverflowMenuContent>
     </DropdownMenu>;
@@ -399,7 +425,7 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
     const row = Array.from(scroll.current?.querySelectorAll<HTMLElement>('[data-library-row]') ?? [])
       .find(element => element.dataset.libraryRow === view.selected);
     row?.scrollIntoView({ block: 'nearest' });
-  }, [pending, rows.length, view.selected, view.tab]);
+  }, [pending, rows.length, view.selected, view.tab, locateRevision]);
 
   return <section aria-label={t('vfs.library.title')} className="absolute inset-0 z-40 flex flex-col bg-background text-foreground library-panel">
     <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-border px-5 py-4">
@@ -500,18 +526,29 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
                   const snippet = row.favorite?.kind === 'snippet' ? row.favorite : undefined;
                   const Glyph = row.file?.isDirectory ? Folder : row.type === messageType || snippet ? Bookmark : pickFileIcon(fileExtension(row.name));
                   const path = row.file?.path;
-                  const source = view.query.trim() && path ? parentOf(path) : row.source;
+                  const source = row.source || (view.query.trim() && path ? parentOf(path) : '');
+                  const destination = librarySource(row);
+                  const sourceLabel = source || (destination?.kind === 'file' && destination.localUpload
+                    ? t('vfs.library.locate') : t('vfs.library.viewSource'));
+                  const sourceTitle = destination?.kind === 'web' ? destination.url : row.favorite?.path || path || sourceLabel;
+                  const sourceButton = (className: string) => <button type="button"
+                    className={`${className} min-w-0 truncate rounded-sm text-xs text-muted-foreground decoration-muted-foreground/50 underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring`}
+                    title={sourceTitle} onClick={() => void jump(row)}>{sourceLabel}</button>;
                   const metadata = path === UPLOADS_ROOT || path === WORKSPACES_ROOT ? path
-                    : [formatType(row.type), source, row.time === undefined ? '' : dateLabel(row.time)].filter(Boolean).join(' · ');
+                    : [formatType(row.type), destination ? '' : source, row.time === undefined ? '' : dateLabel(row.time)].filter(Boolean).join(' · ');
                   return <div key={row.id} data-library-row={row.id} className={`library-grid library-row group border-border hover:bg-accent/40 ${view.selected === row.id ? 'bg-accent/50' : ''}`}>
-                    <button type="button" title={view.query.trim() && path ? path : row.name} className="library-name min-w-0 rounded-md py-2.5 focus-visible:outline-2 focus-visible:outline-ring"
-                      onClick={() => openRow(row)}>
-                      <Glyph className={`size-[18px] shrink-0 ${row.file?.isDirectory ? 'text-primary/80' : 'text-muted-foreground'}`} strokeWidth={1.5} />
-                      <span className="min-w-0"><span className="block truncate text-sm font-medium">{row.name}</span>
-                        <span className="library-narrow-meta block truncate pt-0.5 text-xs text-muted-foreground">{metadata}</span></span>
-                    </button>
-                    {snippet ? <button type="button" className="library-cell min-w-0 truncate text-start text-xs text-muted-foreground hover:underline"
-                      title={snippet.source.kind === 'web' ? snippet.source.url : source} onClick={() => void jump(row)}>{source}</button>
+                    <div className="min-w-0 py-2.5">
+                      <button type="button" title={view.query.trim() && path ? path : row.name}
+                        className="library-name w-full min-w-0 rounded-md focus-visible:outline-2 focus-visible:outline-ring" onClick={() => openRow(row)}>
+                        <Glyph className={`size-[18px] shrink-0 ${row.file?.isDirectory ? 'text-primary/80' : 'text-muted-foreground'}`} strokeWidth={1.5} />
+                        <span className="truncate text-sm font-medium">{row.name}</span>
+                      </button>
+                      <div className="library-narrow-meta library-name-meta flex min-w-0 items-center gap-1.5 pt-0.5 text-xs text-muted-foreground">
+                        {destination && sourceButton('max-w-[60%] shrink-0 text-start')}
+                        <span className="min-w-0 truncate">{metadata}</span>
+                      </div>
+                    </div>
+                    {destination ? sourceButton('library-cell')
                       : <span className="library-cell truncate text-xs text-muted-foreground" title={row.file?.path}>{source || row.file?.path || '—'}</span>}
                     <span className="library-cell truncate text-xs text-muted-foreground">{formatType(row.type)}</span>
                     <span className="library-cell truncate text-xs tabular-nums text-muted-foreground">{dateLabel(row.time)}</span>
