@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## 1.12.1 - 2026-12-12
+
 ### 新增 / Added
 
 - 可以从聊天中的网页配置或在设置中粘贴 JSON 导入 MCP。手动添加、聊天配置和导入在保存后自动连接并验证工具。已开启的连接会尝试自动恢复，主动断开的状态在浏览器重启后仍保留。
