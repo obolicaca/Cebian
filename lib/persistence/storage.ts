@@ -1,3 +1,4 @@
+import { resolveBall, type BallOptions } from '@/lib/page-actions/ball';
 import type { TaskPage } from '@/lib/tasks/types';
 import type { OnceTask } from '@/lib/tasks/once';
 import { storage } from '#imports';
@@ -512,8 +513,12 @@ export type ToolbarPlacement = 'above' | 'below';
  * `toolbarModel` 缺省（undefined）= 跟随主模型，语义同压缩模型的「跟随对话模型」。
  */
 export interface PageInteractionSettings {
+  ball: BallOptions;
   /** 悬浮球显示开关。默认 true */
   showFloatingBall: boolean;
+  ballSize: 32 | 40 | 48;
+  /** 空闲时的不透明度百分比 */
+  ballOpacity: number;
   /** 划词工具条显示开关。默认 true */
   showSelectionToolbar: boolean;
   /** 划词工具条放在选区上方还是下方。默认 'above' */
@@ -530,6 +535,9 @@ export interface PageInteractionSettings {
 /** 页面交互设置默认值（新装机 fallback + 旧装机字段回填共用单一真理源）。 */
 const DEFAULT_PAGE_INTERACTION: PageInteractionSettings = {
   showFloatingBall: true,
+  ball: resolveBall(),
+  ballSize: 40,
+  ballOpacity: 60,
   showSelectionToolbar: true,
   toolbarPlacement: 'above',
   searchMode: 'ai',
@@ -573,6 +581,11 @@ export function resolvePageInteractionSettings(
 
   return {
     showFloatingBall: merged.showFloatingBall,
+    ball: resolveBall(s?.ball),
+    ballSize: merged.ballSize === 32 || merged.ballSize === 48 ? merged.ballSize : DEFAULT_PAGE_INTERACTION.ballSize,
+    ballOpacity: Number.isFinite(merged.ballOpacity)
+      ? Math.min(100, Math.max(20, Math.round(merged.ballOpacity)))
+      : DEFAULT_PAGE_INTERACTION.ballOpacity,
     showSelectionToolbar: merged.showSelectionToolbar,
     // 备份恢复原样写回存储值，可能带进非法值；不认识的一律回退默认。
     toolbarPlacement: merged.toolbarPlacement === 'below' ? 'below' : 'above',

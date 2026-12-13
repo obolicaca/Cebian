@@ -1,0 +1,391 @@
+import { cloneElement, isValidElement, useEffect, useState, useRef, type ReactNode } from 'react';
+import { MoreHorizontal, X } from 'lucide-react';
+import { BallIcon } from '@/components/common/BallIcon';
+import { visibleActions, shortcutKey, type BallOptions, type Shortcut } from '@/lib/page-actions/ball';
+import { actionTitle, label as l } from '@/lib/page-actions/ball-labels';
+import { pageInteractionSettings, resolvePageInteractionSettings } from '@/lib/persistence/storage';
+import { snapshot } from './snapshot';
+import { call, useReading } from './useReading';
+type Props = {
+  b: BallOptions;
+  side: 'left' | 'right';
+  ratio: number;
+  size: number;
+  drag: boolean;
+  url: string;
+  children: ReactNode;
+};
+export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
+  const actions = visibleActions(b, url);
+  const translation = actions.find((a) => a.id === 'translate');
+  const [open, setOpen] = useState(false),
+    [panel, setPanel] = useState('');
+  const [height, setHeight] = useState(innerHeight),
+    [full, setFull] = useState(!!document.fullscreenElement);
+  const [hidden, hide] = useState(false);
+  const { reader, mode, show, progress: p } = useReading(b, url, !!translation && !hidden);
+  const [message, setMessage] = useState(''),
+    [undo, setUndo] = useState('');
+  const [popup, setPopup] = useState(''),
+    [result, setResult] = useState('');
+  const port = useRef<chrome.runtime.Port | null>(null);
+  const timer = useRef(0);
+  const suppressed = hidden || (b.fullscreen && full);
+  function close() {
+    clearTimeout(timer.current);
+    setPanel('');
+    setOpen(false);
+  }
+  function enter() {
+    clearTimeout(timer.current);
+    if (!drag && !open) setTimer(() => setOpen(true), b.delay);
+  }
+  function setTimer(fn: () => void, delay: number) {
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(fn, delay);
+  }
+  function dismiss() {
+    const active = port.current;
+    port.current = null;
+    active?.disconnect();
+    setPopup('');
+    setResult('');
+    setMessage('');
+  }
+  useEffect(() => {
+    const resize = () => setHeight(innerHeight),
+      fullscreen = () => setFull(!!document.fullscreenElement);
+    window.addEventListener('resize', resize);
+    document.addEventListener('fullscreenchange', fullscreen);
+    return () => {
+      window.removeEventListener('resize', resize);
+      document.removeEventListener('fullscreenchange', fullscreen);
+      clearTimeout(timer.current);
+      port.current?.disconnect();
+    };
+  }, []);
+  useEffect(() => {
+    close();
+    dismiss();
+  }, [url]);
+  useEffect(() => {
+    if (suppressed || drag || !b.hover) close();
+  }, [suppressed, drag, b.hover]);
+  useEffect(() => {
+    if (p?.error) setMessage(l(p.error === 'quota' ? 'quota' : 'unsupported'));
+  }, [p?.error]);
+  useEffect(() => {
+    if (!message) return;
+    const timeout = setTimeout(() => setMessage(''), undo ? 60000 : 6500);
+    return () => clearTimeout(timeout);
+  }, [message, undo]);
+  async function run(a: Shortcut, token?: string) {
+    close();
+    try {
+      if (a.id === 'translate') {
+        show(mode ? null : b.reading);
+        return;
+      }
+      if (a.id === 'tabs') {
+        setMessage(l('group') + '…');
+        setUndo('');
+        const r = await call({ id: a.id, op: 'tabs', undo: token });
+        setMessage(l(r.error ?? r.status));
+        setUndo(r.undo ?? '');
+        return;
+      }
+      const { text, long, empty } = reader.current ? reader.current.withoutTranslations(snapshot) : snapshot();
+      if (empty) {
+        setMessage(l('empty'));
+        return;
+      }
+      if (long) setMessage(l('limit'));
+      if (!a.popup) {
+        const r = await call({ id: a.id, op: 'panel', request: crypto.randomUUID(), title: document.title, text });
+        if (r.error) setMessage(l(r.error));
+        return;
+      }
+      dismiss();
+      setPopup(actionTitle(a));
+      const channel = chrome.runtime.connect({ name: 'ball-result' });
+      port.current = channel;
+      channel.onMessage.addListener((m) => {
+        if (port.current !== channel) return;
+        if (m.delta) setResult((old) => old + m.delta);
+        if (m.error) setResult(l(m.error));
+        if (m.done || m.error) {
+          port.current = null;
+          channel.disconnect();
+        }
+      });
+      channel.onDisconnect.addListener(() => {
+        if (port.current === channel) {
+          port.current = null;
+          setResult(l('failed'));
+        }
+      });
+      channel.postMessage({ id: a.id, text });
+    } catch {
+      setMessage(l('failed'));
+    }
+  }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!e.isTrusted) return;
+      if (e.key === 'Escape' && (open || popup)) {
+        close();
+        dismiss();
+        return;
+      }
+      if (e.defaultPrevented || e.isComposing || e.repeat || suppressed) return;
+      if (
+        e
+          .composedPath()
+          .some(
+            (el) =>
+              el instanceof HTMLElement &&
+              (el.isContentEditable || el.matches('input,textarea,select,[role=textbox]')),
+          )
+      )
+        return;
+      const k = shortcutKey(e);
+      if (!k) return;
+      const a = actions.find((a) => a.key === k);
+      if (a) {
+        e.preventDefault();
+        void run(a);
+      } else if (translation && k === b.switchKey) {
+        e.preventDefault();
+        show(mode === 'both' ? 'only' : 'both');
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+  async function hideBall(scope: string) {
+    close();
+    if (mode) show(null);
+    if (scope === 'visit') {
+      hide(true);
+      return;
+    }
+    const s = resolvePageInteractionSettings(await pageInteractionSettings.getValue());
+    if (scope === 'site')
+      s.ballPages = {
+        ...s.ballPages,
+        exclude: [...new Set([...s.ballPages.exclude, '*://' + location.hostname + '/*'])],
+      };
+    else s.showFloatingBall = false;
+    await pageInteractionSettings.setValue(s);
+  }
+  if (suppressed) return null;
+  const center = Math.min(height - size / 2, Math.max(size / 2, height * ratio));
+  const step = Math.max(46, size + 6),
+    above = Math.max(0, Math.floor((center - 18) / step)),
+    below = Math.max(0, Math.floor((height - center - 18) / step));
+  const count = Math.min(6, actions.length, above + below);
+  const first = Math.min(above, Math.max(count - below, Math.ceil(count / 2)));
+  const inner = { [side]: size + 10 };
+  const sheet = (y: number, h: number) => ({
+    ...inner,
+    top: Math.max(5, Math.min(y, height - h - 6)),
+    maxHeight: height - 10,
+  });
+  const y = (i: number) => center + step * (i - first + (i >= first ? 1 : 0));
+  const expanded = open && b.hover && !drag;
+  const progress = p ? l('progress') + ' ' + p.done + '/' + p.total : '';
+  const ring = p
+    ? {
+        outline: '2px solid transparent',
+        background:
+          'radial-gradient(closest-side,white 88%,transparent 90%),conic-gradient(#ec600e ' +
+          (100 * p.done) / Math.max(1, p.total) +
+          '%,#dedad7 0)',
+      }
+    : {};
+  const settings = (translation = false) => {
+    close();
+    void call({ op: 'settings', translation });
+  };
+  return (
+    <div
+      onClickCapture={(e) => {
+        if (!e.isTrusted) e.stopPropagation();
+      }}
+      className="cb-tools"
+      onPointerEnter={enter}
+      onPointerLeave={() => setTimer(close, 300)}
+      onFocus={() => setOpen(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setTimer(close, 300);
+      }}
+    >
+      <div onPointerDown={close} onPointerEnter={() => setPanel('')}>
+        {isValidElement<{ title: string }>(children) && progress
+          ? cloneElement(children, { title: progress })
+          : children}
+      </div>
+      {p && !expanded && (
+        <div
+          aria-hidden
+          style={{
+            position: 'fixed',
+            [side]: 0,
+            top: center - size / 2,
+            width: size,
+            height: size,
+            borderRadius: '50%',
+            ...ring,
+            mask: 'radial-gradient(transparent 61%,black 62%)',
+          }}
+        />
+      )}
+      {open && !drag && (
+        <>
+          {!b.hover && mode && (
+            <section style={sheet(center - 20, 55)}>
+              <button
+                onClick={() => {
+                  show(null);
+                  close();
+                }}
+              >
+                {l('source')}
+              </button>
+            </section>
+          )}
+          <button
+            aria-label={l('settings')}
+            style={{ position: 'fixed', [side]: size - 5, top: center - 9, width: 18, height: 18 }}
+            onClick={() => setPanel('close')}
+          >
+            <X size={13} />
+          </button>
+          {panel === 'close' && (
+            <section style={sheet(center - 50, 160)}>
+              {(['visit', 'site', 'off'] as const).map((k) => (
+                <button key={k} onClick={() => void hideBall(k)}>
+                  {l(k)}
+                </button>
+              ))}
+              <button onClick={() => settings()}>{l('settings')}</button>
+            </section>
+          )}
+          {expanded &&
+            actions.slice(0, count).map((a, i) => {
+              const trans = a.id === 'translate',
+                name = trans && mode ? l('source') : actionTitle(a);
+              const focus = () => setPanel(trans ? 'translate' : '');
+              return (
+                <div
+                  className="cb-item"
+                  key={a.id}
+                  style={{ [side]: Math.max(0, (size - 36) / 2), top: y(i) - 24 }}
+                  onPointerEnter={focus}
+                  onFocus={focus}
+                >
+                  <button
+                    style={{ width: 36, height: 36, ...(trans ? ring : {}) }}
+                    aria-label={name}
+                    aria-pressed={trans ? !!mode : undefined}
+                    onClick={() => void run(a)}
+                  >
+                    <BallIcon action={a} />
+                  </button>
+                  {!trans && (
+                    <section className="cb-tip" style={{ [side]: 44 }}>
+                      {name}
+                    </section>
+                  )}
+                </div>
+              );
+            })}
+          {expanded && actions.length > count && (
+            <button
+              aria-label={l('more')}
+              style={{ position: 'fixed', [side]: size + 20, top: center - 15, width: 30, height: 30 }}
+              onClick={() => setPanel('more')}
+            >
+              <MoreHorizontal size={17} />
+            </button>
+          )}
+          {panel === 'more' && (
+            <section style={{ ...sheet(center, 260), [side]: size + 54 }}>
+              {actions.slice(count).map((a) => (
+                <button key={a.id} onClick={() => (a.id === 'translate' ? setPanel('translate') : void run(a))}>
+                  <BallIcon action={a} />
+                  {actionTitle(a)}
+                </button>
+              ))}
+            </section>
+          )}
+          {panel === 'translate' && translation && (
+            <section style={sheet(y(actions.indexOf(translation)) - 18, 290)}>
+              <p>{progress || actionTitle(translation)}</p>
+              {p?.error && <p>{l(p.error === 'quota' ? 'quota' : 'unsupported')}</p>}
+              {(['both', 'only'] as const).map((m) => (
+                <button
+                  key={m}
+                  aria-pressed={mode === m}
+                  onClick={() => {
+                    show(m);
+                    close();
+                  }}
+                >
+                  {l(m)}
+                </button>
+              ))}
+              {p && (
+                <>
+                  <button onClick={() => reader.current?.pause(!p.paused)}>
+                    {l(p.paused ? 'resume' : 'pause')}
+                  </button>
+                  {!!p.failed && (
+                    <button onClick={() => reader.current?.retry()}>
+                      {l('retry')} ({p.failed})
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      show(null);
+                      close();
+                    }}
+                  >
+                    {l('source')}
+                  </button>
+                </>
+              )}
+              <button onClick={() => settings(true)}>{l('settings')}</button>
+            </section>
+          )}
+        </>
+      )}
+      {(message || popup) && (
+        <section
+          style={{ ...sheet(center - 100, 300), width: popup ? 330 : 245, maxHeight: '55vh' }}
+          onPointerEnter={close}
+        >
+          <header>
+            {popup || message}
+            <button aria-label="Close" onClick={dismiss}>
+              <X size={15} />
+            </button>
+          </header>
+          {popup && <p>{result || '…'}</p>}
+          {message && undo && (
+            <button
+              onClick={() =>
+                void run(
+                  actions.find((a) => a.id === 'tabs')!,
+                  undo,
+                )
+              }
+            >
+              {l('undo')}
+            </button>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

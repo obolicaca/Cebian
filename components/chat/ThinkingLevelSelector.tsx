@@ -62,7 +62,7 @@ export function ThinkingLevelSelector({
               {LEVEL_LABELS[value]()}
               <Check
                 className={cn(
-                  'ml-auto size-4',
+                  'ml-auto size-4 text-muted-foreground',
                   level === value ? 'opacity-100' : 'opacity-0',
                 )}
               />

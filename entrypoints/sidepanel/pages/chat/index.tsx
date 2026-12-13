@@ -455,6 +455,39 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
   // Session loading state: any route/state mismatch means the current
   // message array belongs to a different chat and must not be rendered.
   const sessionLoading = !isNewChat && routeSessionId !== activeSessionId;
+  const ballWindow = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (pageQuoteTabId === undefined) void chrome.windows.getCurrent().then(w => { ballWindow.current = w.id; });
+  }, [pageQuoteTabId]);
+  useEffect(() => {
+    if (pageQuoteTabId !== undefined || taskTranscript) return;
+    type Delivery = { kind: string; windowId: number; expected?: string; model?: ModelIdentity; title: string; text: string };
+    const deliver = (m: Delivery, sender: chrome.runtime.MessageSender, reply: (result: boolean | string | null) => void) => {
+      if (!m || ballWindow.current === undefined || ballWindow.current !== m.windowId || sender.tab || sender.id !== chrome.runtime.id) return;
+      if (m.kind === 'ball-destination') {
+        reply(isNewChat ? activeSessionId : routeSessionId ?? null);
+        return;
+      }
+      if (m.kind === 'ball-ready') {
+        reply(!sessionLoading && state.connected);
+        return;
+      }
+      if (m.kind !== 'ball-deliver' || sessionLoading || !state.connected) return;
+      if (m.expected && m.expected !== activeSessionId) {
+        reply(false);
+        return;
+      }
+      onPageQuote?.();
+      void send(m.text, undefined, m.expected ?? undefined, {
+        model: turnModel ?? undefined, actionModel: m.model, thinkingLevel: turnThinking, approvalPolicy,
+      }, undefined, 'queue', undefined, { text: m.title, references: [] })
+        .then(r => reply(r.status === 'dispatched'), () => reply(false));
+      return true;
+    };
+    chrome.runtime.onMessage.addListener(deliver);
+    return () => chrome.runtime.onMessage.removeListener(deliver);
+  }, [pageQuoteTabId, taskTranscript, sessionLoading, state.connected, onPageQuote, send, turnModel,
+    turnThinking, approvalPolicy, activeSessionId, isNewChat, routeSessionId]);
 
   // 查看任务对话时保留原编辑器和模型，避免切换任务模型时清掉草稿图片。
   const ordinaryComposer = useRef<ReactElement | null>(null);

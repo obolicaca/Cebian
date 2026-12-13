@@ -1544,6 +1544,9 @@ class SessionManager {
     }
     if (!canDispatch()) return false;
 
+    const override = turn?.actionModel ? await this.resolveSessionModel(turn.actionModel) : null;
+    if (turn?.actionModel && !override) throw new Error(t('errors.modelUnavailable'));
+    if (!canDispatch()) return false;
     // 录制附件里的 HAR 写进会话工作目录，消息里只带相对路径。放在忙碌 / 模型检查之后；
     // 之后这一轮仍可能没发出去（被取消、会话被删、撞上进行中的一轮），见下面的 handedOff
     const mcpSource = !selection && includeBrowserContext ? getMcpSetupSource(text, attachments, webMcpPage) : undefined;
@@ -1668,9 +1671,23 @@ class SessionManager {
         if (selection) selection.dispatched = true;
         if (handedOff) agentSession.approvalPolicy = approvalPolicy;
         if (handedOff) agentSession.toolCtx.mcpSetup.prepare(mcpSource, setupRequest);
-        const run = agentSession.agent.prompt(enriched, images.length > 0 ? images : undefined);
-        acknowledge();
-        await run;
+        const state = agentSession.agent.state;
+        const savedModel = state.model;
+        const savedThinking = state.thinkingLevel;
+        try {
+          if (override) {
+            state.model = override.model;
+            state.thinkingLevel = sdkThinkingLevel(clampChatThinkingLevel(override.model, agentSession.thinkingLevel));
+          }
+          const run = agentSession.agent.prompt(enriched, images.length > 0 ? images : undefined);
+          acknowledge();
+          await run;
+        } finally {
+          if (override && state.model === override.model) {
+            state.model = savedModel;
+            state.thinkingLevel = savedThinking;
+          }
+        }
       }
     } finally {
       if (!handedOff) await discardTurnAttachmentPaths(sessionId, writtenAttachmentPaths);

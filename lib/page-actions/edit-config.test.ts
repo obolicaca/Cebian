@@ -323,6 +323,14 @@ describe('deleteCustomAction', () => {
 });
 
 describe('moveAction', () => {
+  it('跨行拖动保持中间项的相对顺序，反向拖回恢复原顺序', () => {
+    const moved = moveAction(config(), 'explain', 3);
+    expect(moved.order).toEqual(['translate', 'summarize', 'quote', 'explain', 'search', 'chat']);
+    expect(moveAction(moved, 'explain', -3).order).toEqual([
+      'explain', 'translate', 'summarize', 'quote', 'search', 'chat',
+    ]);
+  });
+
   it('上移一格，落库的是完整顺序', () => {
     const next = moveAction(config(), 'translate', -1);
     expect(next.order).toEqual(['translate', 'explain', 'summarize', 'quote', 'search', 'chat']);

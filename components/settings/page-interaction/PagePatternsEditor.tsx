@@ -21,6 +21,10 @@ interface PagePatternsEditorProps {
  * 新增或编辑规则都先在本地缓冲，只在用户确认且校验通过后调用一次 onChange，避免把
  * 半截非法规则写进 storage。运行时那份容错（见 matchesAnyPagePattern）只兜历史脏数据
  */
+function normalizeSite(value:string){
+ const site=value.trim()
+ return /^(?:\*\.)?[\w-]+(?:\.[\w-]+)+$/i.test(site)?'*://'+site+'/*':site
+}
 export function PagePatternsEditor({
   patterns,
   onChange,
@@ -40,7 +44,7 @@ export function PagePatternsEditor({
   const editErrorId = useId();
 
   const add = () => {
-    const next = draft.trim();
+    const next = normalizeSite(draft);
     if (!next) return;
     if (validatePagePattern(next) !== null) {
       setError(t('errors.pagePattern.invalid'));
@@ -57,7 +61,7 @@ export function PagePatternsEditor({
 
   const saveEdit = () => {
     if (!editing) return;
-    const next = editing.draft.trim();
+    const next = normalizeSite(editing.draft);
     if (validatePagePattern(next) !== null) {
       setEditing({ ...editing, error: t('errors.pagePattern.invalid') });
       return;

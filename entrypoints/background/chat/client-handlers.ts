@@ -233,6 +233,7 @@ const chatClientHandlers: ClientHandlerMap = {
       return request + '\n<tab-reference-data>' + context + '</tab-reference-data>';
     };
     sessionManager.prompt(sessionId, msg.text, msg.attachments, {
+      ...(msg.actionModel ? { actionModel: msg.actionModel } : {}),
       model: msg.model,
       thinkingLevel: msg.thinkingLevel,
       approvalPolicy: msg.approvalPolicy,

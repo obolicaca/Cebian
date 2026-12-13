@@ -160,19 +160,20 @@ function deleteCustomAction(config: PageActionsConfig, id: string): PageActionsC
 }
 
 /**
- * 把一个动作在工具条上前移 / 后移一格。
+ * 将动作插到拖放目标的位置，保留其他动作的相对顺序。
  *
  * 落库的是**完整顺序**而不是相对位置：`order` 只在这里被写，写的是当下解析出的全量
  * 顺序，故此后新增动作照旧补在末尾，不会因为「部分顺序」产生歧义。已在两端时原样返回。
  */
-function moveAction(config: PageActionsConfig, id: string, delta: -1 | 1): PageActionsConfig {
+function moveAction(config: PageActionsConfig, id: string, delta: number): PageActionsConfig {
   const ids = listPageActionIds(config);
   const from = ids.indexOf(id);
   if (from < 0) return config;
   const to = from + delta;
-  if (to < 0 || to >= ids.length) return config;
+  if (!Number.isInteger(to) || to === from || to < 0 || to >= ids.length) return config;
   const order = [...ids];
-  [order[from], order[to]] = [order[to], order[from]];
+  order.splice(from, 1);
+  order.splice(to, 0, id);
   return { ...config, order };
 }
 

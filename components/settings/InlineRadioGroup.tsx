@@ -17,6 +17,7 @@ function InlineRadioGroup<T extends string>({
   labelId,
   describedBy,
   disabled,
+  alignColumns,
 }: {
   value: T;
   options: RadioOption<T>[];
@@ -24,6 +25,8 @@ function InlineRadioGroup<T extends string>({
   labelId: string;
   describedBy?: string;
   disabled?: boolean;
+  /** Keep the second option aligned across adjacent groups inside a query container. */
+  alignColumns?: boolean;
 }) {
   const idPrefix = useId();
   return (
@@ -33,12 +36,14 @@ function InlineRadioGroup<T extends string>({
       aria-labelledby={labelId}
       aria-describedby={describedBy}
       disabled={disabled}
-      className="flex flex-wrap gap-x-5 gap-y-2"
+      className={alignColumns
+        ? 'grid grid-cols-1 gap-x-5 gap-y-2 @min-[15rem]:grid-cols-[6.25rem_minmax(0,1fr)] @min-[24rem]:grid-cols-[6.25rem_minmax(0,max-content)_minmax(0,1fr)]'
+        : 'flex flex-wrap gap-x-5 gap-y-2'}
     >
       {options.map((o) => (
         <div key={o.value} className="flex items-center gap-2">
           <RadioGroupItem value={o.value} id={`${idPrefix}-${o.value}`} />
-          <Label htmlFor={`${idPrefix}-${o.value}`} lang={o.lang} className="text-sm font-normal">
+          <Label htmlFor={`${idPrefix}-${o.value}`} lang={o.lang} className={alignColumns ? 'min-w-0 text-sm font-normal leading-snug wrap-anywhere' : 'text-sm font-normal'}>
             {o.getLabel()}
           </Label>
         </div>

@@ -138,7 +138,7 @@ async function resolveQuoteDestination(tab: Browser.tabs.Tab): Promise<string> {
   return 'tab.' + await openPageTab(browser.runtime.getURL('/sidepanel.html'), windowId);
 }
 
-async function openReadySidePanel(windowId: number): Promise<boolean> {
+export async function openReadySidePanel(windowId: number): Promise<boolean> {
   let opened = false;
   try {
     await chrome.sidePanel.open({ windowId });

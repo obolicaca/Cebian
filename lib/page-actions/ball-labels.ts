@@ -1,0 +1,112 @@
+import { t } from '@/lib/i18n';
+import type { Shortcut } from './ball';
+type BallKey =
+  | 'hover'
+  | 'delay'
+  | 'fullscreen'
+  | 'actions'
+  | 'drag'
+  | 'jump'
+  | 'scope'
+  | 'rules'
+  | 'keys'
+  | 'unset'
+  | 'conflict'
+  | 'switchMode'
+  | 'more'
+  | 'visit'
+  | 'site'
+  | 'off'
+  | 'settings'
+  | 'translation'
+  | 'source'
+  | 'both'
+  | 'only'
+  | 'bothHint'
+  | 'onlyHint'
+  | 'service'
+  | 'chat'
+  | 'model'
+  | 'local'
+  | 'google'
+  | 'microsoft'
+  | 'googleApi'
+  | 'azure'
+  | 'target'
+  | 'follow'
+  | 'range'
+  | 'main'
+  | 'whole'
+  | 'cache'
+  | 'page'
+  | 'session'
+  | 'persist'
+  | 'purge'
+  | 'days'
+  | 'forever'
+  | 'day'
+  | 'refresh'
+  | 'reset'
+  | 'remember'
+  | 'auto'
+  | 'group'
+  | 'ai'
+  | 'domain'
+  | 'privacy'
+  | 'offline'
+  | 'protect'
+  | 'undo'
+  | 'done'
+  | 'none'
+  | 'partial'
+  | 'add'
+  | 'name'
+  | 'prompt'
+  | 'defaults'
+  | 'dest'
+  | 'panel'
+  | 'popup'
+  | 'popupHint'
+  | 'panelHint'
+  | 'icon'
+  | 'choose'
+  | 'search'
+  | 'actionModel'
+  | 'groupModel'
+  | 'transModel'
+  | 'save'
+  | 'remove'
+  | 'pause'
+  | 'resume'
+  | 'retry'
+  | 'quota'
+  | 'failed'
+  | 'empty'
+  | 'unsupported'
+  | 'api'
+  | 'region'
+  | 'notice'
+  | 'free'
+  | 'cached'
+  | 'progress'
+  | 'limit';
+export const label = (key: BallKey) => t(`settings.pageInteraction.ball.${key}`);
+export function actionTitle(a: Shortcut) {
+  switch (a.id) {
+    case 'summary':
+      return t('chat.session.exampleSummarizeTitle');
+    case 'translate':
+      return t('chat.session.exampleTranslateTitle');
+    case 'extract':
+      return t('chat.session.exampleExtractTitle');
+    case 'tabs':
+      return t('chat.session.exampleTabsTitle');
+    default:
+      return a.name ?? '';
+  }
+}
+export function defaultPrompt(id: string) {
+  if (id === 'summary') return t('chat.session.exampleSummarizePrompt');
+  if (id === 'extract') return t('chat.session.exampleExtractPrompt');
+  return '';
+}

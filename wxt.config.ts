@@ -77,7 +77,7 @@ export default defineConfig({
     permissions: [
       'identity',
       'sidePanel', 'activeTab', 'tabs', 'scripting', 'storage', 'alarms',
-      ...(browser === 'firefox' ? [] : ['favicon'] as const),
+      ...(browser === 'firefox' ? [] : ['favicon','tabGroups'] as const),
       'offscreen', 'debugger', 'webNavigation',
       'bookmarks', 'history', 'cookies', 'topSites', 'sessions',
       'downloads', 'notifications',

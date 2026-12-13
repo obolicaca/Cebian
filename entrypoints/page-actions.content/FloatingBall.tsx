@@ -17,10 +17,11 @@ import {
 import { toggleSidePanel } from '@/lib/page-actions/channel';
 import { matchesPageScope } from '@/lib/page-actions/match';
 import { t } from '@/lib/i18n';
+import { BallMenu } from './BallMenu';
+import type { BallOptions } from '@/lib/page-actions/ball';
 import { useCurrentUrl } from './useCurrentUrl';
 
 const ICON_URL = browser.runtime.getURL('/icon/128.png');
-const BALL = 40;
 // 小于此像素位移视为点击（照常 toggle 侧边栏），超过才算拖拽。
 const DRAG_THRESHOLD = 4;
 
@@ -31,8 +32,6 @@ const baseBallStyle: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  width: BALL,
-  height: BALL,
   margin: 0,
   padding: 0,
   border: 'none',
@@ -43,8 +42,8 @@ const baseBallStyle: CSSProperties = {
 };
 
 const imgStyle: CSSProperties = {
-  width: 24,
-  height: 24,
+  width: '60%',
+  height: '60%',
   display: 'block',
   pointerEvents: 'none',
 };
@@ -55,7 +54,7 @@ const imgStyle: CSSProperties = {
  * - 点击（位移小于阈值）或键盘 / 辅助技术激活 → toggle 侧边栏
  * - 拖拽自由移动，松手吸附到最近的左 / 右边缘，记住侧别与垂直比例（跨页面持久）
  */
-function BallButton() {
+function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:BallOptions;url:string }) {
   const [pos, setPos] = useStorageItem(floatingBallPosition, DEFAULT_FLOATING_BALL_POSITION);
   const [hovered, setHovered] = useState(false);
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
@@ -106,8 +105,8 @@ function BallButton() {
       // 松手：吸附到最近的左 / 右边缘，垂直位置存成比例。
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const centerX = ev.clientX - offsetX + BALL / 2;
-      const centerY = ev.clientY - offsetY + BALL / 2;
+      const centerX = ev.clientX - offsetX + size / 2;
+      const centerY = ev.clientY - offsetY + size / 2;
       const side = centerX < vw / 2 ? 'left' : 'right';
       const topRatio = Math.min(0.96, Math.max(0.02, centerY / vh));
       void setPos({ side, topRatio }).catch((error: unknown) => {
@@ -132,10 +131,12 @@ function BallButton() {
   };
 
   const tooltip = t('pageActions.ball.tooltip');
-  const dockedTop = `calc(${pos.topRatio * 100}% - ${BALL / 2}px)`;
+  const dockedTop = `clamp(0px, ${pos.topRatio * 100}% - ${size / 2}px, 100% - ${size}px)`;
   const style: CSSProperties = {
     ...baseBallStyle,
-    opacity: drag || hovered ? 1 : 0.6,
+    width: size,
+    height: size,
+    opacity: drag || hovered ? 1 : opacity / 100,
     cursor: drag ? 'grabbing' : 'pointer',
     borderRadius: drag ? '50%' : pos.side === 'right' ? '50% 0 0 50%' : '0 50% 50% 0',
     ...(drag
@@ -146,6 +147,7 @@ function BallButton() {
   };
 
   return (
+    <BallMenu side={pos.side} ratio={pos.topRatio} size={size} b={b} drag={!!drag} url={url}>
     <button
       type="button"
       style={style}
@@ -158,6 +160,7 @@ function BallButton() {
     >
       <img src={ICON_URL} alt="" style={imgStyle} draggable={false} />
     </button>
+    </BallMenu>
   );
 }
 
@@ -172,5 +175,5 @@ export function FloatingBall() {
   const url = useCurrentUrl();
   if (!settings.showFloatingBall) return null;
   if (!matchesPageScope(url, settings.ballPages)) return null;
-  return <BallButton />;
+  return <BallButton b={settings.ball} url={url} size={settings.ballSize} opacity={settings.ballOpacity} />;
 }

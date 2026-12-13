@@ -1,25 +1,7 @@
-import { useState } from 'react';
-import { ChevronRight, ChevronUp, ChevronDown, Ellipsis, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ActionMenu, ActionGrip, actionDropProps } from './ActionControls';
+import { ChevronRight, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import {
-  DropdownMenu,
-  OverflowMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import type { ResolvedPageAction } from '@/lib/page-actions/actions';
 import { isUnrestrictedPageScope } from '@/lib/page-actions/match';
 import { t } from '@/lib/i18n';
@@ -28,16 +10,12 @@ interface ToolbarActionListProps {
   /** 全部动作（含被关掉的），已按工具条顺序。 */
   actions: ResolvedPageAction[];
   onToggle: (id: string, enabled: boolean) => void;
-  onMove: (id: string, delta: -1 | 1) => void;
+  onMove: (id: string, delta: number) => void;
   onDelete: (id: string) => void;
   onEdit: (id: string) => void;
   onCreate: () => void;
 }
 
-/**
- * 工具条动作列表：默认态突出名称、范围与启用状态，编辑入口占据主要点击区域
- * 低频的调序与删除收进更多菜单，避免窄侧栏里出现密集的小按钮
- */
 export function ToolbarActionList({
   actions,
   onToggle,
@@ -46,7 +24,11 @@ export function ToolbarActionList({
   onEdit,
   onCreate,
 }: ToolbarActionListProps) {
-  const [pendingDelete, setPendingDelete] = useState<ResolvedPageAction | null>(null);
+  const move = (id: string, target: string) => {
+    const from = actions.findIndex((a) => a.id === id);
+    const to = actions.findIndex((a) => a.id === target);
+    if (from >= 0 && to >= 0 && from !== to) onMove(id, to - from);
+  };
 
   return (
     <div className="flex flex-col gap-2">
@@ -54,8 +36,17 @@ export function ToolbarActionList({
         {actions.map((action, index) => (
           <li
             key={action.id}
-            className="flex min-h-12 items-center gap-1 px-1"
+            {...actionDropProps('toolbar', action.id, move)}
+            className="flex min-h-12 items-center gap-1 pl-2 pr-1"
           >
+            <ActionGrip
+              list="toolbar"
+              id={action.id}
+              label={action.label}
+              previous={actions[index - 1]?.id}
+              next={actions[index + 1]?.id}
+              move={move}
+            />
             <button
               type="button"
               className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-2 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -83,63 +74,11 @@ export function ToolbarActionList({
               aria-label={action.label}
             />
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 shrink-0 text-muted-foreground"
-                  aria-label={t('settings.pageInteraction.actions.more', [action.label])}
-                >
-                  <Ellipsis />
-                </Button>
-              </DropdownMenuTrigger>
-              <OverflowMenuContent align="end">
-                <DropdownMenuGroup>
-                  <DropdownMenuItem onSelect={() => onEdit(action.id)}>
-                    <Pencil />
-                    <span className="min-w-0 break-words">
-                      {t('settings.pageInteraction.actions.edit', [action.label])}
-                    </span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    disabled={index === 0}
-                    onSelect={() => onMove(action.id, -1)}
-                  >
-                    <ChevronUp />
-                    <span className="min-w-0 break-words">
-                      {t('settings.pageInteraction.actions.moveUp', [action.label])}
-                    </span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    disabled={index === actions.length - 1}
-                    onSelect={() => onMove(action.id, 1)}
-                  >
-                    <ChevronDown />
-                    <span className="min-w-0 break-words">
-                      {t('settings.pageInteraction.actions.moveDown', [action.label])}
-                    </span>
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-                {action.kind === 'custom' && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuGroup>
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onSelect={() => setPendingDelete(action)}
-                      >
-                        <Trash2 />
-                        <span className="min-w-0 break-words">
-                          {t('settings.pageInteraction.actions.delete', [action.label])}
-                        </span>
-                      </DropdownMenuItem>
-                    </DropdownMenuGroup>
-                  </>
-                )}
-              </OverflowMenuContent>
-            </DropdownMenu>
+            <ActionMenu
+              label={action.label}
+              onEdit={() => onEdit(action.id)}
+              onDelete={action.kind === 'custom' ? () => onDelete(action.id) : undefined}
+            />
           </li>
         ))}
       </ul>
@@ -148,39 +87,6 @@ export function ToolbarActionList({
         <Plus className="size-3.5" />
         {t('settings.pageInteraction.actions.create')}
       </Button>
-
-      <AlertDialog
-        open={pendingDelete !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingDelete(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t('settings.pageInteraction.actions.deleteConfirmTitle')}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {pendingDelete
-                ? t('settings.pageInteraction.actions.deleteConfirmDescription', [
-                    pendingDelete.label,
-                  ])
-                : ''}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                if (pendingDelete) onDelete(pendingDelete.id);
-              }}
-            >
-              {t('common.delete')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }

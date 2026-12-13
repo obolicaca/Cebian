@@ -710,7 +710,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     const sessionId = existingSessionId ?? sessionIdHint ?? crypto.randomUUID();
 
     try {
-      port.postMessage({ type: 'prompt', sessionId, text, attachments, slashPrompts, selectedSkills, composerDisplay, requestId, delivery, model: turn?.model, thinkingLevel: turn?.thinkingLevel, approvalPolicy: turn?.approvalPolicy });
+      port.postMessage({ type: 'prompt', sessionId, text, attachments, slashPrompts, selectedSkills, composerDisplay, requestId, delivery, model: turn?.model, actionModel: turn?.actionModel, thinkingLevel: turn?.thinkingLevel, approvalPolicy: turn?.approvalPolicy });
     } catch {
       if (portRef.current === port) {
         // The current post threw synchronously. Its caller will retry it;
@@ -793,7 +793,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       return { status: 'notDispatched', reason: 'unavailable' };
     }
     const startedSessionId = expectedSessionId;
-    const requestId = hasFolder || selectedSkills?.length || findTabReferences(trimmed).length ? crypto.randomUUID() : undefined;
+    const requestId = hasFolder || selectedSkills?.length || (delivery === 'queue' && composerDisplay) || findTabReferences(trimmed).length ? crypto.randomUUID() : undefined;
     const pendingSessionId = startedSessionId ?? (requestId ? crypto.randomUUID() : undefined);
     const waitForAck = (): Promise<PromptDispatchResult> => {
       if (!requestId) return Promise.resolve({ status: 'dispatched', sessionId: startedSessionId });

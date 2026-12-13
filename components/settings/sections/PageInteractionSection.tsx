@@ -2,6 +2,9 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Label } from '@/components/ui/label';
+import { Slider } from '@/components/ui/slider';
+import { BallDelay, BallSettings, BallJump } from '@/components/settings/page-interaction/BallSettings';
+import type { BallOptions } from '@/lib/page-actions/ball';
 import { Switch } from '@/components/ui/switch';
 import { ModelSelector } from '@/components/chat/ModelSelector';
 import { InlineRadioGroup, type RadioOption } from '@/components/settings/InlineRadioGroup';
@@ -47,7 +50,7 @@ function PageScopeField({
 }: {
   scope: PageScope;
   onChange: (next: PageScope) => void;
-  disabled: boolean;
+  disabled?: boolean;
 }) {
   return (
     <div className="pl-1">
@@ -61,17 +64,32 @@ function PageScopeField({
  * `ModelSelector`，`inheritOption` 提供「跟随主模型」）、工具条动作列表。
  */
 function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => void }) {
-  const [stored, setStored] = useStorageItem(pageInteractionSettings, undefined);
+  const [stored, , readFailed, loading] = useStorageItem(pageInteractionSettings, undefined);
   const [providers] = useStorageItem(providerCredentials, {});
   const [customProviderList] = useStorageItem(customProvidersStorage, []);
-  const [storedActions, setStoredActions] = useStorageItem(pageActionsConfig, undefined);
+  const [storedActions, setStoredActions, actionsFailed, actionsLoading] = useStorageItem(pageActionsConfig, undefined);
   const placementLabelId = useId();
   const placementHintId = useId();
   const searchModeLabelId = useId();
 
   const settings = resolvePageInteractionSettings(stored);
-  const patch = (next: Partial<PageInteractionSettings>) =>
-    setStored({ ...settings, ...next });
+  useEffect(() => {
+    if (!loading && location.hash.endsWith('?translation=1')) {
+      document.getElementById('ball-translation')?.scrollIntoView({block:'start'});
+    }
+  }, [loading]);
+  // 同一面板的连续修改按顺序合并到最新配置，保存成功后由存储订阅更新界面。
+  const pending = useRef(Promise.resolve());
+  const patch = (next: Partial<PageInteractionSettings>, ball?: Partial<BallOptions> | ((b:BallOptions)=>Partial<BallOptions>)) => {
+    const saving = pending.current.then(async () => {
+      const current = resolvePageInteractionSettings(await pageInteractionSettings.getValue());
+      if (ball) next.ball = { ...current.ball, ...(typeof ball==="function"?ball(current.ball):ball) };
+      await pageInteractionSettings.setValue({ ...current, ...next });
+    });
+    pending.current = saving.catch(() => { toast.error(t('errors.pageActionSaveFailed')); });
+    return saving;
+  };
+  const update = (ball: Partial<BallOptions> | ((b:BallOptions)=>Partial<BallOptions>)) => patch({}, ball);
 
   const actionsConfig = resolvePageActionsConfig(storedActions);
   const actions = listPageActions(actionsConfig);
@@ -85,12 +103,12 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
 
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-6">
-      <h2 className="text-base font-semibold">{t('settings.pageInteraction.title')}</h2>
+      <div className="flex items-center justify-between"><h2 className="text-base font-semibold">{t('settings.pageInteraction.title')}</h2><BallJump disabled={loading || readFailed || !settings.showFloatingBall} /></div>
 
-      <div className="space-y-3">
+      <fieldset disabled={loading || readFailed} className="min-w-0 space-y-3">
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0 space-y-1">
-            <Label htmlFor="page-show-ball" className="text-sm">
+            <Label htmlFor="page-show-ball" className="text-sm font-semibold">
               {t('settings.pageInteraction.ball.label')}
             </Label>
             <p className="text-xs text-muted-foreground">
@@ -104,17 +122,30 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
             className="shrink-0"
           />
         </div>
-        <PageScopeField
-          scope={settings.ballPages}
-          onChange={(next) => patch({ ballPages: next })}
+        <fieldset
           disabled={!settings.showFloatingBall}
-        />
-      </div>
+          inert={!settings.showFloatingBall}
+          className="min-w-0 space-y-3 disabled:opacity-50"
+        >
+          <label className="flex justify-between text-sm">{t('settings.pageInteraction.ball.hover')}
+            <Switch checked={settings.ball.hover} onCheckedChange={hover => void update({hover})}/>
+          </label>
+          <BallAppearance settings={settings} disabled={loading || readFailed} onChange={patch} update={update}/>
+          <BallSettings ball={settings.ball} update={update}/>
+          <details id="ball-scope" className="border-t pt-4">
+            <summary className="cursor-pointer text-sm font-semibold mb-3">{t('settings.pageInteraction.ball.scope')}</summary>
+            <PageScopeField
+              scope={settings.ballPages}
+              onChange={(next) => patch({ ballPages: next })}
+            />
+          </details>
+        </fieldset>
+      </fieldset>
 
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0 space-y-1">
-            <Label htmlFor="page-show-toolbar" className="text-sm">
+            <Label htmlFor="page-show-toolbar" className="text-sm font-semibold">
               {t('settings.pageInteraction.toolbar.label')}
             </Label>
             <p className="text-xs text-muted-foreground">
@@ -128,11 +159,12 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
             className="shrink-0"
           />
         </div>
-        <div className={cn('pl-1 space-y-1.5', !settings.showSelectionToolbar && 'opacity-50')}>
+        <div className={cn('@container space-y-1.5', !settings.showSelectionToolbar && 'opacity-50')}>
           <Label id={placementLabelId} className="text-xs font-normal text-muted-foreground">
             {t('settings.pageInteraction.toolbar.placement.label')}
           </Label>
           <InlineRadioGroup
+            alignColumns
             value={settings.toolbarPlacement}
             options={TOOLBAR_PLACEMENT_OPTIONS}
             onChange={(v) => patch({ toolbarPlacement: v })}
@@ -153,7 +185,7 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
 
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0 space-y-1">
-          <Label className="text-sm">{t('settings.pageInteraction.model.label')}</Label>
+          <Label className="text-sm font-normal">{t('settings.pageInteraction.model.label')}</Label>
           <p className="text-xs text-muted-foreground">
             {t('settings.pageInteraction.model.hint')}
           </p>
@@ -172,34 +204,41 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
         </div>
       </div>
 
-      <div className="space-y-2">
-        <Label id={searchModeLabelId} className="text-sm">{t('pageActions.searchMode.label')}</Label>
+      <div className="@container space-y-2">
+        <Label id={searchModeLabelId} className="text-sm font-normal">{t('pageActions.searchMode.label')}</Label>
         <InlineRadioGroup
+          alignColumns
           value={settings.searchMode}
           options={[
             { value: 'ai', getLabel: () => t('pageActions.searchMode.ai') },
             { value: 'engine', getLabel: () => t('pageActions.searchMode.engine') },
           ]}
-          onChange={(searchMode) => void patch({ searchMode }).catch(() => toast.error(t('errors.pageActionSaveFailed')))}
+          onChange={(searchMode) => patch({ searchMode })}
           labelId={searchModeLabelId}
         />
       </div>
 
       <div className="space-y-2">
         <div className="space-y-1">
-          <Label className="text-sm">{t('settings.pageInteraction.actions.title')}</Label>
+          <h3 className="text-sm font-semibold">{t('settings.pageInteraction.actions.title')}</h3>
           <p className="text-xs text-muted-foreground">
             {t('settings.pageInteraction.actions.hint')}
           </p>
         </div>
-        <ToolbarActionList
-          actions={actions}
-          onToggle={(id, enabled) => writeActions(setActionEnabled(actionsConfig, id, enabled))}
-          onMove={(id, delta) => writeActions(moveAction(actionsConfig, id, delta))}
-          onDelete={(id) => writeActions(deleteCustomAction(actionsConfig, id))}
-          onEdit={onEditAction}
-          onCreate={() => onEditAction(NEW_ACTION_SEGMENT)}
-        />
+        {actionsFailed || actionsLoading ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {actionsFailed ? t('settings.pageInteraction.actions.loadFailed') : t('common.loading')}
+          </p>
+        ) : (
+          <ToolbarActionList
+            actions={actions}
+            onToggle={(id, enabled) => writeActions(setActionEnabled(actionsConfig, id, enabled))}
+            onMove={(id, delta) => writeActions(moveAction(actionsConfig, id, delta))}
+            onDelete={(id) => writeActions(deleteCustomAction(actionsConfig, id))}
+            onEdit={onEditAction}
+            onCreate={() => onEditAction(NEW_ACTION_SEGMENT)}
+          />
+        )}
       </div>
     </div>
   );
@@ -334,4 +373,70 @@ export function PageInteractionSection() {
     return <ActionEditorRoute key={editingId} actionId={editingId} onBack={backToList} />;
   }
   return <PageInteractionPanel onEditAction={editAction} />;
+}
+
+function BallAppearance({ settings, disabled, onChange, update }: {
+  update: (change: Partial<BallOptions> | ((b:BallOptions)=>Partial<BallOptions>)) => Promise<void>;
+  settings: PageInteractionSettings;
+  disabled: boolean;
+  onChange: (change: Partial<Pick<PageInteractionSettings, 'ballSize' | 'ballOpacity'>>) => void;
+}) {
+  const sizeId = useId();
+  const opacityId = useId();
+  const [draft, setDraft] = useState<number>();
+  const dragging = useRef(false);
+  const { ballSize, ballOpacity } = settings;
+  const opacity = draft ?? ballOpacity;
+
+  return (
+    <section id="ball-appearance" className="space-y-3 border-y py-3 text-sm">
+      <h3 className="font-semibold">{t('settings.pageInteraction.ball.appearance')}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-2">
+          <div id={sizeId}>{t('settings.pageInteraction.ball.size')}</div>
+          <InlineRadioGroup
+            labelId={sizeId}
+            disabled={disabled}
+            value={String(ballSize)}
+            options={[
+              { value: '32', getLabel: () => t('settings.pageInteraction.ball.small') },
+              { value: '40', getLabel: () => t('settings.pageInteraction.ball.medium') },
+              { value: '48', getLabel: () => t('settings.pageInteraction.ball.large') },
+            ]}
+            onChange={(v) => onChange({ ballSize: v === '32' ? 32 : v === '48' ? 48 : 40 })}
+          />
+        </div>
+        <div className="flex h-12 items-center gap-3 text-xs tabular-nums text-muted-foreground">
+          {ballSize}px
+          <span
+            className="grid place-items-center rounded-l-full bg-white shadow-md"
+            style={{ width: ballSize, height: ballSize, opacity: opacity / 100 }}
+          >
+            <img className="size-3/5" src="/icon/128.png" alt="" draggable={false} />
+          </span>
+        </div>
+      </div>
+      <div className="flex justify-between">
+        <span id={opacityId}>{t('settings.pageInteraction.ball.opacity')}</span>
+        <span className="text-xs tabular-nums">{opacity}%</span>
+      </div>
+      <Slider
+        min={20} max={100} step={1} value={[opacity]} disabled={disabled}
+        aria-labelledby={opacityId}
+        aria-valuetext={`${opacity}%`}
+        onPointerDownCapture={() => { dragging.current = true; }}
+        onLostPointerCapture={() => {
+          dragging.current = false;
+          setDraft(undefined);
+        }}
+        onValueChange={([v]) => { if (dragging.current) setDraft(v); }}
+        onValueCommit={([v]) => {
+          dragging.current = false;
+          setDraft(undefined);
+          onChange({ ballOpacity: v });
+        }}
+      />
+      <BallDelay ball={settings.ball} update={update}/>
+    </section>
+  );
 }

@@ -16,6 +16,7 @@ import { setupMobileEmulation } from './mobile-emulation';
 import { setupMcpOriginRules } from './mcp/origin-rules';
 import { seedDevStorage } from './providers/dev-seed';
 import { registerBackupHandler } from './chat/backup-handler';
+import { setupBall } from './page-actions/ball';
 import { setupPageActions } from '@/lib/page-actions/manager';
 import { trackTabOpeningOrder } from '@/lib/browser/tab-opening-order';
 import { runPageActionStream, materializeHandoff } from './page-actions/runner';
@@ -64,6 +65,7 @@ export default defineBackground(() => {
   registerBackupHandler();
 
   // 注册页面交互（悬浮球 / 划词工具条）的 runtime 消息处理器。
+  setupBall();
   setupPageActions({
     runStream: runPageActionStream,
     isChatBusy: (sessionId) => sessionManager.isBusy(sessionId),

@@ -112,7 +112,7 @@ class PromptQueue {
   view(): QueuedPromptView[] {
     return this.entries.map(({ prompt, steering }) => ({
       id: prompt.id,
-      text: prompt.text,
+      text: prompt.composerDisplay?.text || prompt.text,
       ...(prompt.slashPrompts?.length ? { slashPromptNames: prompt.slashPrompts.map((p) => p.name) } : {}),
       attachmentCount: prompt.attachments.length,
       status: steering ? 'steering' : 'queued',

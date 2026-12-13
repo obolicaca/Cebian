@@ -53,6 +53,8 @@ export const CLIENT_PORT = 'cebian-client';
  * 的 override 参数、hook 的 turn 参数共用此形状，避免一个概念多份近似类型。
  */
 export interface TurnSettings {
+  /** Optional override for one floating action only. Never seed the session from this value. */
+  actionModel?: ModelIdentity;
   model?: ModelIdentity;
   thinkingLevel?: ThinkingLevel;
   approvalPolicy?: ApprovalPolicy;

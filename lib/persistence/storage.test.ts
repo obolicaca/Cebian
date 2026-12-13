@@ -98,6 +98,29 @@ describe('memoryOrganizeState 存储项', () => {
   });
 });
 
+describe('悬浮球外观', () => {
+  it('恢复异常备份时限制尺寸和透明度', () => {
+    expect(resolvePageInteractionSettings({ ballSize: 99, ballOpacity: -1 } as never))
+      .toMatchObject({ ballSize: 40, ballOpacity: 20 });
+    expect(resolvePageInteractionSettings({ ballSize: 48, ballOpacity: 140 }))
+      .toMatchObject({ ballSize: 48, ballOpacity: 100 });
+    expect(resolvePageInteractionSettings({ ballSize: 32, ballOpacity: NaN }))
+      .toMatchObject({ ballSize: 32, ballOpacity: 60 });
+  });
+
+  it('旧设置补齐默认外观，保留关闭状态、排除规则和划词偏好', () => {
+    expect(resolvePageInteractionSettings({
+      showFloatingBall: false,
+      ballPages: { include: [], exclude: ['*://example.org/*'] },
+      toolbarPlacement: 'below',
+    })).toMatchObject({
+      ballSize: 40, ballOpacity: 60, showFloatingBall: false,
+      ballPages: { include: [], exclude: ['*://example.org/*'] },
+      toolbarPlacement: 'below',
+    });
+  });
+});
+
 describe('resolvePageInteractionSettings — 页面生效范围', () => {
   it('缺省补成两个空范围（= 所有页面生效）', () => {
     const s = resolvePageInteractionSettings(undefined);
