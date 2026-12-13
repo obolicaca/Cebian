@@ -4,8 +4,28 @@ import { styleNames, validInk, type TranslationStyle } from './translation-style
 import { matchesPageScope, resolvePageScope, type PageScope } from './match';
 
 export const builtin = ['summary', 'translate', 'extract', 'tabs'] as const;
-export const services = ['chat', 'model', 'local', 'google', 'microsoft', 'googleApi', 'azure'] as const;
-export type Service = (typeof services)[number];
+export const englishToChinese = [
+  'vivaldi', 'volcengine', 'youdao', 'alibaba',
+  'so360', 'iTranslate', 'pons', 'lara',
+] as const;
+export const freeServices = ['google', 'microsoft', ...englishToChinese] as const;
+export type FreeService = (typeof freeServices)[number];
+export const serviceGroups = {
+  freeGroup: freeServices,
+  aiGroup: ['chat', 'model'],
+  otherGroup: ['local', 'googleApi', 'azure'],
+} as const;
+export const services = Object.values(serviceGroups).flat();
+export function isFreeService(service: string): service is FreeService {
+  return freeServices.some((id) => id === service);
+}
+export function requiresChineseTarget(service: string) {
+  return englishToChinese.some((id) => id === service);
+}
+export function isSimplifiedChinese(target: string) {
+  return /^zh(?:[-_](?:CN|Hans|SG))?$/i.test(target);
+}
+export type Service = (typeof services)[number] | 'unavailable';
 export type Reading = 'both' | 'only';
 export interface Shortcut {
   id: string;
@@ -32,6 +52,7 @@ export interface BallOptions {
   translationStyle: TranslationStyle;
   translationColor: string;
   whole: boolean;
+  paidFullPage: boolean;
   translationModel?: ModelIdentity;
   cache: 'page' | 'session' | 'local';
   days: number;
@@ -85,13 +106,15 @@ export function resolveBall(raw: Partial<BallOptions> = {}): BallOptions {
         : {}),
     });
   }
+  // 移除服务后必须由用户重新指定接收方，不能自动切到对话模型。
+  const service = raw.service == null ? 'chat' : services.find((s) => s === raw.service) ?? 'unavailable';
   return {
     hover: raw.hover !== false,
     fullscreen: raw.fullscreen !== false,
     delay: Number.isFinite(raw.delay) ? Math.max(0, Math.min(1000, raw.delay!)) : 200,
     actions,
     switchKey: string(raw.switchKey),
-    service: services.find((s) => s === raw.service) ?? 'chat',
+    service,
     language: string(raw.language),
     reading: raw.reading === 'only' ? 'only' : 'both',
     wordLearning: raw.wordLearning === true,
@@ -99,10 +122,11 @@ export function resolveBall(raw: Partial<BallOptions> = {}): BallOptions {
     translationColor: validInk(raw.translationColor),
     translationStyle: styleNames.find((style) => style === raw.translationStyle) ?? 'plain',
     whole: raw.whole === true,
+    paidFullPage: raw.paidFullPage === true,
     cache: raw.cache === 'local' || raw.cache === 'page' ? raw.cache : 'session',
     days: [1, 7, 30, 0].includes(raw.days!) ? raw.days! : 7,
     remember: raw.remember !== false,
-    auto: raw.auto === true,
+    auto: service !== 'unavailable' && raw.auto === true,
     sites: Array.isArray(raw.sites) ? raw.sites.filter((t) => typeof t === 'string') : [],
     domain: raw.domain === true,
     translationModel: model(raw.translationModel),

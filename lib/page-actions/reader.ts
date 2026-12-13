@@ -1,4 +1,5 @@
 import type { Reading } from './ball';
+import type { TranslationQueue } from './translation-queue';
 import type { Learning, Learned, Candidate } from './learning';
 import { selectWords, markWords, type Mark } from './reader-learning';
 export { wordData } from './reader-learning';
@@ -27,7 +28,7 @@ type Block = {
 };
 export type Progress = { total: number; done: number; failed: number; paused: boolean; error?: string };
 const skip =
-  'script,style,noscript,template,code,pre,kbd,samp,math,svg,.katex,.MathJax,textarea,input,select,[contenteditable]:not([contenteditable=false]),[translate=no],[hidden],[aria-hidden=true],cebian-page-actions,[data-cebian-translation]';
+  'script,style,noscript,template,code,pre,kbd,samp,math,svg,.katex,.MathJax,textarea,input,select,[contenteditable]:not([contenteditable=false]),[translate=no],[hidden],[inert],.notranslate,[aria-hidden=true],cebian-page-actions,[data-cebian-translation]';
 const blocks =
   'p,h1,h2,h3,h4,h5,h6,li,dt,dd,blockquote,td,th,figcaption,caption,div,section,article,main,body,button';
 export function alreadyTarget(text: string, lang: string) {
@@ -127,26 +128,47 @@ export class Reader {
   private error?: string;
   private running = 0;
   private timer = 0;
-  private observer = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) e.isIntersecting ? this.near.add(e.target) : this.near.delete(e.target);
-      this.pump();
-    },
-    { rootMargin: '600px' },
-  );
-  private mutations = new MutationObserver(() => {
+  private observer: IntersectionObserver;
+  private mutations = new MutationObserver((changes) => {
+    if (!changes.some(change => {
+      if (change.type === 'characterData') {
+        const part = this.byNode.get(change.target as Text);
+        return !part || (part.displayed ?? part.source) !== change.target.nodeValue;
+      }
+      return change.removedNodes.length > 0 || [...change.addedNodes].some(
+        node => !(node instanceof Element && node.hasAttribute('data-cebian-translation')),
+      );
+    })) return;
     if (!this.timer)
       this.timer = window.setTimeout(() => {
         this.timer = 0;
         this.scan();
-      }, 120);
+      }, 50);
   });
   constructor(
     private lang: string,
     private whole: boolean,
-    private request: (s: string) => Promise<string>,
+    private request: (s: string, valid: () => boolean) => Promise<string>,
     private report: (p: Progress) => void,
-  ) {}
+    private queue?: TranslationQueue,
+    private onDemand: boolean | 'learning' = false,
+  ) {
+    this.observer = new IntersectionObserver((entries) => {
+      for (const e of entries) e.isIntersecting ? this.near.add(e.target) : this.near.delete(e.target);
+      this.pump();
+    }, { rootMargin: onDemand ? '0px' : '600px' });
+  }
+  private byNode = new WeakMap<Text, Part>();
+  private initial = true;
+  private scheduled = false;
+  private schedulePump() {
+    if (this.scheduled || !this.active) return;
+    this.scheduled = true;
+    queueMicrotask(() => {
+      this.scheduled = false;
+      this.pump();
+    });
+  }
   show(mode: Reading) {
     const changed = this.mode !== mode;
     this.mode = mode;
@@ -272,9 +294,12 @@ export class Reader {
     if (!this.active) return;
     this.mutations.disconnect();
     const found = new Map<Element, Part[]>();
-    const parts = new Map<Text, Part>();
-    this.records.forEach((b) => b.parts.forEach((p) => parts.set(p.node, p)));
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const parts = this.byNode;
+    this.byNode = new WeakMap();
+    const main = !this.whole && document.querySelector?.('main:not([hidden]),[role=main]:not([hidden])');
+    const scope = main || document.body;
+    const thread = main && main.querySelector('shreddit-post [slot=text-body]') && main.querySelector('shreddit-comment-tree');
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
     let order = 0;
     for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
       const parent = n.parentElement;
@@ -284,7 +309,9 @@ export class Reader {
         !parent ||
         !source.trim() ||
         parent.closest(skip) ||
-        (!this.whole && parent.closest('nav,footer,menu,[role=navigation],[role=menu]'))
+        parent.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) === false ||
+        (!this.whole && parent.closest('nav,footer,aside,menu,[role=navigation],[role=menu],[role=complementary]')) ||
+        (thread && !parent.closest('shreddit-post [slot=title],shreddit-post [slot=text-body],shreddit-comment [slot=comment]'))
       )
         continue;
       const eligible =
@@ -293,9 +320,14 @@ export class Reader {
         !parent.closest('a,button,label,[role=button],[role=link],summary') &&
         (this.learning?.scope === 'all' ||
           !parent.closest('nav,footer,menu,aside,header,[role=navigation],[role=menu]'));
+      const language = parent.closest('[lang]')?.getAttribute('lang')?.toLowerCase().split(/[-_]/)[0];
+      if (this.queue?.englishOnly && (
+        (language && !['en', 'und', 'zh'].includes(language)) ||
+        /[ぁ-ヿ가-힣\p{Script=Cyrillic}\p{Script=Arabic}]/u.test(source)
+      )) continue;
       const native =
         alreadyTarget(source, this.lang) ||
-        (parent.closest('[lang]')?.getAttribute('lang')?.split('-')[0] === this.lang.split('-')[0] &&
+        (language === this.lang.split('-')[0] &&
           !/[^\x00-\x7F]/.test(source) &&
           !this.lang.startsWith('zh'));
       if (native && !eligible) continue;
@@ -356,12 +388,14 @@ export class Reader {
       this.records.set(root, { root, parts: ps });
       this.observer.observe(root);
     }
+    for (const b of this.records.values()) for (const p of b.parts) this.byNode.set(p.node, p);
     this.reconcile();
     this.watch();
     this.pump();
   }
   pause(value: boolean) {
     this.paused = value;
+    this.queue?.pause(value);
     this.pump();
   }
   retry() {
@@ -378,18 +412,28 @@ export class Reader {
       paused: this.paused,
       error: this.error,
     });
-    if (this.originalOnly || this.paused || this.running >= maxConcurrent) return;
+    const capacity = this.learningActive && this.learning?.density
+      ? maxConcurrent
+      : this.queue?.capacity ?? maxConcurrent;
+    if (this.originalOnly || this.paused || this.running >= capacity) return;
     const visible: Block[] = [];
     const prefetch: Block[] = [];
-    for (const root of this.near) {
-      const b = this.records.get(root);
-      if (!b || b.busy || b.failed || (b.translation && !this.shouldLearn(b))) continue;
-      const { top, bottom } = root.getBoundingClientRect();
-      (bottom > 0 && top < innerHeight ? visible : prefetch).push(b);
-      if (visible.length >= maxConcurrent - this.running) break;
+    const rest: Block[] = [];
+    // 首次调度不能依赖异步观察器，随后只测量靠近视口的元素。
+    for (const b of list) {
+      if (b.busy || b.failed || (b.translation && !this.shouldLearn(b))) continue;
+      if (this.initial || this.near.has(b.root)) {
+        const { top, bottom } = b.root.getBoundingClientRect();
+        if (bottom > 0 && top < innerHeight) visible.push(b);
+        else if (bottom > -600 && top < innerHeight + 600) prefetch.push(b);
+        else rest.push(b);
+      } else rest.push(b);
     }
-    for (const b of [...visible, ...prefetch]) {
-      if (this.running >= maxConcurrent) break;
+    this.initial = false;
+    const visibleOnly = this.onDemand === true ||
+      (this.onDemand === 'learning' && this.learningActive && !!this.learning?.density);
+    for (const b of visibleOnly ? visible : [...visible, ...prefetch, ...rest]) {
+      if (this.running >= capacity) break;
       b.busy = true;
       this.running++;
       void this.run(b).finally(() => {
@@ -400,7 +444,7 @@ export class Reader {
           b.parts.some((p) => !b.root.contains(p.node) || p.node.data !== (p.displayed ?? p.source))
         )
           this.scan();
-        else this.pump();
+        else this.schedulePump();
       });
     }
   }
@@ -448,8 +492,9 @@ export class Reader {
     }
   }
   private async requestWithRetry(text: string, valid: () => boolean) {
+    if (this.queue) return valid() && !this.paused ? this.request(text, valid) : undefined;
     return this.attempt(async () => {
-      const result = await this.request(text);
+      const result = await this.request(text, valid);
       if (!result.trim()) throw Error('failed');
       return result;
     }, valid);
@@ -534,6 +579,7 @@ export class Reader {
   }
   stop() {
     this.active = false;
+    this.queue?.stop();
     clearTimeout(this.timer);
     this.timer = 0;
     this.mutations.disconnect();

@@ -2,7 +2,7 @@ import { useState, useId, type ReactNode } from 'react';
 import { ActionMenu, ActionGrip, actionDropProps } from './ActionControls';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { t } from '@/lib/i18n';
+import { getUiLanguage, t } from '@/lib/i18n';
 import { BallIcon, icons } from '@/components/common/BallIcon';
 import { ModelSelector } from '@/components/chat/ModelSelector';
 import { TaskSelect } from '@/components/tasks/TaskSelect';
@@ -20,6 +20,10 @@ import { providerCredentials, customProviders, type ModelIdentity } from '@/lib/
 import { resolvePageScope } from '@/lib/page-actions/match';
 import {
   services,
+  serviceGroups,
+  isFreeService,
+  requiresChineseTarget,
+  isSimplifiedChinese,
   isCustom,
   removeBallAction,
   shortcutKey,
@@ -462,7 +466,9 @@ function List({ ball, update }: Props) {
 }
 function Translation({ ball: b, update: u }: Props) {
   const [secret, setSecret] = useState('');
-  const unavailable = b.service === 'microsoft' || (b.service === 'local' && !('Translator' in window));
+  const unavailable = b.service === 'local' && !('Translator' in window);
+  const restricted = requiresChineseTarget(b.service);
+  const wrongTarget = restricted && !isSimplifiedChinese(b.language || getUiLanguage());
   return (
     <>
       <section className={section} id="ball-translation">
@@ -470,12 +476,16 @@ function Translation({ ball: b, update: u }: Props) {
         <SelectField
           title={l('service')}
           value={b.service}
-          change={(value) => void u({ service: services.find((s) => s === value) })}
+          change={(value) => {
+            const service = services.find((s) => s === value);
+            if (service) void u({ service });
+          }}
         >
-          {services.map((s) => (
-            <option key={s} value={s}>
-              {l(s)}
-            </option>
+          {b.service === 'unavailable' && <option disabled value="unavailable">{l('unavailable')}</option>}
+          {Object.entries(serviceGroups).map(([group, options]) => (
+            <optgroup key={group} label={l(group as keyof typeof serviceGroups)}>
+              {options.map((s) => <option key={s} value={s}>{l(s)}</option>)}
+            </optgroup>
           ))}
         </SelectField>
         {b.service === 'model' && (
@@ -488,13 +498,25 @@ function Translation({ ball: b, update: u }: Props) {
             }
           />
         )}
-        {unavailable ? (
+        {b.service === 'unavailable' ? (
+          <p role="alert" className="text-xs text-destructive">{l('unavailable')}</p>
+        ) : unavailable ? (
           <p role="alert" className="text-xs text-destructive">
             {l('unsupported')}
           </p>
         ) : b.service !== 'local' && (
           <p className="text-xs text-muted-foreground">
-            {l('notice')} {b.service === 'google' && l('free')}
+            {l('notice')} {isFreeService(b.service) && l('free')} {b.service === 'youdao' && l('queryNotice')}
+          </p>
+        )}
+        {['chat', 'model', 'googleApi', 'azure'].includes(b.service) && (
+          <Toggle text={l('paidFullPage')} value={b.paidFullPage}
+            change={(paidFullPage) => void u({ paidFullPage })} />
+        )}
+        {restricted && (
+          <p role={wrongTarget ? 'alert' : undefined}
+            className={wrongTarget ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+            {l('englishToChinese')}
           </p>
         )}
         {['googleApi', 'azure'].includes(b.service) && (

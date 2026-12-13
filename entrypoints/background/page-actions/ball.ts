@@ -1,11 +1,11 @@
-import { pageInteractionSettings, resolvePageInteractionSettings } from '@/lib/persistence/storage';
+import { pageInteractionSettings, resolvePageInteractionSettings, lastSelectedModel, type ModelIdentity } from '@/lib/persistence/storage';
 import { visibleActions, type Shortcut } from '@/lib/page-actions/ball';
 import { actionTitle, defaultPrompt } from '@/lib/page-actions/ball-labels';
 import { matchesPageScope } from '@/lib/page-actions/match';
 import { openReadySidePanel } from '@/lib/page-actions/manager';
 import { organize } from './group';
 import { ask } from './model';
-import { purge, translate } from './translate';
+import { purge, translate, translateBatch } from './translate';
 import { learn, explain } from './learning';
 
 const windows = new Map<number, Promise<unknown>>();
@@ -36,9 +36,44 @@ function snapshot(a: Shortcut, text: string) {
     text.slice(0, 62000).replaceAll('⟦', '['),
   ].join('\n\n');
 }
+// Store only the model identity for this tab, so worker suspension cannot change the recipient.
+async function pinnedChat(sender: chrome.runtime.MessageSender, session?: string) {
+  const key = 'ball-chat:' + sender.tab?.id;
+  const entry = (await chrome.storage.session.get(key))[key] as
+    { id: string; document: string; model: ModelIdentity } | undefined;
+  if (!entry || entry.document !== (sender.documentId ?? sender.url) || (session && entry.id !== session))
+    throw Error('unsupported');
+  return entry.model;
+}
+
+function receiveBatch(port: chrome.runtime.Port) {
+  const sender = port.sender;
+  if (!sender?.tab || sender.frameId !== 0 || sender.id !== chrome.runtime.id) return;
+  const tab = sender.tab;
+  const controller = new AbortController();
+  port.onDisconnect.addListener(() => controller.abort());
+  const receive = async (m: { service: string; texts: string[]; target: string; sensitive: boolean; session?: string }) => {
+    port.onMessage.removeListener(receive);
+    const result = await (async () => {
+      const { b } = await allowed(sender, 'translate');
+      if ((b.service === 'chat' && !m.session) || m.service !== b.service || (b.language && b.language !== m.target)) throw Error('unsupported');
+      const privatePage = !!tab.incognito || m.sensitive || /login|password|checkout|payment|banking/i.test(sender.url ?? '');
+      const value = await translateBatch(
+        b, m.texts, m.target, privatePage, sender.documentId ?? 'ball-mode:' + tab.id, controller.signal,
+        cached => { if (!controller.signal.aborted) port.postMessage({ cached }); },
+        b.service === 'chat' ? await pinnedChat(sender, m.session) : undefined,
+      );
+      return { value };
+    })().catch(failure);
+    if (!controller.signal.aborted) port.postMessage(result);
+  };
+  port.onMessage.addListener(receive);
+}
+
 export function setupBall() {
-  chrome.tabs.onRemoved.addListener((id) => void chrome.storage.session.remove('ball-mode:' + id));
+  chrome.tabs.onRemoved.addListener((id) => void chrome.storage.session.remove(['ball-mode:' + id, 'ball-chat:' + id]));
   chrome.runtime.onConnect.addListener((port) => {
+    if (port.name === 'ball-translate') return receiveBatch(port);
     if (port.name !== 'ball-result' || !port.sender) return;
     const sender = port.sender;
     const controller = new AbortController();
@@ -83,6 +118,17 @@ export function setupBall() {
           .then(() => ({}));
       const { a, b } = await allowed(sender, m.id);
       if (a.id === 'translate') {
+        const learnWithChat = b.learning.authorized && b.learning.model === 'chat';
+        if (m.op === 'pinChat') {
+          if (b.service !== 'chat' && !learnWithChat) throw Error('unsupported');
+          const model = await lastSelectedModel.getValue();
+          if (!model) throw Error('unsupported');
+          const id = crypto.randomUUID();
+          await chrome.storage.session.set({
+            ['ball-chat:' + tab.id]: { id, document: sender.documentId ?? sender.url, model },
+          });
+          return { id };
+        }
         if (m.op === 'read') return { mode: b.remember ? (await chrome.storage.session.get(key))[key] : null };
         if (m.op === 'mode') {
           if (!b.remember || !m.mode) await chrome.storage.session.remove(key);
@@ -92,7 +138,15 @@ export function setupBall() {
         const privatePage =
           !!tab.incognito || m.sensitive || /login|password|checkout|payment|banking/i.test(sender.url ?? '');
         const documentId = sender.documentId ?? key;
-        if (m.op === 'learn') return { value: await learn(b, m, privatePage, documentId) };
+        let settings = b;
+        if ((m.op === 'learn' || m.op === 'explain') && (b.service === 'chat' || learnWithChat)) {
+          if (m.op === 'learn' && !m.session) throw Error('unsupported');
+          const model = await pinnedChat(sender, m.session);
+          if (b.service === 'chat') settings = { ...settings, service: 'model', translationModel: model };
+          if (learnWithChat)
+            settings = { ...settings, learning: { ...b.learning, model: 'model', independent: model } };
+        }
+        if (m.op === 'learn') return { value: await learn(settings, m, privatePage, documentId) };
         if (m.op === 'explain' || m.op === 'cancelExplain') {
           const request = documentId + ':' + m.request;
           explanations.get(request)?.abort();
@@ -101,7 +155,7 @@ export function setupBall() {
           explanations.set(request, controller);
           try {
             const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]);
-            return { value: await explain(b, m, signal) };
+            return { value: await explain(settings, m, signal) };
           } finally {
             if (explanations.get(request) === controller) explanations.delete(request);
           }

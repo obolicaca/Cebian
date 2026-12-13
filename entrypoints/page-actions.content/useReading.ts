@@ -3,7 +3,8 @@ import { getUiLanguage, t } from '@/lib/i18n';
 import type { Learning, Learned } from '@/lib/page-actions/learning';
 import { matchesAnyPagePattern } from '@/lib/page-actions/match';
 import { Reader, type Progress } from '@/lib/page-actions/reader';
-import type { BallOptions, Reading } from '@/lib/page-actions/ball';
+import { TranslationQueue, type Cached } from '@/lib/page-actions/translation-queue';
+import { isFreeService, type BallOptions, type Reading } from '@/lib/page-actions/ball';
 export const call = (data: Record<string, unknown>) =>
   chrome.runtime.sendMessage({ kind: 'ball', id: 'translate', ...data });
 type TranslatorAPI = {
@@ -12,6 +13,36 @@ type TranslatorAPI = {
     targetLanguage: string;
   }) => Promise<{ translate: (text: string) => Promise<string>; destroy: () => void }>;
 };
+function startChat() {
+  const session: Promise<string | undefined> = call({ op: 'pinChat' }).then(r => r?.id).catch(() => undefined);
+  return { session };
+}
+
+function requestBatch(service: string, target: string, texts: string[], signal: AbortSignal, cached: Cached, session?: string) {
+  return new Promise<(string | null)[]>((resolve, reject) => {
+    signal.throwIfAborted();
+    const port = chrome.runtime.connect({ name: 'ball-translate' });
+    const cancel = () => {
+      port.disconnect();
+      reject(Error('cancelled'));
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    port.onDisconnect.addListener(() => {
+      signal.removeEventListener('abort', cancel);
+      reject(Error('failed'));
+    });
+    port.onMessage.addListener((response) => {
+      if (Array.isArray(response?.cached)) return cached(response.cached);
+      signal.removeEventListener('abort', cancel);
+      port.disconnect();
+      if (!Array.isArray(response?.value)) reject(Error(response?.error ?? 'failed'));
+      else resolve(response.value);
+    });
+    const sensitive = !!document.querySelector('input[type=password],input[autocomplete^=cc-]');
+    port.postMessage({ service, texts, target, sensitive, session });
+  });
+}
+
 export function useReading(b: BallOptions, url: string, enabled: boolean) {
   type Override = Partial<Pick<Learning, 'lang' | 'density'>> & { on?: boolean };
   const [temporary, setTemporary] = useState<{ url: string; values: Override }>();
@@ -49,7 +80,12 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
         ? t('settings.pageInteraction.learning.required')
         : '';
   const local = useRef<ReturnType<TranslatorAPI['create']> | null>(null);
+  const chat = useRef<ReturnType<typeof startChat> | null>(null);
   const [revision, setRevision] = useState(0);
+  const pinChat = b.service === 'chat' || (b.learning.authorized && b.learning.model === 'chat');
+  const onDemand = ['chat', 'model', 'azure', 'googleApi'].includes(b.service)
+    ? !b.paidFullPage
+    : b.learning.authorized ? 'learning' : false;
   const signature = JSON.stringify([
     target,
     b.service,
@@ -58,12 +94,18 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
     b.cache,
     b.region,
     b.days,
-    b.service === 'chat' ? revision : 0,
+    onDemand,
+    pinChat,
   ]);
   const path = url.split('#')[0];
   const learned = useRef(new Map<string, Promise<Learned>>());
   function stop() {
     reader.current?.stop();
+    if (chat.current) {
+      chat.current = null;
+      cache.current = new Map();
+      learned.current.clear();
+    }
     reader.current = null;
     void local.current?.then(
       (t) => t.destroy(),
@@ -73,11 +115,14 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
     setMode(null);
     report(undefined);
   }
-  async function request(text: string) {
+  async function request(text: string, valid: () => boolean, queue?: TranslationQueue) {
     const key = signature + text;
-    const hit = cache.current.get(key);
+    const pageCache = cache.current;
+    const hit = pageCache.get(key);
     if (hit) return hit;
     const work = async () => {
+      if (b.service === 'unavailable') throw Error('unsupported');
+      if (queue) return queue.translate(text, valid);
       const data = {
         op: 'translate',
         service: b.service,
@@ -112,14 +157,16 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
       if (!value.trim()) throw Error('failed');
       return value;
     });
-    cache.current.set(key, task);
+    if (!queue) pageCache.set(key, task);
     try {
-      return await task;
+      const value = await task;
+      if (queue && valid() && b.cache === 'page') pageCache.set(key, task);
+      return value;
     } catch (e) {
-      cache.current.delete(key);
+      if (pageCache.get(key) === task) pageCache.delete(key);
       throw e;
     } finally {
-      if (b.cache !== 'page') cache.current.delete(key);
+      if (b.cache !== 'page' && pageCache.get(key) === task) pageCache.delete(key);
     }
   }
   const seq = useRef(0);
@@ -153,6 +200,7 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
         }
         const pending = call({
           op: 'learn',
+          session: await chat.current?.session,
           sources,
           base,
           target,
@@ -188,17 +236,38 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
     seq.current++;
     if (!next) stop();
     else {
-      reader.current ??= new Reader(target, b.whole, request, report);
+      if (!reader.current) {
+        const session = pinChat ? startChat() : null;
+        chat.current = session;
+        const queue = isFreeService(b.service) || b.service === 'chat' || b.service === 'model'
+          ? new TranslationQueue(b.service, async (texts, signal, cached) => {
+              const id = b.service === 'chat' && await session?.session;
+              if (b.service === 'chat' && !id) throw Error('unsupported');
+              return requestBatch(b.service, target, texts, signal, cached, id || undefined);
+            })
+          : undefined;
+        reader.current = new Reader(target, b.whole, (text, valid) => request(text, valid, queue), report, queue, onDemand);
+      }
       configure(reader.current);
       setMode(next);
       reader.current.show(next);
     }
     if (persist) void call({ op: 'mode', mode: next }).catch(() => {});
   }
+  useEffect(() => {
+    if (reader.current) show(b.reading);
+  }, [b.reading]);
   const auto = b.auto && matchesAnyPagePattern(url, b.sites);
+  const destination = JSON.stringify([b.service, b.service === 'model' && b.translationModel]);
+  const previous = useRef({ destination, path });
   useEffect(() => {
     const token = ++seq.current;
-    if (enabled) {
+    // A remembered reading mode must never forward the current document to a new service.
+    const changedService = previous.current.path === path && previous.current.destination !== destination;
+    previous.current = { destination, path };
+    if (enabled && changedService) {
+      void call({ op: 'mode', mode: null }).catch(() => {});
+    } else if (enabled) {
       if (auto) show(b.reading, false);
       else
         void call({ op: 'read' })
@@ -215,9 +284,10 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
   }, [enabled, path, signature, auto, b.remember]);
   useEffect(() => {
     const clear = (changes: Record<string, unknown>) => {
+      if ('activeModel' in changes && chat.current && !('ball-cleared' in changes)) return;
       if ('activeModel' in changes) setRevision((n) => n + 1);
       if ('ball-cleared' in changes || 'activeModel' in changes) {
-        cache.current.clear();
+        cache.current = new Map();
         learned.current.clear();
       }
     };

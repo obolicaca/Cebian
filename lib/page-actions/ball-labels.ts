@@ -1,5 +1,5 @@
 import { t } from '@/lib/i18n';
-import type { Shortcut } from './ball';
+import type { Shortcut, Service, serviceGroups } from './ball';
 type BallKey =
   | 'hover'
   | 'delay'
@@ -27,13 +27,10 @@ type BallKey =
   | 'wordLearning'
   | 'wordLearningHint'
   | 'service'
-  | 'chat'
-  | 'model'
-  | 'local'
-  | 'google'
-  | 'microsoft'
-  | 'googleApi'
-  | 'azure'
+  | Service
+  | keyof typeof serviceGroups
+  | 'queryNotice'
+  | 'englishToChinese'
   | 'target'
   | 'follow'
   | 'range'
@@ -88,6 +85,7 @@ type BallKey =
   | 'api'
   | 'region'
   | 'notice'
+  | 'paidFullPage'
   | 'free'
   | 'cached'
   | 'progress'

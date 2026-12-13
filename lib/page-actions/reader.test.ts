@@ -11,6 +11,8 @@ function paragraph(
   texts = ['A garden'],
   separate = false,
   configure?: (reader: Reader) => void,
+  intersect = true,
+  onDemand: boolean | 'learning' = false,
 ) {
   const parent = {
     getBoundingClientRect: () => ({ top: 0, bottom: 50 }),
@@ -89,10 +91,10 @@ function paragraph(
       };
     },
   });
-  const reader = new Reader('zh-CN', false, translate, () => {});
+  const reader = new Reader('zh-CN', false, translate, () => {}, undefined, onDemand);
   configure?.(reader);
   reader.show('only');
-  observe();
+  if (intersect) observe();
   return {
     reader,
     words,
@@ -102,6 +104,20 @@ function paragraph(
     visible: () => nodes.map((n, i) => n.data + (after.get(i)?.textContent ?? '')),
   };
 }
+it('limits main reading to the page landmark and keeps the full page option', () => {
+  const request = vi.fn(async (text: string) => text);
+  const { reader } = paragraph(request, ['Visible'], false, () => {
+    document.querySelector = vi.fn().mockReturnValue({ querySelector: () => null });
+    vi.spyOn(document, 'createTreeWalker');
+  });
+  const main = document.querySelector('main');
+  expect(document.createTreeWalker).toHaveBeenCalledWith(main, NodeFilter.SHOW_TEXT);
+  reader.stop();
+  const whole = new Reader('zh-CN', true, request, () => {});
+  whole.show('both');
+  expect(document.createTreeWalker).toHaveBeenLastCalledWith(document.body, NodeFilter.SHOW_TEXT);
+  whole.stop();
+});
 const learning = resolveLearning();
 const candidate = {
   part: 0,
@@ -307,6 +323,32 @@ it('uses the original as the learning base for a target-language paragraph', asy
   expect(request).not.toHaveBeenCalled();
   reader.stop();
 });
+it('does not send offscreen work when translation is billed on demand', async () => {
+  const request = vi.fn(async (s: string) => s.toUpperCase());
+  const { reader } = paragraph(request, ['below', 'visible'], true, undefined, false, true);
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  expect(request.mock.calls[0][0]).toBe('visible');
+  reader.stop();
+});
+
+it('allows offscreen free translation in bilingual mode when paid learning is on demand', async () => {
+  const request = vi.fn(async (s: string) => s.toUpperCase());
+  const { reader } = paragraph(request, ['below', 'visible'], true, r =>
+    r.configure('plain', learning, async () => ({ parts: ['中文'], candidates: [], total: 0 })),
+    false, 'learning');
+  reader.show('both');
+  await vi.waitFor(() => expect(request.mock.calls.map(([text]) => text)).toContain('below'));
+  reader.stop();
+});
+
+it('finishes loaded text without scrolling or waiting for intersection notifications', async () => {
+  const request = vi.fn(async (s: string) => s.toUpperCase());
+  const { reader, nodes } = paragraph(request, ['below', 'visible'], true, undefined, false);
+  await vi.waitFor(() => expect(nodes.map(n => n.data)).toEqual(['BELOW', 'VISIBLE']));
+  expect(request.mock.calls.map(([s]) => s)).toEqual(['visible', 'below']);
+  reader.stop();
+});
+
 it('starts eight visible blocks before prefetch and renders out of order', async () => {
   const jobs = new Map<string, (s: string) => void>();
   const visible = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
@@ -352,7 +394,7 @@ it('only retries the empty fallback result, at most twice', async () => {
   const request = vi.fn(async (s: string) => (s === 'two' ? ' ' : 'merged'));
   const { reader, node } = paragraph(request, ['one', 'two']);
   await vi.runAllTimersAsync();
-  expect(request.mock.calls.flat()).toEqual(['one\ntwo', 'one', 'two', 'two', 'two']);
+  expect(request.mock.calls.map(([text]) => text)).toEqual(['one\ntwo', 'one', 'two', 'two', 'two']);
   expect(node.data).toBe('one');
   reader.stop();
 });
