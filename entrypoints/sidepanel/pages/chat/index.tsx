@@ -41,7 +41,7 @@ import { showConfirm } from '@/lib/ui/dialog';
 
 // ─── ChatPage ───
 
-export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusRequest, onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote, onOpenLibrary, sourceAnchor }: {
+export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusRequest, onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote, onLearningDraft, onOpenLibrary, sourceAnchor }: {
   visible: boolean;
   taskTranscript?: boolean;
   transcriptRun?: TaskRun;
@@ -51,6 +51,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
   onTitleChange?: (title: string) => void;
   pageQuoteTabId?: number;
   onPageQuote?: () => void;
+  onLearningDraft: (leaveTranscript: boolean) => void;
   onOpenLibrary?: (favoriteId: string) => void;
   sourceAnchor?: { sessionId: string; anchors: string[]; requestId: number };
 }) {
@@ -162,10 +163,26 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
         const keys = Object.keys(stored).filter((key) => key.startsWith(prefix!)).sort();
         let inserted = false;
         for (const key of keys) {
-          const text = stored[key];
+          const payload = stored[key];
+          const text = typeof payload === 'string' ? payload :
+            payload && typeof payload === 'object' && 'draft' in payload ? payload.draft : undefined;
           if (typeof text !== 'string') continue;
           if (!handledPageQuotes.current.has(key)) {
-            if (!inputRef.current?.insertQuote(text)) break;
+            if (typeof payload === 'string') {
+              if (!inputRef.current?.insertQuote(text)) break;
+            } else if (payload && typeof payload === 'object' && 'expires' in payload &&
+              typeof payload.expires === 'number' && payload.expires > Date.now()) {
+              // The ordinary composer can still be hidden behind a task or an overlay.
+              // Wait for the next visible render before asking to append to a draft.
+              if (taskTranscript || !visible) {
+                onLearningDraft(!!taskTranscript);
+                break;
+              }
+              if (!inputRef.current?.insertLearningDraft(text)) break;
+            } else {
+              handledPageQuotes.current.add(key);
+              continue;
+            }
             handledPageQuotes.current.add(key);
             inserted = true;
           }
@@ -198,7 +215,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
       cancelled = true;
       chrome.storage.onChanged.removeListener(onChanged);
     };
-  }, [composerDispatching, inputRef, onPageQuote, pageQuoteTabId, routeSessionId]);
+  }, [composerDispatching, inputRef, onPageQuote, onLearningDraft, pageQuoteTabId, routeSessionId, taskTranscript, visible]);
   const handleFileDrop = useCallback(({ files, folders, imageUrls, unreadableImage }: FileDrop) => {
     inputRef.current?.addFiles(files, folders);
     inputRef.current?.addWebImages(imageUrls, unreadableImage);

@@ -1,21 +1,43 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { Reader } from './reader';
+import { Reader, wordData } from './reader';
+import { resolveLearning, type Learned } from './learning';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
-function paragraph(translate: (text: string) => Promise<string>, texts = ['A garden'], separate = false) {
+function paragraph(
+  translate: (text: string) => Promise<string>,
+  texts = ['A garden'],
+  separate = false,
+  configure?: (reader: Reader) => void,
+) {
   const parent = {
     getBoundingClientRect: () => ({ top: 0, bottom: 50 }),
     closest: (s: string) => (s.startsWith('p,') ? parent : null),
     isConnected: true,
     contains: () => true,
   };
+  const after = new Map<number, HTMLElement>();
+  const words: HTMLElement[] = [];
   const nodes = texts.map((data, i) => {
-    const root = separate ? { ...parent, closest: (s: string): unknown => s.startsWith('p,') ? root : null,
-      getBoundingClientRect: () => ({ top: i ? 20 : 950, bottom: i ? 60 : 980 }) } : parent;
-    return { data, parentElement: root };
+    const root = separate
+      ? {
+          ...parent,
+          closest: (s: string): unknown => (s.startsWith('p,') ? root : null),
+          getBoundingClientRect: () => ({ top: i ? 20 : 950, bottom: i ? 60 : 980 }),
+        }
+      : parent;
+    return {
+      data,
+      parentElement: root,
+      after(el: HTMLElement) {
+        after.set(i, el);
+        el.remove = () => {
+          after.delete(i);
+        };
+      },
+    };
   });
   vi.stubGlobal('innerHeight', 800);
   let observe = () => {};
@@ -23,7 +45,7 @@ function paragraph(translate: (text: string) => Promise<string>, texts = ['A gar
     'IntersectionObserver',
     class {
       constructor(cb: Function) {
-        observe = () => cb(nodes.map(n => ({ isIntersecting: true, target: n.parentElement })));
+        observe = () => cb(nodes.map((n) => ({ isIntersecting: true, target: n.parentElement })));
       }
       observe() {}
       unobserve() {}
@@ -40,6 +62,24 @@ function paragraph(translate: (text: string) => Promise<string>, texts = ['A gar
   vi.stubGlobal('NodeFilter', { SHOW_TEXT: 4 });
   vi.stubGlobal('document', {
     body: {},
+    createElement() {
+      const children: (HTMLElement | string)[] = [];
+      return {
+        dataset: {},
+        style: {},
+        setAttribute() {},
+        append(...args: (HTMLElement | string)[]) {
+          children.push(...args);
+          for (const arg of args) if (typeof arg !== 'string' && wordData.has(arg)) words.push(arg);
+        },
+        get textContent(): string {
+          return children.map((c) => (typeof c === 'string' ? c : c.textContent)).join('');
+        },
+        set textContent(text: string) {
+          children.splice(0, children.length, text);
+        },
+      };
+    },
     createTreeWalker() {
       let index = 0;
       return {
@@ -50,15 +90,231 @@ function paragraph(translate: (text: string) => Promise<string>, texts = ['A gar
     },
   });
   const reader = new Reader('zh-CN', false, translate, () => {});
+  configure?.(reader);
   reader.show('only');
   observe();
-  return { reader, node: nodes[0], nodes, parent };
+  return {
+    reader,
+    words,
+    node: nodes[0],
+    nodes,
+    parent,
+    visible: () => nodes.map((n, i) => n.data + (after.get(i)?.textContent ?? '')),
+  };
 }
+const learning = resolveLearning();
+const candidate = {
+  part: 0,
+  start: 0,
+  end: 1,
+  text: '花',
+  word: 'flower',
+  lemma: 'flower',
+  meaning: '花',
+  sense: 'bloom',
+  type: 'word',
+};
+it('limits learning context to one original sentence across inline fragments', async () => {
+  const parts = ['别的内容。我们看到', '花园。还有其他内容。'];
+  const learn = async () => ({ parts, candidates: [{ ...candidate, part: 1 }], total: 5 });
+  const { reader, words } = paragraph(
+    async () => '',
+    ['Other content. We saw ', 'a garden. More text.'],
+    false,
+    (r) => r.configure('plain', learning, learn),
+  );
+  await vi.waitFor(() => expect(words).toHaveLength(1));
+  expect(wordData.get(words[0])?.sentence).toBe('We saw a garden.');
+  reader.stop();
+});
+it('shows a rare strict match in a long sentence even at low density', async () => {
+  const text = '花园里那些艳丽的植物，在盛夏的阳光下显得格外生机勃勃。';
+  const learn = async () => ({ parts: [text], candidates: [candidate], total: 1 });
+  const { reader, visible } = paragraph(
+    async () => '',
+    [text],
+    false,
+    (r) => r.configure('plain', { ...learning, strategy: 'strict', density: 5 }, learn),
+  );
+  await vi.waitFor(() => expect(visible()[0]).toContain('flower'));
+  reader.configure('plain', { ...learning, strategy: 'strict', density: 0 }, learn);
+  expect(visible()).toEqual([text]);
+  reader.stop();
+});
+it('corrects first-use gloss after a late paragraph without changing an unrelated sense', async () => {
+  const pending = new Map<string, (output: Learned) => void>();
+  const learn = ([text]: string[]) => new Promise<Learned>((finish) => pending.set(text, finish));
+  const { reader, visible } = paragraph(
+    async () => '',
+    ['a', 'b', 'c'],
+    true,
+    (r) => r.configure('plain', learning, learn),
+  );
+  const result = { parts: ['花园'], candidates: [candidate], total: 5 };
+  pending.get('b')!(result);
+  pending.get('c')!({ ...result, candidates: [{ ...candidate, sense: 'spend' }] });
+  await vi.waitFor(() => expect(visible()).toEqual(['a', 'flower（花）园', 'flower（花）园']));
+  pending.get('a')!(result);
+  await vi.waitFor(() => expect(visible()).toEqual(['flower（花）园', 'flower园', 'flower（花）园']));
+  reader.stop();
+});
+it('ignores late learning after opt-out and shares eight slots with ordinary fallback', async () => {
+  const learn = vi.fn(async () => ({ parts: ['花园'], candidates: [candidate], total: 5 }));
+  const { reader, visible } = paragraph(
+    async () => '译文',
+    Array(11).fill('flower'),
+    true,
+    (r) => r.configure('plain', learning, learn),
+  );
+  expect(learn).toHaveBeenCalledTimes(8);
+  reader.configure('plain');
+  await vi.waitFor(() => expect(visible()).toEqual(Array(11).fill('译文')));
+  expect(learn).toHaveBeenCalledTimes(8);
+  reader.stop();
+});
+it('retains the translated fragments of a multilingual block when learning is turned off', async () => {
+  const request = vi.fn(async () => 'unexpected');
+  const learn = async () => ({ parts: ['花园', '中文'], candidates: [], total: 0 });
+  const { reader, visible } = paragraph(request, ['A garden', '中文'], false, (r) =>
+    r.configure('plain', learning, learn),
+  );
+  await vi.waitFor(() => expect(visible()).toEqual(['花园', '中文']));
+  reader.configure('plain');
+  expect(visible()).toEqual(['花园', '中文']);
+  expect(request).not.toHaveBeenCalled();
+  reader.stop();
+});
+it('resumes normal translation after a learning quota error and opt-out', async () => {
+  const learn = vi.fn(async () => {
+    throw Error('quota');
+  });
+  const { reader, visible } = paragraph(
+    async () => '花园',
+    undefined,
+    false,
+    (r) => r.configure('plain', learning, learn),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  reader.configure('plain');
+  await vi.waitFor(() => expect(visible()).toEqual(['花园']));
+  expect(learn).toHaveBeenCalledTimes(1);
+  reader.stop();
+});
+it('does not lose the ordinary translation when learning responses fail validation', async () => {
+  vi.useFakeTimers();
+  const translate = vi.fn(async () => '花园');
+  const learn = vi.fn(async () => ({ parts: [], candidates: [], total: 0 }));
+  const { reader, visible } = paragraph(translate, undefined, false, (r) =>
+    r.configure('plain', learning, learn),
+  );
+  await vi.runAllTimersAsync();
+  expect(visible()).toEqual(['花园']);
+  expect(learn).toHaveBeenCalledTimes(3);
+  expect(translate).toHaveBeenCalledTimes(1);
+  reader.stop();
+});
+it('measures the source share against ten original words, even with just three candidates', async () => {
+  const source = 'Curious readers often notice small details and discover new ideas.';
+  const base = '好奇的读者常常注意到细微的细节，并发现新的想法。';
+  const candidates = [['notice', '注意到'], ['details', '细节'], ['discover', '发现']].map(([word, text]) => ({
+    ...candidate, word, text, lemma: word, start: base.indexOf(text), end: base.indexOf(text) + text.length,
+  }));
+  const learn = vi.fn(async () => ({ parts: [base], candidates, total: candidates.length }));
+  const { reader, visible } = paragraph(async () => base, [source], false, (r) =>
+    r.configure('plain', learning, learn));
+  const count = () => visible()[0].match(/[A-Za-z]+/g)?.length ?? 0;
+  await vi.waitFor(() => expect(count()).toBe(2));
+  reader.configure('plain', { ...learning, density: 80 }, learn);
+  expect(count()).toBe(8);
+  reader.configure('plain', { ...learning, density: 100, form: 'both' }, learn);
+  expect(visible()).toEqual([source]);
+  reader.configure('plain', { ...learning, density: 0 }, learn);
+  expect(visible()).toEqual([base]);
+  reader.configure('plain', learning, learn);
+  expect(count()).toBe(2);
+  expect(learn).toHaveBeenCalledTimes(1);
+  reader.stop();
+});
+
+it('counts a two-word phrase as two original words and keeps its spelling', async () => {
+  const base = '我们每天查单词。';
+  const phrase = { ...candidate, word: 'look up', text: '查', start: 4, end: 5 };
+  const learn = async () => ({ parts: [base], candidates: [phrase], total: 1 });
+  const { reader, visible } = paragraph(async () => base, ['We LOOK UP words daily.'], false, r =>
+    r.configure('plain', { ...learning, density: 40 }, learn));
+  await vi.waitFor(() => expect(visible()).toEqual(['我们每天LOOK UP（查）单词。']));
+  reader.stop();
+});
+
+it('starts at 100% without requests and ignores late results after switching back to original', async () => {
+  const original = { ...learning, density: 100 };
+  const request = vi.fn(async () => '花园');
+  const learn = vi.fn(async () => ({ parts: ['花园'], candidates: [], total: 0 }));
+  const { reader, visible } = paragraph(request, undefined, false, r => r.configure('plain', original, learn));
+  expect(request).not.toHaveBeenCalled();
+  expect(learn).not.toHaveBeenCalled();
+  reader.configure('plain', { ...learning, density: 0 }, learn);
+  await vi.waitFor(() => expect(visible()).toEqual(['花园']));
+  expect(learn).not.toHaveBeenCalled();
+  reader.configure('plain', learning, learn);
+  expect(learn).toHaveBeenCalledTimes(1);
+  reader.configure('plain', original, learn);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  expect(visible()).toEqual(['A garden']);
+  reader.stop();
+});
+
+it('adjusts density locally, skips misaligned candidates and restores the plain base', async () => {
+  const chars = [...'花鸟草树叶水风雨云山'];
+  const candidates = chars.map((text, i) => ({
+    ...candidate,
+    text,
+    start: i,
+    end: i + 1,
+    word: 'w' + i,
+    lemma: 'w' + i,
+  }));
+  const learn = vi.fn(async () => ({
+    parts: [chars.join('')],
+    candidates: [{ ...candidate, start: -2 }, ...candidates],
+    total: 10,
+  }));
+  const { reader, visible } = paragraph(
+    async () => 'unexpected',
+    undefined,
+    false,
+    (r) => r.configure('plain', learning, learn),
+  );
+  await vi.waitFor(() => expect(visible()).toEqual(['w0（花）w1（鸟）草树叶水风雨云山']));
+  reader.configure('plain', { ...learning, density: 0 }, learn);
+  expect(visible()).toEqual([chars.join('')]);
+  reader.configure('plain', { ...learning, density: 100, style: 'background' }, learn);
+  expect(visible()).toEqual(['A garden']);
+  reader.configure('plain', { ...learning, density: 10 }, learn);
+  expect(visible()).toEqual(['w0（花）鸟草树叶水风雨云山']);
+  expect(reader.withoutTranslations(visible)).toEqual(['A garden']);
+  reader.configure('plain');
+  expect(visible()).toEqual([chars.join('')]);
+  expect(learn).toHaveBeenCalledTimes(1);
+  reader.stop();
+  expect(visible()).toEqual(['A garden']);
+});
+it('uses the original as the learning base for a target-language paragraph', async () => {
+  const request = vi.fn(async () => 'unexpected');
+  const learn = vi.fn(async (parts: string[], _base?: string[]) => ({ parts, candidates: [], total: 0 }));
+  const { reader } = paragraph(request, ['中文'], false, (r) => r.configure('plain', learning, learn));
+  await vi.waitFor(() => expect(learn).toHaveBeenCalledWith(['中文'], ['中文']));
+  expect(request).not.toHaveBeenCalled();
+  reader.stop();
+});
 it('starts eight visible blocks before prefetch and renders out of order', async () => {
   const jobs = new Map<string, (s: string) => void>();
   const visible = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
-  const { reader, nodes } = paragraph(s => new Promise(resolve => jobs.set(s, resolve)),
-    ['below', ...visible], true);
+  const { reader, nodes } = paragraph(
+    (s) => new Promise((resolve) => jobs.set(s, resolve)),
+    ['below', ...visible],
+    true,
+  );
   expect([...jobs.keys()]).toEqual(visible);
   jobs.get('three')!('三');
   await vi.waitFor(() => expect(jobs.has('below')).toBe(true));
@@ -73,27 +329,27 @@ it('splits a merged response into parallel batches and keeps inline text in orde
   const { reader, nodes } = paragraph(request, ['one', 'two', 'three', 'four']);
   await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
   expect(request.mock.calls.map(([s]) => s)).toEqual(['one\ntwo\nthree\nfour', 'one\ntwo', 'three\nfour']);
-  await vi.waitFor(() => expect(nodes.map(n => n.data)).toEqual(['ONE', 'TWO', 'THREE', 'FOUR']));
+  await vi.waitFor(() => expect(nodes.map((n) => n.data)).toEqual(['ONE', 'TWO', 'THREE', 'FOUR']));
   reader.stop();
 });
 it('bounds fallback concurrency and restores inline nodes when even small batches merge', async () => {
   let active = 0;
   let peak = 0;
   const parts = Array.from({ length: 40 }, (_, i) => 'item' + i);
-  const { reader, nodes } = paragraph(async text => {
+  const { reader, nodes } = paragraph(async (text) => {
     peak = Math.max(++active, peak);
     await Promise.resolve();
     active--;
     return text.includes('\n') ? 'merged' : text.toUpperCase();
   }, parts);
-  await vi.waitFor(() => expect(nodes.map(n => n.data)).toEqual(parts.map(s => s.toUpperCase())));
+  await vi.waitFor(() => expect(nodes.map((n) => n.data)).toEqual(parts.map((s) => s.toUpperCase())));
   expect(peak).toBe(8);
   reader.stop();
-  expect(nodes.map(n => n.data)).toEqual(parts);
+  expect(nodes.map((n) => n.data)).toEqual(parts);
 });
 it('only retries the empty fallback result, at most twice', async () => {
   vi.useFakeTimers();
-  const request = vi.fn(async (s: string) => s === 'two' ? ' ' : 'merged');
+  const request = vi.fn(async (s: string) => (s === 'two' ? ' ' : 'merged'));
   const { reader, node } = paragraph(request, ['one', 'two']);
   await vi.runAllTimersAsync();
   expect(request.mock.calls.flat()).toEqual(['one\ntwo', 'one', 'two', 'two', 'two']);

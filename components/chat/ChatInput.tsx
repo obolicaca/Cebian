@@ -121,6 +121,7 @@ export interface ChatInputHandle {
   focus: () => void;
   fill: (text: string) => void;
   insertQuote: (text: string) => boolean;
+  insertLearningDraft: (text: string) => boolean;
   /** 聊天页拖放区放下的文件；`folders` 是被排除的文件夹名，只用来提示。 */
   addFiles: (files: readonly File[], folders: readonly string[]) => void;
   addWebImages: (urls: readonly string[], unreadable: boolean) => void;
@@ -1595,6 +1596,16 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       if (unreadable) toast.error(t('chat.composer.webImageFailed', [t('chat.attachments.image')]));
       const draft = webDropDraft.current;
       if (draft) ingestWebImages(urls, draft.signal);
+    },
+    insertLearningDraft: (text) => {
+      const editor = editorRef.current;
+      if (isDispatchingRef.current || !editor) return false;
+      const current = editor.getValue();
+      if (!current.trim() || window.confirm(t('settings.pageInteraction.ball.appendLearningDraft'))) {
+        editor.replaceRange(current.length, current.length, (current ? '\n\n' : '') + text);
+        editor.focus();
+      }
+      return true;
     },
     insertQuote: (text) => {
       if (isDispatchingRef.current || !editorRef.current) return false;

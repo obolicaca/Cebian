@@ -1,12 +1,15 @@
 import type { BallOptions } from '@/lib/page-actions/ball';
-import { lastSelectedModel } from '@/lib/persistence/storage';
+import type { Learned } from '@/lib/page-actions/learning';
+import { lastSelectedModel, type ModelIdentity } from '@/lib/persistence/storage';
 import { ask } from './model';
 const prefix = 'ball-cache:';
 const pending = new Map<string, Promise<string>>();
+const pendingLearning = new Map<string, Promise<Learned>>();
 let generation = 0;
 export async function purge() {
   generation++;
   pending.clear();
+  pendingLearning.clear();
   for (const store of [chrome.storage.local, chrome.storage.session]) {
     const keys = Object.keys(await store.get(null)).filter((k) => k.startsWith(prefix));
     if (keys.length) await store.remove(keys);
@@ -58,6 +61,53 @@ async function machine(b: BallOptions, text: string, target: string) {
   if (typeof value !== 'string' || !value.trim()) throw Error('failed');
   return value;
 }
+export function translationCache(b: BallOptions, privatePage: boolean, documentId: string) {
+  const start = generation;
+  const store =
+    b.cache === 'page' || privatePage
+      ? undefined
+      : b.cache === 'session'
+        ? chrome.storage.session
+        : chrome.storage.local;
+  async function address<T>(parts: unknown[]) {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(parts)));
+    const key = prefix + Array.from(new Uint8Array(bytes), (v) => v.toString(16).padStart(2, '0')).join('');
+    const ticket = (store ? b.cache : documentId) + ':' + start + ':' + key;
+    return {
+      ticket,
+      key,
+      async read() {
+        if (start !== generation) throw Error('failed');
+        const hit = (await store?.get(key))?.[key] as { time: number; value: T } | undefined;
+        if (hit && (b.cache !== 'local' || !b.days || Date.now() - hit.time < b.days * 86400000))
+          return hit.value;
+        if (hit && store) await store.remove(key);
+      },
+      async write(value: T) {
+        if (store && start === generation)
+          await store.set({ [key]: { time: Date.now(), value } }).catch(() => {});
+      },
+    };
+  }
+  return {
+    async ordinary(text: string, target: string, model?: ModelIdentity | null) {
+      const slot = await address<string>([text, target, b.service, model, b.region]);
+      return { ...slot, read: () => pending.get(slot.ticket) ?? slot.read() };
+    },
+    address: address<Learned>,
+    async learning(ticket: string, work: () => Promise<Learned>) {
+      const active = pendingLearning.get(ticket);
+      if (active) return active;
+      const task = work();
+      pendingLearning.set(ticket, task);
+      try {
+        return await task;
+      } finally {
+        if (pendingLearning.get(ticket) === task) pendingLearning.delete(ticket);
+      }
+    },
+  };
+}
 export async function translate(
   b: BallOptions,
   text: string,
@@ -66,6 +116,7 @@ export async function translate(
   documentId: string,
   localValue?: string,
 ) {
+  const cache = translationCache(b, privatePage, documentId);
   const model =
     b.service === 'chat'
       ? await lastSelectedModel.getValue()
@@ -73,28 +124,16 @@ export async function translate(
         ? b.translationModel
         : undefined;
   if ((b.service === 'model' || b.service === 'chat') && !model) throw Error('unsupported');
-  const store =
-    b.cache === 'page' || privatePage
-      ? undefined
-      : b.cache === 'session'
-        ? chrome.storage.session
-        : chrome.storage.local;
-  const bytes = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(JSON.stringify([text, target, b.service, model, b.region])),
-  );
-  const key = prefix + Array.from(new Uint8Array(bytes), (v) => v.toString(16).padStart(2, '0')).join('');
-  const hit = (await store?.get(key))?.[key] as { time: number; value: string } | undefined;
-  if (hit && (b.cache !== 'local' || !b.days || Date.now() - hit.time < b.days * 86400000)) return hit.value;
-  if (hit && store) await store.remove(key);
+  const slot = await cache.ordinary(text, target, model);
+  const hit = await slot.read();
+  if (hit) return hit;
   if (b.service === 'local') {
-    if (localValue && store) await store.set({ [key]: { time: Date.now(), value: localValue } }).catch(() => {});
+    if (localValue) await slot.write(localValue);
     return localValue ?? '';
   }
-  const ticket = (store ? b.cache : documentId) + key;
+  const ticket = slot.ticket;
   const active = pending.get(ticket);
   if (active) return active;
-  const start = generation;
   const task = (async () => {
     const value = model
       ? await ask(
@@ -106,7 +145,7 @@ export async function translate(
           AbortSignal.timeout(90000),
         )
       : await machine(b, text, target);
-    if (store && generation === start) await store.set({ [key]: { time: Date.now(), value } }).catch(() => {});
+    await slot.write(value);
     return value;
   })();
   pending.set(ticket, task);

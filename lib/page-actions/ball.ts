@@ -1,4 +1,6 @@
 import type { ModelIdentity } from '@/lib/persistence/storage';
+import { resolveLearning, type Learning } from './learning';
+import { styleNames, validInk, type TranslationStyle } from './translation-style';
 import { matchesPageScope, resolvePageScope, type PageScope } from './match';
 
 export const builtin = ['summary', 'translate', 'extract', 'tabs'] as const;
@@ -25,6 +27,10 @@ export interface BallOptions {
   service: Service;
   language: string;
   reading: Reading;
+  wordLearning: boolean;
+  learning: Learning;
+  translationStyle: TranslationStyle;
+  translationColor: string;
   whole: boolean;
   translationModel?: ModelIdentity;
   cache: 'page' | 'session' | 'local';
@@ -42,7 +48,8 @@ export function isCustom(id: string) {
 export function resolveBall(raw: Partial<BallOptions> = {}): BallOptions {
   raw = raw ?? {};
   const string = (value: unknown) => (typeof value === 'string' ? value : '');
-  const model = (value?: ModelIdentity) => (string(value?.provider) && string(value?.modelId) ? value : undefined);
+  const model = (value?: ModelIdentity) =>
+    string(value?.provider) && string(value?.modelId) ? value : undefined;
   const actions: Shortcut[] = [];
   const ids = new Set<string>();
   for (const a of [
@@ -69,7 +76,12 @@ export function resolveBall(raw: Partial<BallOptions> = {}): BallOptions {
       key: string(a.key),
       prompt: string(a.prompt) || undefined,
       ...(custom
-        ? { name: string(a.name), popup: a.popup === true, model: model(a.model), icon: string(a.icon) || 'Zap' }
+        ? {
+            name: string(a.name),
+            popup: a.popup === true,
+            model: model(a.model),
+            icon: string(a.icon) || 'Zap',
+          }
         : {}),
     });
   }
@@ -82,6 +94,10 @@ export function resolveBall(raw: Partial<BallOptions> = {}): BallOptions {
     service: services.find((s) => s === raw.service) ?? 'chat',
     language: string(raw.language),
     reading: raw.reading === 'only' ? 'only' : 'both',
+    wordLearning: raw.wordLearning === true,
+    learning: resolveLearning(raw.learning),
+    translationColor: validInk(raw.translationColor),
+    translationStyle: styleNames.find((style) => style === raw.translationStyle) ?? 'plain',
     whole: raw.whole === true,
     cache: raw.cache === 'local' || raw.cache === 'page' ? raw.cache : 'session',
     days: [1, 7, 30, 0].includes(raw.days!) ? raw.days! : 7,
@@ -102,7 +118,13 @@ export function removeBallAction(b: BallOptions, id: string) {
 }
 export function shortcutKey(e: Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'shiftKey' | 'metaKey'>) {
   if (!(e.ctrlKey || e.altKey || e.metaKey) || e.key.length !== 1) return '';
-  return [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Meta', e.key.toUpperCase()]
+  return [
+    e.ctrlKey && 'Ctrl',
+    e.altKey && 'Alt',
+    e.shiftKey && 'Shift',
+    e.metaKey && 'Meta',
+    e.key.toUpperCase(),
+  ]
     .filter(Boolean)
     .join('+');
 }

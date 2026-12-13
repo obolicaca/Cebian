@@ -30,7 +30,7 @@ export type PageActionMessage =
   | { kind: typeof PAGE_ACTION_KIND; type: 'continue_selection_chat'; sessionId: string }
   | { kind: typeof PAGE_ACTION_KIND; type: 'present' }
   | { kind: typeof PAGE_ACTION_KIND; type: 'open_search_engine'; text: string }
-  | { kind: typeof PAGE_ACTION_KIND; type: 'quote_selection'; text: string; requestId: string }
+  | { kind: typeof PAGE_ACTION_KIND; type: 'quote_selection'; text: string; requestId: string; editable?: boolean }
   | { kind: typeof PAGE_ACTION_KIND; type: 'favorite_selection'; text: string; markdown?: string; title: string }
   | {
       kind: typeof PAGE_ACTION_KIND;
@@ -85,6 +85,7 @@ export function isPageActionMessage(m: unknown): m is PageActionMessage {
   if (r.type === 'favorite_selection') return typeof r.text === 'string' && !!r.text.trim()
     && typeof r.title === 'string' && (r.markdown === undefined || typeof r.markdown === 'string');
   if (r.type === 'quote_selection') return typeof r.text === 'string' && !!r.text.trim() && r.text.length <= 20_000
+    && (r.editable === undefined || typeof r.editable === 'boolean')
     && typeof r.requestId === 'string' && /^[0-9a-f-]{36}$/.test(r.requestId);
   if (r.type === 'sidepanel_present' || r.type === 'sidepanel_gone') {
     return typeof r.windowId === 'number';

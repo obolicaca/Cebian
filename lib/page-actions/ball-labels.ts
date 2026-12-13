@@ -24,6 +24,8 @@ type BallKey =
   | 'only'
   | 'bothHint'
   | 'onlyHint'
+  | 'wordLearning'
+  | 'wordLearningHint'
   | 'service'
   | 'chat'
   | 'model'
@@ -89,6 +91,8 @@ type BallKey =
   | 'free'
   | 'cached'
   | 'progress'
+  | 'translating'
+  | 'translationPaused'
   | 'limit';
 export const label = (key: BallKey) => t(`settings.pageInteraction.ball.${key}`);
 export function actionTitle(a: Shortcut) {

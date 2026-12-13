@@ -102,7 +102,7 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-6">
+    <div className="page-interaction-settings flex-1 overflow-y-auto p-6 space-y-6">
       <div className="flex items-center justify-between"><h2 className="text-base font-semibold">{t('settings.pageInteraction.title')}</h2><BallJump disabled={loading || readFailed || !settings.showFloatingBall} /></div>
 
       <fieldset disabled={loading || readFailed} className="min-w-0 space-y-3">
@@ -389,7 +389,7 @@ function BallAppearance({ settings, disabled, onChange, update }: {
   const opacity = draft ?? ballOpacity;
 
   return (
-    <section id="ball-appearance" className="space-y-3 border-y py-3 text-sm">
+    <section id="ball-appearance" className="space-y-3 border-t pt-3 text-sm">
       <h3 className="font-semibold">{t('settings.pageInteraction.ball.appearance')}</h3>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-2">

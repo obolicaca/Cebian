@@ -41,10 +41,10 @@ const SETTINGS_SECTION_GROUPS: SectionNavGroup[] = [
     items: [
       { path: 'chat', getLabel: () => t('settings.nav.chat'), icon: MessageSquare },
       { path: 'appearance', getLabel: () => t('settings.nav.appearance'), icon: Palette },
+      { path: 'page-interaction', getLabel: () => t('settings.nav.pageInteraction'), icon: MousePointerClick },
       { path: 'prompts', getLabel: () => t('settings.nav.prompts'), icon: FileText },
       { path: 'skills', getLabel: () => t('settings.nav.skills'), icon: Blocks },
       { path: 'memory', getLabel: () => t('settings.nav.memory'), icon: Brain },
-      { path: 'page-interaction', getLabel: () => t('settings.nav.pageInteraction'), icon: MousePointerClick },
     ],
   },
   {

@@ -289,6 +289,14 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
     navigate(lastChatPath, { replace: true });
   }, [navigate]);
 
+  const revealLearningDraft = useCallback((leaveTranscript: boolean) => {
+    setHistoryOpen(false);
+    setTasksOpen(false);
+    setLibraryOpen(false);
+    if (leaveTranscript) navigate('/chat/new');
+    else if (inSettings) handleExitSettings();
+  }, [navigate, inSettings, handleExitSettings]);
+
   if (!themeReady || !appearance) return null;
 
   const displayActions = {
@@ -332,6 +340,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
                       newChatFocusRequest={newChatFocusRequest}
                       pageQuoteTabId={standaloneTab?.id}
                       onPageQuote={inSettings ? handleExitSettings : undefined}
+                      onLearningDraft={revealLearningDraft}
                       onOpenSettings={(section) => navigate(section ? `/settings/${section}` : '/settings')}
                       onNavigateChat={handleChatNavigation}
                       onTitleChange={setChatTitle}

@@ -6,9 +6,11 @@ import { openReadySidePanel } from '@/lib/page-actions/manager';
 import { organize } from './group';
 import { ask } from './model';
 import { purge, translate } from './translate';
+import { learn, explain } from './learning';
 
 const windows = new Map<number, Promise<unknown>>();
 const seen = new Set<string>();
+const explanations = new Map<string, AbortController>();
 const failure = (e: unknown) => ({
   error: e instanceof Error && ['quota', 'unsupported'].includes(e.message) ? e.message : 'failed',
 });
@@ -87,10 +89,25 @@ export function setupBall() {
           else await chrome.storage.session.set({ [key]: m.mode });
           return {};
         }
-        if (m.op !== 'translate' || m.service !== b.service || typeof m.text !== 'string' || !m.text.trim())
-          throw Error();
         const privatePage =
           !!tab.incognito || m.sensitive || /login|password|checkout|payment|banking/i.test(sender.url ?? '');
+        const documentId = sender.documentId ?? key;
+        if (m.op === 'learn') return { value: await learn(b, m, privatePage, documentId) };
+        if (m.op === 'explain' || m.op === 'cancelExplain') {
+          const request = documentId + ':' + m.request;
+          explanations.get(request)?.abort();
+          if (m.op === 'cancelExplain') return {};
+          const controller = new AbortController();
+          explanations.set(request, controller);
+          try {
+            const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]);
+            return { value: await explain(b, m, signal) };
+          } finally {
+            if (explanations.get(request) === controller) explanations.delete(request);
+          }
+        }
+        if (m.op !== 'translate' || m.service !== b.service || typeof m.text !== 'string' || !m.text.trim())
+          throw Error();
         return {
           value: await translate(b, m.text, m.target, privatePage, sender.documentId ?? key, m.localValue),
         };

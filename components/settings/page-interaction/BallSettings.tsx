@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { InlineRadioGroup } from '@/components/settings/InlineRadioGroup';
 import { PageScopeEditor } from './PageScopeEditor';
+import { LearningSettings } from './LearningSettings';
 import { PagePatternsEditor } from './PagePatternsEditor';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { providerCredentials, customProviders, type ModelIdentity } from '@/lib/persistence/storage';
@@ -61,7 +62,7 @@ export function BallJump({ disabled }: { disabled: boolean }) {
 }
 function Toggle({ text, value, change }: { text: string; value: boolean; change: (v: boolean) => void }) {
   return (
-    <label className={row}>
+    <label className={`${row} text-sm`}>
       {text}
       <Switch checked={value} onCheckedChange={change} />
     </label>
@@ -554,7 +555,7 @@ function Translation({ ball: b, update: u }: Props) {
             </option>
           ))}
         </SelectField>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 border-t pt-4">
           {(['both', 'only'] as const).map((v) => (
             <label
               key={v}
@@ -574,6 +575,25 @@ function Translation({ ball: b, update: u }: Props) {
             </label>
           ))}
         </div>
+        {b.reading === 'only' && (
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <label htmlFor="word-learning">{l('wordLearning')}</label>
+              <p id="word-learning-hint" className="text-xs text-muted-foreground">
+                {l('wordLearningHint')}
+              </p>
+            </div>
+            <Switch
+              id="word-learning"
+              aria-describedby="word-learning-hint"
+              checked={b.wordLearning}
+              onCheckedChange={(wordLearning) => void u({ wordLearning })}
+            />
+          </div>
+        )}
+        <LearningSettings ball={b} update={u} modelField={(value, change) => (
+          <ModelField required title={t('settings.pageInteraction.learning.choose')} value={value} change={change} />
+        )} />
       </section>
       <section id="ball-cache" className={section}>
         <div className={row}>

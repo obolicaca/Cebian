@@ -269,6 +269,11 @@ let pageActionsSetup = false;
 export function setupPageActions(handlers: PageActionHandlers): void {
   if (pageActionsSetup) return;
   pageActionsSetup = true;
+  // A suspended MV3 worker cannot reliably run setTimeout. Only temporary
+  // vocabulary drafts receive expiry alarms, never ordinary selection quotes.
+  chrome.alarms.onAlarm.addListener(({ name }) => {
+    if (name.startsWith(PAGE_QUOTE_KEY_PREFIX)) void chrome.storage.session.remove(name);
+  });
   void refreshOpenPanels();
   browser.runtime.onConnect.addListener((port) => {
     if (port.name === PAGE_ACTION_PORT) handlePageActionPort(port, handlers.runStream);
@@ -311,7 +316,13 @@ export function setupPageActions(handlers: PageActionHandlers): void {
         if (pending) return pending;
         const delivery = resolveQuoteDestination(sender.tab).then(async (destination) => {
           const key = PAGE_QUOTE_KEY_PREFIX + destination + '.' + Date.now() + '.' + msg.requestId;
-          await chrome.storage.session.set({ [key]: msg.text });
+          if (msg.editable) {
+            const expires = Date.now() + 30_000;
+            await chrome.alarms.create(key, { when: expires });
+            await chrome.storage.session.set({ [key]: { draft: msg.text, expires } });
+          } else {
+            await chrome.storage.session.set({ [key]: msg.text });
+          }
           deliveredQuotes.add(requestKey);
           setTimeout(() => deliveredQuotes.delete(requestKey), 60_000);
           return true;

@@ -55,10 +55,10 @@ export async function continueSelectionChat(sessionId: string): Promise<boolean>
   }
 }
 
-export async function quotePageSelection(text: string, requestId: string): Promise<boolean> {
+export async function quotePageSelection(text: string, requestId: string, editable = false): Promise<boolean> {
   try {
     return (await browser.runtime.sendMessage({
-      kind: PAGE_ACTION_KIND, type: 'quote_selection', text: text.slice(0, 20_000), requestId,
+      kind: PAGE_ACTION_KIND, type: 'quote_selection', text: text.slice(0, 20_000), requestId, editable,
     })) === true;
   } catch {
     return false;

@@ -5,8 +5,16 @@ import {
   isPageActionId,
   newCustomPageActionId,
   isPageActionRequest,
+  PAGE_ACTION_KIND, isPageActionMessage,
   isPageActionStreamMessage,
 } from '@/lib/page-actions/types';
+
+it('accepts explicit editable quote drafts and rejects malformed delivery flags', () => {
+  const draft = {kind: PAGE_ACTION_KIND, type: 'quote_selection', text:'Explain this sentence', requestId:crypto.randomUUID()};
+  expect(isPageActionMessage({...draft,editable:true})).toBe(true);
+  expect(isPageActionMessage({...draft,editable:'yes'})).toBe(false);
+  expect(isPageActionMessage(draft)).toBe(true);
+});
 
 describe('isPageActionId — 内容脚本 → background 的 id 格式白名单', () => {
   it('内置 id 通过', () => {
