@@ -250,6 +250,9 @@ export type ChatFontPreset = 'default' | 'serif' | 'mono' | 'custom';
 export const CHAT_LINK_STYLES = ['badge', 'soft', 'underline', 'outline'] as const;
 export type ChatLinkStyle = typeof CHAT_LINK_STYLES[number];
 export const DEFAULT_CHAT_LINK_STYLE: ChatLinkStyle = 'underline';
+export const FILE_ICON_STYLES = ['minimal', 'shaded', 'solid', 'accent', 'layered', 'foldedAccent'] as const;
+export type FileIconStyle = typeof FILE_ICON_STYLES[number];
+export const DEFAULT_FILE_ICON_STYLE: FileIconStyle = 'layered';
 
 /**
  * 对话区外观：只作用于对话阅读区（用户消息、AI 回复、思考过程、输入框），不缩放工具卡片、
@@ -266,6 +269,7 @@ export interface ChatAppearance {
   /** 已去首尾空白、截断到 {@link MAX_CUSTOM_FONT_NAME_LENGTH}（截断后再去尾部空白）。CSS 转义在渲染边界做。 */
   customFontName: string;
   linkStyle: ChatLinkStyle;
+  fileIconStyle: FileIconStyle;
 }
 
 const DEFAULT_CHAT_APPEARANCE: ChatAppearance = {
@@ -273,6 +277,7 @@ const DEFAULT_CHAT_APPEARANCE: ChatAppearance = {
   fontPreset: 'default',
   customFontName: '',
   linkStyle: DEFAULT_CHAT_LINK_STYLE,
+  fileIconStyle: DEFAULT_FILE_ICON_STYLE,
 };
 export const MIN_CHAT_FONT_SCALE_PERCENT = 80;
 export const MAX_CHAT_FONT_SCALE_PERCENT = 150;
@@ -308,7 +313,8 @@ export function resolveChatAppearance(
       ? s.customFontName.trim().slice(0, MAX_CUSTOM_FONT_NAME_LENGTH).trimEnd()
       : DEFAULT_CHAT_APPEARANCE.customFontName;
   const linkStyle = CHAT_LINK_STYLES.find(style => style === s?.linkStyle) ?? DEFAULT_CHAT_LINK_STYLE;
-  return { fontScalePercent, fontPreset, customFontName, linkStyle };
+  const fileIconStyle = FILE_ICON_STYLES.find(style => style === s?.fileIconStyle) ?? DEFAULT_FILE_ICON_STYLE;
+  return { fontScalePercent, fontPreset, customFontName, linkStyle, fileIconStyle };
 }
 
 export const chatAppearance = storage.defineItem<ChatAppearance>(

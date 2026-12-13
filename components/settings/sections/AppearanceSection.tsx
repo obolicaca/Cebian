@@ -9,6 +9,7 @@ import { useStorageItem } from '@/hooks/useStorageItem';
 import {
   CHAT_FONT_SCALE_STEP,
   CHAT_LINK_STYLES,
+  FILE_ICON_STYLES,
   MAX_CHAT_FONT_SCALE_PERCENT,
   MIN_CHAT_FONT_SCALE_PERCENT,
   chatAppearance,
@@ -17,9 +18,10 @@ import {
   type ChatAppearance,
   type ChatFontPreset,
   type ChatLinkStyle,
+  type FileIconStyle,
   type ThemePreference,
 } from '@/lib/persistence/storage';
-import { ChatLinkStyleContext, chatAppearanceStyle } from '@/lib/ui/chat-appearance';
+import { ChatLinkStyleContext, FileIconStyleContext, chatAppearanceStyle } from '@/lib/ui/chat-appearance';
 import { isLocalFontAccessSupported } from '@/lib/ui/local-fonts';
 import { getActiveLanguagePreference, setLanguagePreference, t } from '@/lib/i18n';
 import { UI_LOCALES, toLanguageTag, type LanguagePreference } from '@/lib/i18n/locales';
@@ -61,6 +63,10 @@ const LINK_STYLE_LABELS: Record<ChatLinkStyle, () => string> = {
   underline: () => t('settings.appearance.linkStyle.underline'),
   outline: () => t('settings.appearance.linkStyle.outline'),
 };
+const FILE_ICON_OPTIONS: RadioOption<FileIconStyle>[] = FILE_ICON_STYLES.map(value => ({
+  value,
+  getLabel: () => t(`settings.appearance.fileIconStyle.${value}`),
+}));
 const LINK_STYLE_OPTIONS: RadioOption<ChatLinkStyle>[] = CHAT_LINK_STYLES.map(value => ({
   value,
   getLabel: LINK_STYLE_LABELS[value],
@@ -242,6 +248,7 @@ export function AppearanceSection() {
   const fontLabelId = useId();
   const fontHintId = useId();
   const linkStyleLabelId = useId();
+  const fileIconLabelId = useId();
 
   // 不支持读取本机字体时隐藏「自定义」；但当前已是自定义（如从别的浏览器恢复的备份）时仍列出它，
   // 让单选组如实显示当前状态——对话区照常按保存的字体名渲染。此时选择器禁用，
@@ -349,6 +356,17 @@ export function AppearanceSection() {
       </div>
 
       <div className="space-y-2">
+        <Label id={fileIconLabelId} className="text-sm">{t('settings.appearance.fileIconStyle.label')}</Label>
+        <InlineRadioGroup
+          value={current.fileIconStyle}
+          options={FILE_ICON_OPTIONS}
+          onChange={(fileIconStyle) => updateAppearance({ fileIconStyle })}
+          labelId={fileIconLabelId}
+          disabled={!loaded}
+        />
+      </div>
+
+      <div className="space-y-2">
         <p className="text-sm font-medium">{t('settings.appearance.preview.label')}</p>
         <div
           style={chatAppearanceStyle(preview)}
@@ -359,7 +377,14 @@ export function AppearanceSection() {
           <UserMessageBubble>{t('settings.appearance.preview.question')}</UserMessageBubble>
           <AgentMessage>
             <ChatLinkStyleContext.Provider value={preview.linkStyle}>
-              <AgentTextBlock content={`${t('settings.appearance.preview.answer')} [${t('settings.appearance.preview.link')}](https://github.com/maotoumao/Cebian)\n\n${PREVIEW_CODE}`} />
+              <FileIconStyleContext.Provider value={preview.fileIconStyle}>
+                <AgentTextBlock content={[
+                  t('settings.appearance.preview.answer'),
+                  `[${t('settings.appearance.preview.link')}](https://github.com/maotoumao/Cebian)`,
+                  `[${t('settings.appearance.preview.file')}](#/workspaces/preview/Changelog.md)`,
+                  `[${t('settings.appearance.preview.folder')}](#/workspaces/preview/releases/)`,
+                ].join(' ') + '\n\n' + PREVIEW_CODE} />
+              </FileIconStyleContext.Provider>
             </ChatLinkStyleContext.Provider>
           </AgentMessage>
         </div>

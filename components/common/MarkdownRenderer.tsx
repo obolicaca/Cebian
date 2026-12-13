@@ -8,6 +8,8 @@ import type { Components, Options as MarkdownOptions } from 'react-markdown';
 import { findFileLinkCorrection, fileOutputHash } from '@/lib/tools/file-output';
 import { showDialog } from '@/lib/ui/dialog';
 import { CopyButton } from './CopyButton';
+import { FileLinkLabel } from './FileLinkLabel';
+import { FileLinkIcon } from './FileLinkIcon';
 import { WebsiteLinkIcon } from './WebsiteLinkIcon';
 import { t } from '@/lib/i18n';
 import { CEBIAN_SKILLS_DIR, CEBIAN_PROMPTS_DIR } from '@/lib/persistence/vfs-paths';
@@ -30,10 +32,10 @@ type HastText = { type: 'text'; value: string };
 type HastElement = {
   type: 'element';
   tagName: string;
-  properties?: { className?: string | string[] | unknown };
+  properties?: { href?: unknown; className?: string | string[] | unknown };
   children: HastChild[];
 };
-type HastChild = HastElement | HastText | { type: string; [k: string]: unknown };
+type HastChild = HastElement | HastText | { type: string };
 
 /** Recursively concatenate all text nodes under a hast element. */
 function hastToText(nodes: HastChild[] | undefined): string {
@@ -502,7 +504,7 @@ const BASE_REHYPE_PLUGINS: NonNullable<MarkdownOptions['rehypePlugins']> = [rehy
  *  成功），订阅保证所有挂载中的实例都被通知，不会有实例停留在源码态。 */
 function useMathPlugins(content: string): MathPlugins | null {
   const wantsMath = MATH_HINT_RE.test(content);
-  const plugins = useSyncExternalStore(subscribeMathPlugins, () => mathPlugins);
+  const plugins = useSyncExternalStore(subscribeMathPlugins, () => mathPlugins, () => null);
   useEffect(() => {
     if (!wantsMath || mathPlugins) return;
     loadMathPlugins().catch((err) => {
@@ -516,12 +518,67 @@ const FileOutputPaths = createContext<readonly string[] | undefined>(undefined);
 const ArchivedFilePaths = createContext<Readonly<Record<string, string>> | undefined>(undefined);
 const WebLinkChips = createContext<'streaming' | 'complete' | undefined>(undefined);
 const INLINE_MARKDOWN_BACKGROUND = 'bg-accent/50';
-const WEB_LINK_STYLES: Record<ChatLinkStyle, string> = {
+const LINK_STYLE_CLASSES: Record<ChatLinkStyle, string> = {
   badge: `rounded-[7px] border border-border/65 px-[0.44em] py-[0.09em] font-semibold ${INLINE_MARKDOWN_BACKGROUND}`,
   soft: `rounded-[7px] border border-transparent px-[0.44em] py-[0.09em] ${INLINE_MARKDOWN_BACKGROUND}`,
   underline: 'rounded-sm px-[0.12em] py-[0.1em]',
   outline: 'rounded-full border border-border px-[0.42em] py-[0.08em] hover:border-muted-foreground',
 };
+
+function workspacePath(href: string | undefined) {
+  if (!href) return null;
+  const hash = /^chrome-extension:\/\/[^/]+\/vfs\.html\/?(?:\?[^#]*)?(#\/.*)$/i.exec(href)?.[1] ?? href;
+  return extractVfsPath(hash);
+}
+
+function containsImage(children: HastChild[]): boolean {
+  return children.some(child => {
+    if (child.type !== 'element') return false;
+    const element = child as HastElement;
+    return element.tagName === 'img' || containsImage(element.children);
+  });
+}
+
+// 只移除紧贴工作区链接的装饰图标，代码块、图片及普通网页链接保持原样。
+function removeFileEmoji() {
+  return (root: { children: HastChild[] }) => {
+    function visit(children: HastChild[]) {
+      children.forEach((child, index) => {
+        if (child.type !== 'element') return;
+        const element = child as HastElement;
+        if (element.tagName !== 'a') {
+          visit(element.children);
+          return;
+        }
+        const href = element.properties?.href;
+        if (typeof href !== 'string' || !workspacePath(href) ||
+          containsImage(element.children)) return;
+        const previous = children[index - 1];
+        if (previous?.type === 'text') {
+          const text = previous as HastText;
+          text.value = text.value.replace(/[📄📃📁📂🗂]\uFE0F?[ \t]*$/u, '');
+        }
+      });
+    }
+    visit(root.children);
+  };
+}
+
+function WorkspaceIcon({ path, complete }: { path: string; complete: boolean }) {
+  const [directory, setDirectory] = useState(false);
+  const explicitFolder = path.endsWith('/');
+  useEffect(() => {
+    if (!complete || explicitFolder) return;
+    let active = true;
+    void vfs.stat(path).then(stat => {
+      if (active) setDirectory(stat.isDirectory());
+    }, () => {
+      // 历史消息中的目标可能已被删除。
+    });
+    return () => { active = false; };
+  }, [path, complete, explicitFolder]);
+  return <FileLinkIcon kind={explicitFolder || directory ? 'folder' : 'file'} />;
+}
 
 function archivedFileHref(href: string | undefined, archives: Readonly<Record<string, string>> | undefined) {
   if (!archives || !href) return;
@@ -550,17 +607,18 @@ function MarkdownLink({ href, children, node, className, title, ...props }: Reac
   const archives = useContext(ArchivedFilePaths);
   const chips = useContext(WebLinkChips);
   const linkStyle = useContext(ChatLinkStyleContext);
-  const label = paths && node?.children.flatMap(function linkText(child): string[] {
-    if (child.type === 'text') return [child.value];
-    if (child.type === 'element') return child.children.flatMap(linkText);
-    return [];
-  }).join('');
+  const label = hastToText(node?.children);
   const correction = paths?.length && href && label ? findFileLinkCorrection(href, label, paths) : undefined;
   const archived = archivedFileHref(href, archives)
     ?? archivedFileHref(correction ? fileOutputHash(correction.saved) : undefined, archives);
   const resolved = resolveVfsHref(archived ?? href);
-  const imageLink = node?.children.some(child => child.type === 'element' && child.tagName === 'img');
+  const imageLink = node && containsImage(node.children);
+  const filePath = chips && !imageLink ? workspacePath(archived ?? href) : null;
+  const fileLabel = filePath
+    ? label.replace(/^(?:[📄📃📁📂🗂]\uFE0F?\s*)+/u, '') || filePath.split('/').filter(Boolean).at(-1) || filePath
+    : undefined;
   const website = chips && !correction && !imageLink && safePageUrl(resolved) ? new URL(resolved) : undefined;
+  const labelClass = `chat-web-link-label min-w-0 text-ellipsis whitespace-nowrap ${linkStyle === 'underline' ? 'underline decoration-muted-foreground underline-offset-[0.2em]' : ''}`;
   const bareUrl = website && typeof children === 'string' && (
     children === href || website.href === children || website.href === 'http://' + children
   );
@@ -582,10 +640,11 @@ function MarkdownLink({ href, children, node, className, title, ...props }: Reac
       href={resolved}
       target="_blank"
       rel="noopener noreferrer"
-      className={website
-        ? `chat-web-link inline-flex items-center gap-[0.35em] leading-[1.33] text-foreground no-underline hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${WEB_LINK_STYLES[linkStyle]} ${bareUrl ? 'max-w-[min(100%,17em)]' : 'max-w-full'} ${className ?? ''}`
+      className={website || filePath
+        ? `chat-web-link inline-flex items-center gap-[0.35em] leading-[1.33] text-foreground no-underline hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${LINK_STYLE_CLASSES[linkStyle]} ${bareUrl ? 'max-w-[min(100%,17em)]' : 'max-w-full'} ${className ?? ''}`
         : className ?? 'text-info underline underline-offset-2 hover:text-info/80'}
-      title={title || (website ? resolved : undefined)}
+      aria-label={fileLabel}
+      title={filePath ?? (title || (website ? resolved : undefined))}
       {...props}
       onClick={isOwnSettingsPage
         ? e => {
@@ -601,12 +660,15 @@ function MarkdownLink({ href, children, node, className, title, ...props }: Reac
         if (event.button === 1) openFileLink(event);
       }}
     >
-      {website ? <>
-        {linkStyle !== 'outline' && <WebsiteLinkIcon key={website.href} href={website.href} enabled={chips === 'complete'} />}
-        <span className={`chat-web-link-label min-w-0 text-[0.92em] text-ellipsis whitespace-nowrap ${linkStyle === 'underline' ? 'underline decoration-muted-foreground underline-offset-[0.2em]' : ''}`}>
-          {bareUrl ? children.replace(/^https?:\/\//i, '') : children}
-        </span>
-        {linkStyle === 'outline' && <ArrowUpRight aria-hidden="true" data-copy-ignore className="size-[0.84em] shrink-0 text-muted-foreground" />}
+      {website || filePath ? <>
+        {filePath && <WorkspaceIcon key={filePath} path={filePath} complete={chips === 'complete'} />}
+        {website && linkStyle !== 'outline' && <WebsiteLinkIcon key={website.href} href={website.href} enabled={chips === 'complete'} />}
+        {fileLabel ? <FileLinkLabel name={fileLabel} className={labelClass} /> : (
+          <span className={`${labelClass} text-[0.92em]`}>
+            {bareUrl ? children.replace(/^https?:\/\//i, '') : children}
+          </span>
+        )}
+        {website && linkStyle === 'outline' && <ArrowUpRight aria-hidden="true" data-copy-ignore className="size-[0.84em] shrink-0 text-muted-foreground" />}
       </> : children}
     </a>
   );
@@ -755,11 +817,13 @@ const MarkdownDoc = memo(function MarkdownDoc({
   content: string;
   math: MathPlugins | null;
 }) {
+  const chips = useContext(WebLinkChips);
+  const plugins = chips ? [...BASE_REHYPE_PLUGINS, removeFileEmoji] : BASE_REHYPE_PLUGINS;
   return (
     <Markdown
       remarkPlugins={math ? [...BASE_REMARK_PLUGINS, math.remarkMath] : BASE_REMARK_PLUGINS}
       rehypePlugins={
-        math ? [...BASE_REHYPE_PLUGINS, [math.rehypeKatex, KATEX_OPTIONS]] : BASE_REHYPE_PLUGINS
+        math ? [...plugins, [math.rehypeKatex, KATEX_OPTIONS]] : plugins
       }
       components={components}
       urlTransform={urlTransform}

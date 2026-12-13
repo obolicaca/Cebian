@@ -9,9 +9,13 @@
 
 import { createContext, type CSSProperties } from 'react';
 import { browser } from 'wxt/browser';
-import { chatAppearance, DEFAULT_CHAT_LINK_STYLE, resolveChatAppearance, type ChatAppearance, type ChatLinkStyle } from '@/lib/persistence/storage';
+import {
+  chatAppearance, DEFAULT_CHAT_LINK_STYLE, DEFAULT_FILE_ICON_STYLE, resolveChatAppearance,
+  type ChatAppearance, type ChatLinkStyle, type FileIconStyle,
+} from '@/lib/persistence/storage';
 
 export const ChatLinkStyleContext = createContext<ChatLinkStyle>(DEFAULT_CHAT_LINK_STYLE);
+export const FileIconStyleContext = createContext<FileIconStyle>(DEFAULT_FILE_ICON_STYLE);
 
 /** 衬线预设：优先系统衬线，再给中文宋体 / 思源宋体兜底，避免中文落回无衬线。 */
 const SERIF_STACK =

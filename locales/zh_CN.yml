@@ -323,7 +323,17 @@ settings:
       soft: "正文浅底"
       underline: "细下划线"
       outline: "轮廓标签"
+    fileIconStyle:
+      label: "文件图标"
+      minimal: "极简线框"
+      shaded: "柔灰叠层"
+      solid: "实心剪影"
+      accent: "暖橙点缀"
+      layered: "分层线框"
+      foldedAccent: "折角与暖橙"
     preview:
+      file: "更新日志.md"
+      folder: "发布资料"
       label: "预览"
       question: "怎样让对话文字更易读？"
       answer: "试试调整上方的字体、字号或链接样式。"

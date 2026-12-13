@@ -5,6 +5,7 @@ import {
   followUpSettings,
   resolveFollowUpSettings,
   chatAppearance,
+  FILE_ICON_STYLES,
   resolveChatAppearance,
   memorySettings,
   memoryOrganizeState,
@@ -168,7 +169,7 @@ describe('resolvePageInteractionSettings — 工具条位置', () => {
 });
 
 describe('resolveChatAppearance', () => {
-  const DEFAULT = { fontScalePercent: 100, fontPreset: 'default', customFontName: '', linkStyle: 'underline' };
+  const DEFAULT = { fontScalePercent: 100, fontPreset: 'default', customFontName: '', linkStyle: 'underline', fileIconStyle: 'layered' };
 
   it('缺失 / 空对象 → 默认值（100%、默认字体）', () => {
     expect(resolveChatAppearance(undefined)).toEqual(DEFAULT);
@@ -177,15 +178,31 @@ describe('resolveChatAppearance', () => {
   });
 
   it('合法值原样保留', () => {
-    const v = { fontScalePercent: 120, fontPreset: 'custom' as const, customFontName: 'LXGW WenKai', linkStyle: 'outline' as const };
+    const v = {
+      fontScalePercent: 120, fontPreset: 'custom' as const, customFontName: 'LXGW WenKai',
+      linkStyle: 'outline' as const, fileIconStyle: 'solid' as const,
+    };
     expect(resolveChatAppearance(v)).toEqual(v);
   });
 
   it('defaults the link style for legacy or invalid preferences and keeps the saved font', () => {
     const legacy = { fontScalePercent: 125, fontPreset: 'serif' as const, customFontName: '' };
-    expect(resolveChatAppearance(legacy)).toEqual({ ...legacy, linkStyle: 'underline' });
+    expect(resolveChatAppearance(legacy)).toEqual({ ...DEFAULT, ...legacy });
     expect(resolveChatAppearance({ ...legacy, linkStyle: 'invalid' as never }))
-      .toEqual({ ...legacy, linkStyle: 'underline' });
+      .toEqual({ ...DEFAULT, ...legacy });
+  });
+
+  it('旧配置或无效图标回退到分层线框，保留已有链接样式', () => {
+    const saved = { linkStyle: 'outline' as const, fontScalePercent: 120 };
+    expect(resolveChatAppearance(saved)).toEqual({ ...DEFAULT, ...saved });
+    expect(resolveChatAppearance({ ...saved, fileIconStyle: 'unknown' as never })).toEqual({ ...DEFAULT, ...saved });
+  });
+
+  it.each(FILE_ICON_STYLES)('保存并读回文件图标 %s', async fileIconStyle => {
+    fakeBrowser.reset();
+    const saved = resolveChatAppearance({ fileIconStyle, linkStyle: 'soft' });
+    await chatAppearance.setValue(saved);
+    expect(resolveChatAppearance(await chatAppearance.getValue())).toEqual({ ...DEFAULT, fileIconStyle, linkStyle: 'soft' });
   });
 
   it('字号夹到 80–150 并吸附到 5 的倍数', () => {

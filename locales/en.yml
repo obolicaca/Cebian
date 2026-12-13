@@ -328,7 +328,17 @@ settings:
       soft: "Soft background"
       underline: "Thin underline"
       outline: "Outline pill"
+    fileIconStyle:
+      label: "File icons"
+      minimal: "Minimal"
+      shaded: "Soft gray"
+      solid: "Solid"
+      accent: "Orange accent"
+      layered: "Layered outline"
+      foldedAccent: "Folded with orange"
     preview:
+      file: "Changelog.md"
+      folder: "Release files"
       label: "Preview"
       question: "How can I make chat text easier to read?"
       answer: "Try changing the font, text size, or link style above."

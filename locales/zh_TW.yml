@@ -323,7 +323,17 @@ settings:
       soft: "正文淺底"
       underline: "細底線"
       outline: "輪廓標籤"
+    fileIconStyle:
+      label: "檔案圖示"
+      minimal: "極簡線框"
+      shaded: "柔灰疊層"
+      solid: "實心剪影"
+      accent: "暖橘點綴"
+      layered: "分層線框"
+      foldedAccent: "折角與暖橘"
     preview:
+      file: "更新日誌.md"
+      folder: "發布資料"
       label: "預覽"
       question: "怎麼讓對話文字更容易閱讀？"
       answer: "試著調整上方的字型、字型大小或連結樣式。"

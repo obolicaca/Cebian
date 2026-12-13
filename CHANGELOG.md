@@ -18,6 +18,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### 新增 / Added
+
+- 在「设置 → 外观」中可为对话里的文件和文件夹选择六种图标，默认使用分层线框。工作区链接跟随网页链接样式，长名称从中间省略，悬停可查看完整路径。
+
+- Choose from six file and folder icon styles in Settings → Appearance, with Layered outline selected by default. Workspace links follow the web link style, shorten long names in the middle, and show the full path on hover.
+
 ## 1.12.1 - 2026-12-12
 
 ### 新增 / Added

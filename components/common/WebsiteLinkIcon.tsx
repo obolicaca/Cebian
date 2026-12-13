@@ -60,10 +60,10 @@ export function WebsiteLinkIcon({ href, enabled }: { href: string; enabled: bool
   }, [href, enabled]);
 
   return (
-    <span aria-hidden="true" data-copy-ignore className="size-[1em] shrink-0 text-muted-foreground">
+    <span aria-hidden="true" data-copy-ignore className="size-[1em] shrink-0">
       {enabled && src
         ? <img src={src} alt="" className="size-full rounded-sm bg-white object-contain" onError={() => setSrc(undefined)} />
-        : <Globe className="size-full" />}
+        : <Globe className="size-full" strokeWidth={1.7} />}
     </span>
   );
 }
