@@ -1146,7 +1146,8 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       const removedAttachments = new Set(removed);
       const released = removed.filter((attachment) => {
         const id = attachmentIds.current.get(attachment)!;
-        if (!pastedAttachmentIds.current.delete(id) || !userTyped || isDispatchingRef.current) return true;
+        const restorable = pastedAttachmentIds.current.delete(id) || attachment.librarySource;
+        if (!restorable || !userTyped || isDispatchingRef.current) return true;
         removedPastes.current.set(id, attachment);
         return false;
       });

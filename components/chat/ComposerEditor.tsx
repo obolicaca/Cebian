@@ -31,6 +31,7 @@ import { PROMPT_PILL_CLASS, PROMPT_PILL_ICON_SVG } from '@/components/chat/Promp
 import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import { t } from '@/lib/i18n';
 import { composerKeydown } from './composer-keyboard';
+import { openLibraryOriginal } from './library-preview';
 
 /** Marks programmatic whole-doc writes so they don't look like user typing. */
 const externalSync = Annotation.define<boolean>();
@@ -125,11 +126,13 @@ class AttachmentPillWidget extends WidgetType {
     pill.dataset.attachmentPill = att.type;
     const name = att.type === 'element' ? att.selector : (att.type === 'recording' || att.type === 'folder') ? att.name : attachmentName(att);
     pill.className = attachmentPillClass(att.type);
+    const original = att.librarySource && att.type !== 'element' && att.type !== 'recording';
+    const hint = original ? t('chat.composer.viewOriginal') : undefined;
     const icon = document.createElement('span');
     icon.className = 'group relative size-3.5 shrink-0';
     const visual = document.createElement('span');
     visual.className = 'absolute inset-0 group-hover:invisible group-focus-within:invisible';
-    const label = document.createElement(att.type === 'image' || att.type === 'recording' ? 'button' : 'span');
+    const label = document.createElement((att.type === 'image' && !original) || att.type === 'recording' ? 'button' : 'span');
     label.className = ATTACHMENT_LABEL_CLASS;
     label.textContent = name;
     if (att.type === 'image') {
@@ -138,14 +141,16 @@ class AttachmentPillWidget extends WidgetType {
       img.alt = '';
       img.className = 'size-full rounded-sm object-cover';
       visual.append(img);
-      pill.addEventListener('mousedown', (event) => event.preventDefault());
-      pill.addEventListener('click', (event) => {
-        if (icon.contains(event.target as Node)) return;
-        const edit = this.onEditImage;
-        if (edit) edit(att);
-        else previewImageAttachment(att);
-      });
-      (label as HTMLButtonElement).type = 'button';
+      if (!original) {
+        pill.addEventListener('mousedown', (event) => event.preventDefault());
+        pill.addEventListener('click', (event) => {
+          if (icon.contains(event.target as Node)) return;
+          const edit = this.onEditImage;
+          if (edit) edit(att);
+          else previewImageAttachment(att);
+        });
+        (label as HTMLButtonElement).type = 'button';
+      }
     } else if (att.type === 'element' || att.type === 'recording') {
       const shape = att.type === 'element'
         ? '<circle cx="12" cy="12" r="8"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>'
@@ -157,14 +162,37 @@ class AttachmentPillWidget extends WidgetType {
     } else {
       visual.innerHTML = PROMPT_PILL_ICON_SVG;
     }
-    icon.append(visual, pillRemoveButton(t('common.delete') + ' ' + name, () => {
+    const remove = pillRemoveButton(t('common.delete') + ' ' + name, () => {
       const from = view.posAtDOM(pill);
       const token = attachmentToken(this.id);
       if (view.state.sliceDoc(from, from + token.length) === token) removePillRange(view, from, from + token.length);
-    }));
-    pill.append(icon, label);
+    });
+    if (original) {
+      pill.classList.add('cursor-pointer', att.type === 'image' ? 'hover:bg-purple-500/20' : 'hover:bg-success/20');
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'flex min-w-0 cursor-pointer items-center gap-1';
+      open.setAttribute('aria-label', `${hint} · ${name}`);
+      visual.className = 'size-3.5 shrink-0';
+      open.append(visual, label);
+      let start: MouseEvent | undefined;
+      open.addEventListener('mousedown', event => {
+        start = event;
+        event.preventDefault();
+      });
+      open.addEventListener('click', event => {
+        if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.detail && (!start || Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > 4)) return;
+        void openLibraryOriginal(att).catch(error => toast.error(error.message));
+      });
+      remove.className = 'grid size-3.5 shrink-0 cursor-pointer place-items-center rounded-sm hover:bg-foreground/10';
+      pill.append(open, remove);
+    } else {
+      icon.append(visual, remove);
+      pill.append(icon, label);
+    }
     if (att.type === 'folder' && att.office) {
-      this.detach = attachAttachmentPreview(pill, name, att.office.preview);
+      this.detach = attachAttachmentPreview(pill, name, att.office.preview, hint);
     } else if (att.type === 'element') {
       this.detach = attachPillPreview(pill, [att.selector, att.textContent].filter(Boolean).join('\n'), att.tabUrl, undefined, 'full');
     } else if (att.type === 'recording') {
@@ -198,13 +226,13 @@ class AttachmentPillWidget extends WidgetType {
     } else {
       const preview = att.type === 'file' ? att.content
         : att.type === 'folder' ? (att.paths ?? att.files?.map(({ path }) => path))?.join('\n') : undefined;
-      this.detach = attachAttachmentPreview(pill, name, preview);
+      this.detach = attachAttachmentPreview(pill, name, preview, hint);
     }
     return pill;
   }
   override destroy() { this.detach?.(); }
   override ignoreEvent(event: Event) {
-    return event.type !== 'keydown' || (this.attachment?.type === 'image' &&
+    return event.type !== 'keydown' || ((this.attachment?.type === 'image' || !!this.attachment?.librarySource) &&
       event.target instanceof Element && !!event.target.closest('button'));
   }
 }

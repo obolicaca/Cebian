@@ -74,7 +74,10 @@ export interface RecordingAttachment {
   harFailed?: boolean;
 }
 
-export type Attachment = ImageAttachment | TextFileAttachment | ElementAttachment | RecordingAttachment | FolderAttachment;
+export type Attachment = (ImageAttachment | TextFileAttachment | ElementAttachment | RecordingAttachment | FolderAttachment) & {
+  /** 草稿预览使用选取时的原路径。单文件也可能暂存为 FolderAttachment。 */
+  librarySource?: { kind: 'file' | 'folder'; path: string };
+};
 
 /** MIME type for serialized recording JSON. Used for both the agent-prompt
  *  envelope and browser downloads of recording attachments. */
