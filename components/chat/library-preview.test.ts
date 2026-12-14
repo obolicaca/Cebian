@@ -3,22 +3,13 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { extractImages } from '@/lib/agent/attachments';
 import { vfs } from '@/lib/persistence/vfs';
 import { prepareLibraryDraft } from './library-import';
-import { openLibraryOriginal } from './library-preview';
+import { findSkillTokens } from '@/lib/ai-config/skill-tokens';
+import { openLibraryOriginal, openSkillOriginal } from './library-preview';
 
 vi.mock('@/lib/i18n', () => ({ t: (key: string) => key }));
 afterEach(() => vi.unstubAllGlobals());
 
-it('opens imported images in the same preview tab and leaves local copies and outgoing bytes alone', async () => {
-  vi.stubGlobal('FileReader', class {
-    result = 'data:image/png;base64,AQ==';
-    onload?: () => void;
-    readAsDataURL() { this.onload?.(); }
-  });
-  const picks = ['a', 'b'].map(dir => ({ kind: 'file' as const, path: `/uploads/${dir}/a #.png`, name: 'a #.png' }));
-  for (const pick of picks) await vfs.writeFile(pick.path, new Uint8Array([1]));
-  const { attachments: [first, second] } = await prepareLibraryDraft(picks, {
-    slots: 2, images: true, signal: new AbortController().signal,
-  });
+function stubPreviewTabs() {
   const tabs: { id: number; windowId: number; url: string; pendingUrl?: string }[] = [];
   vi.stubGlobal('chrome', {
     runtime: { getURL: (path: string) => 'chrome-extension://test' + path },
@@ -33,6 +24,54 @@ it('opens imported images in the same preview tab and leaves local copies and ou
       update: async (id: number, change: object) => Object.assign(tabs[id], change),
     },
   });
+  return tabs;
+}
+
+it('opens the matched skill path in the library preview even when the directory differs from the command', async () => {
+  const tabs = stubPreviewTabs();
+  const pick = { kind: 'file' as const, path: '/uploads/example.md', name: 'example.md' };
+  await vfs.writeFile(pick.path, 'example');
+  await openLibraryOriginal({
+    type: 'file', name: pick.name, librarySource: pick, content: 'example', size: 7, mimeType: 'text/markdown',
+  });
+  const skill = { name: 'arena', filePath: '~/.cebian/skills/custom #1/SKILL.md' };
+  await vfs.writeFile(skill.filePath, '# Arena');
+  const [token] = findSkillTokens('/arena draft', [skill], []);
+  await openSkillOriginal(token.filePath);
+  expect(tabs).toHaveLength(1);
+  expect(tabs[0].url).toBe('chrome-extension://test/vfs.html#~/.cebian/skills/custom%20%231/SKILL.md');
+});
+
+it('reports a deleted skill even if another skill exists under the displayed name', async () => {
+  const tabs = stubPreviewTabs();
+  await vfs.writeFile('~/.cebian/skills/arena/SKILL.md', 'Other skill');
+  await expect(openSkillOriginal('~/.cebian/skills/gone/SKILL.md')).rejects.toThrow('chat.composer.originalUnavailable');
+  expect(tabs).toHaveLength(0);
+});
+
+it('rejects restored paths outside a skill directory even when the target exists', async () => {
+  const tabs = stubPreviewTabs();
+  await vfs.writeFile('~/.cebian/SKILL.md', 'Unrelated');
+  await vfs.writeFile('/uploads/SKILL.md', 'Unrelated');
+  await vfs.symlink('/uploads', '~/.cebian/skills/linked');
+  for (const path of ['~/.cebian/skills/../SKILL.md', '/uploads/SKILL.md', '~/.cebian/skills/linked/SKILL.md']) {
+    await expect(openSkillOriginal(path)).rejects.toThrow('chat.composer.originalUnavailable');
+  }
+  expect(tabs).toHaveLength(0);
+});
+
+it('opens imported images in the same preview tab and leaves local copies and outgoing bytes alone', async () => {
+  vi.stubGlobal('FileReader', class {
+    result = 'data:image/png;base64,AQ==';
+    onload?: () => void;
+    readAsDataURL() { this.onload?.(); }
+  });
+  const picks = ['a', 'b'].map(dir => ({ kind: 'file' as const, path: `/uploads/${dir}/a #.png`, name: 'a #.png' }));
+  for (const pick of picks) await vfs.writeFile(pick.path, new Uint8Array([1]));
+  const { attachments: [first, second] } = await prepareLibraryDraft(picks, {
+    slots: 2, images: true, signal: new AbortController().signal,
+  });
+  const tabs = stubPreviewTabs();
   await openLibraryOriginal({ ...first, librarySource: undefined });
   expect(tabs).toHaveLength(0);
   await openLibraryOriginal(first);

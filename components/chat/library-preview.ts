@@ -1,6 +1,8 @@
 import type { Attachment } from '@/lib/agent/attachments';
+import { skillDirectoryName } from '@/lib/ai-config/selected-skills';
 import { openExtensionTab } from '@/lib/browser/tab-actions';
 import { t } from '@/lib/i18n';
+import { vfs } from '@/lib/persistence/vfs';
 import { fileOutputHash } from '@/lib/tools/file-output';
 import { resolveLibraryOriginal } from './library-import';
 
@@ -28,11 +30,11 @@ async function navigate(path: string) {
 let pending = Promise.resolve();
 let latest = 0;
 
-function openLibraryOriginal(attachment: Attachment) {
+function openOriginal(resolvePath: () => Promise<string | undefined>) {
   const request = ++latest;
   const opening = pending.then(async () => {
     if (request !== latest) return;
-    const path = await resolveLibraryOriginal(attachment);
+    const path = await resolvePath();
     if (!path || request !== latest) return;
     await navigate(path).catch(() => { throw Error(t('errors.openTabFailed')); });
   }).catch(error => {
@@ -42,4 +44,18 @@ function openLibraryOriginal(attachment: Attachment) {
   return opening;
 }
 
-export { openLibraryOriginal };
+function openLibraryOriginal(attachment: Attachment) {
+  return openOriginal(() => resolveLibraryOriginal(attachment));
+}
+
+function openSkillOriginal(filePath: string) {
+  return openOriginal(async () => {
+    if (!skillDirectoryName(filePath)) throw Error(t('chat.composer.originalUnavailable'));
+    const stat = await vfs.identifyDirectory(filePath.slice(0, filePath.lastIndexOf('/')))
+      .then(() => vfs.lstat(filePath)).catch(() => undefined);
+    if (!stat?.isFile()) throw Error(t('chat.composer.originalUnavailable'));
+    return filePath;
+  });
+}
+
+export { openLibraryOriginal, openSkillOriginal };
