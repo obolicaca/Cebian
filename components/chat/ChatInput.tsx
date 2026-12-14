@@ -1,3 +1,4 @@
+import { Dialog as EditorDialog } from 'radix-ui';
 import { TabIdentity } from './TabIdentity';
 import { ConversationWebPages } from './ConversationWebPages';
 import { composeInstruction, composerSnapshot, restorePromptBindings, restoreSkillBindings } from './composer-content';
@@ -13,7 +14,9 @@ import { attachmentName, imageAttachmentSrc } from './attachment-pill';
 import { capturePage, type CaptureMode } from '@/lib/image-editor/protocol';
 import { editedAttachment } from '@/lib/image-editor/attachment';
 import { editImage } from '@/components/image-editor/session';
-import type { EditableImage, EditorResult } from '@/lib/image-editor/model';
+import { LibraryUpload, viewSavedItem } from '@/components/layout/LibraryUpload';
+import { UPLOADS_ROOT } from '@/lib/persistence/vfs-paths';
+import { pngFilename, type EditableImage, type EditorResult } from '@/lib/image-editor/model';
 import { attachmentToken, copiedAttachmentLabel, describeAttachmentTokens, findAttachmentTokens, stripAttachmentTokens, validateCopiedAttachment, type CopyableAttachment } from '@/lib/agent/attachment-tokens';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -443,6 +446,14 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   useLayoutEffect(() => filePreviews.clear, [filePreviews]);
   const uploadExtensions = initialDraft ? COMPOSER_TASK_FILE_EXTENSIONS : COMPOSER_FILE_EXTENSIONS;
 
+  const [imageMount, setImageMount] = useState<{ ready: (element: HTMLElement) => void }>();
+  const [imageSave, setImageSave] = useState<{
+    source: File;
+    dismiss?: AbortSignal;
+    switchedFromComposer?: boolean;
+    signal: AbortSignal;
+    close: () => void;
+  }>();
   const imageEdit = useRef<AbortController | null>(null);
   const editableImages = useRef(new WeakMap<ImageAttachment, EditableImage>());
   useLayoutEffect(() => () => imageEdit.current?.abort(), [sessionId]);
@@ -1442,9 +1453,24 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         console.error('[Image editor]', error);
       }
     } finally {
+      controller.abort();
       if (imageEdit.current === controller) imageEdit.current = null;
     }
   };
+
+  function saveImage(signal: AbortSignal, name: string, png: Blob, dismiss?: AbortSignal, switchedFromComposer?: boolean) {
+    return new Promise<void>((resolve) => {
+      if (signal.aborted) return resolve();
+      const source = new File([png], pngFilename(name), { type: 'image/png' });
+      function close() {
+        signal.removeEventListener('abort', close);
+        setImageSave(current => current?.source === source ? undefined : current);
+        resolve();
+      }
+      signal.addEventListener('abort', close, { once: true });
+      setImageSave({ source, signal, dismiss, switchedFromComposer, close });
+    });
+  }
 
   const applyImageEdit = (
     signal: AbortSignal,
@@ -1485,7 +1511,9 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       return;
     }
     void runImageEdit(async (signal) => {
-      const outcome = await capturePage(mode, signal, (source, result) => applyImageEdit(signal, source, result));
+      const outcome = await capturePage(mode, signal,
+        (source, result) => applyImageEdit(signal, source, result),
+        (png, dismiss, switched) => saveImage(signal, t('chat.attachments.screenshot'), png, dismiss, switched));
       if (signal.aborted) return;
       if (outcome === 'interrupted') toast.info(t('chat.composer.screenshotInterrupted'));
       else if (outcome === 'busy') toast.info(t('chat.composer.imageEditInProgress'));
@@ -1493,19 +1521,33 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     });
   };
 
-  const handleEditImage = (attachment: ImageAttachment) => {
+  const handleEditImage = (attachment: Extract<Attachment, { type: 'image' }>) => {
     if (!canDraftImagesRef.current || !getAttachments().includes(attachment)) return;
     if (imageEdit.current) {
       toast.info(t('chat.composer.imageEditInProgress'));
       return;
     }
     const image = editableImages.current.get(attachment) ?? { source: imageAttachmentSrc(attachment) };
-    void runImageEdit((signal) => editImage(image, {
-      name: attachmentName(attachment),
-      signal,
-      download: saveDownload,
-      onApply: (result) => applyImageEdit(signal, image.source, result, attachment),
-    }));
+    void runImageEdit(async (signal) => {
+      // 与任务编辑表单、保存弹窗共用 Radix 的焦点栈。
+      const mount = Promise.withResolvers<HTMLElement>();
+      const abort = () => mount.reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      setImageMount({ ready: mount.resolve });
+      try {
+        await editImage(image, {
+          mount: await mount.promise,
+          name: attachmentName(attachment),
+          signal,
+          download: saveDownload,
+          saveToLibrary: attachment.librarySource ? undefined : png => saveImage(signal, attachmentName(attachment), png),
+          onApply: (result) => applyImageEdit(signal, image.source, result, attachment),
+        });
+      } finally {
+        signal.removeEventListener('abort', abort);
+        setImageMount(current => current?.ready === mount.resolve ? undefined : current);
+      }
+    });
   };
 
   const restorePastedAttachments = async (
@@ -1621,6 +1663,22 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
 
   return (
     <footer className={initialDraft ? "relative" : "px-4 py-4 has-[>[data-composer-disclosure]]:pt-1.5 border-t border-border bg-background relative"} onKeyDown={handleFooterKeyDown}>
+      {imageMount && <EditorDialog.Root open>
+        <EditorDialog.Portal>
+          <EditorDialog.Overlay className="fixed inset-0 z-50 bg-[#1a221f80]" />
+          <EditorDialog.Content aria-describedby={undefined} className="fixed inset-0 z-50 outline-none"
+            onEscapeKeyDown={event => event.preventDefault()}
+            onOpenAutoFocus={event => {
+              event.preventDefault();
+              imageMount.ready(event.target as HTMLElement);
+            }}>
+            <EditorDialog.Title className="sr-only">{t('chat.imageEditor.editorTitle')}</EditorDialog.Title>
+          </EditorDialog.Content>
+        </EditorDialog.Portal>
+      </EditorDialog.Root>}
+      {imageSave && <LibraryUpload kind="files" initial={UPLOADS_ROOT}
+        attachment={{ source: imageSave.source, signal: imageSave.signal, description: t('chat.imageEditor.saveHint') }}
+        dismiss={imageSave.dismiss} returnToEditor={imageSave.switchedFromComposer} onClose={imageSave.close} onLatest={viewSavedItem} />}
       {!initialDraft && <ConversationWebPages key={'pages-' + (sessionId ?? 'new')} sessionId={sessionId} draft={sessionId ? '' : value} running={!!isAgentRunning} disabled={isDispatching} onPageSelected={(page, previous) => {
           if (sessionIdRef.current !== (sessionId ?? null)) return;
           const editor = editorRef.current;

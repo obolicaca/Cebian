@@ -29,3 +29,8 @@ export interface EditableImage {
   source: string;
   state?: EditorState;
 }
+
+export function pngFilename(name: string) {
+  const stem = name.replace(/\.[^.]+$/, '').replace(/[\u0000-\u001f<>:"/\\|?*]/g, '_').trim();
+  return (stem || 'image') + '.png';
+}

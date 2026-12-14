@@ -98,21 +98,20 @@ class SlashPillWidget extends WidgetType {
     const span = document.createElement('span');
     const prompt = this.kind === 'prompt';
     if (prompt) span.dataset.promptPill = 'true';
-    span.className = prompt ? PROMPT_PILL_CLASS + ' cursor-pointer hover:bg-success/20'
-      : SKILL_PILL_CLASS + ' cursor-pointer hover:bg-info/20';
+    span.className = (prompt ? PROMPT_PILL_CLASS : SKILL_PILL_CLASS) + ' group';
     span.setAttribute('aria-label', this.name);
     const hint = t('chat.composer.viewOriginal');
-    const open = document.createElement('button');
-    open.type = 'button';
-    open.className = 'flex min-w-0 cursor-pointer items-center gap-1';
-    open.setAttribute('aria-label', `${hint} · ${this.name}`);
-    open.innerHTML = prompt ? PROMPT_PILL_ICON_SVG : SKILL_PILL_ICON_SVG;
-    const label = document.createElement('span');
-    label.className = 'min-w-0 truncate';
+    const icon = document.createElement('span');
+    icon.className = 'relative size-3.5 shrink-0';
+    const visual = document.createElement('span');
+    visual.className = 'absolute inset-0 group-hover:invisible group-focus-within:invisible';
+    visual.innerHTML = prompt ? PROMPT_PILL_ICON_SVG : SKILL_PILL_ICON_SVG;
+    const label = document.createElement('button');
+    label.type = 'button';
+    label.className = 'min-w-0 truncate cursor-pointer';
+    label.setAttribute('aria-label', `${hint} · ${this.name}`);
     label.textContent = this.name;
-    open.append(label);
-
-    this.cancelGesture = attachPreviewClick(span, open, () =>
+    this.cancelGesture = attachPreviewClick(span, label, () =>
       prompt ? openPromptOriginal(this.filePath) : openSkillOriginal(this.filePath ?? ''));
     const removeLabel = prompt ? t('chat.composer.removePromptReference', [this.name]) : t('chat.composer.removeSkillReference', [this.name]);
     const remove = pillRemoveButton(removeLabel, () => {
@@ -120,8 +119,8 @@ class SlashPillWidget extends WidgetType {
       const to = from + this.name.length + 1;
       if (view.state.sliceDoc(from, to) === '/' + this.name) removePillRange(view, from, to);
     });
-    remove.className = 'grid size-3.5 shrink-0 cursor-pointer place-items-center rounded-sm hover:bg-foreground/10';
-    span.append(open, remove);
+    icon.append(visual, remove);
+    span.append(icon, label);
     this.detach = attachPillPreview(span, this.description ?? '', hint, undefined, prompt ? 'copyable' : 'full');
     return span;
   }
@@ -154,7 +153,7 @@ class AttachmentPillWidget extends WidgetType {
     icon.className = 'group relative size-3.5 shrink-0';
     const visual = document.createElement('span');
     visual.className = 'absolute inset-0 group-hover:invisible group-focus-within:invisible';
-    const label = document.createElement((att.type === 'image' && !original) || att.type === 'recording' ? 'button' : 'span');
+    const label = document.createElement(original || local || att.type === 'image' || att.type === 'recording' ? 'button' : 'span');
     label.className = ATTACHMENT_LABEL_CLASS;
     label.textContent = name;
     if (att.type === 'image') {
@@ -189,20 +188,13 @@ class AttachmentPillWidget extends WidgetType {
       const token = attachmentToken(this.id);
       if (view.state.sliceDoc(from, from + token.length) === token) removePillRange(view, from, from + token.length);
     });
-    if (original || local) {
-      pill.classList.add('cursor-pointer', att.type === 'image' ? 'hover:bg-purple-500/20' : 'hover:bg-success/20');
-      const open = document.createElement('button');
-      open.type = 'button';
-      open.className = 'flex min-w-0 cursor-pointer items-center gap-1';
-      open.setAttribute('aria-label', `${hint} · ${name}`);
-      visual.className = 'size-3.5 shrink-0';
-      open.append(visual, label);
-      this.cancelGesture = attachPreviewClick(pill, open, () => original ? openLibraryOriginal(att) : this.onPreviewFile(att));
-      remove.className = 'grid size-3.5 shrink-0 cursor-pointer place-items-center rounded-sm hover:bg-foreground/10';
-      pill.append(open, remove);
-    } else {
-      icon.append(visual, remove);
-      pill.append(icon, label);
+    icon.append(visual, remove);
+    pill.append(icon, label);
+    if ((original || local) && label instanceof HTMLButtonElement) {
+      label.type = 'button';
+      label.classList.add('cursor-pointer');
+      label.setAttribute('aria-label', `${hint} · ${name}`);
+      this.cancelGesture = attachPreviewClick(pill, label, () => original ? openLibraryOriginal(att) : this.onPreviewFile(att));
     }
     if (att.type === 'folder' && att.office) {
       this.detach = attachAttachmentPreview(pill, name, att.office.preview, hint);

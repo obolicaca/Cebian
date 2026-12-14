@@ -1,3 +1,5 @@
+import { openExtensionTab } from '@/lib/browser/tab-actions';
+import { fileOutputHash } from '@/lib/tools/file-output';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { BrowserFilePicker } from '@/components/common/BrowserFilePicker';
@@ -15,14 +17,17 @@ import {
 interface LibraryUploadProps {
   kind: 'files' | 'folder';
   attachment?: LibraryAttachment;
+  dismiss?: AbortSignal;
+  returnToEditor?: boolean;
   initial: string;
   onClose: () => void;
   onLatest: (path?: string) => void;
 }
 
-function LibraryUpload({ kind, initial, onClose, onLatest, attachment }: LibraryUploadProps) {
+function LibraryUpload({ kind, initial, onClose, onLatest, attachment, dismiss, returnToEditor }: LibraryUploadProps) {
   const [directories, setDirectories] = useState<LibraryFileEntry[]>([]);
   const [destination, setDestination] = useState(initial === '/' || initial === WORKSPACES_ROOT ? UPLOADS_ROOT : initial);
+  const [savedPath, setSavedPath] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState<{ input: LibraryUploadInput; result: LibraryUploadResult }>();
@@ -41,6 +46,14 @@ function LibraryUpload({ kind, initial, onClose, onLatest, attachment }: Library
     }).catch(() => { if (active) setError(t('vfs.library.actionFailed')); });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!dismiss) return;
+    const cancel = () => { if (!submitting.current) onClose(); };
+    if (dismiss.aborted) cancel();
+    else dismiss.addEventListener('abort', cancel, { once: true });
+    return () => dismiss.removeEventListener('abort', cancel);
+  }, [dismiss, onClose]);
 
   async function submit(input: LibraryUploadInput, retry?: LibraryUploadResult) {
     if (submitting.current || attachment?.signal.aborted || (attachment && !retry && !target.target)) return;
@@ -63,9 +76,15 @@ function LibraryUpload({ kind, initial, onClose, onLatest, attachment }: Library
       }
       const saved = result.items.filter(item => item.status === 'saved' && !item.isDirectory);
       const first = 'name' in input ? result.items[0] : saved[0];
+      // 独立聊天标签页关闭弹窗后会切回网页，先让用户看到保存结果。
+      if (returnToEditor && first?.status === 'saved') {
+        setSavedPath(first.path);
+        return;
+      }
       onClose();
       if (attachment && first?.status === 'saved') {
         toast.success(t('vfs.library.attachmentSaved'), {
+          style: { pointerEvents: 'auto' },
           action: { label: t(first.isDirectory ? 'vfs.library.viewDirectory' : 'vfs.library.viewFile'), onClick: () => onLatest(first.path) },
         });
         return;
@@ -91,6 +110,16 @@ function LibraryUpload({ kind, initial, onClose, onLatest, attachment }: Library
     <Button type="button" disabled={!ready || picking || busy} onClick={open}>{title}</Button>;
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto grid-cols-[minmax(0,1fr)]" showCloseButton={!busy}>
+      {savedPath ? <>
+        <DialogHeader>
+          <DialogTitle>{t('vfs.library.attachmentSaved')}</DialogTitle>
+          <DialogDescription className="break-all">{savedPath}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onLatest(savedPath)}>{t('vfs.library.viewFile')}</Button>
+          <Button autoFocus onClick={onClose}>{t('chat.imageEditor.resume')}</Button>
+        </DialogFooter>
+      </> : <>
       <DialogHeader><DialogTitle>{title}</DialogTitle>
         <DialogDescription className={attachment ? 'break-all pr-4' : 'sr-only'}>
           {attachment?.description ?? t('vfs.library.saveTo')}
@@ -152,8 +181,19 @@ function LibraryUpload({ kind, initial, onClose, onLatest, attachment }: Library
             : <BrowserFilePicker kind="folder" label={title} disabled={busy}
               onSelect={folder => void submit(folder)} onError={() => setError(t('vfs.library.actionFailed'))}>{controls}</BrowserFilePicker>}
       </DialogFooter>
+      </>}
     </DialogContent>
   </Dialog>;
 }
 
-export { LibraryUpload };
+async function viewSavedItem(path?: string) {
+  if (!path) return;
+  try {
+    const { id: windowId } = await chrome.windows.getCurrent();
+    await openExtensionTab(chrome.runtime.getURL('/vfs.html') + fileOutputHash(path), { windowId });
+  } catch {
+    toast.error(t('errors.openTabFailed'));
+  }
+}
+
+export { LibraryUpload, viewSavedItem };

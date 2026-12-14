@@ -1,7 +1,7 @@
 import { acquireDebugger } from '@/lib/browser/debugger-session';
 import { saveDownload } from '@/lib/browser/downloads';
 import { isInjectablePage } from '@/lib/browser/tab-actions';
-import { CAPTURE_PORT, EDIT_CAPTURE, disconnectScreenshotPort, postScreenshotMessage, type CaptureMode, type CaptureUpdate, type OpenCaptureEditor } from '@/lib/image-editor/protocol';
+import { CAPTURE_PORT, EDIT_CAPTURE, disconnectScreenshotPort, postScreenshotMessage, isScreenshotPng, type CaptureMode, type CaptureUpdate, type OpenCaptureEditor } from '@/lib/image-editor/protocol';
 import { captureFullPage, FULL_PAGE_RESTORE_IDLE_MS } from './full-page-screenshot';
 
 // Chromium permits at most two captureVisibleTab calls per second, across all tabs.
@@ -79,6 +79,9 @@ export function setupScreenshotCapture() {
     let disconnected = false;
     let started = false;
     let completed = false;
+    let canSaveToLibrary = false;
+    let saving: 'activating' | 'pending' | 'returning' | undefined;
+    let cancelDuringActivation = false;
     let pageChanged = false;
     let preparing = false;
     let stopWatchingPage: (() => void) | undefined;
@@ -129,6 +132,51 @@ export function setupScreenshotCapture() {
       void chrome.tabs.get(tabId).then((page) => {
         if (page.active && page.windowId === chat?.windowId) return chrome.tabs.update(chatId, { active: true });
       }).catch(() => {});
+    }
+
+    async function switchSaveTab(toChat: boolean) {
+      const chat = sender?.tab;
+      if (chat?.id === undefined || tabId === undefined) return false;
+      try {
+        const [composer, page] = await Promise.all([chrome.tabs.get(chat.id), chrome.tabs.get(tabId)]);
+        if (disconnected || completed || page.windowId !== chat.windowId || composer.windowId !== chat.windowId
+          || composer.url?.split('#')[0] !== sender?.url?.split('#')[0] || composer.pendingUrl || page.pendingUrl) return false;
+        const [from, to] = toChat ? [page, composer] : [composer, page];
+        if (!from.active || to.id === undefined) return false;
+        await chrome.tabs.update(to.id, { active: true });
+        return true;
+      } catch {
+        // 用户可能已经关闭或移动标签页。
+        return false;
+      }
+    }
+
+    async function dismissLibrary(ok: boolean) {
+      saving = 'returning';
+      if (switchedFromComposer) await switchSaveTab(false);
+      saving = undefined;
+      if (!completed && !disconnected) sendToEditor({ kind: 'libraryDismissed', ok });
+    }
+
+    async function openLibrary(png: string) {
+      if (switchedFromComposer) {
+        saving = 'activating';
+        cancelDuringActivation = false;
+        const activated = await switchSaveTab(true);
+        if (disconnected || completed) return;
+        if (!activated) {
+          saving = undefined;
+          sendToEditor({ kind: 'libraryDismissed', ok: false });
+          return;
+        }
+        if (cancelDuringActivation) return dismissLibrary(true);
+      }
+      saving = 'pending';
+      const delivery = postScreenshotMessage(client, {
+        kind: 'saveToLibrary', png, ...(switchedFromComposer && { switchedFromComposer: true }),
+      } satisfies CaptureUpdate);
+      if (delivery === 'disconnected') release();
+      else if (delivery === 'failed') await dismissLibrary(false);
     }
 
     async function start(windowId: number | undefined, mode: CaptureMode) {
@@ -202,7 +250,17 @@ export function setupScreenshotCapture() {
       });
       editor.onMessage.addListener((message) => {
         if (disconnected || completed) return;
-        if (message.kind === 'download') {
+        if (message.kind === 'saveToLibrary') {
+          if (saving) return;
+          if (!canSaveToLibrary || !isScreenshotPng(message.png)) {
+            sendToEditor({ kind: 'libraryDismissed', ok: false });
+            return;
+          }
+          void openLibrary(message.png);
+        } else if (message.kind === 'cancelLibrarySave') {
+          if (saving === 'activating') cancelDuringActivation = true;
+          else if (saving === 'pending') sendToClient({ kind: 'cancelLibrarySave' });
+        } else if (message.kind === 'download') {
           const { png, filename } = message;
           void (async () => {
             let saved: boolean | undefined;
@@ -221,16 +279,19 @@ export function setupScreenshotCapture() {
           finish(message.kind);
         }
       });
-      sendToEditor({ kind: 'start', source: original, url: tab.url, mode } satisfies OpenCaptureEditor);
+      sendToEditor({ kind: 'start', source: original, url: tab.url, mode, canSaveToLibrary } satisfies OpenCaptureEditor);
     }
     client.onMessage.addListener((message) => {
       if (completed || disconnected) return;
       if (message.kind === 'ping') {
         sendToClient({ kind: 'pong' });
+      } else if (message.kind === 'libraryDismissed' && saving === 'pending') {
+        void dismissLibrary(message.ok === true);
       } else if (message.kind === 'applied' && editor) {
         sendToEditor(message);
       } else if (message.kind === 'start' && !started) {
         started = true;
+        canSaveToLibrary = message.canSaveToLibrary === true;
         const mode = message.mode === 'viewport' || message.mode === 'fullPage' ? message.mode : 'region';
         void start(typeof message.windowId === 'number' ? message.windowId : undefined, mode).catch(() => {
           finish(pageChanged ? 'interrupted' : 'error');

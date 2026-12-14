@@ -1,8 +1,6 @@
 import { useState } from 'react';
-import { LibraryUpload } from '@/components/layout/LibraryUpload';
+import { LibraryUpload, viewSavedItem } from '@/components/layout/LibraryUpload';
 import { UPLOADS_ROOT } from '@/lib/persistence/vfs-paths';
-import { openExtensionTab } from '@/lib/browser/tab-actions';
-import { fileOutputHash } from '@/lib/tools/file-output';
 import { BookmarkPlus, Code, Download, Eye, Link, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { CopyButton } from '@/components/common/CopyButton';
@@ -114,16 +112,6 @@ function describe(view: ViewState, mode: ViewMode | undefined): React.ReactNode 
   return fileMetaParts(view.media, mode).flatMap((part, i) =>
     i === 0 ? [part] : [<span key={`sep${i}`} className="opacity-50"> · </span>, part],
   );
-}
-
-async function viewSavedItem(path?: string) {
-  if (!path) return;
-  try {
-    const { id: windowId } = await chrome.windows.getCurrent();
-    await openExtensionTab(chrome.runtime.getURL('/vfs.html') + fileOutputHash(path), { windowId });
-  } catch {
-    toast.error(t('errors.openTabFailed'));
-  }
 }
 
 function attachmentDescription(view: ViewState, name: string) {

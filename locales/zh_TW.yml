@@ -1298,6 +1298,8 @@ chat:
     image: "圖片"
     failed: "無法更新書籤。"
   imageEditor:
+    resume: "繼續編輯"
+    saveHint: "儲存目前畫面，✓ 套用至對話附件"
     select: "選取"
     pen: "畫筆"
     line: "直線"

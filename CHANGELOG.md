@@ -27,6 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - 悬停网页悬浮球可将总结和要点追加到当前对话，在原网页切换双语或仅译文，并按主题或域名整理当前窗口的标签页。可在「设置 → 页面交互」调整外观、快捷键、网站范围和自定义操作。关闭悬浮球后，相关设置置灰，重新开启时保留原配置。
 - 在「设置 → 外观」中可为对话里的文件和文件夹选择六种图标，默认使用分层线框。工作区链接跟随网页链接样式，长名称从中间省略，悬停可查看完整路径。
+- 点击输入框中的资料库文件、图片、文件夹、技能或提示词，可查看对应的原件。提示词预览保留模板变量。
+- 本地附件支持临时预览和逐层浏览文件夹。可选择保存位置、修改名称，将单个文件或整个文件夹保存到资料库。同名文件可确认覆盖，部分失败时可重试。
+- 图片编辑器底部新增「保存到资料库」。可将当前画面保存为 PNG，继续编辑后再用 ✓ 将另一个版本应用到对话附件。
 
 - Switch translation services, pick a dedicated model or add a model to a configured custom provider from the floating button. Your selection syncs with web translation settings.
 - Search and select source and target languages in the floating button or Settings. By default, Cebian detects the source language and translates into the extension language.
@@ -34,6 +37,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Preview bilingual translation styles or opt into vocabulary learning in translation-only mode. Study words from the selected or detected source language in context, check their meanings, hear pronunciation, or draft a follow-up in the sidebar.
 - Hover over the floating button to send summaries and key points to the current chat, read a page in bilingual or translation-only mode, or group tabs in the current window by topic or domain. Customize appearance, shortcuts, site rules and actions in Settings → Page interaction. Turning off the floating button disables its settings and preserves your preferences.
 - Choose from six file and folder icon styles in Settings → Appearance, with Layered outline selected by default. Workspace links follow the web link style, shorten long names in the middle, and show the full path on hover.
+- Click a library file, image, folder, skill or prompt in the composer to preview the original. Prompt previews show the template variables.
+- Preview local attachments and browse nested folders. Choose a destination and name to save a file or a whole folder to the library. Confirm replacements for existing files and retry partial uploads.
+- Use Save to library in the image editor’s bottom toolbar to save the current image as a PNG. Keep editing and use ✓ to apply a different version to the chat attachment.
 
 ### 变更 / Changed
 

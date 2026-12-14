@@ -1303,6 +1303,8 @@ chat:
     image: "Image"
     failed: "Could not update the bookmark."
   imageEditor:
+    resume: "Continue editing"
+    saveHint: "Save the current image. Use ✓ to apply edits to the chat attachment."
     select: "Select"
     pen: "Pen"
     line: "Line"

@@ -1298,6 +1298,8 @@ chat:
     image: "图片"
     failed: "无法更新书签。"
   imageEditor:
+    resume: "继续编辑"
+    saveHint: "保存当前画面，✓ 应用到对话附件"
     select: "选择"
     pen: "画笔"
     line: "直线"

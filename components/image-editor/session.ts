@@ -8,10 +8,12 @@ export async function editImage(
   image: EditableImage,
   options: {
     capture?: boolean;
+    mount?: HTMLElement;
     applyLabel?: string;
     name: string;
     signal: AbortSignal;
     download: (png: string, filename: string) => Promise<boolean>;
+    saveToLibrary?: (png: Blob) => Promise<void>;
     onReady?: () => void;
     onApply: (result: EditorResult) => string | void | Promise<string | void>;
   },
@@ -39,9 +41,12 @@ export async function editImage(
     document.documentElement.append(surface);
     surface.append(host);
     try { surface.showModal(); } catch (error) { surface.remove(); throw error; }
-    surface.addEventListener('cancel', (event) => { event.preventDefault(); controller.abort(); }, { signal });
+    surface.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      if (!root.querySelector('#sampleStage')?.hasAttribute('inert')) controller.abort();
+    }, { signal });
   } else {
-    document.documentElement.append(host);
+    (options.mount ?? document.documentElement).append(host);
   }
   const container = surface ?? host;
   return new Promise<void>((resolve, reject) => {
@@ -62,6 +67,7 @@ export async function editImage(
       signal.addEventListener('abort', unwatch, { once: true });
       startEditor(root, {
         image: bitmap,
+        inSidepanel: !!options.mount,
         capture: options.capture ?? false,
         applyLabel: options.applyLabel,
         name: options.name,
@@ -70,6 +76,7 @@ export async function editImage(
         cancel: () => controller.abort(),
         copyImage: copyPng,
         download: options.download,
+        saveToLibrary: options.saveToLibrary,
         onApply: async (result) => {
           if (signal.aborted) return;
           const error = await options.onApply(result);
