@@ -13,12 +13,76 @@ import FS from '@isomorphic-git/lightning-fs';
 import { VfsFileStore } from './vfs-file-store';
 import { CEBIAN_HOME, UPLOADS_ROOT, WORKSPACES_ROOT } from './vfs-paths';
 
+const VFS_NAME = 'cebian-vfs';
+
+interface StagedReplacement {
+  tree?: FS.SuperBlock;
+  commit?: Promise<void>;
+}
+
+// LightningFS 会延迟提交目录。覆盖期间保留内存目录引用，后台刷新与本次提交共享结果。
+class VfsStore extends VfsFileStore {
+  private staging?: StagedReplacement;
+
+  override async saveSuperblock(tree: FS.SuperBlock | Uint8Array) {
+    if (!this.staging) return super.saveSuperblock(tree);
+    if (!(tree instanceof Map)) throw new Error('Unsupported VFS directory format.');
+    this.staging.tree = tree;
+    return this.staging.commit;
+  }
+
+  async replace(path: string, original: number, data: Uint8Array) {
+    const fs = pfs();
+    const temporary = await availableName('', crypto.randomUUID(), false);
+    const stage: StagedReplacement = {};
+    this.staging = stage;
+    let discard: number | undefined;
+    try {
+      await fs.writeFile('/' + temporary, data);
+      const { ino, mtimeMs } = await fs.lstat('/' + temporary);
+      discard = ino;
+      await fs.flush();
+      const tree = stage.tree;
+      const root = tree?.get('/');
+      if (!tree || !(root instanceof Map) || !root.has(temporary)) throw new Error('Missing staged VFS entry.');
+      const replacement = root.get(temporary);
+      root.delete(temporary);
+
+      // LightningFS 目录是嵌套 Map。只复制目标的祖先，提交成功后才切换内存中的目录项。
+      const snapshot = new Map(tree);
+      let live = tree;
+      let copy = snapshot;
+      const parts = path.slice(1).split('/');
+      const name = parts.pop()!;
+      for (const part of ['/', ...parts]) {
+        live = live.get(part);
+        const child = new Map(live);
+        copy.set(part, child);
+        copy = child;
+      }
+      copy.set(name, replacement);
+      stage.commit = super.saveSuperblock(snapshot);
+      await stage.commit;
+      live.set(name, replacement);
+      discard = original;
+      return { ino, mtimeMs };
+    } finally {
+      this.staging = undefined;
+      // 清理失败只会留下未引用的分块，不能把旧名称或临时名称重新写回目录。
+      if (discard !== undefined) {
+        await this.unlink(discard).catch(error => console.warn('[vfs] Could not reclaim unused inode', error));
+      }
+    }
+  }
+}
+
+const store = new VfsStore(VFS_NAME);
+
 // Lazy-initialized singleton — defers IndexedDB connection until first use.
 let _pfs: FS.PromisifiedFS | null = null;
 function pfs(): FS.PromisifiedFS {
   if (!_pfs) {
-    const name = 'cebian-vfs';
-    _pfs = new FS(name, { db: new VfsFileStore(name) }).promises;
+    _pfs = new FS(VFS_NAME, { db: store }).promises;
   }
   return _pfs;
 }
@@ -139,7 +203,7 @@ export type VfsChangeKind = 'write' | 'delete' | 'rename';
  *  IndexedDB write resolves. Modeled as a discriminated union so that
  *  narrowing on `kind` guarantees `oldPath` is present on `rename`. */
 export type VfsChangeEvent =
-  | { kind: 'write'; path: string }
+  | { kind: 'write'; path: string; metadataOnly?: true }
   | { kind: 'delete'; path: string }
   | { kind: 'rename'; path: string; oldPath: string };
 
@@ -500,11 +564,18 @@ async function statRealDirectory(path: string) {
   throw new Error(`Invalid VFS directory: ${path}`);
 }
 
-function identifyDirectory(path: string): Promise<VfsDirectoryIdentity> {
+function identifyDirectory(path: string, createUploadsRoot = false): Promise<VfsDirectoryIdentity> {
   return serializeMutation(async () => {
     await ensureDefaults();
+    if (createUploadsRoot && path === UPLOADS_ROOT) {
+      try {
+        await pfs().mkdir(path);
+      } catch (error) {
+        if ((error as { code?: string }).code !== 'EEXIST') throw error;
+      }
+    }
     const { ino, mtimeMs } = await statRealDirectory(normalizePath(path));
-    return { ino, mtimeMs };
+    return createUploadsRoot ? trackIdentity(path, { ino, mtimeMs }) : { ino, mtimeMs };
   });
 }
 
@@ -529,44 +600,139 @@ async function readDirectoryEntries(path: string) {
   });
 }
 
+async function availableName(parent: string, name: string, isDirectory: boolean, preferred = name) {
+  const dot = isDirectory ? -1 : name.lastIndexOf('.');
+  const split = dot > 0 && dot < name.length - 1 ? dot : name.length;
+  let candidate = preferred;
+  for (let suffix = 2; ; suffix++) {
+    try {
+      // 断开的 symlink 仍占用名称。
+      await pfs().lstat(`${parent}/${candidate}`);
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'ENOENT') throw error;
+      return candidate;
+    }
+    candidate = `${name.slice(0, split)} (${suffix})${name.slice(split)}`;
+  }
+}
+
+// LightningFS 删除后可立即复用 inode 和毫秒时间戳。仅在确认快照存活期间追踪替换事件。
+const inspected = new Map<string, WeakRef<object>>();
+const generations = new WeakMap<object, object>();
+const released = new FinalizationRegistry<string>(path => {
+  if (!inspected.get(path)?.deref()) inspected.delete(path);
+});
+
+onChange(event => {
+  if (event.kind === 'write') {
+    if (!event.metadataOnly) inspected.delete(event.path);
+    return;
+  }
+  const paths = event.kind === 'rename' ? [event.oldPath, event.path] : [event.path];
+  for (const key of inspected.keys()) {
+    if (paths.some(path => key === path || key.startsWith(path + '/'))) inspected.delete(key);
+  }
+});
+
+function trackIdentity<T extends VfsDirectoryIdentity>(path: string, identity: T) {
+  let generation = inspected.get(path)?.deref();
+  if (!generation) {
+    generation = {};
+    inspected.set(path, new WeakRef(generation));
+    released.register(generation, path);
+  }
+  generations.set(identity, generation);
+  return Object.freeze(identity);
+}
+
+function wasReplaced(path: string, identity: VfsDirectoryIdentity) {
+  const generation = generations.get(identity);
+  return generation && inspected.get(path)?.deref() !== generation;
+}
+
+async function identifyFile(path: string) {
+  const stat = await pfs().lstat(path);
+  if (!stat.isFile()) return;
+  const bytes = await pfs().readFile(path);
+  const digest = await crypto.subtle.digest('SHA-256', bytes as BufferSource);
+  return { ino: stat.ino, mtimeMs: stat.mtimeMs, digest: new Uint8Array(digest).join('.') };
+}
+
+function inspectEntry(parent: string, name: string, isDirectory: boolean) {
+  return serializeMutation(async () => {
+    // 预览可能被取消，跳过默认目录初始化。
+    const directory = await statRealDirectory(parent).catch(error => {
+      if (parent !== UPLOADS_ROOT || error.code !== 'ENOENT') throw error;
+    });
+    const path = `${parent}/${name}`;
+    const suggestion = directory ? await availableName(parent, name, isDirectory) : name;
+    const file = !isDirectory && suggestion !== name ? await identifyFile(path) : undefined;
+    return {
+      path, parent, name, suggestion, isDirectory, canOverwrite: !!file,
+      file: file && trackIdentity(path, file),
+      directory: directory ? trackIdentity(parent, { ino: directory.ino, mtimeMs: directory.mtimeMs }) : undefined,
+    };
+  });
+}
+
+export class VfsTargetChanged extends Error {
+  constructor(path: string) {
+    super(`The upload target has changed: ${path}`);
+  }
+}
+
+async function checkDirectory(path: string, identity: VfsDirectoryIdentity) {
+  const stat = await statRealDirectory(path).catch(error => {
+    if (['ENOENT', 'ENOTDIR'].includes(error.code)) throw new VfsTargetChanged(path);
+    throw error;
+  });
+  if (wasReplaced(path, identity) || stat.ino !== identity.ino || stat.mtimeMs !== identity.mtimeMs) throw new VfsTargetChanged(path);
+}
+
+function replaceRegularFile(target: Awaited<ReturnType<typeof inspectEntry>>, data: Uint8Array) {
+  return serializeMutation(async () => {
+    const { path, directory, file } = target;
+    const parent = parentDir(path);
+    if (!directory || !file || !generations.has(file) || !generations.has(directory)) throw new VfsTargetChanged(path);
+    await checkDirectory(parent, directory);
+    const current = await identifyFile(path).catch(error => {
+      if (error.code === 'ENOENT') throw new VfsTargetChanged(path);
+      throw error;
+    });
+    if (wasReplaced(path, file) || !current || current.ino !== file.ino ||
+      current.mtimeMs !== file.mtimeMs || current.digest !== file.digest) {
+      throw new VfsTargetChanged(path);
+    }
+    const identity = await store.replace(path, file.ino, data);
+    emitChange({ kind: 'write', path });
+    return { path, ino: identity.ino, identity: trackIdentity(path, identity) };
+  });
+}
+
 /** 在已确认的目录下独占创建一个子项，返回冲突编号后的路径。 */
 async function createUniqueEntry(
   parent: string,
   name: string,
   parentIdentity: VfsDirectoryIdentity,
   data?: Uint8Array,
-): Promise<{ path: string; ino: number; directoryIdentity?: VfsDirectoryIdentity }> {
-  if (!isSafeRelPath(name) || name.includes('/')) throw new Error('Invalid VFS entry name.');
+  originalName = name,
+) {
+  if ([name, originalName].some(value => !isSafeRelPath(value) || value.includes('/'))) {
+    throw new Error('Invalid VFS entry name.');
+  }
   return serializeMutation(async () => {
     await ensureDefaults();
     parent = normalizePath(parent);
-    const parentStat = await statRealDirectory(parent);
-    if (parentStat.ino !== parentIdentity.ino || parentStat.mtimeMs !== parentIdentity.mtimeMs) {
-      throw new Error(`The upload folder has been replaced: ${parent}`);
-    }
+    await checkDirectory(parent, parentIdentity);
     const fs = pfs();
     const prefix = parent === '/' ? '' : parent;
-    const dot = data !== undefined ? name.lastIndexOf('.') : -1;
-    const split = dot > 0 && dot < name.length - 1 ? dot : name.length;
-    let candidate = prefix + '/' + name;
-    for (let suffix = 2; ; suffix++) {
-      try {
-        // 断开的 symlink 仍占用名称。
-        await fs.lstat(candidate);
-      } catch (error) {
-        if ((error as { code?: string }).code !== 'ENOENT') throw error;
-        break;
-      }
-      candidate = `${prefix}/${name.slice(0, split)} (${suffix})${name.slice(split)}`;
-    }
-    let directoryIdentity: VfsDirectoryIdentity | undefined;
+    const candidate = `${prefix}/${await availableName(prefix, originalName, data === undefined, name)}`;
     if (data === undefined) {
       await fs.mkdir(candidate);
     } else {
       await fs.writeFile(candidate, data);
     }
     const { ino, mtimeMs } = await fs.lstat(candidate);
-    if (data === undefined) directoryIdentity = { ino, mtimeMs };
     try {
       // LightningFS 延迟保存目录索引，需要在广播成功前显式落盘。
       await fs.flush();
@@ -576,7 +742,38 @@ async function createUniqueEntry(
       throw error;
     }
     emitChange({ kind: 'write', path: candidate });
-    return { path: candidate, ino, directoryIdentity };
+    return { path: candidate, ino, identity: trackIdentity(candidate, { ino, mtimeMs }) };
+  });
+}
+
+interface SavedEntry {
+  path: string;
+  identity: VfsDirectoryIdentity;
+  isDirectory: boolean;
+}
+
+/** 在同一变更锁内校验和提交来源，避免校验后原路径被复用。回调只能操作外部索引。 */
+function withCurrentEntries<T extends SavedEntry>(entries: T[], commit: (current: T[]) => Promise<void>) {
+  return serializeMutation(async () => {
+    const current: T[] = [];
+    const parents = new Set<string>();
+    for (const entry of entries) {
+      const { path, identity, isDirectory } = entry;
+      if (wasReplaced(path, identity)) continue;
+      try {
+        const parent = parentDir(path);
+        if (!parents.has(parent)) {
+          await statRealDirectory(parent);
+          parents.add(parent);
+        }
+        const stat = await pfs().lstat(path);
+        if (stat.ino === identity.ino && stat.mtimeMs === identity.mtimeMs &&
+          (isDirectory ? stat.isDirectory() : stat.isFile())) current.push(entry);
+      } catch (error) {
+        if (!['ENOENT', 'ENOTDIR'].includes((error as { code: string }).code)) throw error;
+      }
+    }
+    return commit(current);
   });
 }
 
@@ -680,8 +877,14 @@ export const vfs = {
   copyFile: (...args: Parameters<typeof copyFile>) => serializeMutation(() => copyFile(...args)),
   copyDir: (...args: Parameters<typeof copyDir>) => serializeMutation(() => copyDir(...args)),
   identifyDirectory,
+  inspectEntry,
+  withCurrentEntries,
+  replaceRegularFile,
   readDirectoryEntries,
   createUniqueEntry,
   walkFiles,
+  notifyMetadataChange(path: string) {
+    emitChange({ kind: 'write', path: normalizePath(path), metadataOnly: true });
+  },
   onChange,
 };

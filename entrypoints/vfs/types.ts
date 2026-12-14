@@ -1,3 +1,5 @@
+import type { AttachmentFile } from '@/lib/agent/attachment-file';
+import type { AttachmentFolder } from '@/lib/ui/attachment-preview';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { SessionLabelRow } from '@/lib/persistence/db';
 
@@ -62,6 +64,9 @@ type ViewState = (
   | { kind: 'error'; path: string; message: string; session?: SessionLabelRow }
 ) & { local?: {
   file?: File;
+  format?: AttachmentFile['format'];
+  signal?: AbortSignal;
+  root?: AttachmentFolder;
   folder?: { name: string; navigate: (path: string) => void; scrollTop: number; count?: number };
 } };
 

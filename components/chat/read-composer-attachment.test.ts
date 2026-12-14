@@ -123,3 +123,16 @@ it('rejects inconsistent or ambiguous folder manifests before preview', async ()
       .map(paths => ({ ...folder, files: paths.map(path => ({ path, data: '' })) })),
   ]) await expect(readAttachmentFolder(invalid)).rejects.toThrow();
 });
+
+it('saves text-only Office drafts as Markdown, never as a counterfeit Office document', async () => {
+  const preview = await readAttachmentFile({ type: 'file', name: 'report.docx', content: '# Full report', size: 13, mimeType: 'text/plain' });
+  expect(preview.file.name).toBe('report.md');
+  expect(preview.format).toBe('markdown');
+  expect(await preview.file.text()).toBe('# Full report');
+  const cache = await readAttachmentFile({
+    type: 'folder', name: 'report.docx', fileCount: 1, files: [{ path: 'parsed.md', data: btoa('complete') }],
+    office: { textPath: 'parsed.md', preview: 'sum' },
+  });
+  expect(cache.file.name).toBe('report.md');
+  expect(await cache.file.text()).toBe('complete');
+});

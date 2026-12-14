@@ -1,4 +1,9 @@
-import { Code, Download, Eye, Link, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import { LibraryUpload } from '@/components/layout/LibraryUpload';
+import { UPLOADS_ROOT } from '@/lib/persistence/vfs-paths';
+import { openExtensionTab } from '@/lib/browser/tab-actions';
+import { fileOutputHash } from '@/lib/tools/file-output';
+import { BookmarkPlus, Code, Download, Eye, Link, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { CopyButton } from '@/components/common/CopyButton';
 import { Button } from '@/components/ui/button';
@@ -111,12 +116,34 @@ function describe(view: ViewState, mode: ViewMode | undefined): React.ReactNode 
   );
 }
 
+async function viewSavedItem(path?: string) {
+  if (!path) return;
+  try {
+    const { id: windowId } = await chrome.windows.getCurrent();
+    await openExtensionTab(chrome.runtime.getURL('/vfs.html') + fileOutputHash(path), { windowId });
+  } catch {
+    toast.error(t('errors.openTabFailed'));
+  }
+}
+
+function attachmentDescription(view: ViewState, name: string) {
+  const local = view.local;
+  const parts = [t('vfs.localAttachment'), local?.folder && !local.root ? local.folder.name + view.path : name];
+  if (local?.root) parts.push(t('vfs.fileCount', local.root.files.length));
+  if (local?.format === 'text') parts.push(t('vfs.library.textFormat'));
+  if (local?.format === 'markdown') parts.push(t('vfs.library.markdownFormat'));
+  return parts.join(' · ');
+}
+
 /** 页头右侧：元信息 │ 预览/源码 · 复制路径 · 复制内容 · 下载。
  *  顺序按「被动信息在左、操作在右、越不可逆越靠右」排。
  *  加载中路径已知，所以「复制路径」保持挂载；元信息 / 切换 / 复制内容 / 下载要等内容
  *  到了才知道该不该显示。下载中即使 view 已切到 loading 也保持按钮挂载，否则用户会
  *  失去忙碌指示。复制内容始终复制源码（与模式无关），那才是用户要贴到别处的东西。 */
 function Toolbar({ view, mode, onModeChange, isDownloading, onDownload }: ToolbarProps) {
+  const [savingSignal, setSavingSignal] = useState<AbortSignal>();
+  const source = view.local?.file ?? view.local?.root;
+  const saveLabel = t(view.local?.root ? 'vfs.library.saveFolder' : 'vfs.library.saveAttachment');
   const meta = describe(view, mode);
   // error 态也保留「复制路径」：用户要把打不开的路径贴出去反馈时正需要它。
   const path = view.path;
@@ -134,6 +161,17 @@ function Toolbar({ view, mode, onModeChange, isDownloading, onDownload }: Toolba
         </>
       )}
 
+      {source && view.local?.signal && <>
+        <Button size="sm" className="h-7 gap-1.5 px-2 text-xs" aria-label={saveLabel} title={saveLabel}
+          onClick={() => setSavingSignal(view.local?.signal)}>
+          <BookmarkPlus className="size-4" />
+          <span className="hidden sm:inline">{saveLabel}</span>
+        </Button>
+        {savingSignal === view.local.signal && <LibraryUpload initial={UPLOADS_ROOT} kind={view.local.root ? 'folder' : 'files'}
+          attachment={{ source, signal: view.local.signal, description: attachmentDescription(view, source.name) }}
+          onClose={() => setSavingSignal(undefined)}
+          onLatest={viewSavedItem} />}
+      </>}
       {mode && (
         <div role="group" aria-label={t('vfs.viewMode')} className="inline-flex p-0.5 rounded-md border border-border bg-muted">
           <ModeButton active={mode === 'preview'} onClick={() => onModeChange('preview')} icon={<Eye className="size-3.5" />} label={t('vfs.preview')} />

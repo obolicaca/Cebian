@@ -95,7 +95,8 @@ export default function App() {
         setView(held);
       }
 
-      function browse({ name, files }: AttachmentFolder) {
+      function browse(snapshot: AttachmentFolder) {
+        const { name, files } = snapshot;
         const positions = new Map<string, number>();
         let directory: string | undefined;
         function navigate(path: string) {
@@ -108,12 +109,12 @@ export default function App() {
           const folder = { name, navigate, scrollTop: positions.get(path) ?? 0 };
           if ('entries' in item) {
             directory = path;
-            setView({ kind: 'dir', path, entries: item.entries, local: { folder: { ...folder, count: item.count } } });
+            setView({ kind: 'dir', path, entries: item.entries, local: { signal, root: path === '/' ? snapshot : undefined, folder: { ...folder, count: item.count } } });
             return;
           }
           directory = undefined;
           const file = new File([item.blob], path.slice(path.lastIndexOf('/') + 1), { type: mimeFromPath(path) });
-          const member = { path, local: { folder } };
+          const member = { path, local: { folder, signal } };
           setView({ kind: 'loading', ...member });
           void render(file, item.extracted, member);
         }
@@ -124,7 +125,9 @@ export default function App() {
       if (location.hash.startsWith(ATTACHMENT_PREFIX)) {
         const id = location.hash.slice(ATTACHMENT_PREFIX.length);
         setView({ kind: 'loading', path: '', local: {} });
-        unsubscribe = watchAttachmentPreview(id, render, () => {
+        unsubscribe = watchAttachmentPreview(id, (file, extracted, format) => {
+          void render(file, extracted, { path: file.name, local: { signal, format } });
+        }, () => {
           if (signal.aborted) return;
           release();
           setView({ kind: 'error', path: '', local: {}, message: t('vfs.attachmentExpired') });

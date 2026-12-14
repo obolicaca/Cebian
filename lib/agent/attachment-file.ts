@@ -1,5 +1,6 @@
 import { MAX_TEXT_FILE_SIZE, type Attachment } from './attachments';
 import { isFolderRelativePath, validateFolderManifest, MAX_FOLDER_FILES, MAX_PROJECT_ARCHIVE_BYTES, type FolderAttachment } from './folder-attachment';
+import { isOfficeDocument } from '@/lib/content/office-formats';
 import { decodeText } from '@/lib/content/decode-text';
 import { mimeFromPath } from '@/lib/content/mime';
 import { readFolderUploadContents, releaseFolderUploads, retainFolderUploads } from '@/lib/persistence/folder-uploads';
@@ -55,15 +56,38 @@ async function readSingleFile(folder: FolderAttachment): Promise<{ bytes: BlobPa
   return { bytes: decodeBytes(folder.files[0].data, MAX_PROJECT_ARCHIVE_BYTES) };
 }
 
-async function readAttachmentFile(attachment: Attachment): Promise<{ file: File; extracted?: string }> {
+interface AttachmentFile {
+  file: File;
+  extracted?: string;
+  format?: 'text' | 'markdown';
+}
+
+function extractedMarkdown(name: string, text: string): AttachmentFile {
+  if (!text.trim()) throw Error('Missing document content');
+  return { file: new File([text], name.replace(/\.[^.]+$/u, '') + '.md', { type: 'text/markdown' }), format: 'markdown' };
+}
+
+async function readAttachmentFile(attachment: Attachment): Promise<AttachmentFile> {
   if (!isLocalFile(attachment)) throw Error('Attachment unavailable');
   if (attachment.type === 'file') {
     if (typeof attachment.content !== 'string') throw Error('Attachment unavailable');
     const bytes = attachment.originalBytes === undefined ? undefined : decodeBytes(attachment.originalBytes, MAX_TEXT_FILE_SIZE);
     if (bytes && decodeText(bytes) !== attachment.content) throw Error('Attachment content changed');
-    return { file: new File([bytes ?? attachment.content], attachment.name, { type: attachment.mimeType }) };
+    // 旧草稿可能只保留了提取正文。纯文本格式的原始文档仍按原扩展名保存。
+    if (!bytes && isOfficeDocument(attachment.name) && !/\.(ipynb|rtf|drawio|fods|mhtml?|eml)$/iu.test(attachment.name)) {
+      return extractedMarkdown(attachment.name, attachment.content);
+    }
+    return { file: new File([bytes ?? attachment.content], attachment.name, { type: attachment.mimeType }), format: bytes ? undefined : 'text' };
   }
   if (attachment.type !== 'folder') throw Error('Attachment unavailable');
+  // 只有完整的内联解析文件可兜底，office.preview 可能已经截断。
+  if (attachment.office && attachment.uploadId === undefined && attachment.archive === undefined &&
+    attachment.files?.length === 1 && attachment.files[0].path === attachment.office.textPath &&
+    attachment.office.textPath !== attachment.name && isOfficeDocument(attachment.name)) {
+    const { files } = readInlineContents(attachment);
+    validateFolderManifest(attachment.name, files);
+    return extractedMarkdown(attachment.name, await files[0].blob.text());
+  }
   const { bytes, extracted } = await readSingleFile(attachment);
   return { file: new File([bytes], attachment.name, { type: mimeFromPath(attachment.name) }), extracted };
 }
@@ -111,3 +135,5 @@ async function readAttachmentFolder(folder: Attachment) {
 }
 
 export { isLocalFile, canPreviewLocalAttachment, readAttachmentFile, readAttachmentFolder };
+
+export type { AttachmentFile };

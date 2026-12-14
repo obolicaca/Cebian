@@ -1,3 +1,4 @@
+import type { AttachmentFile } from '@/lib/agent/attachment-file';
 import { MAX_FOLDER_BYTES, validateFolderManifest } from '@/lib/agent/folder-attachment';
 import { isValidSessionId } from '@/lib/utils';
 
@@ -22,7 +23,7 @@ const prefix = 'cebian-attachment-preview:';
 // 避免 Chrome Port 的 JSON 序列化和消息大小限制。
 async function shareAttachmentPreview(
   navigate: (id: string) => Promise<number | undefined>,
-  read: () => Promise<{ file: File; extracted?: string } | { folder: AttachmentFolder }>,
+  read: () => Promise<AttachmentFile | { folder: AttachmentFolder }>,
   signal: AbortSignal,
 ) {
   if (signal.aborted) return;
@@ -48,7 +49,7 @@ async function shareAttachmentPreview(
         channel.postMessage({ folder: snapshot.folder });
       } else {
         const { file, extracted } = snapshot;
-        channel.postMessage({ name: file.name, blob: file, extracted });
+        channel.postMessage({ name: file.name, blob: file, extracted, format: snapshot.format });
       }
     } finally {
       channel.close();
@@ -87,7 +88,7 @@ async function shareAttachmentPreview(
 
 function watchAttachmentPreview(
   id: string,
-  onFile: (file: File, extracted?: string) => void,
+  onFile: (file: File, extracted?: string, format?: AttachmentFile['format']) => void,
   onExpired: () => void,
   onFolder?: (folder: AttachmentFolder) => void,
 ): () => void {
@@ -136,7 +137,8 @@ function watchAttachmentPreview(
     if (!(data?.blob instanceof Blob) || typeof data.name !== 'string') return expire();
     clearTimeout(timeout);
     channel.close();
-    onFile(new File([data.blob], data.name, { type: data.blob.type }), typeof data.extracted === 'string' ? data.extracted : undefined);
+    const format = data.format === 'text' || data.format === 'markdown' ? data.format : undefined;
+    onFile(new File([data.blob], data.name, { type: data.blob.type }), typeof data.extracted === 'string' ? data.extracted : undefined, format);
   };
   return stop;
 }
