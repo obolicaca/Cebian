@@ -3,6 +3,7 @@ import { resolveLearning, type Learning } from './learning';
 import { styleNames, validInk, type TranslationStyle } from './translation-style';
 import { matchesPageScope, resolvePageScope, type PageScope } from './match';
 
+export const pageInteractionLock = 'cebian-page-interaction';
 export const builtin = ['summary', 'translate', 'extract', 'tabs'] as const;
 export const englishToChinese = [
   'vivaldi', 'volcengine', 'youdao', 'alibaba',
@@ -12,8 +13,7 @@ const multilingual = ['google', 'microsoft'] as const;
 export const freeServices = [...multilingual, ...englishToChinese] as const;
 export type FreeService = (typeof freeServices)[number];
 export const serviceGroups = {
-  freeGroup: multilingual,
-  restrictedGroup: englishToChinese,
+  freeGroup: freeServices,
   aiGroup: ['chat', 'model'],
   otherGroup: ['local', 'googleApi', 'azure'],
 } as const;

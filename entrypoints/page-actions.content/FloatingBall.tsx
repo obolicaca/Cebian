@@ -170,9 +170,11 @@ function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:B
  * 关闭或当前页不在范围内时不挂载按钮（连同其拖拽监听一并卸载）。
  */
 export function FloatingBall() {
-  const [stored] = useStorageItem(pageInteractionSettings, undefined);
-  const settings = resolvePageInteractionSettings(stored);
+  const [stored, , readFailed, loading] = useStorageItem(pageInteractionSettings, undefined);
   const url = useCurrentUrl();
+  // Mount with the saved service so the initial read isn't treated as a service switch.
+  if (loading || readFailed) return null;
+  const settings = resolvePageInteractionSettings(stored);
   if (!settings.showFloatingBall) return null;
   if (!matchesPageScope(url, settings.ballPages)) return null;
   return <BallButton b={settings.ball} url={url} size={settings.ballSize} opacity={settings.ballOpacity} />;

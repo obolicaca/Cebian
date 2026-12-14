@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { getUiLanguage, t } from '@/lib/i18n';
-import type { Learning, Learned } from '@/lib/page-actions/learning';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { getUiLanguage } from '@/lib/i18n';
+import type { Learned } from '@/lib/page-actions/learning';
 import { matchesAnyPagePattern } from '@/lib/page-actions/match';
 import { Reader, type Progress } from '@/lib/page-actions/reader';
 import { TranslationQueue, type Cached } from '@/lib/page-actions/translation-queue';
@@ -49,25 +49,7 @@ function requestBatch(service: string, target: string, texts: string[], signal: 
 }
 
 export function useReading(b: BallOptions, url: string, enabled: boolean) {
-  type Override = Partial<Pick<Learning, 'lang' | 'density'>> & { on?: boolean };
-  const [temporary, setTemporary] = useState<{ url: string; values: Override }>();
-  useEffect(() => {
-    setTemporary(old => {
-      if (old?.values.density === undefined) return old;
-      const values = { ...old.values };
-      delete values.density;
-      return { ...old, values };
-    });
-  }, [b.learning.density]);
-  const adjust = (patch: Override) =>
-    setTemporary((old) => ({ url, values: { ...(old?.url === url ? old.values : {}), ...patch } }));
-  const { on = b.wordLearning, ...changes } = temporary?.url === url ? temporary.values : {};
-  const options = { ...b.learning, ...changes };
-  if (options.lang !== b.learning.lang) {
-    options.level = options.main = 'auto';
-    options.extra = [];
-    options.strategy = 'smart';
-  }
+  const { wordLearning: on, learning: options } = b;
   const reader = useRef<Reader | null>(null);
   const cache = useRef(new Map<string, Promise<string>>());
   const [mode, setMode] = useState<Reading | null>(null);
@@ -76,13 +58,13 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
   const needsBase = options.model !== 'follow' && !(options.model === 'chat' && b.service === 'chat');
   const blocked = options.density === 100 || options.density === 0 ? '' :
     target.split('-')[0] === options.lang
-      ? t('settings.pageInteraction.learning.same')
+      ? 'same'
       : (
             options.model === 'follow'
               ? !['model', 'chat'].includes(b.service) || (b.service === 'model' && !b.translationModel)
               : !options.authorized || (options.model === 'model' && !options.independent)
           )
-        ? t('settings.pageInteraction.learning.required')
+        ? 'model'
         : '';
   const local = useRef<ReturnType<TranslatorAPI['create']> | null>(null);
   const chat = useRef<ReturnType<typeof startChat> | null>(null);
@@ -248,9 +230,6 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
   useEffect(() => {
     if (reader.current) configure(reader.current);
   }, [configKey]);
-  useEffect(() => {
-    setTemporary(undefined);
-  }, [url]);
   function show(next: Reading | null, persist = true) {
     pending.current = null;
     seq.current++;
@@ -275,8 +254,10 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
     if (persist) void call({ op: 'mode', mode: next }).catch(() => {});
   }
   useEffect(() => {
-    if (reader.current) show(b.reading);
+    if (reader.current && mode !== b.reading) show(b.reading, false);
   }, [b.reading]);
+  // The tab remembers whether translation was active. Use the latest global preference.
+  const restore = useEffectEvent(() => show(b.reading, false));
   const auto = b.auto && matchesAnyPagePattern(url, b.sites);
   const destination = destinationKey(b.service, b.translationModel);
   const previous = useRef({ destination, path });
@@ -297,7 +278,7 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
         void call({ op: 'read' })
           .then((r) => {
             if (seq.current === token && b.remember && ['both', 'only'].includes(r?.mode))
-              show(r.mode, false);
+              restore();
           })
           .catch(() => {});
     }
@@ -318,5 +299,5 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
     chrome.storage.onChanged.addListener(clear);
     return () => chrome.storage.onChanged.removeListener(clear);
   }, []);
-  return { mode, progress, show, choose, reader, on, options, adjust, blocked, target, learning };
+  return { mode, progress, show, choose, reader, on, options, blocked, target, learning };
 }

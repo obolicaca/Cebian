@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { BallDelay, BallSettings, BallJump } from '@/components/settings/page-interaction/BallSettings';
-import type { BallOptions } from '@/lib/page-actions/ball';
+import { pageInteractionLock, type BallOptions } from '@/lib/page-actions/ball';
 import { Switch } from '@/components/ui/switch';
 import { ModelSelector } from '@/components/chat/ModelSelector';
 import { InlineRadioGroup, type RadioOption } from '@/components/settings/InlineRadioGroup';
@@ -78,15 +78,14 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
       document.getElementById('ball-translation')?.scrollIntoView({block:'start'});
     }
   }, [loading]);
-  // 同一面板的连续修改按顺序合并到最新配置，保存成功后由存储订阅更新界面。
-  const pending = useRef(Promise.resolve());
+  // Serialize settings and floating button edits on the extension origin.
   const patch = (next: Partial<PageInteractionSettings>, ball?: Partial<BallOptions> | ((b:BallOptions)=>Partial<BallOptions>)) => {
-    const saving = pending.current.then(async () => {
+    const saving = navigator.locks.request<void>(pageInteractionLock, async () => {
       const current = resolvePageInteractionSettings(await pageInteractionSettings.getValue());
       if (ball) next.ball = { ...current.ball, ...(typeof ball==="function"?ball(current.ball):ball) };
       await pageInteractionSettings.setValue({ ...current, ...next });
     });
-    pending.current = saving.catch(() => { toast.error(t('errors.pageActionSaveFailed')); });
+    void saving.catch(() => { toast.error(t('errors.pageActionSaveFailed')); });
     return saving;
   };
   const update = (ball: Partial<BallOptions> | ((b:BallOptions)=>Partial<BallOptions>)) => patch({}, ball);

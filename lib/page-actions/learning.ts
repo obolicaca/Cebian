@@ -43,6 +43,9 @@ export interface Learned {
 }
 
 export const learningLanguages = ['en', 'ja', 'ko', 'fr', 'de', 'es', 'it', 'pt', 'ru'] as const;
+export function languageDefaults(lang: string): Partial<Learning> {
+  return { lang, level: 'auto', strategy: 'smart', main: 'auto', extra: [] };
+}
 export const languageName = (lang: string) => new Intl.DisplayNames([lang], { type: 'language' }).of(lang) ?? lang;
 export const hasWordLists = (lang: string) => lang === 'en' || lang === 'ja';
 export const grades = (lang: string) =>

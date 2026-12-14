@@ -1,4 +1,4 @@
-import { requiresChineseTarget, serviceGroups, type Service } from '@/lib/page-actions/ball';
+import { serviceGroups, type Service } from '@/lib/page-actions/ball';
 import { label } from '@/lib/page-actions/ball-labels';
 
 export const translationGroups = (Object.keys(serviceGroups) as (keyof typeof serviceGroups)[]).map(key => ({
@@ -6,10 +6,6 @@ export const translationGroups = (Object.keys(serviceGroups) as (keyof typeof se
   options: serviceGroups[key],
   paired: key !== 'otherGroup',
 }));
-
-export function serviceName(service: Service) {
-  return requiresChineseTarget(service) ? `${label(service)} · ${label('restrictedPair')}` : label(service);
-}
 
 const marks = {
   google: ['G', '#4285eb'],

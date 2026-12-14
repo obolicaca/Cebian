@@ -27,7 +27,6 @@ type BallKey =
   | 'wordLearning'
   | 'wordLearningHint'
   | 'service'
-  | 'restrictedPair'
   | Service
   | keyof typeof serviceGroups
   | 'queryNotice'

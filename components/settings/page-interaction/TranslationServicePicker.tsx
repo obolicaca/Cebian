@@ -2,7 +2,7 @@ import { Check, ChevronDown } from 'lucide-react';
 import { DropdownMenu as Menu } from 'radix-ui';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { Service } from '@/lib/page-actions/ball';
-import { serviceName, translationGroups, ServiceMark } from '@/components/common/TranslationServices';
+import { translationGroups, ServiceMark } from '@/components/common/TranslationServices';
 import { label } from '@/lib/page-actions/ball-labels';
 import { cn } from '@/lib/utils';
 
@@ -13,7 +13,7 @@ export function TranslationServicePicker({
   value: Service;
   onChange: (service: Service) => void;
 }) {
-  const current = serviceName(value);
+  const current = label(value);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger

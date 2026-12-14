@@ -1,5 +1,6 @@
 import { pageInteractionSettings, resolvePageInteractionSettings, lastSelectedModel, customProviders, providerCredentials, type ModelIdentity } from '@/lib/persistence/storage';
-import { services, visibleActions, type Shortcut } from '@/lib/page-actions/ball';
+import { pageInteractionLock, services, visibleActions, type BallOptions, type Shortcut } from '@/lib/page-actions/ball';
+import { languageDefaults, learningLanguages, resolveLearning } from '@/lib/page-actions/learning';
 import { listUsableModelGroups, isUsableModel } from '@/lib/providers/usable-models';
 import { customProviderKey } from '@/lib/providers/custom-models';
 import { BAILIAN_ID } from '@/lib/providers/bailian';
@@ -23,6 +24,17 @@ async function translationModels() {
     })),
     editable: providers.filter(p => p.id !== BAILIAN_ID).map(p => ({ provider: customProviderKey(p.id), label: p.name })),
   };
+}
+
+function setReadingPreference(ball: BallOptions, field: string, value: unknown) {
+  if (field === 'reading' && (value === 'only' || value === 'both')) ball.reading = value;
+  else if (field === 'wordLearning' && typeof value === 'boolean') ball.wordLearning = value;
+  else if (field === 'density' && typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100)
+    ball.learning.density = value;
+  else if (field === 'lang' && typeof value === 'string' && learningLanguages.some(lang => lang === value)) {
+    if (ball.learning.lang !== value)
+      ball.learning = resolveLearning({ ...ball.learning, ...languageDefaults(value) });
+  } else throw Error('unsupported');
 }
 
 async function chooseTranslation(choice: { service: string; model?: ModelIdentity; add?: boolean }) {
@@ -68,7 +80,7 @@ async function allowed(sender: chrome.runtime.MessageSender, id: string) {
     sender.id !== chrome.runtime.id
   )
     throw Error();
-  return { a, b: s.ball };
+  return { a, b: s.ball, settings: s };
 }
 function snapshot(a: Shortcut, text: string) {
   return [
@@ -157,11 +169,15 @@ export function setupBall() {
             ),
           })
           .then(() => ({}));
-      const { a, b } = await allowed(sender, m.id);
+      const { a, b, settings: interaction } = await allowed(sender, m.id);
       if (a.id === 'translate') {
         if (m.op === 'translationModels') return translationModels();
-        if (m.op === 'chooseTranslation')
-          return navigator.locks.request('cebian-translation-choice', () => chooseTranslation(m));
+        if (m.op === 'chooseTranslation') return chooseTranslation(m);
+        if (m.op === 'readingPreference') {
+          setReadingPreference(b, m.field, m.value);
+          await pageInteractionSettings.setValue(interaction);
+          return { saved: true };
+        }
         const learnWithChat = b.learning.authorized && b.learning.model === 'chat';
         if (m.op === 'pinChat') {
           if (b.service !== 'chat' && !learnWithChat) throw Error('unsupported');
@@ -234,7 +250,8 @@ export function setupBall() {
       }
       throw Error();
     };
-    const task = run().catch(failure);
+    const editsSettings = m.op === 'chooseTranslation' || m.op === 'readingPreference';
+    const task = (editsSettings ? navigator.locks.request(pageInteractionLock, run) : run()).catch(failure);
     if (panel) {
       windows.set(windowId, task);
       void task.finally(() => {

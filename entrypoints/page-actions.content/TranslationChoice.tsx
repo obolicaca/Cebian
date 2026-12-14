@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronLeft, Plus, X } from 'lucide-react';
-import { ServiceMark, serviceName, translationGroups } from '@/components/common/TranslationServices';
+import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, ChevronLeft, Globe, Plus, X } from 'lucide-react';
+import { ServiceMark, translationGroups } from '@/components/common/TranslationServices';
 import { t } from '@/lib/i18n';
 import { label } from '@/lib/page-actions/ball-labels';
 import type { BallOptions, Service } from '@/lib/page-actions/ball';
@@ -14,7 +14,8 @@ type Catalog = {
 };
 type View = 'service' | 'transModel' | 'addTranslationModel';
 
-export function TranslationChoice({ ball, side, choose }: {
+export function TranslationChoice({ ball, side, choose, modelPicker }: {
+  modelPicker: Ref<(button: HTMLButtonElement) => void>;
   ball: BallOptions;
   side: 'left' | 'right';
   choose: (service: Service, model?: ModelIdentity, add?: boolean) => Promise<void>;
@@ -82,6 +83,10 @@ export function TranslationChoice({ ball, side, choose }: {
     setFailed(false);
     setView(next);
   }
+  useImperativeHandle(modelPicker, () => (button) => {
+    trigger.current = button;
+    open('transModel');
+  });
   function close() {
     menu.current?.hidePopover();
     trigger.current?.focus({ preventScroll: true });
@@ -102,7 +107,8 @@ export function TranslationChoice({ ball, side, choose }: {
   function row(key: 'service' | 'transModel', name: string) {
     return (
       <div className="cb-service-row">
-        {label(key)}
+        {key === 'service' && <Globe size={16} aria-hidden="true" />}
+        <span>{label(key)}</span>
         <button type="button" aria-expanded={view === key} aria-haspopup="dialog"
           aria-label={`${label(key)} · ${name}`} title={name}
           onClick={event => {
@@ -123,7 +129,7 @@ export function TranslationChoice({ ball, side, choose }: {
   })).filter(group => group.models.length);
   return (
     <>
-      {row('service', serviceName(ball.service))}
+      {row('service', label(ball.service))}
       {ball.service === 'model' && row('transModel', active?.name || model?.modelId || t('chat.model.select'))}
       {view && (
         <div ref={menu} popover="auto" role="dialog" aria-label={label(view)} className="cb-picker"

@@ -368,6 +368,8 @@ settings:
       follow: "跟隨翻譯模型"
       choose: "選擇模型"
       authorize: "允許將網頁文字傳送到所選模型以學習單字，可能產生費用。"
+      pickModelHint: "選擇 AI 模型後即可學習單字"
+      configureModelHint: "前往設定配置學習模型"
       same: "請選擇與閱讀語言不同的學習語言。"
       required: "單字學習需要 AI 模型，請選擇模型。"
     ball:
@@ -431,8 +433,6 @@ settings:
       iTranslate: "iTranslate"
       pons: "PONS"
       lara: "Lara"
-      restrictedGroup: "免設定 · 僅英文 → 簡體中文"
-      restrictedPair: "英 → 簡中"
       freeGroup: "免設定翻譯"
       aiGroup: "AI 模型"
       otherGroup: "本機與官方雲端服務"

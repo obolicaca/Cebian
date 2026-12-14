@@ -6,7 +6,7 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { TaskSelect } from '@/components/tasks/TaskSelect';
-import { learningLanguages, languageName, hasWordLists, grades, resolveLearning, wordStyle, wordTypes, type Learning } from '@/lib/page-actions/learning';
+import { learningLanguages, languageDefaults, languageName, hasWordLists, grades, resolveLearning, wordStyle, wordTypes, type Learning } from '@/lib/page-actions/learning';
 import { styleNames, translationStyles } from '@/lib/page-actions/translation-style';
 import { label as l } from '@/lib/page-actions/ball-labels';
 import type { BallOptions } from '@/lib/page-actions/ball';
@@ -342,7 +342,7 @@ export function LearningSettings({ ball: b, update, modelField }: Props) {
             m('lang'),
             a.lang,
             learningLanguages,
-            (lang) => change({ lang, level: 'auto', strategy: 'smart', main: 'auto', extra: [] }),
+            (lang) => change(languageDefaults(lang)),
             languageName,
           )}
           {conflict && (

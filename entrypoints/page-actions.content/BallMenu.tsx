@@ -1,7 +1,7 @@
 import { cloneElement, isValidElement, useEffect, useState, useRef, type ReactNode } from 'react';
-import { BookOpen, Check, ChevronDown, Languages, MoreHorizontal, Pause, Play, RotateCcw, Settings, X } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, ChevronRight, Languages, MoreHorizontal, Pause, Play, RotateCcw, Settings, Sparkles, X } from 'lucide-react';
 import { BallIcon } from '@/components/common/BallIcon';
-import { visibleActions, shortcutKey, type BallOptions, type Shortcut } from '@/lib/page-actions/ball';
+import { visibleActions, shortcutKey, type BallOptions, type Reading, type Shortcut } from '@/lib/page-actions/ball';
 import { actionTitle, label as l } from '@/lib/page-actions/ball-labels';
 import { pageInteractionSettings, resolvePageInteractionSettings } from '@/lib/persistence/storage';
 import { snapshot } from './snapshot';
@@ -108,14 +108,25 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
     progress: p,
     on,
     options,
-    adjust,
     blocked,
     target,
     learning,
   } = useReading(b, url, !!translation && !hidden);
+  const modelPicker = useRef<(button: HTMLButtonElement) => void>(null);
   const selectedMode = mode ?? b.reading;
   const [message, setMessage] = useState(''),
     [undo, setUndo] = useState('');
+  function savePreference(field: 'reading' | 'wordLearning' | 'lang' | 'density', value: string | boolean | number) {
+    void call({ op: 'readingPreference', field, value })
+      .then(result => {
+        if (!result?.saved) throw Error('failed');
+      })
+      .catch(() => setMessage(t('errors.pageActionSaveFailed')));
+  }
+  function selectReading(next: Reading) {
+    savePreference('reading', next);
+    show(next);
+  }
   const [popup, setPopup] = useState(''),
     [result, setResult] = useState('');
   const port = useRef<chrome.runtime.Port | null>(null);
@@ -254,7 +265,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
         void run(a);
       } else if (translation && k === b.switchKey) {
         e.preventDefault();
-        show(mode === 'both' ? 'only' : 'both');
+        selectReading(selectedMode === 'both' ? 'only' : 'both');
       }
     };
     window.addEventListener('keydown', key);
@@ -456,14 +467,14 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
                   </div>
                 )}
                 {p?.error && <p role="alert">{l(p.error === 'quota' ? 'quota' : 'unsupported')}</p>}
-                <TranslationChoice ball={b} side={side} choose={choose} />
                 <div className="cb-modes">
                   {(['both', 'only'] as const).map((m) => (
-                    <button key={m} aria-pressed={selectedMode === m} onClick={() => show(m)}>
+                    <button key={m} aria-pressed={selectedMode === m} onClick={() => selectReading(m)}>
                       {l(m)}
                     </button>
                   ))}
                 </div>
+                <TranslationChoice ball={b} side={side} choose={choose} modelPicker={modelPicker} />
                 {selectedMode === 'only' && (
                   <div className="cb-learning">
                     <label>
@@ -473,27 +484,43 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
                         type="checkbox"
                         role="switch"
                         checked={on}
-                        onChange={(e) => adjust({ on: e.target.checked })}
+                        onChange={(e) => savePreference('wordLearning', e.target.checked)}
                       />
                     </label>
                     {on && (
                       <>
-                        <LanguagePicker value={options.lang} change={(lang) => adjust({ lang })} />
-                        <label>
-                          {t('settings.pageInteraction.learning.density')}
-                          <input
-                            type="range"
-                            min="0"
-                            max="100"
-                            step="1"
-                            value={options.density}
-                            aria-valuetext={options.density + '%'}
-                            style={{ background: `linear-gradient(to right, var(--cb-accent) ${options.density}%, var(--cb-track) 0)` }}
-                            onChange={(e) => adjust({ density: e.target.valueAsNumber })}
-                          />
-                          <span className="cb-percent">{options.density}%</span>
-                        </label>
-                        {blocked && <p role="alert">{blocked}</p>}
+                        <div className="cb-learning-fields">
+                          <LanguagePicker value={options.lang} change={(lang) => savePreference('lang', lang)} />
+                          <label>
+                            {t('settings.pageInteraction.learning.density')}
+                            <span className="cb-ratio">
+                              <input
+                                type="range"
+                                min="0"
+                                max="100"
+                                step="1"
+                                value={options.density}
+                                aria-valuetext={options.density + '%'}
+                                style={{ background: `linear-gradient(to right, var(--cb-accent) ${options.density}%, var(--cb-track) 0)` }}
+                                onChange={(e) => savePreference('density', e.target.valueAsNumber)}
+                              />
+                              <span className="cb-percent">{options.density}%</span>
+                            </span>
+                          </label>
+                        </div>
+                        {blocked === 'same' && <p role="alert">{t('settings.pageInteraction.learning.same')}</p>}
+                        {blocked === 'model' && (
+                          <button className="cb-learning-hint" onClick={(event) => {
+                            if (options.model === 'follow') modelPicker.current?.(event.currentTarget);
+                            else settings(true);
+                          }}>
+                            <Sparkles size={14} />
+                            {options.model === 'follow'
+                              ? t('settings.pageInteraction.learning.pickModelHint')
+                              : t('settings.pageInteraction.learning.configureModelHint')}
+                            <ChevronRight size={13} />
+                          </button>
+                        )}
                       </>
                     )}
                   </div>

@@ -35,12 +35,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 变更 / Changed
 
-- 网页翻译设置按语言支持和服务类型分组，免配置服务和 AI 模型可在双列菜单中快速选择。
+- 悬浮球将学习语言和原文比例放在同一组，缩短比例滑条，并提供选择学习模型的提示入口。
+- 悬浮球的翻译服务移至阅读模式下方，新增地球图标，与单词学习选项对齐。
+- 悬浮球与设置页同步保存阅读模式、单词学习开关、学习语言和原文比例，换页或重启浏览器后沿用上次选择。
+- 悬浮球和设置页将免配置翻译服务合并为一组，服务名称和分组标题省去语言方向后缀。
 - 网页翻译优先处理首屏，免费服务继续翻译已加载的正文。AI 和官方云服务可选择翻译已加载全文。阅读中可直接切换双语对照和仅译文。
 - 下拉框的选中标记与审批菜单使用同款对号，统一线条和颜色。
 - 在「页面交互」里，划词工具条和悬浮球的操作都可通过左侧手柄拖动排序，或聚焦手柄后按上下方向键调整顺序。右侧三点菜单可编辑操作、删除自定义操作。
 
-- Web translation settings group services by language support and type, with a two-column picker for keyless services and AI models.
+- The floating button groups the learning language and original text percentage together, with a shorter slider and a prompt to choose a model.
+- The floating button now shows the translation service below the reading mode selector, with a globe icon aligned with the vocabulary learning option.
+- The floating button and Settings now share the reading mode, vocabulary learning toggle, learning language and original text percentage across pages and browser restarts.
+- The floating button and Settings group keyless translation services together and omit language pairs from service names and headings.
 - Web translation prioritizes visible text. Free services continue through loaded content. AI models and cloud APIs offer an option to translate all loaded text. Switch between bilingual and translation-only views while reading.
 - Dropdowns now use the same checkmark shape and color as the approval menu.
 - Reorder selection toolbar and floating button actions by dragging the handle or focusing it and pressing the arrow keys. Use the three-dot menu to edit actions or delete custom ones.

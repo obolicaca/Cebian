@@ -373,6 +373,8 @@ settings:
       follow: "Use translation model"
       choose: "Choose a model"
       authorize: "Allow the selected model to receive page text for learning. Charges may apply."
+      pickModelHint: "Choose AI to learn words"
+      configureModelHint: "Set up the learning model"
       same: "Choose a learning language different from your reading language."
       required: "Vocabulary learning requires an AI model."
     ball:
@@ -436,8 +438,6 @@ settings:
       iTranslate: "iTranslate"
       pons: "PONS"
       lara: "Lara"
-      restrictedGroup: "Keyless · English → Simplified Chinese only"
-      restrictedPair: "EN → zh-CN"
       freeGroup: "Keyless translation"
       aiGroup: "AI models"
       otherGroup: "Local and cloud APIs"
