@@ -1445,6 +1445,7 @@ chat:
     # $1 = 檔案名稱
     readFileFailed: "讀取失敗：$1"
     originalUnavailable: "原始檔案已移動或刪除，請重新選取"
+    viewLocalAttachment: "檢視本機附件"
     viewOriginal: "檢視 VFS 原始檔案"
     documentNeedsOcr: "$1 需要先做 OCR 才能讀取文字。"
     documentEncrypted: "$1 已加密。請移除密碼後重新上傳。"
@@ -2009,6 +2010,8 @@ vfs:
       size: "大小"
       asc: "遞增"
       desc: "遞減"
+  localAttachment: "本機附件"
+  attachmentExpired: "附件預覽已失效，請返回對話重新開啟"
   backToRoot: "回到根目錄"
   zipping: "打包中…"
   # $1 = 行數

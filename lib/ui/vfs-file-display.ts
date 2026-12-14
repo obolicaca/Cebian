@@ -8,7 +8,7 @@ import { isOfficeDocument } from '@/lib/content/office-formats';
  *  「不渲染的二进制块」：压缩包、字体等（PDF 有自己的类别，不在此表）。 */
 const BINARY_EXTS = new Set([
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'bmp',
-  'zip', 'gz', 'tar',
+  'zip', 'gz', 'tar', 'tgz', 'rar', '7z',
   'woff', 'woff2', 'ttf', 'otf', 'eot',
   'mp3', 'mp4', 'wav', 'ogg',
 ]);

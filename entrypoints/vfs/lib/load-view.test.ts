@@ -137,3 +137,46 @@ describe('releaseView · 非 pdf', () => {
     revoke.mockRestore();
   });
 });
+
+describe('本地附件快照', () => {
+  it('同名 Markdown 只从附件读取，保留原件供下载', async () => {
+    const file = new File(['# 本地周报'], 'report.md');
+    vi.mocked(vfs.readFile).mockClear();
+    vi.mocked(vfs.stat).mockClear();
+    const view = await loadView(file, new AbortController().signal);
+    expect(view).toMatchObject({ kind: 'file', path: 'report.md', media: { type: 'markdown', content: '# 本地周报' } });
+    expect(view.local?.file).toBe(file);
+    expect(vfs.stat).not.toHaveBeenCalled();
+    expect(vfs.readFile).not.toHaveBeenCalled();
+  });
+
+  it.each(['rar', '7z', 'tgz'])('压缩包 .%s 仅提供原件下载', async ext => {
+    const file = new File([new Uint8Array([0xff, 0x01, 0x00])], `archive.${ext}`);
+    const view = await loadView(file, new AbortController().signal);
+    expect(view).toMatchObject({ kind: 'file', media: { type: 'binary', size: 3 } });
+    expect(view.local?.file).toBe(file);
+  });
+
+  it('Word 直接展示上传时已提取的全文', async () => {
+    const file = new File(['original'], 'report.docx');
+    const view = await loadView(file, new AbortController().signal, '完整正文');
+    expect(view).toMatchObject({ kind: 'file', media: { type: 'document', extracted: '完整正文' } });
+  });
+
+  it('PDF 原件解析失败时保留错误和已有提取内容', async () => {
+    const file = new File(['%PDF'], 'report.pdf');
+    fakePdfJs({ error: new Error('Invalid PDF') });
+    const view = await loadView(file, new AbortController().signal, '已提取的段落');
+    expect(view).toMatchObject({ kind: 'file', media: { type: 'document', extracted: '已提取的段落', notice: 'Invalid PDF' } });
+    expect(view.local?.file).toBe(file);
+  });
+
+  it('加密 PDF 提示错误并保留原始下载字节', async () => {
+    const file = new File(['%PDF'], 'locked.pdf');
+    const pdf = fakePdfJs({ error: Object.assign(new Error(), { name: 'PasswordException' }) });
+    const view = await loadView(file, new AbortController().signal);
+    expect(view).toMatchObject({ kind: 'error', message: 'errors.pdfEncrypted' });
+    expect(view.local?.file).toBe(file);
+    expect(pdf.getDocument).toHaveBeenCalledWith(expect.objectContaining({ data: new TextEncoder().encode('%PDF') }));
+  });
+});

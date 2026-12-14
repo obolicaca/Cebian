@@ -20,7 +20,7 @@ interface DirEntry {
 type FileMedia =
   | { type: 'spreadsheet'; sheets: import('@/lib/content/read-office-spreadsheet').SheetPreview[]; size: number }
   | { type: 'structured'; content: string; lines: number; size: number }
-  | { type: 'document'; extracted: string; size: number }
+  | { type: 'document'; extracted: string; size: number; notice?: string }
   | { type: 'unreadable'; size: number }
   | { type: 'text'; content: string; lines: number; size: number }
   | { type: 'markdown'; content: string; lines: number; size: number }
@@ -45,7 +45,7 @@ type ViewMode = 'preview' | 'source';
 
 /** 视图状态。`loading` / `error` 也携带 `path` 与（可继承的）`session`，这样面包屑在
  *  同一会话内导航时不会闪成「未知会话」。 */
-type ViewState =
+type ViewState = (
   | { kind: 'loading'; path: string; session?: SessionLabelRow }
   | {
       kind: 'dir';
@@ -59,6 +59,7 @@ type ViewState =
       session?: SessionLabelRow;
     }
   | { kind: 'file'; path: string; media: FileMedia; session?: SessionLabelRow }
-  | { kind: 'error'; path: string; message: string; session?: SessionLabelRow };
+  | { kind: 'error'; path: string; message: string; session?: SessionLabelRow }
+) & { local?: { file?: File } };
 
 export type { DirEntry, DualViewType, FileMedia, ImageDimensions, ViewMode, ViewState };

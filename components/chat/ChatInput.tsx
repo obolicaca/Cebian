@@ -2,6 +2,7 @@ import { TabIdentity } from './TabIdentity';
 import { ConversationWebPages } from './ConversationWebPages';
 import { composeInstruction, composerSnapshot, restorePromptBindings, restoreSkillBindings } from './composer-content';
 import type { TaskContent } from '@/lib/tasks/types';
+import { createAttachmentPreviews } from './library-preview';
 import { prepareLibraryDraft, restoreCopiedFolder } from './library-import';
 import { restoreAttachmentOrder, trimLibraryHistory } from './attachment-history';
 import { ComposerUploadButton } from './ComposerUploadButton';
@@ -437,6 +438,9 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   const {
     attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, ingestFolder, folderMaxBytes, waitForIntake, pendingOffice,
   } = useComposerAttachments({ canDraftImages, isLocked: isComposerLocked, initial: initialDraft?.attachments, taskDraft: !!initialDraft, recordingComposer });
+  const [filePreviews] = useState(() => createAttachmentPreviews(getAttachments));
+  useLayoutEffect(() => filePreviews.sync(), [attachments, filePreviews]);
+  useLayoutEffect(() => filePreviews.clear, [filePreviews]);
   const uploadExtensions = initialDraft ? COMPOSER_TASK_FILE_EXTENSIONS : COMPOSER_FILE_EXTENSIONS;
 
   const imageEdit = useRef<AbortController | null>(null);
@@ -844,6 +848,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         return;
       }
       setTabFailures({});
+      filePreviews.remove(outgoing);
       void releaseFolderUploads(outgoing);
       // 新对话首发：session_created 广播把 sessionId 从 null 换成本轮创建的 id。
       // 带 Skill 时要等后台 ack 才返回，广播早已落地——这属于本轮发送自身，
@@ -1160,6 +1165,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     });
     previousAttachmentTokens.current = activeIds;
     if (removed.length) {
+      filePreviews.remove(removed);
       const removedAttachments = new Set(removed);
       const released = removed.filter((attachment) => {
         const id = attachmentIds.current.get(attachment)!;
@@ -1933,6 +1939,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
           onUpdate={handleEditorUpdate}
           tabFailures={tabFailures}
           inlineAttachments={inlineAttachments}
+          onPreviewFile={filePreviews.open}
           onEditImage={canDraftImages && !isDispatching ? handleEditImage : undefined}
           skills={skills}
           promptNames={promptNames}

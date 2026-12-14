@@ -34,7 +34,15 @@ function FileView({ path, media, mode }: { path: string; media: FileMedia; mode:
     case 'spreadsheet':
       return <WorkbookView key={path} sheets={media.sheets} />;
     case 'document':
-      return <><p className="border-b p-3 text-xs text-muted-foreground">{t('vfs.extractedPreview')}</p><Suspense fallback={<Spinner />}><MarkdownView content={media.extracted} /></Suspense></>;
+      return (
+        <>
+          <p className="border-b p-3 text-xs text-muted-foreground">
+            {media.notice && <span className="mr-2">{media.notice}</span>}
+            {t('vfs.extractedPreview')}
+          </p>
+          <Suspense fallback={<Spinner />}><MarkdownView content={media.extracted} /></Suspense>
+        </>
+      );
     case 'unreadable':
       return <Placeholder message={t('vfs.unreadableDocument')} />;
     case 'text':

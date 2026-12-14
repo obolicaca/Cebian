@@ -117,8 +117,10 @@ function Toolbar({ view, mode, onModeChange, isDownloading, onDownload }: Toolba
   const meta = describe(view, mode);
   // error 态也保留「复制路径」：用户要把打不开的路径贴出去反馈时正需要它。
   const path = view.path;
-  const loaded = view.kind === 'dir' || view.kind === 'file';
-  const textContent = view.kind === 'file' && 'content' in view.media ? view.media.content : null;
+  const loaded = view.local ? !!view.local.file : view.kind === 'dir' || view.kind === 'file';
+  const media = view.kind === 'file' ? view.media : undefined;
+  const textContent = media && 'content' in media ? media.content
+    : view.local && media?.type === 'document' ? media.extracted : null;
 
   return (
     <div className="flex items-center gap-2 shrink-0">
@@ -136,15 +138,17 @@ function Toolbar({ view, mode, onModeChange, isDownloading, onDownload }: Toolba
         </div>
       )}
 
-      <IconButton
-        label={t('vfs.copyPath')}
-        onClick={async () => {
-          if (await copyText(path, { silent: true })) toast.success(t('vfs.pathCopied'));
-          else toast.error(t('common.copyFailed'));
-        }}
-      >
-        <Link className="size-4" />
-      </IconButton>
+      {!view.local && (
+        <IconButton
+          label={t('vfs.copyPath')}
+          onClick={async () => {
+            if (await copyText(path, { silent: true })) toast.success(t('vfs.pathCopied'));
+            else toast.error(t('common.copyFailed'));
+          }}
+        >
+          <Link className="size-4" />
+        </IconButton>
+      )}
 
       {textContent !== null && <CopyButton text={textContent} />}
 

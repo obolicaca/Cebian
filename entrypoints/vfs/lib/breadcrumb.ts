@@ -19,7 +19,7 @@ import { sessionUuidOf } from './path-utils';
 import { formatWorkspaceEntry } from './session-labels';
 
 interface CrumbSegment {
-  kind: 'root' | 'session' | 'dir' | 'file';
+  kind: 'local' | 'root' | 'session' | 'dir' | 'file';
   /** 显示文本（根锚点 / 会话标题 / 目录名 / 文件名）。 */
   label: string;
   /** 点击跳转的真实 VFS 路径。 */

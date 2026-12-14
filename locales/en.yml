@@ -1450,6 +1450,7 @@ chat:
     # $1 = file name
     readFileFailed: "Failed to read: $1"
     originalUnavailable: "The original was moved or deleted. Select it again."
+    viewLocalAttachment: "View local attachment"
     viewOriginal: "View original in VFS"
     documentNeedsOcr: "$1 needs OCR before its text can be read."
     documentEncrypted: "$1 is encrypted. Remove its password and upload it again."
@@ -2024,6 +2025,8 @@ vfs:
       size: "Size"
       asc: "Ascending"
       desc: "Descending"
+  localAttachment: "Local attachment"
+  attachmentExpired: "Attachment preview expired. Reopen it from the conversation."
   backToRoot: "Back to root"
   zipping: "Zipping…"
   # $1 = line count

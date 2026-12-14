@@ -3,6 +3,8 @@ import { isValidSessionId } from '@/lib/utils';
 export interface FolderAttachment {
   type: 'folder';
   libraryImport?: true;
+  /** 用户按单文件选取，暂存结构与文件夹共用。 */
+  singleFile?: true;
   name: string;
   fileCount: number;
   files?: { path: string; data: string }[];

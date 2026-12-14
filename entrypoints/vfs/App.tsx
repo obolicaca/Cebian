@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { toast } from 'sonner';
+import { watchAttachmentPreview } from '@/lib/ui/attachment-preview';
 import { vfs } from '@/lib/persistence/vfs';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { themePreference } from '@/lib/persistence/storage';
@@ -11,7 +12,7 @@ import { t } from '@/lib/i18n';
 import { applyTheme, resolveTheme } from './lib/theme';
 import { dualViewTypeOf, getHashPath, navigateTo, sessionUuidOf, workspaceUuidOf } from './lib/path-utils';
 import { zipDirectory, zipNameFor } from '@/lib/persistence/vfs-download';
-import { buildCrumbs } from './lib/breadcrumb';
+import { buildCrumbs, type Crumb } from './lib/breadcrumb';
 import { loadView, releaseView } from './lib/load-view';
 import { Breadcrumbs } from './ui/Breadcrumbs';
 import { DirView } from './ui/DirView';
@@ -19,12 +20,15 @@ import { FileView } from './ui/FileView';
 import { Toolbar } from './ui/Toolbar';
 import type { DualViewType, ViewMode, ViewState } from './types';
 
+const ATTACHMENT_PREFIX = '#attachment=';
 const BRAND_ICON = browser.runtime.getURL('/icon/32.png' as never);
 
 export default function App() {
   const [theme] = useStorageItem(themePreference, 'system');
   const [themeReady, setThemeReady] = useState(false);
-  const [view, setView] = useState<ViewState>({ kind: 'loading', path: getHashPath() });
+  const [view, setView] = useState<ViewState>(() => location.hash.startsWith(ATTACHMENT_PREFIX)
+    ? { kind: 'loading', path: '', local: {} }
+    : { kind: 'loading', path: getHashPath() });
   // 下载忙碌标志放在 `view` 之外：在 `/prompts` 上发起的打包即使用户中途导航走了也
   // 必须继续（显式下载不打断）。handler 在点击时从闭包捕获目标路径，与后续 view 无关。
   const [isDownloading, setIsDownloading] = useState(false);
@@ -51,58 +55,54 @@ export default function App() {
     return () => mq.removeEventListener('change', handler);
   }, [theme]);
 
-  // ── 按 hash 加载路径 ──
-  //
-  // 两份跨调用状态放在 ref 里：
-  //   1. `loadIdRef`：每次 loadPath 进入时取一个递增 id，await 之后重新核对；连续多次
-  //      hashchange（或上一次尚未完成时又来一次）不会让过期结果覆盖新结果。
-  //   2. `heldRef`：当前持有外部资源（blob URL / pdf.js 文档）的视图，换视图前 / 卸载时
-  //      经 `releaseView` 释放，内存有界。
-  const loadIdRef = useRef(0);
-  const heldRef = useRef<ViewState | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-
   useEffect(() => {
     if (!themeReady) return;
+    let release = () => {};
 
-    function releaseHeld() {
-      if (heldRef.current) {
-        releaseView(heldRef.current);
-        heldRef.current = null;
-      }
-    }
-
-    async function loadPath() {
-      const myId = ++loadIdRef.current;
-      // 作废上一次仍在飞的加载：结果会被 loadIdRef 丢弃，abort 让它别再做重活。
-      abortRef.current?.abort();
+    function loadPath() {
+      release();
       const controller = new AbortController();
-      abortRef.current = controller;
-      const path = getHashPath();
-      // 加载态继承上一视图的会话标签（仍在同一会话内时），面包屑不会闪成「未知会话」。
+      const { signal } = controller;
+      let held: ViewState | undefined;
+      let unsubscribe: (() => void) | undefined;
+      release = () => {
+        controller.abort();
+        unsubscribe?.();
+        if (held) releaseView(held);
+        held = undefined;
+      };
+
+      async function render(source: File | string, extracted?: string) {
+        const next = await loadView(source, signal, extracted);
+        // 切换标签内容或草稿失效后，迟到的解析结果只能释放。
+        if (signal.aborted) return releaseView(next);
+        held = next;
+        setView(next);
+      }
+
       setMode('preview');
-      setView((prev) => ({
-        kind: 'loading',
-        path,
-        session: prev.session?.id === sessionUuidOf(path) ? prev.session : undefined,
-      }));
-      const next = await loadView(path, controller.signal);
-      if (myId !== loadIdRef.current) {
-        // 已被更新的导航作废：把这次加载创建的资源直接释放。
-        releaseView(next);
+      if (location.hash.startsWith(ATTACHMENT_PREFIX)) {
+        const id = location.hash.slice(ATTACHMENT_PREFIX.length);
+        setView({ kind: 'loading', path: '', local: {} });
+        unsubscribe = watchAttachmentPreview(id, render, () => {
+          if (signal.aborted) return;
+          release();
+          setView({ kind: 'error', path: '', local: {}, message: t('vfs.attachmentExpired') });
+        });
         return;
       }
-      releaseHeld();
-      heldRef.current = next;
-      setView(next);
+      const path = getHashPath();
+      setView(prev => ({
+        kind: 'loading', path,
+        session: prev.session?.id === sessionUuidOf(path) ? prev.session : undefined,
+      }));
+      void render(path);
     }
 
     loadPath();
     window.addEventListener('hashchange', loadPath);
     return () => {
-      loadIdRef.current++;
-      abortRef.current?.abort();
-      releaseHeld();
+      release();
       window.removeEventListener('hashchange', loadPath);
     };
   }, [themeReady]);
@@ -114,18 +114,21 @@ export default function App() {
   async function handleDownload() {
     if (isDownloading) return;
     const snapshot = view;
-    if (snapshot.kind !== 'file' && snapshot.kind !== 'dir') return;
+    if (!snapshot.local?.file && snapshot.kind !== 'file' && snapshot.kind !== 'dir') return;
 
     setIsDownloading(true);
     try {
-      if (snapshot.kind === 'file') {
+      if (snapshot.local) {
+        const file = snapshot.local.file;
+        if (file) await downloadFile(file.name, file, file.type);
+      } else if (snapshot.kind === 'file') {
         const data = (await vfs.readFile(snapshot.path)) as unknown as Uint8Array;
         const name = snapshot.path.split('/').pop() || 'file';
         // 包成 Blob——`downloadFile` 接受 ArrayBuffer/Blob/string 而不直接接受 Uint8Array。
         // `as BlobPart` 见 load-view.ts 同处注释。通用 octet-stream 防止浏览器改写扩展名
         // （如 .md → .txt）。
         await downloadFile(name, new Blob([data as BlobPart], { type: 'application/octet-stream' }), 'application/octet-stream');
-      } else {
+      } else if (snapshot.kind === 'dir') {
         const data = await zipDirectory(snapshot.path);
         await downloadFile(zipNameFor(snapshot.path), new Blob([data as BlobPart], { type: 'application/zip' }), 'application/zip');
       }
@@ -140,15 +143,18 @@ export default function App() {
   // ── 渲染 ──
 
   // 加载态且没有继承到会话标签时，会话段只显示短 ID（标签还没查回来，不是会话已删）。
-  const crumbs = useMemo(
-    () =>
-      buildCrumbs(
-        view.path,
-        view.kind === 'dir' ? true : view.kind === 'file' ? false : undefined,
-        view.kind === 'loading' && !view.session ? 'pending' : view.session,
-      ),
-    [view],
-  );
+  const crumbs = useMemo<Crumb[]>(() => {
+    if (view.local) {
+      const segments: Crumb[] = [{ kind: 'local', label: t('vfs.localAttachment'), path: '' }];
+      if (view.path) segments.push({ kind: 'file', label: view.path, path: view.path });
+      return segments;
+    }
+    return buildCrumbs(
+      view.path,
+      view.kind === 'dir' ? true : view.kind === 'file' ? false : undefined,
+      view.kind === 'loading' && !view.session ? 'pending' : view.session,
+    );
+  }, [view]);
   const dualType: DualViewType | null = view.kind === 'file' ? dualViewTypeOf(view.media) : null;
 
   if (!themeReady) return null;
@@ -199,12 +205,14 @@ export default function App() {
                 <span className="text-destructive text-lg">!</span>
               </div>
               <p className="text-sm text-muted-foreground">{view.message}</p>
-              <button
-                onClick={() => navigateTo('/')}
-                className="mt-2 text-xs text-primary hover:underline"
-              >
-                {t('vfs.backToRoot')}
-              </button>
+              {!view.local && (
+                <button
+                  onClick={() => navigateTo('/')}
+                  className="mt-2 text-xs text-primary hover:underline"
+                >
+                  {t('vfs.backToRoot')}
+                </button>
+              )}
             </div>
           )}
         </main>

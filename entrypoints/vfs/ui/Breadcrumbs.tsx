@@ -27,6 +27,9 @@ function Segment({ segment, current }: { segment: CrumbSegment; current: boolean
 
   // 当前段是页面标题：给最大的截断宽度、加粗、不可点。会话段作为当前段时保持可聚焦，
   // 键盘用户才能唤出 UUID tooltip。
+  if (segment.kind === 'local') {
+    return <span className={`${SEGMENT_BASE} text-muted-foreground`}>{content}</span>;
+  }
   const el = current ? (
     <span
       aria-current="page"

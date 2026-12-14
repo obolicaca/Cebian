@@ -19,6 +19,8 @@ export interface ImageAttachment {
 export interface TextFileAttachment {
   type: 'file';
   content: string;
+  /** 解码后无法按 UTF-8 无损还原时保留原字节，供本地预览使用。 */
+  originalBytes?: string;
   name: string;
   mimeType: string;
   size: number;          // original bytes

@@ -6,7 +6,7 @@ import { prepareLibraryDraft } from './library-import';
 import { findSkillTokens } from '@/lib/ai-config/skill-tokens';
 import { buildSlashPromptBlock } from '@/lib/ai-config/slash-prompt';
 import { selectPrompt } from './prompt-reference';
-import { openLibraryOriginal, openSkillOriginal, openPromptOriginal } from './library-preview';
+import { createAttachmentPreviews, openLibraryOriginal, openSkillOriginal, openPromptOriginal } from './library-preview';
 
 vi.mock('@/lib/i18n', () => ({ t: (key: string) => key }));
 afterEach(() => vi.unstubAllGlobals());
@@ -123,4 +123,34 @@ it('rejects missing, deleted, redirected and unrelated prompt paths without gues
     await expect(openPromptOriginal(path)).rejects.toThrow('chat.composer.originalUnavailable');
   }
   expect(tabs).toHaveLength(0);
+});
+
+it('navigates to an opaque local preview in the same tab and stops serving a replaced draft file', async () => {
+  const tabs = stubPreviewTabs();
+  const connections = new Set<unknown>();
+  Object.assign(chrome.runtime, { onConnect: {
+    addListener: (listener: unknown) => connections.add(listener),
+    removeListener: (listener: unknown) => connections.delete(listener),
+  } });
+  const original = '~/.cebian/prompts/demo.md';
+  await vfs.writeFile(original, 'template');
+  await openPromptOriginal(original);
+  const attachment = { type: 'file' as const, name: 'private.md', content: 'confidential', mimeType: 'text/markdown', size: 12 };
+  let draft = [attachment];
+  const previews = createAttachmentPreviews(() => draft);
+  await previews.open(attachment);
+  expect(tabs).toHaveLength(1);
+  expect(tabs[0].url).toMatch(/^chrome-extension:\/\/test\/vfs.html#attachment=[\da-f-]{36}$/);
+  const url = tabs[0].url;
+  previews.sync();
+  expect(connections.size).toBe(1);
+  draft = [{ ...attachment }];
+  previews.sync();
+  expect(connections.size).toBe(0);
+  await previews.open(attachment);
+  expect(connections.size).toBe(0);
+  await previews.open(draft[0]);
+  expect(tabs[0].url).not.toBe(url);
+  previews.clear();
+  expect(connections.size).toBe(0);
 });

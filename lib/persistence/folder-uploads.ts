@@ -8,6 +8,8 @@ interface FolderUpload {
   name: string;
   files: { path: string; blob: Blob }[];
   officeText?: string;
+  /** RAR / 7z 在选取时已展开，原件仅供本地预览。 */
+  originalArchive?: Blob;
   officeEntries?: { path: string; error?: string; text?: string }[];
 }
 
@@ -53,14 +55,14 @@ export async function initializeFolderUploads(): Promise<void> {
 
 export async function stageFolderUpload(
   name: string, files: readonly { path: string; file: Blob }[], officeText?: string,
-  officeEntries?: FolderUpload['officeEntries'],
+  officeEntries?: FolderUpload['officeEntries'], originalArchive?: Blob,
 ): Promise<FolderAttachment> {
   const blobs = files.map(({ path, file }) => ({ path, blob: file.slice() }));
   validateFiles(blobs);
   await initializeFolderUploads();
   const id = crypto.randomUUID();
   await uploads.transaction('rw', folders, references, async () => {
-    await folders.add({ id, name, files: blobs, officeText, officeEntries });
+    await folders.add({ id, name, files: blobs, officeText, officeEntries, originalArchive });
     await references.add({ id, folderId: id });
   });
   return {
@@ -89,7 +91,7 @@ export async function retainFolderUploads<T extends { type: string; uploadId?: s
   });
 }
 
-export async function readFolderUploadContents(folder: FolderAttachment): Promise<Pick<FolderUpload, 'files' | 'officeText' | 'officeEntries'>> {
+export async function readFolderUploadContents(folder: FolderAttachment): Promise<Pick<FolderUpload, 'files' | 'officeText' | 'officeEntries' | 'originalArchive'>> {
   const { uploadId } = folder;
   if (typeof uploadId !== 'string' || !isValidSessionId(uploadId) || folder.files || folder.archive !== undefined) {
     throw new Error('Invalid folder upload reference');
@@ -102,7 +104,7 @@ export async function readFolderUploadContents(folder: FolderAttachment): Promis
     throw new Error('Folder upload is unavailable. Select the folder again.');
   }
   validateFiles(upload.files);
-  return { files: upload.files, officeText: upload.officeText, officeEntries: upload.officeEntries };
+  return { files: upload.files, officeText: upload.officeText, officeEntries: upload.officeEntries, originalArchive: upload.originalArchive };
 }
 
 export async function readFolderUpload(folder: FolderAttachment): Promise<FolderUpload['files']> {
