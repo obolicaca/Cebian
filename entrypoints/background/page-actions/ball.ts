@@ -1,5 +1,8 @@
-import { pageInteractionSettings, resolvePageInteractionSettings, lastSelectedModel, type ModelIdentity } from '@/lib/persistence/storage';
-import { visibleActions, type Shortcut } from '@/lib/page-actions/ball';
+import { pageInteractionSettings, resolvePageInteractionSettings, lastSelectedModel, customProviders, providerCredentials, type ModelIdentity } from '@/lib/persistence/storage';
+import { services, visibleActions, type Shortcut } from '@/lib/page-actions/ball';
+import { listUsableModelGroups, isUsableModel } from '@/lib/providers/usable-models';
+import { customProviderKey } from '@/lib/providers/custom-models';
+import { BAILIAN_ID } from '@/lib/providers/bailian';
 import { actionTitle, defaultPrompt } from '@/lib/page-actions/ball-labels';
 import { matchesPageScope } from '@/lib/page-actions/match';
 import { openReadySidePanel } from '@/lib/page-actions/manager';
@@ -11,6 +14,44 @@ import { learn, explain } from './learning';
 const windows = new Map<number, Promise<unknown>>();
 const seen = new Set<string>();
 const explanations = new Map<string, AbortController>();
+async function translationModels() {
+  const [credentials, providers] = await Promise.all([providerCredentials.getValue(), customProviders.getValue()]);
+  // Only display fields go to the page. Provider headers and credentials stay in the worker.
+  return {
+    groups: listUsableModelGroups(credentials, providers).map(({ provider, label, models }) => ({
+      provider, label, models: models.map(({ id, name }) => ({ id, name })),
+    })),
+    editable: providers.filter(p => p.id !== BAILIAN_ID).map(p => ({ provider: customProviderKey(p.id), label: p.name })),
+  };
+}
+
+async function chooseTranslation(choice: { service: string; model?: ModelIdentity; add?: boolean }) {
+  const service = services.find(id => id === choice.service);
+  if (!service) throw Error('unsupported');
+  const changes: Record<string, unknown> = {};
+  let translationModel: ModelIdentity | undefined;
+  if (service === 'model') {
+    const { provider, modelId } = choice.model ?? {};
+    if (typeof provider !== 'string' || typeof modelId !== 'string' || !modelId.trim()) throw Error('unsupported');
+    translationModel = { provider, modelId };
+    const [credentials, providers] = await Promise.all([providerCredentials.getValue(), customProviders.getValue()]);
+    if (choice.add) {
+      const config = providers.find(p => p.id !== BAILIAN_ID && customProviderKey(p.id) === provider);
+      if (!config || modelId.length > 256 || modelId !== modelId.trim()) throw Error('unsupported');
+      if (!config.models.some(model => model.modelId === modelId)) {
+        config.models.push({ modelId, name: modelId, reasoning: false, image: false });
+        changes.customProviders = providers;
+      }
+    }
+    if (!isUsableModel(translationModel, credentials, providers)) throw Error('unsupported');
+  }
+  const settings = resolvePageInteractionSettings(await pageInteractionSettings.getValue());
+  settings.ball.service = service;
+  if (translationModel) settings.ball.translationModel = translationModel;
+  // Commit a newly added model and the selection in the same storage update.
+  await chrome.storage.local.set({ ...changes, pageInteractionSettings: settings });
+  return { saved: true };
+}
 const failure = (e: unknown) => ({
   error: e instanceof Error && ['quota', 'unsupported'].includes(e.message) ? e.message : 'failed',
 });
@@ -112,12 +153,15 @@ export function setupBall() {
         return chrome.tabs
           .create({
             url: chrome.runtime.getURL(
-              '/settings.html#/page-interaction' + (m.translation ? '?translation=1' : ''),
+              m.providers ? '/settings.html#/providers' : '/settings.html#/page-interaction' + (m.translation ? '?translation=1' : ''),
             ),
           })
           .then(() => ({}));
       const { a, b } = await allowed(sender, m.id);
       if (a.id === 'translate') {
+        if (m.op === 'translationModels') return translationModels();
+        if (m.op === 'chooseTranslation')
+          return navigator.locks.request('cebian-translation-choice', () => chooseTranslation(m));
         const learnWithChat = b.learning.authorized && b.learning.model === 'chat';
         if (m.op === 'pinChat') {
           if (b.service !== 'chat' && !learnWithChat) throw Error('unsupported');

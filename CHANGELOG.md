@@ -20,12 +20,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 悬浮球的翻译面板支持切换翻译服务、选择独立模型，也可为已配置的自定义提供商添加模型。选择会同步到网页翻译设置。
 - 网页翻译可在 10 家免密钥服务、对话模型和独立 AI 模型之间选择，其中 8 家免密钥服务用于英译简中。
 - 网页翻译支持预览双语译文样式。「仅译文」下可手动开启单词学习，在正文中穿插外语词汇，查阅语境释义、听发音或将原句带到侧边栏追问。
 
 - 悬停网页悬浮球可将总结和要点追加到当前对话，在原网页切换双语或仅译文，并按主题或域名整理当前窗口的标签页。可在「设置 → 页面交互」调整外观、快捷键、网站范围和自定义操作。关闭悬浮球后，相关设置置灰，重新开启时保留原配置。
 - 在「设置 → 外观」中可为对话里的文件和文件夹选择六种图标，默认使用分层线框。工作区链接跟随网页链接样式，长名称从中间省略，悬停可查看完整路径。
 
+- Switch translation services, pick a dedicated model or add a model to a configured custom provider from the floating button. Your selection syncs with web translation settings.
 - Choose from 10 keyless translation services, your chat model or a separate AI model. Eight of the keyless services translate English into Simplified Chinese.
 - Preview bilingual translation styles or opt into vocabulary learning in translation-only mode. Read foreign words in context, check their meanings, hear pronunciation, or draft a follow-up in the sidebar.
 - Hover over the floating button to send summaries and key points to the current chat, read a page in bilingual or translation-only mode, or group tabs in the current window by topic or domain. Customize appearance, shortcuts, site rules and actions in Settings → Page interaction. Turning off the floating button disables its settings and preserves your preferences.
@@ -33,10 +35,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 变更 / Changed
 
+- 网页翻译设置按语言支持和服务类型分组，免配置服务和 AI 模型可在双列菜单中快速选择。
 - 网页翻译优先处理首屏，免费服务继续翻译已加载的正文。AI 和官方云服务可选择翻译已加载全文。阅读中可直接切换双语对照和仅译文。
 - 下拉框的选中标记与审批菜单使用同款对号，统一线条和颜色。
 - 在「页面交互」里，划词工具条和悬浮球的操作都可通过左侧手柄拖动排序，或聚焦手柄后按上下方向键调整顺序。右侧三点菜单可编辑操作、删除自定义操作。
 
+- Web translation settings group services by language support and type, with a two-column picker for keyless services and AI models.
 - Web translation prioritizes visible text. Free services continue through loaded content. AI models and cloud APIs offer an option to translate all loaded text. Switch between bilingual and translation-only views while reading.
 - Dropdowns now use the same checkmark shape and color as the approval menu.
 - Reorder selection toolbar and floating button actions by dragging the handle or focusing it and pressing the arrow keys. Use the three-dot menu to edit actions or delete custom ones.

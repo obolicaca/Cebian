@@ -4,7 +4,12 @@ import type { Learning, Learned } from '@/lib/page-actions/learning';
 import { matchesAnyPagePattern } from '@/lib/page-actions/match';
 import { Reader, type Progress } from '@/lib/page-actions/reader';
 import { TranslationQueue, type Cached } from '@/lib/page-actions/translation-queue';
-import { isFreeService, type BallOptions, type Reading } from '@/lib/page-actions/ball';
+import { isFreeService, type BallOptions, type Reading, type Service } from '@/lib/page-actions/ball';
+import type { ModelIdentity } from '@/lib/persistence/storage';
+
+function destinationKey(service: Service, model?: ModelIdentity) {
+  return JSON.stringify([service, service === 'model' && model?.provider, service === 'model' && model?.modelId]);
+}
 export const call = (data: Record<string, unknown>) =>
   chrome.runtime.sendMessage({ kind: 'ball', id: 'translate', ...data });
 type TranslatorAPI = {
@@ -89,7 +94,7 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
   const signature = JSON.stringify([
     target,
     b.service,
-    b.translationModel,
+    b.service === 'model' && b.translationModel,
     b.whole,
     b.cache,
     b.region,
@@ -170,6 +175,20 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
     }
   }
   const seq = useRef(0);
+  const pending = useRef<{ destination: string; mode: Reading; url: string } | null>(null);
+  async function choose(service: Service, model?: ModelIdentity, add = false) {
+    const next = destinationKey(service, model);
+    if (next === destination && !add) return;
+    const intent = mode && !progress?.paused && next !== destination ? { destination: next, mode, url } : null;
+    pending.current = intent;
+    try {
+      const result = await call({ op: 'chooseTranslation', service, model, add });
+      if (!result?.saved) throw Error('failed');
+    } catch (error) {
+      if (pending.current === intent) pending.current = null;
+      throw error;
+    }
+  }
   const learning = on && !blocked ? options : undefined;
   const configKey = JSON.stringify([learning, b.translationStyle, b.translationColor, revision]);
   function configure(instance: Reader) {
@@ -233,6 +252,7 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
     setTemporary(undefined);
   }, [url]);
   function show(next: Reading | null, persist = true) {
+    pending.current = null;
     seq.current++;
     if (!next) stop();
     else {
@@ -258,15 +278,19 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
     if (reader.current) show(b.reading);
   }, [b.reading]);
   const auto = b.auto && matchesAnyPagePattern(url, b.sites);
-  const destination = JSON.stringify([b.service, b.service === 'model' && b.translationModel]);
+  const destination = destinationKey(b.service, b.translationModel);
   const previous = useRef({ destination, path });
   useEffect(() => {
     const token = ++seq.current;
     // A remembered reading mode must never forward the current document to a new service.
     const changedService = previous.current.path === path && previous.current.destination !== destination;
     previous.current = { destination, path };
+    const intent = pending.current;
+    pending.current = null;
     if (enabled && changedService) {
-      void call({ op: 'mode', mode: null }).catch(() => {});
+      // Only the page where the user explicitly picked this destination may restart.
+      if (intent?.url === url && intent.destination === destination) show(intent.mode);
+      else void call({ op: 'mode', mode: null }).catch(() => {});
     } else if (enabled) {
       if (auto) show(b.reading, false);
       else
@@ -294,5 +318,5 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
     chrome.storage.onChanged.addListener(clear);
     return () => chrome.storage.onChanged.removeListener(clear);
   }, []);
-  return { mode, progress, show, reader, on, options, adjust, blocked, target, learning };
+  return { mode, progress, show, choose, reader, on, options, adjust, blocked, target, learning };
 }

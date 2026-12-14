@@ -8,10 +8,12 @@ export const englishToChinese = [
   'vivaldi', 'volcengine', 'youdao', 'alibaba',
   'so360', 'iTranslate', 'pons', 'lara',
 ] as const;
-export const freeServices = ['google', 'microsoft', ...englishToChinese] as const;
+const multilingual = ['google', 'microsoft'] as const;
+export const freeServices = [...multilingual, ...englishToChinese] as const;
 export type FreeService = (typeof freeServices)[number];
 export const serviceGroups = {
-  freeGroup: freeServices,
+  freeGroup: multilingual,
+  restrictedGroup: englishToChinese,
   aiGroup: ['chat', 'model'],
   otherGroup: ['local', 'googleApi', 'azure'],
 } as const;

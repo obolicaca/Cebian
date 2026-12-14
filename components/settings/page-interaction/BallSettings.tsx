@@ -14,13 +14,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { InlineRadioGroup } from '@/components/settings/InlineRadioGroup';
 import { PageScopeEditor } from './PageScopeEditor';
 import { LearningSettings } from './LearningSettings';
+import { TranslationServicePicker } from './TranslationServicePicker';
 import { PagePatternsEditor } from './PagePatternsEditor';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { providerCredentials, customProviders, type ModelIdentity } from '@/lib/persistence/storage';
 import { resolvePageScope } from '@/lib/page-actions/match';
 import {
-  services,
-  serviceGroups,
   isFreeService,
   requiresChineseTarget,
   isSimplifiedChinese,
@@ -473,21 +472,10 @@ function Translation({ ball: b, update: u }: Props) {
     <>
       <section className={section} id="ball-translation">
         <h3 className="font-semibold">{l('translation')}</h3>
-        <SelectField
-          title={l('service')}
-          value={b.service}
-          change={(value) => {
-            const service = services.find((s) => s === value);
-            if (service) void u({ service });
-          }}
-        >
-          {b.service === 'unavailable' && <option disabled value="unavailable">{l('unavailable')}</option>}
-          {Object.entries(serviceGroups).map(([group, options]) => (
-            <optgroup key={group} label={l(group as keyof typeof serviceGroups)}>
-              {options.map((s) => <option key={s} value={s}>{l(s)}</option>)}
-            </optgroup>
-          ))}
-        </SelectField>
+        <div className={row}>
+          <span>{l('service')}</span>
+          <TranslationServicePicker value={b.service} onChange={(service) => void u({ service })} />
+        </div>
         {b.service === 'model' && (
           <ModelField
             required

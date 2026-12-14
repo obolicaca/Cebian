@@ -27,6 +27,7 @@ type BallKey =
   | 'wordLearning'
   | 'wordLearningHint'
   | 'service'
+  | 'restrictedPair'
   | Service
   | keyof typeof serviceGroups
   | 'queryNotice'
@@ -73,6 +74,9 @@ type BallKey =
   | 'actionModel'
   | 'groupModel'
   | 'transModel'
+  | 'addTranslationModel'
+  | 'addAndUse'
+  | 'modelIdentifier'
   | 'save'
   | 'remove'
   | 'pause'

@@ -125,6 +125,136 @@
   border-radius: inherit;
   background: var(--cb-accent);
 }
+.cb-service-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 13px;
+}
+.cb-tools .cb-service-row button {
+  min-width: 0;
+  max-width: 67%;
+  width: auto;
+  margin-left: auto;
+  padding: 5px 8px;
+  font-size: 12px;
+  background: var(--cb-soft);
+}
+.cb-service-row button span:last-of-type {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cb-brand {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: white;
+  box-shadow: inset 0 0 0 1px #0001;
+  font-weight: 650;
+}
+.cb-service-row .cb-brand {
+  width: 18px;
+  height: 18px;
+}
+.cb-tools .cb-picker {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  margin: 0;
+  width: min(338px, 100vw - 12px);
+  max-height: calc(100vh - 12px);
+  padding: 10px;
+  border: 0;
+  border-radius: 15px;
+  background: var(--cb-bg);
+  color: inherit;
+  pointer-events: auto;
+  box-shadow: 0 8px 26px #0002, 0 0 0 1px #8882;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.cb-tools .cb-picker header {
+  justify-content: start;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--cb-track);
+}
+.cb-tools .cb-picker header button {
+  padding: 5px;
+}
+.cb-picker header button:last-child,
+.cb-picker .cb-choice svg {
+  margin-left: auto;
+}
+.cb-service-group + .cb-service-group {
+  margin-top: 8px;
+  border-top: 1px solid var(--cb-track);
+  padding-top: 3px;
+}
+.cb-caption {
+  margin: 8px 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--cb-icon);
+}
+.cb-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.cb-tools .cb-picker .cb-choice {
+  text-align: left;
+  padding: 6px;
+  min-height: 38px;
+  min-width: 0;
+  line-height: 18px;
+  border-radius: 8px;
+}
+.cb-tools .cb-pair button {
+  background: var(--cb-soft);
+}
+.cb-tools .cb-picker button:hover,
+.cb-tools .cb-service-row button:hover {
+  background: var(--cb-track);
+}
+.cb-tools .cb-picker button[aria-pressed=true],
+.cb-tools .cb-service-row button[aria-expanded=true] {
+  color: var(--cb-accent);
+  background: var(--cb-hover);
+  box-shadow: inset 0 0 0 1px #ffb98e;
+  font-weight: 600;
+}
+.cb-tools .cb-picker :focus-visible {
+  outline: 2px solid var(--cb-accent);
+  outline-offset: -2px;
+}
+.cb-picker label {
+  display: block;
+  margin: 10px 5px;
+}
+.cb-picker input,
+.cb-picker select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--cb-track);
+  font: inherit;
+  background: var(--cb-soft);
+  color: inherit;
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 8px;
+}
+.cb-tools .cb-picker .cb-add {
+  margin-top: 8px;
+  color: var(--cb-accent);
+  background: var(--cb-hover);
+  justify-content: center;
+}
 .cb-modes {
   display: flex;
   margin-top: 14px;

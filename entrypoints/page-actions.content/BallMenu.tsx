@@ -8,6 +8,7 @@ import { snapshot } from './snapshot';
 import { call, useReading } from './useReading';
 import { learningLanguages, languageName } from '@/lib/page-actions/learning';
 import { LearningCards } from './LearningCards';
+import { TranslationChoice } from './TranslationChoice';
 import { t } from '@/lib/i18n';
 type Props = {
   b: BallOptions;
@@ -103,6 +104,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
     reader,
     mode,
     show,
+    choose,
     progress: p,
     on,
     options,
@@ -316,8 +318,13 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
         }}
         className="cb-tools"
         onPointerEnter={enter}
-        onPointerLeave={() => setTimer(close, 300)}
-        onFocus={() => setOpen(true)}
+        onPointerLeave={(e) => {
+          if (!e.currentTarget.querySelector('.cb-picker:popover-open')) setTimer(close, 300);
+        }}
+        onFocus={() => {
+          clearTimeout(timer.current);
+          setOpen(true);
+        }}
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget)) setTimer(close, 300);
         }}
@@ -449,6 +456,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
                   </div>
                 )}
                 {p?.error && <p role="alert">{l(p.error === 'quota' ? 'quota' : 'unsupported')}</p>}
+                <TranslationChoice ball={b} side={side} choose={choose} />
                 <div className="cb-modes">
                   {(['both', 'only'] as const).map((m) => (
                     <button key={m} aria-pressed={selectedMode === m} onClick={() => show(m)}>
