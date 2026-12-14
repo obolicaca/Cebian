@@ -19,9 +19,9 @@ export async function purge() {
   await chrome.storage.local.set({ 'ball-cleared': Date.now() });
   return true;
 }
-async function machine(b: BallOptions, text: string, target: string) {
+export async function machine(b: BallOptions, text: string, target: string, signal?: AbortSignal) {
   const { service: s } = b;
-  if (isFreeService(s)) return translateFree(s, text, target, undefined, b.sourceLanguage);
+  if (isFreeService(s)) return translateFree(s, text, target, signal, b.sourceLanguage);
   if (s !== 'azure' && s !== 'googleApi') throw Error('unsupported');
   const microsoft = s === 'azure';
   const secret = 'ball-key-' + s;
@@ -41,7 +41,7 @@ async function machine(b: BallOptions, text: string, target: string) {
     : 'https://translation.googleapis.com/language/translate/v2';
   const res = await fetch(url, {
     credentials: 'omit',
-    signal: AbortSignal.timeout(25000),
+    signal: AbortSignal.any([AbortSignal.timeout(25000), ...(signal ? [signal] : [])]),
     method: 'POST',
     headers,
     body: JSON.stringify(microsoft ? [{ Text: text }] : { q: text, source: b.sourceLanguage || undefined, target, format: 'text' }),

@@ -67,7 +67,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
   }
   function enter() {
     clearTimeout(timer.current);
-    if (!drag && !open) setTimer(() => setOpen(true), b.delay);
+    if (!drag && !open) setTimer(() => setOpen(true), b.hover ? b.delay : 0);
   }
   function setTimer(fn: () => void, delay: number) {
     clearTimeout(timer.current);
@@ -174,7 +174,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
         dismiss();
         return;
       }
-      if (e.defaultPrevented || e.isComposing || e.repeat || suppressed) return;
+      if (e.defaultPrevented || e.isComposing || e.repeat || suppressed || !b.hover) return;
       if (
         e
           .composedPath()

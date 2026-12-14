@@ -7,7 +7,7 @@ import { label } from '@/lib/page-actions/ball-labels';
 
 type Field = 'sourceLanguage' | 'language';
 
-function languageName(code: string, names: Intl.DisplayNames) {
+export function languageName(code: string, names: Intl.DisplayNames) {
   if (code === 'zh-CN') return label('simplified');
   if (code === 'zh-TW') return label('traditionalTW');
   if (code === 'zh-HK') return label('traditionalHK');
@@ -18,6 +18,12 @@ function languageName(code: string, names: Intl.DisplayNames) {
   }
 }
 
+export function pairName(pair: Pick<BallOptions, Field>) {
+  const names = new Intl.DisplayNames([getDisplayLanguage()], { type: 'language' });
+  const source = pair.sourceLanguage ? languageName(pair.sourceLanguage, names) : label('detectLanguage');
+  return `${source} → ${languageName(pair.language || getUiLanguage(), names)}`;
+}
+
 function languageNames(code: string, names: Intl.DisplayNames) {
   const name = languageName(code, names);
   const native = code.startsWith('zh-') ? '' : new Intl.DisplayNames([code], { type: 'language' }).of(code);
@@ -25,7 +31,7 @@ function languageNames(code: string, names: Intl.DisplayNames) {
 }
 
 export function TranslationDirection({ ball, change, compact = false }: {
-  ball: BallOptions;
+  ball: Pick<BallOptions, Field>;
   change: (field: Field, value: string) => void;
   compact?: boolean;
 }) {

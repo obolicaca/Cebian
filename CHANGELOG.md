@@ -20,18 +20,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 网页翻译和划词翻译列表显示翻译方式和模型或服务名称。「工具条操作 → 搜索」可选择 AI 搜索或直接打开搜索引擎。
+- 在「工具条操作 → 翻译」中为划词翻译选择 AI 模型或翻译服务，设置翻译方向，或在结果框中仅为本次选文切换来源。划词工具条设有独立的网站规则区，关闭工具条后所有相关设置置灰，重新开启时保留原配置。
 - 悬浮球的翻译面板支持切换翻译服务、选择独立模型，也可为已配置的自定义提供商添加模型。选择会同步到网页翻译设置。
 - 悬浮球和网页翻译设置可搜索并同步选择原文语言和目标语言，默认自动识别原文，翻译为插件界面语言。
 - 10 家免配置翻译服务中，8 家支持多语言翻译，有道和 360 支持英语与简体中文互译。
 - 网页翻译支持预览双语译文样式。「仅译文」下可手动开启单词学习，按手动选择或自动识别的原文语言在译文中穿插原文词汇，查阅语境释义、听发音或将原句带到侧边栏追问。
 
+- 在「页面交互 → 悬浮球快捷操作」中点击操作进入独立编辑页，可修改内置操作的按钮文本，设置网页翻译、翻译缓存、标签页分类及各操作的快捷键和生效范围。关闭「悬停展开快捷操作」后，延迟设置、操作列表和已绑定的快捷键会停用。列表显示已绑定的快捷键，在「悬浮球快捷操作」列表下方可直接设置悬浮球生效及排除规则。
 - 悬停网页悬浮球可将总结和要点追加到当前对话，在原网页切换双语或仅译文，并按主题或域名整理当前窗口的标签页。可在「设置 → 页面交互」调整外观、快捷键、网站范围和自定义操作。关闭悬浮球后，相关设置置灰，重新开启时保留原配置。
 - 在「设置 → 外观」中可为对话里的文件和文件夹选择六种图标，默认使用分层线框。工作区链接跟随网页链接样式，长名称从中间省略，悬停可查看完整路径。
 
+- Page and selection translation rows show the translation method and model or service. Choose AI search or open a search engine directly under Toolbar actions → Search.
+- Choose an AI model or translation service and direction under Toolbar actions → Translate, or switch sources for just the current selection in the result card. The selection toolbar has a dedicated website rules section. Turning the toolbar off disables its settings and preserves your preferences.
 - Switch translation services, pick a dedicated model or add a model to a configured custom provider from the floating button. Your selection syncs with web translation settings.
 - Search and select source and target languages in the floating button or Settings. By default, Cebian detects the source language and translates into the extension language.
 - Eight keyless services support multiple languages. Youdao and 360 translate between English and Simplified Chinese.
 - Preview bilingual translation styles or opt into vocabulary learning in translation-only mode. Study words from the selected or detected source language in context, check their meanings, hear pronunciation, or draft a follow-up in the sidebar.
+- Open a shortcut in Page interaction → Floating ball shortcuts to rename built-in buttons and edit web translation, caching, tab grouping, keyboard bindings and per-action website rules. Turning off “Show shortcuts on hover” disables the delay, action list and key bindings. Bound keys appear in the list. Edit website rules directly below the floating ball shortcut list.
 - Hover over the floating button to send summaries and key points to the current chat, read a page in bilingual or translation-only mode, or group tabs in the current window by topic or domain. Customize appearance, shortcuts, site rules and actions in Settings → Page interaction. Turning off the floating button disables its settings and preserves your preferences.
 - Choose from six file and folder icon styles in Settings → Appearance, with Layered outline selected by default. Workspace links follow the web link style, shorten long names in the middle, and show the full path on hover.
 

@@ -36,7 +36,7 @@ import {
  */
 export type PageActionStreamRunner = (
   request: PageActionRequest,
-  handlers: { onDelta: (delta: string) => void; onSources?: (sources: PageSearchSource[]) => void; signal: AbortSignal; sender?: Browser.runtime.MessageSender },
+  handlers: { onTranslationModel?: (name: string) => void; onDelta: (delta: string) => void; onSources?: (sources: PageSearchSource[]) => void; signal: AbortSignal; sender?: Browser.runtime.MessageSender },
 ) => Promise<PageActionOutcome>;
 
 /** setupPageActions 需要的 background 侧回调（均由 background 注入）。 */
@@ -231,6 +231,7 @@ function handlePageActionPort(
     runStream(msg, {
       signal: controller.signal,
       sender: port.sender,
+      onTranslationModel: name => post({ type: 'translationModel', name }),
       onDelta: (delta) => post({ type: 'chunk', delta }),
       onSources: (sources) => post({ type: 'sources', sources }),
     })

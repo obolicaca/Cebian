@@ -112,7 +112,7 @@ export function resolveBall(raw: Partial<BallOptions> = {}): BallOptions {
             model: model(a.model),
             icon: string(a.icon) || 'Zap',
           }
-        : {}),
+        : { name: string(a.name).trim() || undefined }),
     });
   }
   // 移除服务后必须由用户重新指定接收方，不能自动切到对话模型。
@@ -150,6 +150,8 @@ export function visibleActions(b: BallOptions, url: string) {
 export function removeBallAction(b: BallOptions, id: string) {
   return isCustom(id) ? { ...b, actions: b.actions.filter((a) => a.id !== id) } : b;
 }
+export class ShortcutConflict extends Error {}
+
 export function shortcutKey(e: Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'shiftKey' | 'metaKey'>) {
   if (!(e.ctrlKey || e.altKey || e.metaKey) || e.key.length !== 1) return '';
   return [

@@ -378,7 +378,7 @@ export function LearningSettings({ ball: b, update, modelField }: Props) {
               <div className="flex min-w-32 flex-1 items-center gap-3">
                 <Slider min={0} max={100} step={1} aria-label={m('density')}
                   aria-valuetext={(density ?? a.density) + '%'}
-                  className="min-w-0 flex-1 [&_[data-slot=slider-thumb]]:bg-primary"
+                  className="min-w-0 flex-1"
                   value={[density ?? a.density]}
                   onValueChange={([n]) => setDensity(n)}
                   onValueCommit={([n]) => {

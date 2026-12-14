@@ -1,3 +1,5 @@
+import type { SelectionTranslation, SelectionSource } from './selection-translation';
+
 // 页面交互（悬浮球 + 划词工具条）跨上下文消息契约。
 //
 // 页面生效范围（PageScope）的形状与判定住在同目录的 match.ts——它同时服务悬浮球 /
@@ -185,6 +187,7 @@ export interface CustomPageAction {
 
 /** 内置动作的用户覆盖层。字段缺省即「用默认」，不写就是没改过。 */
 export interface BuiltinActionOverlay {
+  translation?: SelectionTranslation;
   /** 是否显示在工具条上。缺省 = true。 */
   enabled?: boolean;
   /** 旧版本的按钮文本覆盖，仅兼容读取，运行时忽略。 */
@@ -203,6 +206,7 @@ export interface BuiltinActionOverlay {
  * 列表都空即「不限制」，写回时都会被省略。
  */
 export interface PageActionDraft {
+  translation?: SelectionTranslation;
   id: string;
   kind: 'builtin' | 'custom';
   label: string;
@@ -234,6 +238,8 @@ export const PAGE_ACTION_MODEL_ACCESS_DENIED = 'page-action-model-access-denied'
  * `params` 泛化预留给将来的自定义动作参数。
  */
 export interface PageActionRequest {
+  translationSource?: SelectionSource;
+  localTranslation?: string;
   actionId: PageActionId;
   text: string;
   params: Record<string, unknown>;
@@ -259,6 +265,7 @@ export type PageActionOutcome =
   | { transformed?: undefined; transformError: string };
 
 export type PageActionStreamMessage =
+  | { type: 'translationModel'; name: string }
   | { type: 'chunk'; delta: string }
   | { type: 'sources'; sources: PageSearchSource[] }
   | { type: 'done'; transformed?: undefined; transformError?: undefined }
@@ -285,6 +292,7 @@ export function isPageActionRequest(m: unknown): m is PageActionRequest {
 export function isPageActionStreamMessage(m: unknown): m is PageActionStreamMessage {
   if (typeof m !== 'object' || m === null) return false;
   const r = m as Record<string, unknown>;
+  if (r.type === 'translationModel') return typeof r.name === 'string';
   if (r.type === 'chunk') return typeof r.delta === 'string';
   if (r.type === 'sources') return Array.isArray(r.sources) && r.sources.every((source) =>
     typeof source?.title === 'string' && typeof source.url === 'string' && /^https?:\/\//i.test(source.url));

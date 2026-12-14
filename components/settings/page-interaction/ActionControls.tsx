@@ -1,5 +1,6 @@
 import { useState, type DragEvent } from 'react';
-import { Ellipsis, GripVertical, Pencil, Trash2 } from 'lucide-react';
+import { Switch } from '@/components/ui/switch';
+import { ChevronRight, Plus, Ellipsis, GripVertical, Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import {
@@ -23,7 +24,7 @@ import {
 
 type Move = (from: string, to: string) => void;
 
-export function actionDropProps(list: 'ball' | 'toolbar', target: string, move: Move) {
+function actionDropProps(list: 'ball' | 'toolbar', target: string, move: Move) {
   const type = 'application/x-cebian-' + list;
   return {
     onDragOver(e: DragEvent) {
@@ -40,7 +41,7 @@ export function actionDropProps(list: 'ball' | 'toolbar', target: string, move: 
   };
 }
 
-export function ActionGrip({
+function ActionGrip({
   list,
   id,
   label,
@@ -79,7 +80,7 @@ export function ActionGrip({
   );
 }
 
-export function ActionMenu({
+function ActionMenu({
   label,
   onEdit,
   onDelete,
@@ -145,5 +146,93 @@ export function ActionMenu({
         </AlertDialog>
       )}
     </>
+  );
+}
+
+export function shortcutLabel(key: string) {
+  return key.replace(/ $/, 'Space');
+}
+
+export function ActionList({ list, actions, move, onToggle, onEdit, onDelete, onCreate }: {
+  list: 'ball' | 'toolbar';
+  actions: {
+    id: string;
+    label: string;
+    kind: 'builtin' | 'custom';
+    enabled: boolean;
+    restricted: boolean;
+    summary?: string;
+    shortcut?: string;
+  }[];
+  move: Move;
+  onToggle: (id: string, enabled: boolean) => void;
+  onEdit: (id: string) => void;
+  onDelete: (id: string) => void;
+  onCreate: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <ul className="divide-y overflow-hidden rounded-md border border-border">
+        {actions.map((action, index) => (
+          <li
+            key={action.id}
+            {...actionDropProps(list, action.id, move)}
+            className="flex min-h-12 items-center gap-1 pl-2 pr-1"
+          >
+            <ActionGrip
+              list={list}
+              id={action.id}
+              label={action.label}
+              previous={actions[index - 1]?.id}
+              next={actions[index + 1]?.id}
+              move={move}
+            />
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-2 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              onClick={() => onEdit(action.id)}
+              aria-label={t('settings.pageInteraction.actions.edit', [action.label])}
+              aria-description={action.shortcut ? shortcutLabel(action.shortcut) : undefined}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{action.label}</span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {action.summary ?? (action.kind === 'builtin'
+                    ? t('settings.pageInteraction.actions.builtin')
+                    : t('settings.pageInteraction.actions.custom'))}
+                  {action.restricted && (
+                    <> · {t('settings.pageInteraction.actions.pageScoped')}</>
+                  )}
+                </span>
+              </span>
+              {action.shortcut && (
+                <kbd className="shrink-0 rounded-md border bg-muted/50 px-1.5 py-0.5 font-sans text-xs text-muted-foreground">
+                  {shortcutLabel(action.shortcut)}
+                </kbd>
+              )}
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            </button>
+
+            <Switch
+              checked={action.enabled}
+              onCheckedChange={(v) => onToggle(action.id, v)}
+              className="shrink-0"
+              aria-label={action.label}
+            />
+
+            <ActionMenu
+              label={action.label}
+              onEdit={() => onEdit(action.id)}
+              onDelete={action.kind === 'custom' ? () => onDelete(action.id) : undefined}
+            />
+          </li>
+        ))}
+      </ul>
+
+      <Button type="button" variant="outline" size="sm" className="w-full" onClick={onCreate}>
+        <Plus className="size-3.5" />
+        {t('settings.pageInteraction.actions.create')}
+      </Button>
+    </div>
   );
 }

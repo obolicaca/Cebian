@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { storage } from '#imports';
+import { selectionSettings, selectionSource } from '@/lib/page-actions/selection-translation';
+import { label as ballLabel } from '@/lib/page-actions/ball-labels';
+import { listUsableModelGroups } from '@/lib/providers/usable-models';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Label } from '@/components/ui/label';
-import { Slider } from '@/components/ui/slider';
-import { BallDelay, BallSettings, BallJump } from '@/components/settings/page-interaction/BallSettings';
-import { pageInteractionLock, type BallOptions } from '@/lib/page-actions/ball';
+import { BallSlider, BallSettings, BallJump, ShortcutEditor } from '@/components/settings/page-interaction/BallSettings';
+import { pageInteractionLock, ShortcutConflict, type BallOptions } from '@/lib/page-actions/ball';
 import { Switch } from '@/components/ui/switch';
 import { ModelSelector } from '@/components/chat/ModelSelector';
 import { InlineRadioGroup, type RadioOption } from '@/components/settings/InlineRadioGroup';
@@ -14,17 +17,19 @@ import { ToolbarActionEditor } from '@/components/settings/page-interaction/Tool
 import type { SettingsOutletContext } from '@/components/settings/SettingsLayout';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import {
+  lastSelectedModel,
   pageActionsConfig,
   pageInteractionSettings,
   resolvePageActionsConfig,
   resolvePageInteractionSettings,
   providerCredentials,
   customProviders as customProvidersStorage,
+  type ModelIdentity,
   type PageInteractionSettings,
   type ToolbarPlacement,
 } from '@/lib/persistence/storage';
-import { getBuiltinDefaultSystemPrompt, listPageActions } from '@/lib/page-actions/actions';
-import { resolvePageScope, type PageScope } from '@/lib/page-actions/match';
+import { getBuiltinDefaultSystemPrompt, listPageActions, translationPrompt } from '@/lib/page-actions/actions';
+import { resolvePageScope } from '@/lib/page-actions/match';
 import {
   deleteCustomAction,
   moveAction,
@@ -34,30 +39,11 @@ import {
 } from '@/lib/page-actions/edit-config';
 import { isBuiltinPageActionId, type PageActionDraft, type PageActionsConfig } from '@/lib/page-actions/types';
 import { t } from '@/lib/i18n';
-import { cn } from '@/lib/utils';
 
 const TOOLBAR_PLACEMENT_OPTIONS: RadioOption<ToolbarPlacement>[] = [
   { value: 'above', getLabel: () => t('settings.pageInteraction.toolbar.placement.above') },
   { value: 'below', getLabel: () => t('settings.pageInteraction.toolbar.placement.below') },
 ];
-
-/** 悬浮球 / 工具条的生效范围字段。两块 UI 的干扰场景不同（用户要求分开配置），故各挂
- *  一份；缩进一级表示它从属上面那个开关。 */
-function PageScopeField({
-  scope,
-  onChange,
-  disabled,
-}: {
-  scope: PageScope;
-  onChange: (next: PageScope) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="pl-1">
-      <PageScopeEditor scope={scope} onChange={onChange} disabled={disabled} />
-    </div>
-  );
-}
 
 /**
  * 页面交互设置的主面板：两块 UI 的显示开关与页面生效范围、工具条模型（复用聊天的
@@ -70,14 +56,28 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
   const [storedActions, setStoredActions, actionsFailed, actionsLoading] = useStorageItem(pageActionsConfig, undefined);
   const placementLabelId = useId();
   const placementHintId = useId();
-  const searchModeLabelId = useId();
+  const [chat] = useStorageItem(lastSelectedModel, null);
 
   const settings = resolvePageInteractionSettings(stored);
+  const toolbarDisabled = loading || readFailed || !settings.showSelectionToolbar;
+  const [query, setQuery] = useSearchParams();
+  const shortcut = query.get('shortcut') || (query.get('translation') === '1' ? 'translate' : null);
+  const active = settings.ball.actions.find(item => item.id === shortcut);
+  const openShortcut = (id: string, cache = false) => {
+    setQuery({ shortcut: id, ...(cache ? { section: 'cache' } : {}) }, { replace: true });
+  };
+  const backToShortcuts = () => setQuery({ section: 'actions' }, { replace: true });
   useEffect(() => {
-    if (!loading && location.hash.endsWith('?translation=1')) {
-      document.getElementById('ball-translation')?.scrollIntoView({block:'start'});
+    if (loading || readFailed) return;
+    if (shortcut && !settings.showFloatingBall) {
+      setQuery({}, { replace: true });
+    } else if (shortcut && shortcut !== 'new' && !active) {
+      toast.error(t('errors.pageActionGone'));
+      setQuery({ section: 'actions' }, { replace: true });
+    } else if (!shortcut && query.get('section') === 'actions') {
+      document.getElementById('ball-actions')?.scrollIntoView({ block: 'start' });
     }
-  }, [loading]);
+  }, [loading, readFailed, shortcut, active?.id, settings.showFloatingBall, query, setQuery]);
   // Serialize settings and floating button edits on the extension origin.
   const patch = (next: Partial<PageInteractionSettings>, ball?: Partial<BallOptions> | ((b:BallOptions)=>Partial<BallOptions>)) => {
     const saving = navigator.locks.request<void>(pageInteractionLock, async () => {
@@ -85,13 +85,36 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
       if (ball) next.ball = { ...current.ball, ...(typeof ball==="function"?ball(current.ball):ball) };
       await pageInteractionSettings.setValue({ ...current, ...next });
     });
-    void saving.catch(() => { toast.error(t('errors.pageActionSaveFailed')); });
+    void saving.catch(error => toast.error(error instanceof ShortcutConflict
+      ? t('settings.pageInteraction.ball.conflict') : t('errors.pageActionSaveFailed')));
     return saving;
   };
   const update = (ball: Partial<BallOptions> | ((b:BallOptions)=>Partial<BallOptions>)) => patch({}, ball);
 
   const actionsConfig = resolvePageActionsConfig(storedActions);
   const actions = listPageActions(actionsConfig);
+  const selection = selectionSettings(actions.find(action => action.id === 'translate')?.translation);
+  const source = selectionSource(selection, settings.ball);
+  const groups = useMemo(() => listUsableModelGroups(providers, customProviderList), [providers, customProviderList]);
+  function modelName(identity?: ModelIdentity | null) {
+    if (!identity) return;
+    return groups.find(group => group.provider === identity.provider)?.models
+      .find(model => model.id === identity.modelId)?.name || undefined;
+  }
+  function translationSummary(service: typeof source.service, independent?: ModelIdentity) {
+    if (service === 'unavailable') return ballLabel(service);
+    if (service !== 'toolbar' && service !== 'chat' && service !== 'model') {
+      return `${ballLabel('service')} · ${ballLabel(service)}`;
+    }
+    const toolbar = service === 'toolbar' ? settings.toolbarModel : undefined;
+    const identity = service === 'model' ? independent : chat;
+    const fallback = service === 'toolbar' ? t('pageActions.translation.toolbar') : ballLabel(service);
+    const name = modelName(toolbar) || modelName(identity) || (toolbar || identity || service === 'model'
+      ? t('errors.modelUnavailable') : fallback);
+    return `${t('pageActions.translation.ai')} · ${name}`;
+  }
+  const { ball } = settings;
+  const pageSummary = `${ballLabel(ball.reading)} · ${translationSummary(ball.service, ball.translationModel)}`;
   // 列表上的启停 / 调序 / 删除都是即时写入；写失败要出声，否则用户以为改上了。
   const writeActions = (next: PageActionsConfig) => {
     void setStoredActions(next).catch((err) => {
@@ -100,11 +123,17 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
     });
   };
 
+  if (shortcut && !readFailed) {
+    if (loading || !settings.showFloatingBall || (!active && shortcut !== 'new')) return null;
+    return <ShortcutEditor key={shortcut} action={active} creating={shortcut === 'new'}
+      cache={query.get('section') === 'cache'} ball={settings.ball} update={update} cancel={backToShortcuts} />;
+  }
+
   return (
     <div className="page-interaction-settings flex-1 overflow-y-auto p-6 space-y-6">
-      <div className="flex items-center justify-between"><h2 className="text-base font-semibold">{t('settings.pageInteraction.title')}</h2><BallJump disabled={loading || readFailed || !settings.showFloatingBall} /></div>
+      <div className="flex items-center justify-between"><h2 className="text-base font-semibold">{t('settings.pageInteraction.title')}</h2><BallJump hover={ball.hover} open={openShortcut} disabled={loading || readFailed || !settings.showFloatingBall} /></div>
 
-      <fieldset disabled={loading || readFailed} className="min-w-0 space-y-3">
+      <fieldset disabled={loading || readFailed} className="mb-3 min-w-0 space-y-3">
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0 space-y-1">
             <Label htmlFor="page-show-ball" className="text-sm font-semibold">
@@ -126,22 +155,19 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
           inert={!settings.showFloatingBall}
           className="min-w-0 space-y-3 disabled:opacity-50"
         >
-          <label className="flex justify-between text-sm">{t('settings.pageInteraction.ball.hover')}
-            <Switch checked={settings.ball.hover} onCheckedChange={hover => void update({hover})}/>
-          </label>
           <BallAppearance settings={settings} disabled={loading || readFailed} onChange={patch} update={update}/>
-          <BallSettings ball={settings.ball} update={update}/>
-          <details id="ball-scope" className="border-t pt-4">
-            <summary className="cursor-pointer text-sm font-semibold mb-3">{t('settings.pageInteraction.ball.scope')}</summary>
-            <PageScopeField
-              scope={settings.ballPages}
-              onChange={(next) => patch({ ballPages: next })}
-            />
-          </details>
+          <BallSettings open={openShortcut} ball={ball} update={update} translationSummary={pageSummary} />
+          <section id="ball-scope" className="space-y-3 pt-3 text-sm">
+            <div className="space-y-1">
+              <h3 className="font-semibold">{t('settings.pageInteraction.ball.scope')}</h3>
+              <p className="text-xs text-muted-foreground">{t('settings.pageInteraction.ball.scopeHint')}</p>
+            </div>
+            <PageScopeEditor scope={settings.ballPages} onChange={ballPages => patch({ ballPages })} />
+          </section>
         </fieldset>
       </fieldset>
 
-      <div className="space-y-3">
+      <div className="space-y-3 border-t pt-3">
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0 space-y-1">
             <Label htmlFor="page-show-toolbar" className="text-sm font-semibold">
@@ -153,91 +179,89 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
           </div>
           <Switch
             id="page-show-toolbar"
+            disabled={loading || readFailed}
             checked={settings.showSelectionToolbar}
             onCheckedChange={(v) => patch({ showSelectionToolbar: v })}
             className="shrink-0"
           />
         </div>
-        <div className={cn('@container space-y-1.5', !settings.showSelectionToolbar && 'opacity-50')}>
-          <Label id={placementLabelId} className="text-xs font-normal text-muted-foreground">
-            {t('settings.pageInteraction.toolbar.placement.label')}
-          </Label>
-          <InlineRadioGroup
-            alignColumns
-            value={settings.toolbarPlacement}
-            options={TOOLBAR_PLACEMENT_OPTIONS}
-            onChange={(v) => patch({ toolbarPlacement: v })}
-            labelId={placementLabelId}
-            describedBy={placementHintId}
-            disabled={!settings.showSelectionToolbar}
-          />
-          <p id={placementHintId} className="text-xs text-muted-foreground">
-            {t('settings.pageInteraction.toolbar.placement.hint')}
-          </p>
-        </div>
-        <PageScopeField
-          scope={settings.toolbarPages}
-          onChange={(next) => patch({ toolbarPages: next })}
-          disabled={!settings.showSelectionToolbar}
-        />
-      </div>
+        <fieldset
+          key={toolbarDisabled ? 'disabled' : 'enabled'}
+          disabled={toolbarDisabled}
+          inert={toolbarDisabled}
+          className="min-w-0 space-y-6 disabled:opacity-50"
+        >
+          <div className="@container space-y-1.5">
+            <Label id={placementLabelId} className="text-xs font-normal text-muted-foreground">
+              {t('settings.pageInteraction.toolbar.placement.label')}
+            </Label>
+            <InlineRadioGroup
+              alignColumns
+              value={settings.toolbarPlacement}
+              options={TOOLBAR_PLACEMENT_OPTIONS}
+              onChange={(v) => patch({ toolbarPlacement: v })}
+              labelId={placementLabelId}
+              describedBy={placementHintId}
+            />
+            <p id={placementHintId} className="text-xs text-muted-foreground">
+              {t('settings.pageInteraction.toolbar.placement.hint')}
+            </p>
+          </div>
 
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0 space-y-1">
-          <Label className="text-sm font-normal">{t('settings.pageInteraction.model.label')}</Label>
-          <p className="text-xs text-muted-foreground">
-            {t('settings.pageInteraction.model.hint')}
-          </p>
-        </div>
-        <div className="shrink-0">
-          <ModelSelector
-            activeModel={settings.toolbarModel ?? null}
-            configuredProviders={providers}
-            customProviders={customProviderList}
-            onSelect={(provider, modelId) => patch({ toolbarModel: { provider, modelId } })}
-            inheritOption={{
-              label: t('settings.pageInteraction.model.followMain'),
-              onSelect: () => patch({ toolbarModel: undefined }),
-            }}
-          />
-        </div>
-      </div>
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0 space-y-1">
+              <Label className="text-sm font-normal">{t('settings.pageInteraction.model.label')}</Label>
+              <p className="text-xs text-muted-foreground">
+                {t('settings.pageInteraction.model.hint')}
+              </p>
+            </div>
+            <div className="shrink-0">
+              <ModelSelector
+                activeModel={settings.toolbarModel ?? null}
+                configuredProviders={providers}
+                customProviders={customProviderList}
+                onSelect={(provider, modelId) => patch({ toolbarModel: { provider, modelId } })}
+                inheritOption={{
+                  label: t('settings.pageInteraction.model.followMain'),
+                  onSelect: () => patch({ toolbarModel: undefined }),
+                }}
+              />
+            </div>
+          </div>
 
-      <div className="@container space-y-2">
-        <Label id={searchModeLabelId} className="text-sm font-normal">{t('pageActions.searchMode.label')}</Label>
-        <InlineRadioGroup
-          alignColumns
-          value={settings.searchMode}
-          options={[
-            { value: 'ai', getLabel: () => t('pageActions.searchMode.ai') },
-            { value: 'engine', getLabel: () => t('pageActions.searchMode.engine') },
-          ]}
-          onChange={(searchMode) => patch({ searchMode })}
-          labelId={searchModeLabelId}
-        />
-      </div>
+          <div className="space-y-2">
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold">{t('settings.pageInteraction.actions.title')}</h3>
+              <p className="text-xs text-muted-foreground">
+                {t('settings.pageInteraction.actions.hint')}
+              </p>
+            </div>
+            {actionsFailed || actionsLoading ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                {actionsFailed ? t('settings.pageInteraction.actions.loadFailed') : t('common.loading')}
+              </p>
+            ) : (
+              <ToolbarActionList
+              translationSummary={translationSummary(source.service, source.independent)}
+              searchSummary={t(`pageActions.searchMode.${settings.searchMode}`)}
+                actions={actions}
+                onToggle={(id, enabled) => writeActions(setActionEnabled(actionsConfig, id, enabled))}
+                onMove={(id, delta) => writeActions(moveAction(actionsConfig, id, delta))}
+                onDelete={(id) => writeActions(deleteCustomAction(actionsConfig, id))}
+                onEdit={onEditAction}
+                onCreate={() => onEditAction(NEW_ACTION_SEGMENT)}
+              />
+            )}
+          </div>
 
-      <div className="space-y-2">
-        <div className="space-y-1">
-          <h3 className="text-sm font-semibold">{t('settings.pageInteraction.actions.title')}</h3>
-          <p className="text-xs text-muted-foreground">
-            {t('settings.pageInteraction.actions.hint')}
-          </p>
-        </div>
-        {actionsFailed || actionsLoading ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            {actionsFailed ? t('settings.pageInteraction.actions.loadFailed') : t('common.loading')}
-          </p>
-        ) : (
-          <ToolbarActionList
-            actions={actions}
-            onToggle={(id, enabled) => writeActions(setActionEnabled(actionsConfig, id, enabled))}
-            onMove={(id, delta) => writeActions(moveAction(actionsConfig, id, delta))}
-            onDelete={(id) => writeActions(deleteCustomAction(actionsConfig, id))}
-            onEdit={onEditAction}
-            onCreate={() => onEditAction(NEW_ACTION_SEGMENT)}
-          />
-        )}
+          <section className="space-y-3 text-sm">
+            <div className="space-y-1">
+              <h3 className="font-semibold">{t('settings.pageInteraction.toolbar.scope')}</h3>
+              <p className="text-xs text-muted-foreground">{t('settings.pageInteraction.toolbar.scopeHint')}</p>
+            </div>
+            <PageScopeEditor scope={settings.toolbarPages} onChange={toolbarPages => patch({ toolbarPages })} />
+          </section>
+        </fieldset>
       </div>
     </div>
   );
@@ -255,6 +279,7 @@ function draftFor(config: PageActionsConfig, actionId: string): PageActionDraft 
     : undefined;
   return {
     id: action.id,
+    translation: action.translation,
     kind: action.kind,
     label: action.label,
     ...(action.kind === 'builtin'
@@ -265,7 +290,7 @@ function draftFor(config: PageActionsConfig, actionId: string): PageActionDraft 
     systemPrompt:
       action.kind === 'builtin' && isBuiltinPageActionId(action.id)
         ? builtinPrompt?.trim()
-          ? builtinPrompt
+          ? action.id === 'translate' ? translationPrompt(builtinPrompt) : builtinPrompt
           : getBuiltinDefaultSystemPrompt(action.id)
         : config.custom.find((a) => a.id === action.id)?.systemPrompt ?? '',
     pages: resolvePageScope(action.pages),
@@ -282,6 +307,9 @@ function draftFor(config: PageActionsConfig, actionId: string): PageActionDraft 
  */
 function ActionEditorRoute({ actionId, onBack }: { actionId: string; onBack: () => void }) {
   const [storedActions, setStoredActions] = useStorageItem(pageActionsConfig, undefined);
+  const [interaction, , readFailed, loading] = useStorageItem(pageInteractionSettings, undefined);
+  const settings = resolvePageInteractionSettings(interaction);
+  const disabled = readFailed || !settings.showSelectionToolbar;
   const [initial, setInitial] = useState<PageActionDraft | null>(null);
   const [gone, setGone] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -311,9 +339,9 @@ function ActionEditorRoute({ actionId, onBack }: { actionId: string; onBack: () 
   }, [gone, onBack]);
 
   // 加载中或正要回列表：不渲染半成品表单。
-  if (!initial) return null;
+  if (loading || !initial) return null;
 
-  const handleSave = async (draft: PageActionDraft) => {
+  const handleSave = async (draft: PageActionDraft, searchMode?: PageInteractionSettings['searchMode']) => {
     const config = resolvePageActionsConfig(storedActions);
     // 编辑期间这个自定义动作被别处删掉了：upsert 会把它静默复活，宁可告知并回列表。
     if (draft.kind === 'custom' && actionId !== NEW_ACTION_SEGMENT) {
@@ -325,7 +353,19 @@ function ActionEditorRoute({ actionId, onBack }: { actionId: string; onBack: () 
     }
     setSaving(true);
     try {
-      await setStoredActions(saveActionDraft(config, draft));
+      if (draft.id === 'search' && searchMode) {
+        await navigator.locks.request(pageInteractionLock, async () => {
+          const current = resolvePageInteractionSettings(await pageInteractionSettings.getValue());
+          if (!current.showSelectionToolbar) throw new Error('Toolbar disabled');
+          const latest = resolvePageActionsConfig(await pageActionsConfig.getValue());
+          await storage.setItems([
+            { item: pageInteractionSettings, value: { ...current, searchMode } },
+            { item: pageActionsConfig, value: saveActionDraft(latest, draft) },
+          ]);
+        });
+      } else {
+        await setStoredActions(saveActionDraft(config, draft));
+      }
       if (mountedRef.current) onBack();
     } catch (err) {
       // 写入失败就留在编辑页，别把用户刚填的内容随卸载一起丢掉。
@@ -337,7 +377,7 @@ function ActionEditorRoute({ actionId, onBack }: { actionId: string; onBack: () 
   };
 
   return (
-    <ToolbarActionEditor initial={initial} saving={saving} onSave={handleSave} onBack={onBack} />
+    <ToolbarActionEditor searchMode={settings.searchMode} disabled={disabled} initial={initial} saving={saving} onSave={handleSave} onBack={onBack} />
   );
 }
 
@@ -381,14 +421,13 @@ function BallAppearance({ settings, disabled, onChange, update }: {
   onChange: (change: Partial<Pick<PageInteractionSettings, 'ballSize' | 'ballOpacity'>>) => void;
 }) {
   const sizeId = useId();
-  const opacityId = useId();
   const [draft, setDraft] = useState<number>();
   const dragging = useRef(false);
   const { ballSize, ballOpacity } = settings;
   const opacity = draft ?? ballOpacity;
 
   return (
-    <section id="ball-appearance" className="space-y-3 border-t pt-3 text-sm">
+    <section id="ball-appearance" className="space-y-3 pt-3 text-sm">
       <h3 className="font-semibold">{t('settings.pageInteraction.ball.appearance')}</h3>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-2">
@@ -415,14 +454,10 @@ function BallAppearance({ settings, disabled, onChange, update }: {
           </span>
         </div>
       </div>
-      <div className="flex justify-between">
-        <span id={opacityId}>{t('settings.pageInteraction.ball.opacity')}</span>
-        <span className="text-xs tabular-nums">{opacity}%</span>
-      </div>
-      <Slider
+      <BallSlider
+        title={t('settings.pageInteraction.ball.opacity')}
+        display={`${opacity}%`}
         min={20} max={100} step={1} value={[opacity]} disabled={disabled}
-        aria-labelledby={opacityId}
-        aria-valuetext={`${opacity}%`}
         onPointerDownCapture={() => { dragging.current = true; }}
         onLostPointerCapture={() => {
           dragging.current = false;
@@ -435,7 +470,10 @@ function BallAppearance({ settings, disabled, onChange, update }: {
           onChange({ ballOpacity: v });
         }}
       />
-      <BallDelay ball={settings.ball} update={update}/>
+      <label className="flex items-center justify-between gap-2 text-sm">
+        {t('settings.pageInteraction.ball.fullscreen')}
+        <Switch checked={settings.ball.fullscreen} onCheckedChange={fullscreen => void update({ fullscreen })} />
+      </label>
     </section>
   );
 }

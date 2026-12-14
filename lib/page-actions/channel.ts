@@ -121,6 +121,7 @@ export function announcePresent(): void {
 
 /** {@link runPageAction} 的流式回调。 */
 export interface PageActionStreamHandlers {
+  onTranslationModel?: (name: string) => void;
   onDelta: (delta: string) => void;
   onSources: (sources: PageSearchSource[]) => void;
   /** 终态：`transformed` 存在则用它替换展示，`transformError` 表示后处理脚本失败。 */
@@ -147,8 +148,9 @@ export function runPageAction(
   };
 
   port.onMessage.addListener((msg: unknown) => {
-    if (!isPageActionStreamMessage(msg)) return;
-    if (msg.type === 'chunk') handlers.onDelta(msg.delta);
+    if (settled || !isPageActionStreamMessage(msg)) return;
+    if (msg.type === 'translationModel') handlers.onTranslationModel?.(msg.name);
+    else if (msg.type === 'chunk') handlers.onDelta(msg.delta);
     else if (msg.type === 'sources') handlers.onSources(msg.sources);
     else if (msg.type === 'done') {
       // msg 已过守卫（两个字段互斥），直接把结局原样交给回调。

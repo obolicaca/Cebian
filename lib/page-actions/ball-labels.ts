@@ -8,7 +8,6 @@ type BallKey =
   | 'drag'
   | 'jump'
   | 'scope'
-  | 'rules'
   | 'keys'
   | 'unset'
   | 'conflict'
@@ -71,7 +70,6 @@ type BallKey =
   | 'done'
   | 'none'
   | 'partial'
-  | 'add'
   | 'name'
   | 'prompt'
   | 'defaults'
@@ -89,7 +87,6 @@ type BallKey =
   | 'addTranslationModel'
   | 'addAndUse'
   | 'modelIdentifier'
-  | 'save'
   | 'remove'
   | 'pause'
   | 'resume'
@@ -102,6 +99,7 @@ type BallKey =
   | 'region'
   | 'notice'
   | 'paidFullPage'
+  | 'paidFullPageHint'
   | 'free'
   | 'cached'
   | 'progress'
@@ -110,6 +108,7 @@ type BallKey =
   | 'limit';
 export const label = (key: BallKey) => t(`settings.pageInteraction.ball.${key}`);
 export function actionTitle(a: Shortcut) {
+  if (a.name) return a.name;
   switch (a.id) {
     case 'summary':
       return t('chat.session.exampleSummarizeTitle');
@@ -120,7 +119,7 @@ export function actionTitle(a: Shortcut) {
     case 'tabs':
       return t('chat.session.exampleTabsTitle');
     default:
-      return a.name ?? '';
+      return '';
   }
 }
 export function defaultPrompt(id: string) {

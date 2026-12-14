@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { selectionSettings } from '@/lib/page-actions/selection-translation';
 import { languageName } from '@/lib/utils';
 import {
   customProviders, lastSelectedModel, pageActionsConfig, pageInteractionSettings,
@@ -8,6 +9,7 @@ import {
 import { materializeHandoff, runPageActionStream } from './runner';
 
 const mocks = vi.hoisted(() => ({
+  machine: vi.fn(),
   stream: vi.fn(),
   selectionTurn: vi.fn(),
   complete: vi.fn(),
@@ -45,6 +47,7 @@ vi.mock('../chat/session-store', () => ({
 
 vi.mock('../chat/session-manager', () => ({ sessionManager: { runSelectionTurn: mocks.selectionTurn } }));
 
+vi.mock('./translate', () => ({ machine: mocks.machine }));
 vi.mock('./transform', () => ({ runTransform: vi.fn() }));
 vi.mock('@/lib/tools/web-search', () => ({ createWebSearchTool: () => ({ execute: mocks.search }) }));
 vi.mock('@/lib/search/engines', () => ({ enabledSearchEngines: () => [{}] }));
@@ -108,6 +111,39 @@ describe('page-action runner prompt contract', () => {
       expect.objectContaining({ apiKey: 'api-key' }),
     );
     expect(onDelta).toHaveBeenCalledWith('answer');
+  });
+
+  it('uses the chosen service without AI and keeps overrides local to a request', async () => {
+    const translation = selectionSettings({ mode: 'service', service: 'google', direction: 'smart' });
+    await pageActionsConfig.setValue({ builtin: { translate: { translation } }, custom: [] });
+    await lastSelectedModel.removeValue();
+    mocks.machine.mockResolvedValue('result');
+    const handlers = { onDelta: vi.fn(), signal: new AbortController().signal };
+    const request = { actionId: 'translate', text: 'Hello', params: {} } as const;
+    await runPageActionStream({ ...request, translationSource: 'microsoft' }, handlers);
+    await runPageActionStream({ ...request, text: '你好' }, handlers);
+    expect(mocks.machine).toHaveBeenNthCalledWith(1, expect.objectContaining({ service: 'microsoft', sourceLanguage: 'en' }), 'Hello', 'zh-CN', handlers.signal);
+    expect(mocks.machine).toHaveBeenNthCalledWith(2, expect.objectContaining({ service: 'google', sourceLanguage: 'zh-CN' }), '你好', 'en', handlers.signal);
+    expect(handlers.onDelta).toHaveBeenCalledWith('result');
+    expect(mocks.resolveModel).not.toHaveBeenCalled();
+  });
+
+  it('renders the web target independently of the UI language and honors a missing dedicated model', async () => {
+    mocks.stream.mockReturnValue([]);
+    await pageInteractionSettings.setValue({ ...SETTINGS, ball: { ...SETTINGS.ball, language: 'ja' } });
+    const handlers = { onDelta: vi.fn(), signal: new AbortController().signal };
+    const request = { actionId: 'translate', text: 'Hello', params: {} } as const;
+    await runPageActionStream(request, handlers);
+    expect(mocks.stream.mock.calls[0][1].systemPrompt).toContain('translate:Japanese');
+    await pageActionsConfig.setValue({ builtin: { translate: { systemPrompt: 'Translate to {{ui_language}}' } }, custom: [] });
+    const onTranslationModel = vi.fn();
+    await runPageActionStream(request, { ...handlers, onTranslationModel });
+    expect(mocks.stream.mock.calls[1][1].systemPrompt).toBe('Translate to Japanese');
+    expect(onTranslationModel).toHaveBeenCalledWith(MODEL.id);
+    const translation = selectionSettings({ model: 'model' });
+    await pageActionsConfig.setValue({ builtin: { translate: { translation } }, custom: [] });
+    await expect(runPageActionStream(request, handlers)).rejects.toThrow();
+    expect(mocks.stream).toHaveBeenCalledTimes(2);
   });
 
   it('delegates popup turns to the shared session manager and binds them to the sender', async () => {

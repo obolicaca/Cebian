@@ -1,6 +1,6 @@
-import { useState, useId, type ReactNode } from 'react';
-import { ActionMenu, ActionGrip, actionDropProps } from './ActionControls';
-import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
+import { useEffect, useRef, useState, useId, type ComponentProps, type ReactNode } from 'react';
+import { ActionList, shortcutLabel } from './ActionControls';
+import { ArrowLeft, ChevronDown, Keyboard, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { getUiLanguage, t } from '@/lib/i18n';
 import { BallIcon, icons } from '@/components/common/BallIcon';
@@ -10,7 +10,9 @@ import { Switch } from '@/components/ui/switch';
 import { Slider } from '@/components/ui/slider';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
+import { CodeMirrorEditor } from '@/components/editor/CodeMirrorEditor';
+import { useIsDark } from '@/hooks/useIsDark';
+import { Label } from '@/components/ui/label';
 import { InlineRadioGroup } from '@/components/settings/InlineRadioGroup';
 import { PageScopeEditor } from './PageScopeEditor';
 import { LearningSettings } from './LearningSettings';
@@ -20,14 +22,16 @@ import { TranslationServicePicker } from './TranslationServicePicker';
 import { PagePatternsEditor } from './PagePatternsEditor';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { providerCredentials, customProviders, type ModelIdentity } from '@/lib/persistence/storage';
-import { resolvePageScope } from '@/lib/page-actions/match';
+import { isUnrestrictedPageScope, resolvePageScope } from '@/lib/page-actions/match';
 import {
   isFreeService,
   isChineseEnglishOnly,
   supportsDirection,
   isCustom,
   removeBallAction,
+  resolveBall,
   shortcutKey,
+  ShortcutConflict,
   type BallOptions,
   type Shortcut,
 } from '@/lib/page-actions/ball';
@@ -41,24 +45,29 @@ const row = 'flex flex-wrap items-center justify-between gap-2';
 const section = 'space-y-3 border-t pt-4 text-sm';
 function jump(id: string) {
   const el = document.getElementById('ball-' + id);
-  if (el instanceof HTMLDetailsElement) el.open = true;
   el?.scrollIntoView({ block: 'start' });
 }
-export function BallJump({ disabled }: { disabled: boolean }) {
+type OpenShortcut = (id: string, cache?: boolean) => void;
+
+export function BallJump({ disabled, hover, open }: { disabled: boolean; hover: boolean; open: OpenShortcut }) {
   return (
     <TaskSelect
       disabled={disabled}
       aria-label={l('jump')}
       value=""
-      onChange={(e) => jump(e.target.value)}
+      onChange={({ target: { value } }) => {
+        if (value === 'translation' || value === 'cache') open('translate', value === 'cache');
+        else if (value === 'group') open('tabs');
+        else jump(value);
+      }}
       className="library-filter-trigger disabled:opacity-50"
     >
       <option value="" disabled>
         {l('jump')}
       </option>
       <option value="appearance">{t('settings.pageInteraction.ball.appearance')}</option>
-      {(['actions', 'translation', 'cache', 'group', 'keys', 'scope'] as const).map((id) => (
-        <option key={id} value={id}>
+      {(['actions', 'translation', 'cache', 'group', 'scope'] as const).map((id) => (
+        <option key={id} value={id} disabled={!hover && id !== 'actions' && id !== 'scope'}>
           {l(id)}
         </option>
       ))}
@@ -73,29 +82,41 @@ function Toggle({ text, value, change }: { text: string; value: boolean; change:
     </label>
   );
 }
-export function BallDelay({ ball, update }: Props) {
-  const [delay, set] = useState<number>();
+export function BallSlider({ title, display, ...props }: ComponentProps<typeof Slider> & {
+  title: string;
+  display: string;
+}) {
+  const id = useId();
   return (
-    <>
-      <div className={row}>
-        {l('delay')}
-        <span className="text-xs tabular-nums">{delay ?? ball.delay} ms</span>
+    <div className="flex min-h-6 items-center gap-4">
+      <span id={id} className="w-40 max-w-[40%] shrink-0">{title}</span>
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <Slider {...props} className="min-w-0 flex-1" aria-labelledby={id} aria-valuetext={display} />
+        <span className="w-11 shrink-0 text-right text-xs whitespace-nowrap tabular-nums">{display}</span>
       </div>
-      <Slider
-        min={0}
-        max={1000}
-        step={10}
-        aria-label={l('delay')}
-        value={[delay ?? ball.delay]}
-        onValueChange={([v]) => set(v)}
-        onValueCommit={([v]) =>
-          void update({ delay: v }).finally(() => set((prev) => (prev === v ? undefined : prev)))
-        }
-      />
-    </>
+    </div>
   );
 }
-function ModelField({
+
+function BallDelay({ ball, update }: Props) {
+  const [delay, set] = useState<number>();
+  return (
+    <BallSlider
+      title={l('delay')}
+      display={`${delay ?? ball.delay} ms`}
+      min={0}
+      max={1000}
+      step={10}
+      disabled={!ball.hover}
+      value={[delay ?? ball.delay]}
+      onValueChange={([v]) => set(v)}
+      onValueCommit={([v]) =>
+        void update({ delay: v }).finally(() => set((prev) => (prev === v ? undefined : prev)))
+      }
+    />
+  );
+}
+export function ModelField({
   required = false,
   title,
   value,
@@ -204,52 +225,157 @@ const iconTags = [
   'Zap',
   'LayoutGrid',
 ];
-function Editor({
-  action,
-  save,
-  cancel,
-  creating = false,
-}: {
-  action: Shortcut;
-  save: (a: Shortcut) => Promise<void>;
-  cancel: () => void;
-  creating?: boolean;
+function keyInUse(ball: BallOptions, id: string, key: string) {
+  return !!key && (key === ball.switchKey ||
+    ball.actions.some(item => item.id !== id && item.key === key));
+}
+
+function ShortcutKeyField({ title, value, change, taken }: {
+  title: string;
+  value: string;
+  change: (key: string) => void;
+  taken: (key: string) => boolean;
 }) {
-  const [a, set] = useState(action),
-    [show, toggle] = useState(false),
-    [query, search] = useState(''),
-    [busy, wait] = useState(false);
-  const custom = isCustom(a.id);
-  const edit = (v: Partial<Shortcut>) => set((p) => ({ ...p, ...v }));
-  const valid = !custom || !!(a.name?.trim() && a.prompt?.trim());
+  const id = useId();
   return (
-    <div className="space-y-3 p-3 text-sm">
-      {custom && (
-        <Input
-          autoFocus={creating}
-          aria-label={l('name')}
-          placeholder={l('name')}
-          value={a.name || ''}
-          onChange={(e) => edit({ name: e.target.value })}
-        />
-      )}
+    <div className={row}>
+      <Label htmlFor={id}>{title}</Label>
+      <div className="relative w-56 max-w-full">
+        <Keyboard aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input id={id} className="cursor-pointer px-9 text-center" readOnly placeholder={l('unset')} value={shortcutLabel(value)}
+          onKeyDown={event => {
+            if (['Tab', 'Escape', 'Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.repeat) return;
+            if (event.key === 'Backspace' || event.key === 'Delete') return change('');
+            const key = shortcutKey(event);
+            if (!key || /^(Ctrl|Meta)\+(Shift\+)?[TWNLPRQHSFKDUJ]$/.test(key) || taken(key)) {
+              toast.error(l('conflict'));
+              return;
+            }
+            change(key);
+          }} />
+        {value && <button type="button" aria-label={t('settings.pageInteraction.ball.clearKey', [title])}
+          className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          onClick={() => change('')}><X className="size-3.5" /></button>}
+      </div>
+    </div>
+  );
+}
+
+export function ShortcutEditor({ action, ball, update, cancel, creating, cache }: Props & {
+  action?: Shortcut;
+  cancel: () => void;
+  creating: boolean;
+  cache: boolean;
+}) {
+  const [initial] = useState<Shortcut>(() => action ?? {
+    id: 'custom:' + crypto.randomUUID(), enabled: true, scope: resolvePageScope(undefined), icon: 'Zap',
+  });
+  const [edits, setEdits] = useState<Partial<Shortcut>>({});
+  const a = { ...initial, key: action?.key, ...edits };
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const [changes, setChanges] = useState<Partial<BallOptions>>({});
+  const [show, toggle] = useState(false);
+  const [query, search] = useState('');
+  const [busy, wait] = useState(false);
+  const isDark = useIsDark();
+  const promptId = useId();
+  const custom = isCustom(a.id);
+  const defaultName = actionTitle({ ...a, name: undefined });
+  const edit = (v: Partial<Shortcut>) => setEdits(previous => ({ ...previous, ...v }));
+  const draft = resolveBall({ ...ball, ...changes });
+  const keyConflict = (current: BallOptions) => {
+    const mainKey = edits.key ?? current.actions.find(item => item.id === a.id)?.key ?? '';
+    const switchKey = changes.switchKey ?? current.switchKey;
+    return (edits.key !== undefined && keyInUse({ ...current, switchKey }, a.id, mainKey)) ||
+      (changes.switchKey !== undefined && !!switchKey && (switchKey === mainKey ||
+        current.actions.some(item => item.id !== a.id && item.key === switchKey)));
+  };
+  const missingModel = a.id === 'translate' && draft.service === 'model' && !draft.translationModel;
+  const valid = !missingModel && (!custom || !!(a.name?.trim() && a.prompt?.trim()));
+  const change: Props['update'] = async patch => {
+    setChanges(previous => {
+      const next = typeof patch === 'function' ? patch(resolveBall({ ...ball, ...previous })) : patch;
+      return { ...previous, ...next };
+    });
+  };
+  useEffect(() => {
+    if (cache) jump('cache');
+  }, [cache]);
+
+  async function save() {
+    wait(true);
+    try {
+      await update(current => {
+        if (!current.hover) throw new Error('Shortcuts disabled');
+        if (keyConflict(current)) throw new ShortcutConflict();
+        const saved = { ...edits };
+        if ('name' in saved) {
+          const name = saved.name?.trim();
+          saved.name = name === defaultName ? undefined : name;
+        }
+        if ('prompt' in saved) saved.prompt = saved.prompt?.trim() || undefined;
+        if (!creating && !current.actions.some(item => item.id === a.id)) throw Error('Shortcut removed');
+        const actions = creating ? [...current.actions, { ...initial, ...saved }] : current.actions.map(item =>
+          item.id === a.id ? { ...item, ...saved } : item);
+        return { ...changes, actions };
+      });
+      if (mounted.current) cancel();
+    } catch {
+      if (mounted.current) wait(false);
+    }
+  }
+
+  if (!ball.hover) {
+    return (
+      <div className="flex items-center gap-2 p-6 text-sm">
+        <Button variant="ghost" size="icon" aria-label={t('common.back')} onClick={cancel}>
+          <ArrowLeft className="size-4" />
+        </Button>
+        <p role="status">{t('settings.pageInteraction.ball.hoverDisabled')}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page-interaction-settings flex-1 space-y-5 overflow-y-auto p-6 text-sm">
+      <div className="flex items-center gap-2">
+        <Button variant="ghost" size="icon" className="size-7" aria-label={t('common.back')} disabled={busy} onClick={cancel}>
+          <ArrowLeft className="size-4" />
+        </Button>
+        <h2 className="text-base font-semibold">
+          {custom ? t('settings.pageInteraction.actions.editCustom') : t('settings.pageInteraction.actions.editBuiltin')}
+        </h2>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="shortcut-label">{t('settings.pageInteraction.actions.label')}</Label>
+        <Input id="shortcut-label" autoFocus={creating} disabled={busy} placeholder={defaultName || l('name')}
+          value={a.name ?? defaultName} onChange={event => edit({ name: event.target.value })} />
+      </div>
+      <div className="space-y-3">
+        <ShortcutKeyField title={l('keys')} value={a.key || ''} change={key => edit({ key })}
+          taken={key => keyInUse(draft, a.id, key)} />
+        {a.id === 'translate' && <ShortcutKeyField title={l('switchMode')} value={draft.switchKey}
+          change={switchKey => void change({ switchKey })}
+          taken={key => key === a.key || draft.actions.some(item => item.id !== a.id && item.key === key)} />}
+      </div>
       {(custom || defaultPrompt(a.id)) && (
-        <>
-          <Textarea
-            aria-label={l('prompt')}
-            placeholder={l('prompt')}
-            value={a.prompt ?? defaultPrompt(a.id)}
-            onChange={(e) => edit({ prompt: e.target.value })}
-          />
-          {!custom && (
-            <div className={row}>
-              <small>{l('chat')}</small>
-              <Button variant="ghost" size="sm" onClick={() => edit({ prompt: undefined })}>
-                {l('defaults')}
-              </Button>
-            </div>
-          )}
-        </>
+        <div className="space-y-1.5">
+          <div className={row}>
+            <Label id={promptId}>{t('settings.pageInteraction.ball.promptLabel')}</Label>
+            {!custom && <button className="text-xs text-primary" onClick={() => edit({ prompt: undefined })}>{l('defaults')}</button>}
+          </div>
+          <div className="h-56 overflow-hidden rounded-md border border-border">
+            <CodeMirrorEditor language="markdown" isDark={isDark} labelledBy={promptId} placeholder={l('prompt')}
+              value={a.prompt ?? defaultPrompt(a.id)} onChange={prompt => edit({ prompt: prompt === defaultPrompt(a.id) ? undefined : prompt })} />
+          </div>
+        </div>
       )}
       {custom && (
         <>
@@ -317,37 +443,21 @@ function Editor({
           <ModelField title={l('actionModel')} value={a.model} change={(model) => edit({ model })} />
         </>
       )}
-      {(a.id === 'translate' || a.id === 'tabs') && (
-        <Button variant="outline" onClick={() => jump(a.id === 'tabs' ? 'group' : 'translation')}>
-          {l(a.id === 'tabs' ? 'group' : 'translation')}
-        </Button>
-      )}
-      <details>
-        <summary className="cursor-pointer mb-2">{l('rules')}</summary>
-        <PageScopeEditor scope={a.scope} onChange={(scope) => edit({ scope })} />
-      </details>
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" onClick={cancel}>
-          {t('common.cancel')}
-        </Button>
-        <Button
-          disabled={busy || !valid}
-          onClick={() => {
-            wait(true);
-            void save({ ...a, name: a.name?.trim(), prompt: a.prompt?.trim() || undefined })
-              .then(cancel)
-              .catch(() => wait(false));
-          }}
-        >
-          {creating ? l('save') : t('common.save')}
-        </Button>
+      {a.id === 'translate' && <Translation key={draft.service} ball={draft} update={change} />}
+      {a.id === 'tabs' && <Grouping ball={draft} update={change} />}
+      <div className="space-y-1.5">
+        <Label>{t('settings.pageInteraction.actions.pages')}</Label>
+        <PageScopeEditor scope={a.scope} onChange={scope => edit({ scope })} />
+      </div>
+      <div className="sticky -bottom-6 z-10 flex justify-end gap-2 border-t bg-background py-3">
+        <Button variant="ghost" size="sm" disabled={busy} onClick={cancel}>{t('common.cancel')}</Button>
+        <Button size="sm" disabled={busy || !valid} onClick={save}>{t('common.save')}</Button>
       </div>
     </div>
   );
 }
-function List({ ball, update }: Props) {
-  const [edit, open] = useState(''),
-    [draft, setDraft] = useState<Shortcut>();
+
+export function BallSettings({ ball, update, open, translationSummary }: Props & { open: OpenShortcut; translationSummary: string }) {
   const actions = ball.actions;
   const move = (id: string, target: string) =>
     void update(({ actions }) => {
@@ -358,110 +468,30 @@ function List({ ball, update }: Props) {
       order.splice(at, 0, item);
       return { actions: order };
     });
-  const modify = (a: Shortcut) =>
-    update((current) => ({
-      actions: current.actions.map((item) =>
-        item.id === a.id ? { ...a, key: item.key, enabled: item.enabled } : item,
-      ),
-    }));
-  const close = () => {
-    open('');
-    setDraft(undefined);
-  };
+  function summary(action: Shortcut) {
+    if (action.id === 'translate') return translationSummary;
+    if (action.id === 'tabs') return l(ball.domain ? 'domain' : 'ai');
+    if (isCustom(action.id)) return l(action.popup ? 'popup' : 'panel');
+  }
   return (
-    <section id="ball-actions" className={section}>
-      <div className={row}>
-        <h3 className="font-semibold">{l('actions')}</h3>
-        <span className="text-xs text-muted-foreground">{l('drag')}</span>
-      </div>
-      <div className="divide-y rounded-xl border">
-        {actions.map((a, index) => (
-          <div key={a.id} {...actionDropProps('ball', a.id, move)}>
-            <div className="flex items-center gap-2 pl-2 pr-1 py-2">
-              <ActionGrip
-                list="ball"
-                id={a.id}
-                label={actionTitle(a)}
-                previous={actions[index - 1]?.id}
-                next={actions[index + 1]?.id}
-                move={move}
-              />
-              <BallIcon action={a} />
-              <span className="min-w-0 flex-1 truncate" title={actionTitle(a)}>
-                {actionTitle(a)}
-              </span>
-
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t('common.edit') + ' ' + actionTitle(a)}
-                aria-expanded={edit === a.id}
-                onClick={() => {
-                  close();
-                  open(edit === a.id ? '' : a.id);
-                }}
-              >
-                {edit === a.id ? <ChevronDown /> : <ChevronRight />}
-              </Button>
-              <Switch
-                aria-label={actionTitle(a)}
-                checked={a.enabled}
-                onCheckedChange={(enabled) =>
-                  void update((current) => ({
-                    actions: current.actions.map((item) => (item.id === a.id ? { ...item, enabled } : item)),
-                  }))
-                }
-              />
-              <ActionMenu
-                label={actionTitle(a)}
-                onEdit={() => {
-                  close();
-                  open(a.id);
-                }}
-                onDelete={
-                  isCustom(a.id)
-                    ? () => {
-                        if (edit === a.id) close();
-                        void update((current) => removeBallAction(current, a.id));
-                      }
-                    : undefined
-                }
-              />
-            </div>
-            {edit === a.id && (
-              <Editor
-                action={a}
-                save={(next) => modify({ ...next, enabled: a.enabled, key: a.key })}
-                cancel={close}
-              />
-            )}
-          </div>
-        ))}
-      </div>
-      <Button
-        variant="ghost"
-        disabled={!!draft}
-        onClick={() => {
-          open('');
-          setDraft({
-            id: 'custom:' + crypto.randomUUID(),
-            enabled: true,
-            scope: resolvePageScope(undefined),
-            icon: 'Zap',
-          });
-        }}
-      >
-        <Plus />
-        {l('add')}
-      </Button>
-      {draft && (
-        <Editor
-          creating
-          action={draft}
-          save={(a) => update((current) => ({ actions: [...current.actions, a] }))}
-          cancel={close}
-        />
-      )}
+    <section id="ball-actions" className="space-y-3 pt-3 text-sm">
+      <h3 className="font-semibold">{l('actions')}</h3>
+      <Toggle text={l('hover')} value={ball.hover} change={hover => void update({ hover })} />
+      <fieldset key={ball.hover ? 'on' : 'off'} disabled={!ball.hover} inert={!ball.hover}
+        className="min-w-0 space-y-3 disabled:opacity-50">
+        <BallDelay ball={ball} update={update} />
+        <p className="text-xs text-muted-foreground">{l('drag')}</p>
+        <ActionList list="ball" move={move} onEdit={open} onCreate={() => open('new')}
+          actions={actions.map(action => ({
+            id: action.id, label: actionTitle(action), enabled: action.enabled, shortcut: action.key,
+            kind: isCustom(action.id) ? 'custom' : 'builtin',
+            restricted: !isUnrestrictedPageScope(action.scope), summary: summary(action),
+          }))}
+          onToggle={(id, enabled) => void update(current => ({
+            actions: current.actions.map(item => item.id === id ? { ...item, enabled } : item),
+          }))}
+          onDelete={id => void update(current => removeBallAction(current, id))} />
+      </fieldset>
     </section>
   );
 }
@@ -493,6 +523,9 @@ function Translation({ ball: b, update: u }: Props) {
             }
           />
         )}
+        {b.service === 'model' && !b.translationModel && (
+          <p className="text-xs text-destructive" role="alert">{t('settings.pageInteraction.ball.modelRequired')}</p>
+        )}
         {b.service === 'unavailable' ? (
           <p role="alert" className="text-xs text-destructive">{l('unavailable')}</p>
         ) : unavailable ? (
@@ -505,8 +538,14 @@ function Translation({ ball: b, update: u }: Props) {
           </p>
         )}
         {['chat', 'model', 'googleApi', 'azure'].includes(b.service) && (
-          <Toggle text={l('paidFullPage')} value={b.paidFullPage}
-            change={(paidFullPage) => void u({ paidFullPage })} />
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0 space-y-1">
+              <Label htmlFor="pretranslate-page" className="text-sm font-normal">{l('paidFullPage')}</Label>
+              <p id="pretranslate-page-hint" className="text-xs text-muted-foreground">{l('paidFullPageHint')}</p>
+            </div>
+            <Switch id="pretranslate-page" aria-describedby="pretranslate-page-hint" checked={b.paidFullPage}
+              onCheckedChange={paidFullPage => void u({ paidFullPage })} />
+          </div>
         )}
         {restricted && (
           <p role={wrongTarget ? 'alert' : undefined}
@@ -545,7 +584,7 @@ function Translation({ ball: b, update: u }: Props) {
                   .catch(() => toast.error(l('failed')))
               }
             >
-              {t('common.save')}
+              {t('settings.pageInteraction.ball.saveKey')}
             </Button>
           </div>
         )}
@@ -650,59 +689,8 @@ function Translation({ ball: b, update: u }: Props) {
     </>
   );
 }
-function Keys({ ball, update }: Props) {
+function Grouping({ ball: b, update: u }: Props) {
   return (
-    <details id="ball-keys" className={section}>
-      <summary className="cursor-pointer font-semibold">{l('keys')}</summary>
-      {[
-        ...ball.actions,
-        {
-          id: 'mode',
-          name: l('switchMode'),
-          key: ball.switchKey,
-          enabled: true,
-          scope: resolvePageScope(undefined),
-        },
-      ].map((a) => (
-        <label key={a.id} className={row}>
-          {actionTitle(a)}
-          <Input
-            className="w-44"
-            readOnly
-            placeholder={l('unset')}
-            value={a.key || ''}
-            onKeyDown={(e) => {
-              if (['Tab', 'Escape', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
-              e.preventDefault();
-              const clear = ['Delete', 'Backspace'].includes(e.key);
-              const key = clear ? '' : shortcutKey(e);
-              if (
-                !clear &&
-                (!key ||
-                  /^(Ctrl|Meta)\+(Shift\+)?[TWNLPRQHSFKDUJ]$/.test(key) ||
-                  ball.actions.some((x) => x.id !== a.id && x.key === key) ||
-                  (a.id !== 'mode' && key === ball.switchKey))
-              )
-                return void toast.error(l('conflict'));
-              void update((current) =>
-                a.id === 'mode'
-                  ? { switchKey: key }
-                  : { actions: current.actions.map((x) => (x.id === a.id ? { ...x, key } : x)) },
-              );
-            }}
-          />
-        </label>
-      ))}
-    </details>
-  );
-}
-export function BallSettings(props: Props) {
-  const { ball: b, update: u } = props;
-  return (
-    <>
-      <Toggle text={l('fullscreen')} value={b.fullscreen} change={(fullscreen) => void u({ fullscreen })} />
-      <List {...props} />
-      <Translation key={b.service} {...props} />
       <section className={section} id="ball-group">
         <Radios
           sectionHeading
@@ -724,7 +712,5 @@ export function BallSettings(props: Props) {
         )}
         <p className="text-xs text-muted-foreground">{l('protect')}</p>
       </section>
-      <Keys {...props} />
-    </>
   );
 }

@@ -47,6 +47,8 @@ import { selectionSearchEngines } from '@/lib/search/selection-engines';
 import { createWebSearchTool } from '@/lib/tools/web-search';
 import { resolveProviderApiKey } from '../providers/credentials';
 import { sessionStore } from '../chat/session-store';
+import { resolveSelectionTranslation } from '@/lib/page-actions/selection-translation';
+import { machine } from './translate';
 import { runTransform } from './transform';
 
 /**
@@ -77,7 +79,8 @@ async function loadAction(actionId: PageActionId): Promise<ResolvedPageAction> {
 /** 划词动作优先使用工具条模型；转入侧栏时优先使用主聊天模型。 */
 async function resolveActionModel(
   settings: PageInteractionSettings,
-  { preferredModel, savedModel, handoff = false }: {
+  { preferredModel, savedModel, handoff = false, selectionModel }: {
+    selectionModel?: ModelIdentity | 'chat';
     preferredModel?: ModelIdentity;
     savedModel?: ModelIdentity;
     handoff?: boolean;
@@ -89,7 +92,9 @@ async function resolveActionModel(
     lastSelectedModel.getValue(),
   ]);
   const providers = customProvs ?? [];
-  const candidates = handoff
+  const candidates = selectionModel
+    ? [selectionModel === 'chat' ? globalModel : selectionModel]
+    : handoff
     ? [globalModel, settings.toolbarModel]
     : [savedModel, settings.toolbarModel, preferredModel, globalModel];
   let offlineHandoff: { model: Model<Api>; identity: ModelIdentity } | undefined;
@@ -147,7 +152,30 @@ export const runPageActionStream: PageActionStreamRunner = async (request, handl
   // 环境变量一次动作只取一份快照：提示词渲染与后处理脚本共用它，免得两处各算一次
   // （`date` 在跨午夜那一刻会不一致）。
   const vars = envVars(request);
+  const translation = action.id === 'translate'
+    ? resolveSelectionTranslation(action.translation, settings.ball, request.text, getUiLanguage(), request.translationSource)
+    : undefined;
+  let selectionModel: ModelIdentity | 'chat' | undefined;
+  if (translation) {
+    const { service, independent, sourceLanguage, target } = translation;
+    vars.target_language = languageName(target);
+    if (request.localTranslation !== undefined && service !== 'local') throw Error('unsupported');
+    if (service === 'model') {
+      if (!independent) throw Error(NO_PAGE_ACTION_MODEL);
+      selectionModel = independent;
+    } else if (service === 'chat') selectionModel = 'chat';
+    else if (service !== 'toolbar') {
+      handlers.signal.throwIfAborted();
+      const output = service === 'local' ? request.localTranslation
+        : await machine({ ...settings.ball, service, sourceLanguage }, request.text, target, handlers.signal);
+      if (!output?.trim()) throw Error('unsupported');
+      handlers.signal.throwIfAborted();
+      handlers.onDelta(output);
+      return finishAction(action, output, vars, handlers.signal);
+    }
+  }
   let systemPrompt = action.renderSystemPrompt(vars);
+  if (translation?.sourceLanguage) systemPrompt += `\nSource language: ${languageName(translation.sourceLanguage)}.`;
   if (action.id === 'chat') {
     if (!action.enabled) throw new Error('Selection chat is disabled');
     const { sessionId, instruction, retry, modelId, provider } = request.params;
@@ -169,7 +197,8 @@ export const runPageActionStream: PageActionStreamRunner = async (request, handl
       override, systemPrompt, handlers.signal, handlers.onDelta);
     return {};
   }
-  const { model } = await resolveActionModel(settings);
+  const { model } = await resolveActionModel(settings, { selectionModel });
+  if (translation) handlers.onTranslationModel?.(model.name || model.id);
   const apiKey = await resolveProviderApiKey(model.provider);
   if (action.id === 'search') {
     const configured = enabledSearchEngines(resolveSearchEnginesConfig(await searchEnginesConfig.getValue()));
@@ -218,9 +247,13 @@ export const runPageActionStream: PageActionStreamRunner = async (request, handl
     }
   }
 
+  return finishAction(action, output, vars, handlers.signal);
+};
+
+async function finishAction(action: ResolvedPageAction, output: string, vars: Record<string, string>, signal: AbortSignal): Promise<PageActionOutcome> {
   if (!action.transform) return {};
   // 取消后不必再跑脚本（卡片已经关了）。
-  if (handlers.signal.aborted) return {};
+  if (signal.aborted) return {};
   try {
     // 提示词与脚本共用同一份环境变量快照。
     return { transformed: await runTransform(action.transform, output, vars) };
@@ -228,7 +261,7 @@ export const runPageActionStream: PageActionStreamRunner = async (request, handl
     console.warn('[page-actions] transform failed:', err);
     return { transformError: (err as Error).message };
   }
-};
+}
 
 // 空 usage（固化的历史 assistant 消息无真实计量；字段仅元数据）。
 const EMPTY_USAGE = {

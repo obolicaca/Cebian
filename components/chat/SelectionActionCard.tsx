@@ -1,3 +1,7 @@
+import { SelectionSourcePicker } from '@/components/common/SelectionSourcePicker';
+import { label } from '@/lib/page-actions/ball-labels';
+import type { SelectionSource } from '@/lib/page-actions/selection-translation';
+import { selectionSource, translateLocally } from './selection-translation';
 import {
   useEffect,
   useLayoutEffect,
@@ -425,6 +429,8 @@ interface ResultCardProps {
  * 历史查不到；只有点「在侧边栏继续」才把本次交互固化成会话。
  */
 export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines, onClose, copyText, inSidebar }: ResultCardProps) {
+  const [override, setOverride] = useState<SelectionSource>();
+  const [translation, setTranslation] = useState<Awaited<ReturnType<typeof selectionSource>>>();
   const [content, setContent] = useState('');
   // 后处理脚本的产物：非 null 即替换展示与复制内容（原始输出仍用于「在侧边栏继续」，
   // 那是模型真正说过的话，固化成历史才不会错位）。
@@ -462,8 +468,20 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
       setStatus((s) => (s === 'streaming' ? 'error' : s));
     };
     let cancel: (() => void) | undefined;
-    try {
-      cancel = runPageAction({ actionId, text, params: vars }, {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function start() {
+      const source = actionId === 'translate' ? await selectionSource(text, override) : undefined;
+      if (signal.aborted) return;
+      if (source) setTranslation(source);
+      const localTranslation = source?.service === 'local'
+        ? await translateLocally(text, source.sourceLanguage, source.target, signal) : undefined;
+      if (signal.aborted) return;
+      cancel = runPageAction({ actionId, text, params: vars, translationSource: source?.source, localTranslation }, {
+        onTranslationModel: name => setTranslation(current => {
+          if (!current) return current;
+          return current.source === 'follow' ? { ...current, web: name } : { ...current, ai: name };
+        }),
         onDelta: (delta) => {
           acc += delta;
           setContent(acc);
@@ -476,14 +494,16 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
         },
         onError: fail,
       });
-    } catch (error) {
-      fail(error instanceof Error ? error.message : undefined);
     }
+    void start().catch(error => {
+      if (!signal.aborted) fail(error instanceof Error ? error.message : undefined);
+    });
     return () => {
+      controller.abort();
       cancel?.();
       if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
     };
-  }, [actionId, text, vars, attempt]);
+  }, [actionId, text, vars, attempt, override]);
 
   const retry = () => {
     if (actionId === 'quote') {
@@ -505,7 +525,8 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
     setAttempt((value) => value + 1);
   };
 
-  const errorLabel = pageActionErrorLabel(error);
+  const errorLabel = actionId === 'translate' && (error === 'unsupported' || error === 'quota')
+    ? label(error) : pageActionErrorLabel(error);
 
   // 点击卡片外部关闭。卡片在 Shadow DOM 里，document 层的 event.target 会被重定向成
   // shadow host，无法区分内外；用 composedPath()（穿透 shadow、含真实点击节点）判断。
@@ -632,9 +653,11 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
       <div style={headerStyle} onPointerDown={startDrag}>
         <HeaderIcon status={status} />
         <span>{title}</span>
+        {translation && <SelectionSourcePicker temporary value={translation.source} web={translation.web}
+          ai={translation.ai} onChange={source => { setOverride(source); retry(); }}/> }
         <button
           type="button"
-          style={{ ...iconBtnStyle, marginLeft: 'auto', padding: 4 }}
+          style={{ ...iconBtnStyle, marginLeft: translation ? 0 : 'auto', padding: 4 }}
           title={t('pageActions.result.close')}
           aria-label={t('pageActions.result.close')}
           onPointerDown={(e) => e.stopPropagation()}

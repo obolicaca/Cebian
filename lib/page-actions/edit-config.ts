@@ -46,6 +46,7 @@ function resetBuiltinActionDraft(draft: PageActionDraft): PageActionDraft {
   if (!isBuiltinPageActionId(draft.id)) return draft;
   return {
     ...draft,
+    ...(draft.id === 'translate' ? { translation: undefined } : {}),
     label: getBuiltinDefaultLabel(draft.id),
     systemPrompt: getBuiltinDefaultSystemPrompt(draft.id),
     systemPromptOverridden: false,
@@ -75,6 +76,7 @@ function overlayFrom(
   const next: BuiltinActionOverlay = {
     // enabled 由列表上的开关维护，编辑页只是原样带过去。只保留 false——`enabled: true`
     // 与默认完全等价，留着就成了「看起来改过其实没改」的空壳。
+    ...(draft.id === 'translate' && draft.translation ? { translation: draft.translation } : {}),
     ...(previous?.enabled === false ? { enabled: false } : {}),
     ...(systemPromptOverridden && systemPrompt
       ? { systemPrompt: draft.systemPrompt }

@@ -27,11 +27,16 @@ interface PageActionDef {
   getSystemPrompt(): string;
 }
 
+// Older translation templates used the interface language as their destination.
+export function translationPrompt(template: string) {
+  return template.includes('{{target_language}}') ? template : template.replaceAll('{{ui_language}}', '{{target_language}}');
+}
+
 const TRANSLATE: PageActionDef = {
   id: 'translate',
   getLabel: () => t('pageActions.toolbar.translate'),
   getSystemPrompt: () =>
-    t('pageActions.prompts.translate', ['{{ui_language}}', '{{context}}']),
+    t('pageActions.prompts.translate', ['{{target_language}}', '{{context}}']),
 };
 
 const EXPLAIN: PageActionDef = {
@@ -87,6 +92,7 @@ function getBuiltinDefaultLabel(id: BuiltinPageActionId): string {
  * enabled / pages 展示与编辑。
  */
 export interface ResolvedPageAction {
+  translation?: import('./selection-translation').SelectionTranslation;
   id: PageActionId;
   /** 最终显示文本（内置动作固定使用界面文案）。 */
   label: string;
@@ -123,9 +129,11 @@ function resolveBuiltin(def: PageActionDef, config: PageActionsConfig): Resolved
     ? overlay.systemPrompt
     : def.getSystemPrompt();
   return {
+    ...(def.id === 'translate' && overlay?.translation ? { translation: overlay.translation } : {}),
     id: def.id,
     kind: 'builtin',
-    renderSystemPrompt: renderSystemPrompt(systemPrompt),
+    renderSystemPrompt: def.id === 'translate'
+      ? renderTranslationPrompt(translationPrompt(systemPrompt)) : renderSystemPrompt(systemPrompt),
     label: def.getLabel(),
     enabled: overlay?.enabled !== false,
     pages: resolvePageScope(overlay?.pages),
@@ -134,6 +142,10 @@ function resolveBuiltin(def: PageActionDef, config: PageActionsConfig): Resolved
 }
 
 /** system prompt 模板统一渲染入口：内置与自定义动作共用。 */
+function renderTranslationPrompt(template: string) {
+  return renderSystemPrompt(template.includes('{{target_language}}') ? template : `${template}\nTranslate into {{target_language}}.`);
+}
+
 function renderSystemPrompt(template: string): (params: PageActionParams) => string {
   return (params) => replaceTemplateVars(template, stringParams(params));
 }

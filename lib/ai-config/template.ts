@@ -7,14 +7,14 @@
  * - 划词动作由内容脚本采集页面侧变量、background 补齐环境变量
  *
  * 变量只有这里预定义的一组「环境常量」——运行时能读到的事实（选了什么、在哪个页面、
- * 现在几号），不支持用户自定义变量，也不透传设置项（如翻译目标语言那是配置不是环境）。
+ * 现在几号），不支持用户自定义变量。
  */
 
 import { t } from '@/lib/i18n';
 import { escapeXml } from '@/lib/utils';
 
 /** 变量的可用场景。同一个变量在不同场景的取得性不同（如剪贴板在划词场景拿不稳）。 */
-type TemplateScene = 'prompts' | 'pageAction';
+type TemplateScene = 'prompts' | 'pageAction' | 'translation';
 
 interface TemplateVar {
   name: string;
@@ -75,8 +75,13 @@ function isTemplateVarName(name: string): name is TemplateVarName {
 /** 某场景下可用的变量（编辑器自动完成用）。 */
 function templateVariablesFor(
   scene: TemplateScene,
-): readonly (typeof TEMPLATE_VARIABLES)[number][] {
-  return TEMPLATE_VARIABLES.filter((v) => v.scenes.some((s) => s === scene));
+): readonly TemplateVar[] {
+  const base = scene === 'translation' ? 'pageAction' : scene;
+  const variables = TEMPLATE_VARIABLES.filter((v) => v.scenes.some((s) => s === base));
+  if (scene !== 'translation') return variables;
+  return [...variables, {
+    name: 'target_language', scenes: ['translation'], getLabel: () => t('settings.pageInteraction.ball.target'),
+  }];
 }
 
 /**
