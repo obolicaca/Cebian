@@ -3,6 +3,7 @@ import { skillDirectoryName } from '@/lib/ai-config/selected-skills';
 import { openExtensionTab } from '@/lib/browser/tab-actions';
 import { t } from '@/lib/i18n';
 import { vfs } from '@/lib/persistence/vfs';
+import { CEBIAN_PROMPTS_DIR } from '@/lib/persistence/vfs-paths';
 import { fileOutputHash } from '@/lib/tools/file-output';
 import { resolveLibraryOriginal } from './library-import';
 
@@ -48,9 +49,9 @@ function openLibraryOriginal(attachment: Attachment) {
   return openOriginal(() => resolveLibraryOriginal(attachment));
 }
 
-function openSkillOriginal(filePath: string) {
+function openReferenceFile(filePath?: string) {
   return openOriginal(async () => {
-    if (!skillDirectoryName(filePath)) throw Error(t('chat.composer.originalUnavailable'));
+    if (!filePath) throw Error(t('chat.composer.originalUnavailable'));
     const stat = await vfs.identifyDirectory(filePath.slice(0, filePath.lastIndexOf('/')))
       .then(() => vfs.lstat(filePath)).catch(() => undefined);
     if (!stat?.isFile()) throw Error(t('chat.composer.originalUnavailable'));
@@ -58,4 +59,13 @@ function openSkillOriginal(filePath: string) {
   });
 }
 
-export { openLibraryOriginal, openSkillOriginal };
+function openSkillOriginal(filePath: string) {
+  return openReferenceFile(skillDirectoryName(filePath) ? filePath : undefined);
+}
+
+function openPromptOriginal(filePath?: string) {
+  const name = typeof filePath === 'string' ? filePath.split('/').pop() : undefined;
+  return openReferenceFile(name?.endsWith('.md') && filePath === `${CEBIAN_PROMPTS_DIR}/${name}` ? filePath : undefined);
+}
+
+export { openLibraryOriginal, openSkillOriginal, openPromptOriginal };

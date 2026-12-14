@@ -31,8 +31,10 @@ import { PROMPT_PILL_CLASS, PROMPT_PILL_ICON_SVG } from '@/components/chat/Promp
 import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import { t } from '@/lib/i18n';
 import { bindSkills, skillBindings, skillHistory, skillIndex, updateSkillIndex } from './skill-bindings';
+import { activePromptBindings } from './composer-content';
 import { composerKeydown } from './composer-keyboard';
-import { openLibraryOriginal, openSkillOriginal } from './library-preview';
+import { bindPrompts, promptBindings, promptHistory, promptInsertion, type PromptBinding } from './prompt-bindings';
+import { openLibraryOriginal, openSkillOriginal, openPromptOriginal } from './library-preview';
 
 /** Marks programmatic whole-doc writes so they don't look like user typing. */
 const externalSync = Annotation.define<boolean>();
@@ -55,23 +57,26 @@ function removePillRange(view: EditorView, from: number, end: number) {
   view.focus();
 }
 
-class SkillPillWidget extends WidgetType {
+class SlashPillWidget extends WidgetType {
   private detach?: () => void;
   private gesture?: AbortController;
-  constructor(readonly name: string, readonly filePath: string, readonly description?: string) { super(); }
-  override eq(other: SkillPillWidget) {
-    return other.name === this.name && other.filePath === this.filePath && other.description === this.description;
+  constructor(readonly kind: 'skill' | 'prompt', readonly name: string, readonly filePath?: string, readonly description?: string) { super(); }
+  override eq(other: SlashPillWidget) {
+    return other.kind === this.kind && other.name === this.name && other.filePath === this.filePath && other.description === this.description;
   }
   override toDOM(view: EditorView) {
     const span = document.createElement('span');
-    span.className = SKILL_PILL_CLASS + ' cursor-pointer hover:bg-info/20';
+    const prompt = this.kind === 'prompt';
+    if (prompt) span.dataset.promptPill = 'true';
+    span.className = prompt ? PROMPT_PILL_CLASS + ' cursor-pointer hover:bg-success/20'
+      : SKILL_PILL_CLASS + ' cursor-pointer hover:bg-info/20';
     span.setAttribute('aria-label', this.name);
     const hint = t('chat.composer.viewOriginal');
     const open = document.createElement('button');
     open.type = 'button';
     open.className = 'flex min-w-0 cursor-pointer items-center gap-1';
     open.setAttribute('aria-label', `${hint} · ${this.name}`);
-    open.innerHTML = SKILL_PILL_ICON_SVG;
+    open.innerHTML = prompt ? PROMPT_PILL_ICON_SVG : SKILL_PILL_ICON_SVG;
     const label = document.createElement('span');
     label.className = 'min-w-0 truncate';
     label.textContent = this.name;
@@ -98,52 +103,24 @@ class SkillPillWidget extends WidgetType {
     });
     open.addEventListener('click', event => {
       if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || (event.detail && dragged)) return;
-      void openSkillOriginal(this.filePath).catch(error => toast.error(error.message));
+      const opening = prompt ? openPromptOriginal(this.filePath) : openSkillOriginal(this.filePath ?? '');
+      void opening.catch(error => toast.error(error.message));
     });
-    const remove = pillRemoveButton(t('chat.composer.removeSkillReference', [this.name]), () => {
+    const removeLabel = prompt ? t('chat.composer.removePromptReference', [this.name]) : t('chat.composer.removeSkillReference', [this.name]);
+    const remove = pillRemoveButton(removeLabel, () => {
       const from = view.posAtDOM(span);
       const to = from + this.name.length + 1;
       if (view.state.sliceDoc(from, to) === '/' + this.name) removePillRange(view, from, to);
     });
     remove.className = 'grid size-3.5 shrink-0 cursor-pointer place-items-center rounded-sm hover:bg-foreground/10';
     span.append(open, remove);
-    this.detach = attachPillPreview(span, this.description ?? '', hint, undefined, 'full');
+    this.detach = attachPillPreview(span, this.description ?? '', hint, undefined, prompt ? 'copyable' : 'full');
     return span;
   }
   override destroy() {
     this.gesture?.abort();
     this.detach?.();
   }
-  override ignoreEvent(event: Event) { return event.target instanceof Element && !!event.target.closest('button'); }
-}
-
-class PromptPillWidget extends WidgetType {
-  private detach?: () => void;
-  constructor(readonly name: string, readonly preview?: string) { super(); }
-  override eq(other: PromptPillWidget) { return other.name === this.name && other.preview === this.preview; }
-  override toDOM(view: EditorView) {
-    const span = document.createElement('span');
-    span.className = PROMPT_PILL_CLASS + ' group';
-    span.setAttribute('aria-label', this.name);
-    span.dataset.promptPill = 'true';
-    const icon = document.createElement('span');
-    icon.className = 'relative size-3.5 shrink-0';
-    const file = document.createElement('span');
-    file.className = 'absolute inset-0 group-hover:invisible group-focus-within:invisible';
-    file.innerHTML = PROMPT_PILL_ICON_SVG;
-    icon.append(file, pillRemoveButton(t('chat.composer.removePromptReference', [this.name]), () => {
-      const from = view.posAtDOM(span);
-      const to = from + this.name.length + 1;
-      if (view.state.sliceDoc(from, to) === '/' + this.name) removePillRange(view, from, to);
-    }));
-    const label = document.createElement('span');
-    label.className = 'min-w-0 truncate';
-    label.textContent = this.name;
-    span.append(icon, label);
-    if (this.preview?.trim()) this.detach = attachPillPreview(span, this.preview, undefined, undefined, 'copyable');
-    return span;
-  }
-  override destroy() { this.detach?.(); }
   override ignoreEvent(event: Event) { return event.target instanceof Element && !!event.target.closest('button'); }
 }
 
@@ -367,15 +344,17 @@ interface PillConfig {
   tabFailures?: Readonly<Record<string, string>>;
   skills: readonly ComposerSkill[];
   promptNames: readonly string[];
-  slashPrompts: readonly SlashPrompt[];
   version: number;
 }
 
 function buildDecorations(state: EditorState, cfg: PillConfig): { decorations: DecorationSet; atomic: DecorationSet } {
-  const tokens = findSkillTokens(state.doc.toString(), cfg.skills, cfg.promptNames, state.field(skillBindings));
+  const text = state.doc.toString();
+  const prompts = activePromptBindings(text, state.field(promptBindings));
+  const tokens = findSkillTokens(text, cfg.skills, cfg.promptNames, state.field(skillBindings))
+    .filter(skill => !prompts.some(prompt => prompt.from < skill.to && prompt.to > skill.from));
   const pills = tokens.map((token) =>
     Decoration.replace({
-      widget: new SkillPillWidget(token.name, token.filePath, cfg.skills.find((skill) => skill.filePath === token.filePath)?.description),
+      widget: new SlashPillWidget('skill', token.name, token.filePath, cfg.skills.find((skill) => skill.filePath === token.filePath)?.description),
       inclusiveStart: false,
       inclusiveEnd: false,
     }).range(token.from, token.to));
@@ -389,15 +368,12 @@ function buildDecorations(state: EditorState, cfg: PillConfig): { decorations: D
   for (const token of findQuoteTokens(state.doc.toString())) {
     pills.push(Decoration.replace({ widget: new QuotePillWidget(token.quote, token.title) }).range(token.from, token.to));
   }
-  if (cfg.slashPrompts.length) {
-    for (const token of findPromptTokens(state.doc.toString(), cfg.slashPrompts.map((p) => p.name))) {
-      if (tokens.some(skill => skill.from === token.from)) continue;
-      pills.push(Decoration.replace({
-        widget: new PromptPillWidget(token.name, cfg.slashPrompts.find((p) => p.name === token.name)?.body),
-        inclusiveStart: false,
-        inclusiveEnd: false,
-      }).range(token.from, token.to));
-    }
+  for (const { from, to, name, prompt } of prompts) {
+    pills.push(Decoration.replace({
+      widget: new SlashPillWidget('prompt', name, prompt.filePath, prompt.body),
+      inclusiveStart: false,
+      inclusiveEnd: false,
+    }).range(from, to));
   }
   return { decorations: Decoration.set(pills, true), atomic: Decoration.set(pills, true) };
 }
@@ -430,6 +406,7 @@ export interface ComposerEditorHandle {
   getSelection(): { start: number; end: number };
   setSelectionRange(start: number, end: number): void;
   deleteRanges(ranges: { from: number; to: number }[]): void;
+  insertPrompt(original: string, range: { from: number; to: number }, prompt: SlashPrompt): void;
   replaceRange(from: number, to: number, insert: string, bindings?: readonly SkillToken[]): void;
   getScrollTop(): number;
   setScrollTop(top: number): void;
@@ -447,10 +424,10 @@ interface ComposerEditorProps {
   value: string;
   /** doc / caret updates; `userTyped` false for programmatic whole-doc writes. */
   bindings: readonly SkillToken[];
-  onUpdate: (text: string, caret: number, userTyped: boolean, bindings: readonly SkillToken[], historyAction?: 'undo' | 'redo') => void;
+  selectedPrompts: readonly PromptBinding[];
+  onUpdate: (text: string, caret: number, userTyped: boolean, bindings: readonly SkillToken[], prompts: readonly PromptBinding[], historyAction?: 'undo' | 'redo') => void;
   skills: readonly ComposerSkill[];
   promptNames: readonly string[];
-  slashPrompts: readonly SlashPrompt[];
   placeholder: string;
   suggestion?: string;
   disabled?: boolean;
@@ -461,14 +438,14 @@ interface ComposerEditorProps {
     attachments: ReadonlyMap<string, CopyableAttachment>,
     apply: (text: string) => boolean,
   ) => Promise<void>;
-  onPasteText?: (text: string, promptNames: readonly string[]) => void;
+  onPasteText?: (text: string, promptNames: readonly string[]) => Promise<SlashPrompt[]>;
   onPasteImages?: (e: ClipboardEvent) => void;
   onDropFiles?: (files: File[]) => void;
   className?: string;
 }
 
 export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorProps>(function ComposerEditor(
-  { value, bindings, onUpdate, inlineAttachments, onEditImage, skills, promptNames, slashPrompts, placeholder, suggestion, disabled, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, className, tabFailures },
+  { value, bindings, selectedPrompts, onUpdate, inlineAttachments, onEditImage, skills, promptNames, placeholder, suggestion, disabled, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, className, tabFailures },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -478,7 +455,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
   propsRef.current = { onUpdate, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, onEditImage };
   const editImage = useCallback((attachment: ImageAttachment) => propsRef.current.onEditImage?.(attachment), []);
   const previewEdit = onEditImage ? editImage : undefined;
-  const cfgRef = useRef<PillConfig>({ inlineAttachments, onEditImage: previewEdit, skills, promptNames, slashPrompts, tabFailures, version: 0 });
+  const cfgRef = useRef<PillConfig>({ inlineAttachments, onEditImage: previewEdit, skills, promptNames, tabFailures, version: 0 });
   const placeholderComp = useRef(new Compartment()).current;
   const editableComp = useRef(new Compartment()).current;
 
@@ -494,6 +471,8 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
     });
     const extensions: Extension[] = [
       history(),
+      promptBindings.init(() => selectedPrompts),
+      promptHistory,
       skillIndex,
       skillBindings.init(() => bindings),
       skillHistory,
@@ -537,22 +516,27 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
             pendingPastes.add(range);
             const isCurrent = () => pendingPastes.has(range) && viewRef.current === view
               && view.state.facet(EditorView.editable);
-            const apply = (text: string, promptNames?: readonly string[]) => {
+            const apply = (text: string, prompts: SlashPrompt[] = []) => {
               if (!isCurrent()) return false;
               pendingPastes.delete(range);
               const atPaste = view.state.selection.main.from === range.from && view.state.selection.main.to === range.to;
+              const selected = prompts.flatMap(prompt => findPromptTokens(text, [prompt.name]).map(({ from, to }) => ({
+                name: prompt.name, prompt, from: range.from + from, to: range.from + to,
+              })));
               view.dispatch({
                 changes: { ...range, insert: text },
+                effects: bindPrompts.of(selected),
                 selection: atPaste ? { anchor: range.from + text.length } : undefined,
                 userEvent: 'input.paste',
                 scrollIntoView: atPaste,
               });
-              if (promptNames?.length) propsRef.current.onPasteText?.(text, promptNames);
               return true;
             };
             const preceding = Array.from(pasteJobs.current).at(-1);
             const job = readCopiedChatReferences(plain).then(async ({ promptNames, quotedText, attachments }) => {
               await preceding;
+              if (!isCurrent()) return;
+              const prompts = promptNames?.length ? await propsRef.current.onPasteText?.(plain, promptNames) : undefined;
               if (!isCurrent()) return;
               const copied = new Map(Object.entries(attachments ?? {}));
               const applyRich = (restored: string) => {
@@ -562,14 +546,14 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
                     result.slice(0, from) + tabReferenceToken({ ...tab, id: crypto.randomUUID() }) + result.slice(to),
                   restored,
                 );
-                return apply(rich, promptNames);
+                return apply(rich, prompts);
               };
               if (quotedText && describeCopiedChatText(quotedText, copied) === plain) {
                 const pasteAttachments = propsRef.current.onPasteAttachments;
                 if (copied.size && pasteAttachments) await pasteAttachments(quotedText, copied, applyRich);
                 else applyRich(quotedText);
               } else {
-                apply(plain, promptNames);
+                apply(plain, prompts);
               }
             }).catch(() => {
               apply(plain);
@@ -614,6 +598,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
           update.state.selection.main.head,
           update.docChanged && !external,
           update.state.field(skillBindings),
+          update.state.field(promptBindings),
           historyAction,
         );
       }),
@@ -640,20 +625,20 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();
-    if (current === value && view.state.field(skillBindings) === bindings) return;
+    if (current === value && view.state.field(skillBindings) === bindings && view.state.field(promptBindings) === selectedPrompts) return;
     view.dispatch({
       changes: { from: 0, to: current.length, insert: value },
       selection: { anchor: value.length },
-      effects: bindSkills.of(bindings),
+      effects: [bindSkills.of(bindings), bindPrompts.of(selectedPrompts)],
       annotations: [externalSync.of(true), isolateHistory.of('full')],
     });
-  }, [value, bindings]);
+  }, [value, bindings, selectedPrompts]);
 
   // Pill config changes (installed index loaded, prompt picked, …).
   useEffect(() => {
-    cfgRef.current = { inlineAttachments, onEditImage: previewEdit, skills, promptNames, slashPrompts, tabFailures, version: cfgRef.current.version + 1 };
+    cfgRef.current = { inlineAttachments, onEditImage: previewEdit, skills, promptNames, tabFailures, version: cfgRef.current.version + 1 };
     viewRef.current?.dispatch({ effects: updateSkillIndex.of({ skills, promptNames }) });
-  }, [inlineAttachments, skills, promptNames, slashPrompts, tabFailures, previewEdit]);
+  }, [inlineAttachments, skills, promptNames, tabFailures, previewEdit]);
 
   const placedAttachments = useRef(new Set<string>());
   useEffect(() => {
@@ -729,6 +714,12 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       const view = viewRef.current;
       if (!view) return;
       view.dispatch({ changes: ranges, annotations: isolateHistory.of('full') });
+      view.focus();
+    },
+    insertPrompt: (original, range, prompt) => {
+      const view = viewRef.current;
+      if (!view) return;
+      view.dispatch(promptInsertion(view.state, original, range, prompt));
       view.focus();
     },
     replaceRange: (from, to, insert, bindings) => {

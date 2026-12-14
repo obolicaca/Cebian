@@ -4,7 +4,9 @@ import { extractImages } from '@/lib/agent/attachments';
 import { vfs } from '@/lib/persistence/vfs';
 import { prepareLibraryDraft } from './library-import';
 import { findSkillTokens } from '@/lib/ai-config/skill-tokens';
-import { openLibraryOriginal, openSkillOriginal } from './library-preview';
+import { buildSlashPromptBlock } from '@/lib/ai-config/slash-prompt';
+import { selectPrompt } from './prompt-reference';
+import { openLibraryOriginal, openSkillOriginal, openPromptOriginal } from './library-preview';
 
 vi.mock('@/lib/i18n', () => ({ t: (key: string) => key }));
 afterEach(() => vi.unstubAllGlobals());
@@ -98,4 +100,27 @@ it('opens imported images in the same preview tab and leaves local copies and ou
   expect(tabs[3].url).toContain('/uploads/a/');
   await vfs.rm(picks[0].path);
   await expect(openLibraryOriginal(first)).rejects.toThrow('chat.composer.originalUnavailable');
+});
+
+it('opens the current aliased template while preserving the expanded prompt in the model envelope', async () => {
+  const tabs = stubPreviewTabs();
+  const filePath = '~/.cebian/prompts/real #1.md';
+  await vfs.writeFile(filePath, '---\nname: recap\n---\nRead {{page_title}}');
+  const prompt = await selectPrompt({ name: 'recap', filePath }, async () => ({ page_title: 'First' }));
+  await vfs.writeFile(filePath, 'Updated {{page_title}}');
+  await openPromptOriginal(prompt.filePath);
+  expect(tabs[0].url).toBe('chrome-extension://test/vfs.html#~/.cebian/prompts/real%20%231.md');
+  expect(buildSlashPromptBlock(prompt)).toBe('<slash-prompt name="recap">\nRead First\n</slash-prompt>');
+});
+
+it('rejects missing, deleted, redirected and unrelated prompt paths without guessing from the alias', async () => {
+  const tabs = stubPreviewTabs();
+  await vfs.writeFile('~/.cebian/prompts/recap.md', 'Other template');
+  await vfs.writeFile('~/.cebian/other.md', 'Unrelated');
+  await vfs.symlink('/home/user/.cebian/other.md', '~/.cebian/prompts/redirect.md');
+  for (const path of [undefined, '~/.cebian/prompts/deleted.md', '~/.cebian/prompts/redirect.md',
+    '~/.cebian/prompts/../other.md', '~/.cebian/other.md']) {
+    await expect(openPromptOriginal(path)).rejects.toThrow('chat.composer.originalUnavailable');
+  }
+  expect(tabs).toHaveLength(0);
 });

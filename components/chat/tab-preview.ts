@@ -148,6 +148,12 @@ export function attachPillPreview(anchor: HTMLElement, summary: string, detail?:
           link.addEventListener('click', (event) => handleTabLinkClick(event, reference));
           row.append(link);
         }
+        if (copyable && detail) {
+          const hint = document.createElement('span');
+          hint.className = 'min-w-0 flex-1 truncate text-[11px] text-muted-foreground';
+          hint.textContent = detail;
+          row.append(hint);
+        }
         const copy = document.createElement('button');
         copy.type = 'button';
         copy.className = 'grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground';

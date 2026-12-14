@@ -1,16 +1,7 @@
-import { invertedEffects } from '@codemirror/commands';
-import { StateEffect, StateField, type ChangeDesc } from '@codemirror/state';
+import { StateEffect, StateField } from '@codemirror/state';
 import { findSkillTokens, type SkillNameRef, type SkillToken } from '@/lib/ai-config/skill-tokens';
 
-// 两端插入的文字不属于引用，替换内部文字则解除绑定。
-function mapBindings(tokens: readonly SkillToken[], changes: ChangeDesc) {
-  return tokens.flatMap(token => {
-    if (changes.touchesRange(token.from, token.to) === 'cover') return [];
-    const from = changes.mapPos(token.from, 1);
-    const to = changes.mapPos(token.to, -1);
-    return to - from === token.to - token.from ? [{ ...token, from, to }] : [];
-  });
-}
+import { bindingHistory, mapBindings, promptBindings } from './prompt-bindings';
 
 interface SkillIndex {
   skills: readonly SkillNameRef[];
@@ -36,7 +27,9 @@ const skillBindings = StateField.define<readonly SkillToken[]>({
     const kept = next.filter(token => tr.newDoc.sliceString(token.from, token.to) === '/' + token.name);
     // 手打命令首次匹配时即绑定，之后刷新索引只能补充新引用。
     if (index?.skills.length) {
-      const found = findSkillTokens(tr.newDoc.toString(), index.skills, index.promptNames, kept);
+      const prompts = tr.state.field(promptBindings, false) ?? [];
+      const names = [...index.promptNames, ...prompts.map(token => token.name)];
+      const found = findSkillTokens(tr.newDoc.toString(), index.skills, names, kept);
       const occupied = new Set(kept.map(token => token.from));
       for (const token of found) if (!occupied.has(token.from)) kept.push(token);
     }
@@ -44,14 +37,6 @@ const skillBindings = StateField.define<readonly SkillToken[]>({
   },
 });
 
-// 历史只需记住本次编辑移除的绑定，其他引用随 CodeMirror 文档一起映射。
-const skillHistory = invertedEffects.of(tr => {
-  if (!tr.docChanged) return [];
-  const removed = tr.startState.field(skillBindings).filter(token => {
-    const [mapped] = mapBindings([token], tr.changes);
-    return !mapped || tr.newDoc.sliceString(mapped.from, mapped.to) !== '/' + token.name;
-  });
-  return removed.length ? [bindSkills.of(removed)] : [];
-});
+const skillHistory = bindingHistory(skillBindings, bindSkills);
 
 export { bindSkills, skillBindings, skillHistory, skillIndex, updateSkillIndex };

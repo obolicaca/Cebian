@@ -4,7 +4,7 @@ import type { FolderOfficeMetadata } from './folder-attachment';
 export interface ComposerDisplay {
   text: string;
   attachments?: { id: string; type: 'file' | 'image' | 'element' | 'recording' | 'folder'; name: string }[];
-  references: { kind: 'skill' | 'prompt'; skillIndex?: number; name: string; from: number; to: number }[];
+  references: { kind: 'skill' | 'prompt'; skillIndex?: number; promptIndex?: number; name: string; from: number; to: number }[];
   folderOffice?: Record<string, FolderOfficeMetadata>;
 }
 
