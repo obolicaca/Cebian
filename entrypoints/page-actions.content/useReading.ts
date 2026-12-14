@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { getUiLanguage } from '@/lib/i18n';
-import type { Learned } from '@/lib/page-actions/learning';
+import { resolveLearning, translationLanguages, type Learned } from '@/lib/page-actions/learning';
 import { matchesAnyPagePattern } from '@/lib/page-actions/match';
 import { Reader, type Progress } from '@/lib/page-actions/reader';
 import { TranslationQueue, type Cached } from '@/lib/page-actions/translation-queue';
@@ -23,7 +23,7 @@ function startChat() {
   return { session };
 }
 
-function requestBatch(service: string, target: string, texts: string[], signal: AbortSignal, cached: Cached, session?: string) {
+function requestBatch(service: string, sourceLanguage: string, target: string, texts: string[], signal: AbortSignal, cached: Cached, session?: string) {
   return new Promise<(string | null)[]>((resolve, reject) => {
     signal.throwIfAborted();
     const port = chrome.runtime.connect({ name: 'ball-translate' });
@@ -44,20 +44,55 @@ function requestBatch(service: string, target: string, texts: string[], signal: 
       else resolve(response.value);
     });
     const sensitive = !!document.querySelector('input[type=password],input[autocomplete^=cc-]');
-    port.postMessage({ service, texts, target, sensitive, session });
+    port.postMessage({ service, sourceLanguage, texts, target, sensitive, session });
   });
 }
 
 export function useReading(b: BallOptions, url: string, enabled: boolean) {
-  const { wordLearning: on, learning: options } = b;
+  const { wordLearning: on } = b;
   const reader = useRef<Reader | null>(null);
   const cache = useRef(new Map<string, Promise<string>>());
   const [mode, setMode] = useState<Reading | null>(null);
   const [progress, report] = useState<Progress>();
   const target = b.language || getUiLanguage();
+  const path = url.split('#')[0];
+  const [detected, setDetected] = useState<{ path: string; lang: string }>();
+  useEffect(() => {
+    if (!enabled || !on || b.sourceLanguage) return;
+    let revision = 0;
+    let timer: number;
+    const observer = new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = window.setTimeout(detect, 300);
+    });
+    async function detect() {
+      observer.disconnect();
+      const token = ++revision;
+      const sample = () => (document.querySelector<HTMLElement>('article, main') ?? document.body)?.innerText.trim().slice(0, 8192) ?? '';
+      const text = reader.current ? reader.current.withoutTranslations(sample) : sample();
+      // An SPA can mount its article after the content script has started.
+      if (text.length < 80) observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+      const declared = document.documentElement.lang;
+      const result = await chrome.i18n.detectLanguage(text).catch(() => undefined);
+      if (token !== revision) return;
+      const best = result?.languages[0]?.language;
+      const code = best && best !== 'und' && (result?.isReliable || !declared) ? best : declared;
+      const base = code.toLowerCase().split(/[-_]/)[0];
+      const lang = translationLanguages.some(value => value.split('-')[0] === base) ? base : '';
+      setDetected({ path, lang });
+    }
+    void detect();
+    return () => {
+      revision++;
+      clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [enabled, on, path, b.sourceLanguage]);
+  const source = b.sourceLanguage || (detected?.path === path ? detected.lang : undefined);
+  const options = resolveLearning(b.learning, source);
   const needsBase = options.model !== 'follow' && !(options.model === 'chat' && b.service === 'chat');
   const blocked = options.density === 100 || options.density === 0 ? '' :
-    target.split('-')[0] === options.lang
+    source === '' ? 'unknown' : source && target.split('-')[0] === options.lang
       ? 'same'
       : (
             options.model === 'follow'
@@ -74,7 +109,7 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
     ? !b.paidFullPage
     : b.learning.authorized ? 'learning' : false;
   const signature = JSON.stringify([
-    target,
+    b.sourceLanguage, target,
     b.service,
     b.service === 'model' && b.translationModel,
     b.whole,
@@ -84,7 +119,6 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
     onDemand,
     pinChat,
   ]);
-  const path = url.split('#')[0];
   const learned = useRef(new Map<string, Promise<Learned>>());
   function stop() {
     reader.current?.stop();
@@ -112,6 +146,7 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
       if (queue) return queue.translate(text, valid);
       const data = {
         op: 'translate',
+        sourceLanguage: b.sourceLanguage,
         service: b.service,
         text,
         target,
@@ -126,7 +161,7 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
         if (!api) throw Error('unsupported');
         try {
           const sourceLanguage =
-            document.documentElement.lang || (/[\u4e00-\u9fff]/.test(text) ? 'zh' : 'en');
+            b.sourceLanguage || document.documentElement.lang || (/[\u4e00-\u9fff]/.test(text) ? 'zh' : 'en');
           local.current ??= api.create({ sourceLanguage, targetLanguage: target });
           const localValue = await (await local.current).translate(text);
           if (localValue.trim() && b.cache !== 'page') void call({ ...data, localValue }).catch(() => {});
@@ -171,7 +206,7 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
       throw error;
     }
   }
-  const learning = on && !blocked ? options : undefined;
+  const learning = on && !blocked && (source || options.density === 100) ? options : undefined;
   const configKey = JSON.stringify([learning, b.translationStyle, b.translationColor, revision]);
   function configure(instance: Reader) {
     instance.configure(
@@ -201,6 +236,7 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
         }
         const pending = call({
           op: 'learn',
+          sourceLanguage: b.sourceLanguage,
           session: await chat.current?.session,
           sources,
           base,
@@ -242,10 +278,10 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
           ? new TranslationQueue(b.service, async (texts, signal, cached) => {
               const id = b.service === 'chat' && await session?.session;
               if (b.service === 'chat' && !id) throw Error('unsupported');
-              return requestBatch(b.service, target, texts, signal, cached, id || undefined);
+              return requestBatch(b.service, b.sourceLanguage, target, texts, signal, cached, id || undefined);
             })
           : undefined;
-        reader.current = new Reader(target, b.whole, (text, valid) => request(text, valid, queue), report, queue, onDemand);
+        reader.current = new Reader(target, b.whole, (text, valid) => request(text, valid, queue), report, queue, onDemand, b.sourceLanguage);
       }
       configure(reader.current);
       setMode(next);
@@ -260,12 +296,14 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
   const restore = useEffectEvent(() => show(b.reading, false));
   const auto = b.auto && matchesAnyPagePattern(url, b.sites);
   const destination = destinationKey(b.service, b.translationModel);
-  const previous = useRef({ destination, path });
+  const direction = JSON.stringify([b.sourceLanguage, target]);
+  const previous = useRef({ destination, path, direction });
   useEffect(() => {
     const token = ++seq.current;
     // A remembered reading mode must never forward the current document to a new service.
     const changedService = previous.current.path === path && previous.current.destination !== destination;
-    previous.current = { destination, path };
+    const changedDirection = previous.current.path === path && previous.current.direction !== direction;
+    previous.current = { destination, path, direction };
     const intent = pending.current;
     pending.current = null;
     if (enabled && changedService) {
@@ -273,7 +311,10 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
       if (intent?.url === url && intent.destination === destination) show(intent.mode);
       else void call({ op: 'mode', mode: null }).catch(() => {});
     } else if (enabled) {
-      if (auto) show(b.reading, false);
+      if (changedDirection && mode) {
+        show(b.reading, false);
+        if (progress?.paused) reader.current?.pause(true);
+      } else if (auto) show(b.reading, false);
       else
         void call({ op: 'read' })
           .then((r) => {

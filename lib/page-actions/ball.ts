@@ -1,16 +1,16 @@
 import type { ModelIdentity } from '@/lib/persistence/storage';
-import { resolveLearning, type Learning } from './learning';
+import { translationLanguages, resolveLearning, type Learning } from './learning';
 import { styleNames, validInk, type TranslationStyle } from './translation-style';
 import { matchesPageScope, resolvePageScope, type PageScope } from './match';
 
 export const pageInteractionLock = 'cebian-page-interaction';
 export const builtin = ['summary', 'translate', 'extract', 'tabs'] as const;
-export const englishToChinese = [
-  'vivaldi', 'volcengine', 'youdao', 'alibaba',
-  'so360', 'iTranslate', 'pons', 'lara',
+export function isTranslationLanguage(value: unknown): value is string {
+  return value === '' || translationLanguages.some(code => code === value);
+}
+export const freeServices = [
+  'google', 'microsoft', 'vivaldi', 'volcengine', 'youdao', 'alibaba', 'so360', 'iTranslate', 'pons', 'lara',
 ] as const;
-const multilingual = ['google', 'microsoft'] as const;
-export const freeServices = [...multilingual, ...englishToChinese] as const;
 export type FreeService = (typeof freeServices)[number];
 export const serviceGroups = {
   freeGroup: freeServices,
@@ -21,11 +21,16 @@ export const services = Object.values(serviceGroups).flat();
 export function isFreeService(service: string): service is FreeService {
   return freeServices.some((id) => id === service);
 }
-export function requiresChineseTarget(service: string) {
-  return englishToChinese.some((id) => id === service);
+export function isChineseEnglishOnly(service: string) {
+  return service === 'youdao' || service === 'so360';
 }
 export function isSimplifiedChinese(target: string) {
   return /^zh(?:[-_](?:CN|Hans|SG))?$/i.test(target);
+}
+export function supportsDirection(service: Service, source: string, target: string) {
+  if (!isChineseEnglishOnly(service)) return true;
+  if (isSimplifiedChinese(target)) return !source || source === 'en';
+  return /^en(?:-|$)/i.test(target) && (!source || isSimplifiedChinese(source));
 }
 export type Service = (typeof services)[number] | 'unavailable';
 export type Reading = 'both' | 'only';
@@ -47,6 +52,7 @@ export interface BallOptions {
   actions: Shortcut[];
   switchKey: string;
   service: Service;
+  sourceLanguage: string;
   language: string;
   reading: Reading;
   wordLearning: boolean;
@@ -73,6 +79,7 @@ export function resolveBall(raw: Partial<BallOptions> = {}): BallOptions {
   const string = (value: unknown) => (typeof value === 'string' ? value : '');
   const model = (value?: ModelIdentity) =>
     string(value?.provider) && string(value?.modelId) ? value : undefined;
+  const sourceLanguage = isTranslationLanguage(raw.sourceLanguage) ? raw.sourceLanguage : '';
   const actions: Shortcut[] = [];
   const ids = new Set<string>();
   for (const a of [
@@ -117,10 +124,11 @@ export function resolveBall(raw: Partial<BallOptions> = {}): BallOptions {
     actions,
     switchKey: string(raw.switchKey),
     service,
+    sourceLanguage,
     language: string(raw.language),
     reading: raw.reading === 'only' ? 'only' : 'both',
     wordLearning: raw.wordLearning === true,
-    learning: resolveLearning(raw.learning),
+    learning: resolveLearning(raw.learning, sourceLanguage),
     translationColor: validInk(raw.translationColor),
     translationStyle: styleNames.find((style) => style === raw.translationStyle) ?? 'plain',
     whole: raw.whole === true,

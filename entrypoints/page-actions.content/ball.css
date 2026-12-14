@@ -94,7 +94,6 @@
 }
 .cb-translation-status,
 .cb-learning label,
-.cb-lang,
 .cb-translation-tools {
   display: flex;
   align-items: center;
@@ -194,9 +193,11 @@
 .cb-tools .cb-picker header button {
   padding: 5px;
 }
-.cb-picker header button:last-child,
-.cb-picker .cb-choice svg {
+.cb-picker header button:last-child {
   margin-left: auto;
+}
+.cb-picker .cb-choice[aria-pressed=false] > .lucide-check {
+  visibility: hidden;
 }
 .cb-service-group + .cb-service-group {
   margin-top: 8px;
@@ -295,7 +296,6 @@
   background: var(--cb-soft);
 }
 .cb-learning-fields > label {
-  margin-top: 4px;
   min-height: 28px;
 }
 .cb-tools .cb-learning .cb-learning-hint {
@@ -347,7 +347,6 @@
 .cb-learning input:checked::after {
   transform: translateX(14px);
 }
-.cb-tools .cb-lang-trigger,
 .cb-ratio {
   width: 112px;
   min-width: 86px;
@@ -356,58 +355,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 5px;
-}
-.cb-tools .cb-lang-trigger {
-  padding: 3px 9px;
-  color: inherit;
-  background: var(--cb-bg);
-}
-.cb-tools .cb-lang-trigger[aria-expanded='true'] {
-  color: var(--cb-accent);
-  background: var(--cb-hover);
-}
-.cb-lang-trigger[aria-expanded='true'] svg {
-  transform: rotate(180deg);
-}
-.cb-tools .cb-lang-menu {
-  position: fixed;
-  inset: auto;
-  box-sizing: border-box;
-  margin: 0;
-  width: min(156px, 95vw);
-  padding: 5px;
-  border: none;
-  border-radius: 12px;
-  background: var(--cb-bg);
-  color: inherit;
-  font: inherit;
-  pointer-events: auto;
-  box-shadow: 0 8px 26px #0002, 0 0 0 1px #8882;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.cb-tools .cb-lang-menu button {
-  justify-content: flex-start;
-  gap: 7px;
-  padding: 6px 8px;
-  background: transparent;
-  color: inherit;
-}
-.cb-tools .cb-lang-menu button[aria-checked='false'] svg {
-  visibility: hidden;
-}
-.cb-tools .cb-lang-menu button:hover {
-  background: var(--cb-soft);
-}
-.cb-tools .cb-lang-menu button[aria-checked='true'] {
-  background: var(--cb-hover);
-  color: var(--cb-accent);
-  font-weight: 600;
-}
-.cb-tools .cb-lang :focus-visible {
-  outline: 2px solid var(--cb-accent);
-  outline-offset: -2px;
 }
 .cb-learning input[type='range'] {
   flex: 1;

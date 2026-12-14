@@ -1,0 +1,131 @@
+.cb-direction {
+  --direction-border: var(--border, #dedbd8);
+  --direction-soft: var(--cb-soft, var(--muted, #f5f5f4));
+  --direction-bg: var(--cb-bg, var(--background, white));
+  --direction-text: var(--cb-icon, var(--muted-foreground, #736e6a));
+  --direction-active: var(--cb-accent, var(--primary, #e95c0c));
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  max-width: 100%;
+  width: fit-content;
+}
+.cb-direction-compact {
+  width: auto;
+  gap: 8px;
+  margin-top: 12px;
+}
+.cb-direction > svg {
+  flex: none;
+  color: var(--direction-text);
+  margin-bottom: 9px;
+}
+.cb-direction-field {
+  min-width: 0;
+}
+.cb-direction-compact .cb-direction-field {
+  flex: 1;
+}
+.cb-direction-field > span {
+  display: block;
+  text-align: center;
+  font-size: calc(12px * var(--chat-text-scale, 1));
+  color: var(--direction-text);
+  margin-bottom: 5px;
+}
+.cb-direction-field button {
+  position: relative;
+  cursor: pointer;
+}
+.cb-direction-field button .task-select-chevron { right: 11px; }
+.cb-direction .cb-direction-field button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cb-direction-compact .cb-direction-field svg { flex: none; color: var(--direction-text); }
+.cb-tools .cb-direction .cb-direction-field button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 0 10px;
+  font-size: 13px;
+  border-radius: 8px;
+  gap: 6px;
+  background: var(--direction-soft);
+  border: none;
+  height: 34px;
+}
+.cb-direction-compact .cb-direction-field button:hover { color: var(--direction-active); }
+.cb-language-popup {
+  box-sizing: border-box;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 10px;
+  width: min(218px, 100vw - 12px);
+  max-height: calc(100vh - 12px);
+  border: 1px solid var(--cb-track, var(--direction-border));
+  border-radius: 15px;
+  box-shadow: 0 8px 36px #31271c22, 0 2px 6px #31271c0c;
+  background: var(--direction-bg);
+  color: inherit;
+  font: 13px/1.5 system-ui, sans-serif;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+}
+.cb-language-title, .cb-language-search, .cb-direction .cb-language-popup button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.cb-language-title { justify-content: space-between; padding: 0 3px 9px; font-size: 14px; }
+.cb-direction .cb-language-popup button {
+  background: transparent;
+  color: inherit;
+  padding: 3px;
+  border-radius: 7px;
+  cursor: pointer;
+  width: auto;
+}
+.cb-language-search {
+  color: var(--direction-text);
+  padding: 7px 9px;
+  background: var(--direction-soft);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  margin-bottom: 7px;
+}
+.cb-language-search:focus-within { border-color: var(--direction-active); }
+.cb-language-search input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+.cb-language-list {
+  max-height: min(252px, 48vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.cb-direction .cb-language-list button {
+  width: 100%;
+  padding: 8px 6px;
+  line-height: 20px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.cb-language-list small { margin-inline-start: 7px; color: var(--direction-text); font-size: 12px; }
+.cb-language-list svg { flex: none; }
+.cb-language-list button[aria-pressed=false] svg { visibility: hidden; }
+.cb-direction .cb-language-popup button:hover { background: var(--direction-soft); }
+.cb-direction .cb-language-list button[aria-pressed=true] {
+  background: var(--cb-hover, color-mix(in srgb, var(--direction-active) 10%, transparent));
+  color: var(--direction-active);
+  font-weight: 550;
+}

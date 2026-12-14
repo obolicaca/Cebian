@@ -16,6 +16,14 @@ describe('floating shortcuts', () => {
   it.each([[0,0],[73,73],[100,100],[105,100],[-4,0]])('bounds density %i at %i', (density, expected) => {
     expect(resolveBall({ learning: { ...resolveBall().learning, density } }).learning.density).toBe(expected);
   });
+  it('follows the source without applying a previous language’s strict word list', () => {
+    const learning = { ...resolveBall().learning, strategy: 'strict' as const, main: 'CET4', density: 35 };
+    expect(resolveBall({ sourceLanguage: 'ja', learning }).learning).toMatchObject({
+      lang: 'ja', strategy: 'smart', main: 'auto', density: 35,
+    });
+    expect(resolveBall({ sourceLanguage: 'en', learning }).learning).toEqual(learning);
+    expect(resolveBall({ sourceLanguage: 'zh-TW', learning }).learning.lang).toBe('zh');
+  });
   it('restores safe learning defaults and rejects a mismatched grade or silent model consent', () => {
     const ball = resolveBall();
     expect(ball.learning).toMatchObject({ lang: 'en', density: 20, model: 'follow', authorized: false });

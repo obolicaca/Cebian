@@ -42,3 +42,21 @@ it('translates 32 distinct paragraphs in one request and only sends cache misses
     new AbortController().signal, ready)).rejects.toThrow('quota');
   expect(ready).toHaveBeenCalledWith(['译ticket 7', null]);
 });
+
+it('separates cached translations by source and forwards explicit languages', async () => {
+  const requests: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => {
+    const params = new URL(url).searchParams;
+    expect(params.get('tl')).toBe('fr');
+    requests.push(params.get('sl')!);
+    return Response.json([params.get('sl') === 'de' ? 'poison' : 'cadeau']);
+  });
+  const run = (sourceLanguage: string) => translateBatch(
+    resolveBall({ service: 'google', sourceLanguage, cache: 'session' }), ['Gift'], 'fr', false, 'doc',
+    new AbortController().signal,
+  );
+  expect(await run('')).toEqual(['cadeau']);
+  expect(await run('de')).toEqual(['poison']);
+  expect(await run('')).toEqual(['cadeau']);
+  expect(requests).toEqual(['auto', 'de']);
+});

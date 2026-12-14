@@ -42,11 +42,10 @@ export interface Learned {
   total: number;
 }
 
-export const learningLanguages = ['en', 'ja', 'ko', 'fr', 'de', 'es', 'it', 'pt', 'ru'] as const;
-export function languageDefaults(lang: string): Partial<Learning> {
-  return { lang, level: 'auto', strategy: 'smart', main: 'auto', extra: [] };
-}
-export const languageName = (lang: string) => new Intl.DisplayNames([lang], { type: 'language' }).of(lang) ?? lang;
+export const translationLanguages = [
+  'en', 'zh-CN', 'zh-TW', 'zh-HK', 'ja', 'ko', 'es', 'de', 'fr', 'ru', 'pt', 'it', 'ar', 'vi', 'th', 'nl', 'id',
+] as const;
+const learningLanguages = translationLanguages.map(code => code.split('-')[0]);
 export const hasWordLists = (lang: string) => lang === 'en' || lang === 'ja';
 export const grades = (lang: string) =>
   lang === 'ja'
@@ -55,8 +54,11 @@ export const grades = (lang: string) =>
     : ['junior', 'senior', 'CET4', 'CET6', 'postgraduate', 'IELTS', 'TOEFL', 'GRE', 'specialist'];
 export const wordTypes = ['word', 'phrase', 'collocation', 'term'] as const;
 
-export function resolveLearning(raw: Partial<Learning> = {}): Learning {
-  const r = raw ?? {};
+export function resolveLearning(raw: Partial<Learning> = {}, source = ''): Learning {
+  const base = source.split('-')[0];
+  const r: Partial<Learning> = base && base !== raw?.lang
+    ? { ...raw, lang: base, level: 'auto', strategy: 'smart', main: 'auto', extra: [] }
+    : raw ?? {};
   const pick = <T extends string>(v: unknown, ...choices: T[]): T =>
     choices.find((c) => c === v) ?? choices[0];
   const number = (v: unknown, min: number, max: number, step: number, fallback: number) =>

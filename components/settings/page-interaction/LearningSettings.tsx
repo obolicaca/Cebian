@@ -6,7 +6,7 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { TaskSelect } from '@/components/tasks/TaskSelect';
-import { learningLanguages, languageDefaults, languageName, hasWordLists, grades, resolveLearning, wordStyle, wordTypes, type Learning } from '@/lib/page-actions/learning';
+import { hasWordLists, grades, resolveLearning, wordStyle, wordTypes, type Learning } from '@/lib/page-actions/learning';
 import { styleNames, translationStyles } from '@/lib/page-actions/translation-style';
 import { label as l } from '@/lib/page-actions/ball-labels';
 import type { BallOptions } from '@/lib/page-actions/ball';
@@ -263,6 +263,12 @@ function Practice({ a }: { a: Learning }) {
   const [active, set] = useState(-1);
   const hard = grades(a.lang).indexOf(a.level) >= 3;
   const samples: Record<string, string> = {
+    zh: m('chinese'),
+    ar: 'فضوليون|القراء|غالبًا|يلاحظون|صغيرة|تفاصيل|و|يكتشفون|جديدة|أفكارًا',
+    vi: 'tò mò|độc giả|thường|nhận thấy|nhỏ|chi tiết|và|khám phá|mới|ý tưởng',
+    th: 'ขี้สงสัย|ผู้อ่าน|มักจะ|สังเกต|เล็กๆ|รายละเอียด|และ|ค้นพบ|ใหม่|แนวคิด',
+    nl: 'Nieuwsgierige|lezers|vaak|merken|kleine|details|en|ontdekken|nieuwe|ideeën',
+    id: 'ingin tahu|pembaca|sering|memperhatikan|kecil|detail|dan|menemukan|baru|ide',
     en: 'Curious|readers|often|notice|small|details|and|discover|new|ideas',
     ja: m('japanese'),
     ko: '호기심 많은|독자들|자주|알아차리다|작은|세부 사항|그리고|발견하다|새로운|생각',
@@ -276,6 +282,12 @@ function Practice({ a }: { a: Learning }) {
   const terms = samples[a.lang].split('|');
   if (a.density === 100) {
     const sentences: Record<string, string> = {
+      zh: m('chineseSource'),
+      ar: 'غالبًا ما يلاحظ القراء الفضوليون تفاصيل صغيرة ويكتشفون أفكارًا جديدة.',
+      vi: 'Độc giả tò mò thường nhận thấy những chi tiết nhỏ và khám phá những ý tưởng mới.',
+      th: 'ผู้อ่านที่ขี้สงสัยมักจะสังเกตเห็นรายละเอียดเล็กๆ และค้นพบแนวคิดใหม่ๆ',
+      nl: 'Nieuwsgierige lezers merken vaak kleine details op en ontdekken nieuwe ideeën.',
+      id: 'Pembaca yang ingin tahu sering memperhatikan detail kecil dan menemukan ide baru.',
       ja: m('japaneseSource'),
       ko: '호기심 많은 독자들은 작은 세부 사항을 자주 알아차리고 새로운 생각을 발견합니다.',
       fr: 'Les lecteurs curieux remarquent souvent de petits détails et découvrent de nouvelles idées.',
@@ -333,18 +345,11 @@ export function LearningSettings({ ball: b, update, modelField }: Props) {
     a.model === 'follow'
       ? b.service !== 'chat' && (b.service !== 'model' || !b.translationModel)
       : a.model === 'model' && !a.independent;
-  const conflict = (b.language || getUiLanguage()).split('-')[0] === a.lang;
+  const conflict = !!b.sourceLanguage && (b.language || getUiLanguage()).split('-')[0] === a.lang;
   return (
     <div className="space-y-3">
       {enabled && (
         <>
-          {choice(
-            m('lang'),
-            a.lang,
-            learningLanguages,
-            (lang) => change(languageDefaults(lang)),
-            languageName,
-          )}
           {conflict && (
             <p role="alert" className="text-xs text-destructive">
               {m('same')}

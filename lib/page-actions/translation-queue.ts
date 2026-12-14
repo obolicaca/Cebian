@@ -1,4 +1,4 @@
-import { requiresChineseTarget, type Service } from './ball';
+import { isChineseEnglishOnly, type Service } from './ball';
 
 type Valid = () => boolean;
 type Entry = { text: string; subscribers: Valid[]; resolve: (text: string) => void; reject: (error: unknown) => void };
@@ -10,7 +10,7 @@ export function batchLimits(service: Service) {
     return { slots: 32, parallel: 3, characters: 1800 };
   if (['volcengine', 'so360', 'iTranslate'].includes(service))
     return { slots: 4, parallel: 2, characters: 650 };
-  if (requiresChineseTarget(service) && service !== 'youdao')
+  if (['alibaba', 'pons', 'lara'].includes(service))
     return { slots: 10, parallel: 2, characters: 880 };
   if (service === 'chat' || service === 'model')
     return { slots: 4, parallel: 2, characters: 1400 };
@@ -28,9 +28,9 @@ export class TranslationQueue {
   private paused = false;
   private blocked?: Error;
 
-  readonly englishOnly;
+  readonly chineseEnglishOnly;
   constructor(service: Service, private send: Send) {
-    this.englishOnly = requiresChineseTarget(service);
+    this.chineseEnglishOnly = isChineseEnglishOnly(service);
     this.limits = batchLimits(service);
   }
 

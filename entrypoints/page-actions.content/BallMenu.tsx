@@ -1,12 +1,13 @@
 import { cloneElement, isValidElement, useEffect, useState, useRef, type ReactNode } from 'react';
-import { BookOpen, Check, ChevronDown, ChevronRight, Languages, MoreHorizontal, Pause, Play, RotateCcw, Settings, Sparkles, X } from 'lucide-react';
+import { BookOpen, ChevronRight, Languages, MoreHorizontal, Pause, Play, RotateCcw, Settings, Sparkles, X } from 'lucide-react';
+import { TranslationDirection } from '@/components/common/TranslationDirection';
+import { supportsDirection } from '@/lib/page-actions/ball';
 import { BallIcon } from '@/components/common/BallIcon';
 import { visibleActions, shortcutKey, type BallOptions, type Reading, type Shortcut } from '@/lib/page-actions/ball';
 import { actionTitle, label as l } from '@/lib/page-actions/ball-labels';
 import { pageInteractionSettings, resolvePageInteractionSettings } from '@/lib/persistence/storage';
 import { snapshot } from './snapshot';
 import { call, useReading } from './useReading';
-import { learningLanguages, languageName } from '@/lib/page-actions/learning';
 import { LearningCards } from './LearningCards';
 import { TranslationChoice } from './TranslationChoice';
 import { t } from '@/lib/i18n';
@@ -19,79 +20,6 @@ type Props = {
   url: string;
   children: ReactNode;
 };
-function LanguagePicker({ value, change }: { value: string; change: (lang: string) => void }) {
-  const title = t('settings.pageInteraction.learning.lang');
-  const trigger = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  const close = () => {
-    trigger.current?.focus({ preventScroll: true });
-    list.current?.hidePopover();
-  };
-  function place() {
-    const menu = list.current;
-    if (!menu || !trigger.current || !menu.matches(':popover-open')) return;
-    const r = trigger.current.getBoundingClientRect();
-    const below = innerHeight - r.bottom - 12;
-    const above = r.top - 12;
-    const up = above >= 160 || above > below;
-    menu.style.maxHeight = Math.max(40, Math.min(160, up ? above : below)) + 'px';
-    menu.style.left = Math.max(6, Math.min(innerWidth - menu.offsetWidth - 6, r.right - menu.offsetWidth)) + 'px';
-    menu.style.top = (up ? r.top - menu.offsetHeight - 6 : r.bottom + 6) + 'px';
-  }
-  useEffect(() => {
-    if (!expanded) return;
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-    };
-  }, [expanded]);
-  return (
-    <div className="cb-lang" onKeyDown={(e) => {
-      if (expanded && e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        close();
-      }
-    }}>
-      {title}
-      <button type="button" className="cb-lang-trigger" ref={trigger} aria-haspopup="menu"
-        aria-expanded={expanded} aria-label={title + ' ' + languageName(value)}
-        popoverTarget="cb-learning-languages">
-        {languageName(value)} <ChevronDown size={14} />
-      </button>
-      <div ref={list} id="cb-learning-languages" popover="auto" role="menu" aria-label={title} className="cb-lang-menu"
-        onToggle={(e) => {
-          const open = e.currentTarget.matches(':popover-open');
-          setExpanded(open);
-          if (open) {
-            place();
-            e.currentTarget.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
-          }
-        }}
-        onKeyDown={(e) => {
-          const items = Array.from(e.currentTarget.querySelectorAll('button'));
-          const i = items.indexOf(e.target as HTMLButtonElement);
-          const next = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
-          if (next === undefined) return;
-          e.preventDefault();
-          e.stopPropagation();
-          items[(next + items.length) % items.length].focus();
-        }}>
-        {learningLanguages.map(lang => (
-          <button type="button" key={lang} role="menuitemradio" aria-checked={lang === value}
-            tabIndex={lang === value ? 0 : -1} onMouseDown={(e) => e.preventDefault()} onClick={() => { close(); change(lang); }}>
-            <Check size={15} aria-hidden="true" />
-            {languageName(lang)}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
   const actions = visibleActions(b, url);
   const translation = actions.find((a) => a.id === 'translate');
@@ -116,7 +44,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
   const selectedMode = mode ?? b.reading;
   const [message, setMessage] = useState(''),
     [undo, setUndo] = useState('');
-  function savePreference(field: 'reading' | 'wordLearning' | 'lang' | 'density', value: string | boolean | number) {
+  function savePreference(field: 'sourceLanguage' | 'language' | 'reading' | 'wordLearning' | 'density', value: string | boolean | number) {
     void call({ op: 'readingPreference', field, value })
       .then(result => {
         if (!result?.saved) throw Error('failed');
@@ -330,7 +258,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
         className="cb-tools"
         onPointerEnter={enter}
         onPointerLeave={(e) => {
-          if (!e.currentTarget.querySelector('.cb-picker:popover-open')) setTimer(close, 300);
+          if (!e.currentTarget.querySelector('.cb-picker:popover-open,.cb-language-popup:popover-open')) setTimer(close, 300);
         }}
         onFocus={() => {
           clearTimeout(timer.current);
@@ -474,6 +402,8 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
                     </button>
                   ))}
                 </div>
+                <TranslationDirection ball={b} compact change={savePreference} />
+                {!supportsDirection(b.service, b.sourceLanguage, target) && <p role="alert">{l('chineseEnglish')}</p>}
                 <TranslationChoice ball={b} side={side} choose={choose} modelPicker={modelPicker} />
                 {selectedMode === 'only' && (
                   <div className="cb-learning">
@@ -490,7 +420,6 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
                     {on && (
                       <>
                         <div className="cb-learning-fields">
-                          <LanguagePicker value={options.lang} change={(lang) => savePreference('lang', lang)} />
                           <label>
                             {t('settings.pageInteraction.learning.density')}
                             <span className="cb-ratio">
@@ -508,6 +437,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
                             </span>
                           </label>
                         </div>
+                        {blocked === 'unknown' && <p role="alert">{t('settings.pageInteraction.learning.unknownSource')}</p>}
                         {blocked === 'same' && <p role="alert">{t('settings.pageInteraction.learning.same')}</p>}
                         {blocked === 'model' && (
                           <button className="cb-learning-hint" onClick={(event) => {

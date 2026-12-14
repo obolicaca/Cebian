@@ -15,6 +15,9 @@ export function decode(raw: string, length: number, base: string[] | undefined, 
     candidates: Candidate[] = [];
   const preferred = new Set(preferredWords(o));
   const validTerm = (term: string) => {
+    if (o.lang === 'zh') return /\p{Script=Han}/u.test(term);
+    if (o.lang === 'ar') return /\p{Script=Arabic}/u.test(term);
+    if (o.lang === 'th') return /\p{Script=Thai}/u.test(term);
     if (o.lang === 'ja') return /[ぁ-ヿ\p{Script=Han}]/u.test(term);
     if (o.lang === 'ko') return /\p{Script=Hangul}/u.test(term);
     if (o.lang === 'ru') return /^[\p{Script=Cyrillic}][\p{Script=Cyrillic}\p{M}’' -]*$/u.test(term);

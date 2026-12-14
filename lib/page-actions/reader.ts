@@ -152,6 +152,7 @@ export class Reader {
     private report: (p: Progress) => void,
     private queue?: TranslationQueue,
     private onDemand: boolean | 'learning' = false,
+    private sourceLanguage = '',
   ) {
     this.observer = new IntersectionObserver((entries) => {
       for (const e of entries) e.isIntersecting ? this.near.add(e.target) : this.near.delete(e.target);
@@ -321,11 +322,11 @@ export class Reader {
         (this.learning?.scope === 'all' ||
           !parent.closest('nav,footer,menu,aside,header,[role=navigation],[role=menu]'));
       const language = parent.closest('[lang]')?.getAttribute('lang')?.toLowerCase().split(/[-_]/)[0];
-      if (this.queue?.englishOnly && (
+      if (this.queue?.chineseEnglishOnly && !this.sourceLanguage && (
         (language && !['en', 'und', 'zh'].includes(language)) ||
         /[ぁ-ヿ가-힣\p{Script=Cyrillic}\p{Script=Arabic}]/u.test(source)
       )) continue;
-      const native =
+      const native = this.sourceLanguage ? !/\p{L}/u.test(source) :
         alreadyTarget(source, this.lang) ||
         (language === this.lang.split('-')[0] &&
           !/[^\x00-\x7F]/.test(source) &&

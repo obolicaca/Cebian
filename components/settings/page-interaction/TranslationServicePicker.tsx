@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { DropdownMenu as Menu } from 'radix-ui';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { Service } from '@/lib/page-actions/ball';
@@ -55,9 +55,6 @@ export function TranslationServicePicker({
                       >
                         <ServiceMark service={service} className="grid size-[22px] shrink-0 place-items-center rounded-md border border-black/5 bg-white font-semibold" />
                         <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
-                        <Menu.ItemIndicator className="ml-auto shrink-0">
-                          <Check className="size-3.5" />
-                        </Menu.ItemIndicator>
                       </Menu.RadioItem>
                     );
                   })}

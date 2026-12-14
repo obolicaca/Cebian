@@ -86,7 +86,7 @@ it('bounds a long URL query and reassembles its original line', async () => {
 it('rejects an unsupported target before transmission', async () => {
   const fetcher = vi.fn();
   vi.stubGlobal('fetch', fetcher);
-  await expect(translateFree('volcengine', 'one', 'de')).rejects.toThrow('unsupported');
+  await expect(translateFree('youdao', 'one', 'de')).rejects.toThrow('unsupported');
   expect(fetcher).not.toHaveBeenCalled();
 });
 
@@ -122,4 +122,22 @@ it('does not send throttled text to another provider', async () => {
   vi.stubGlobal('fetch', fetcher);
   await expect(translateFree('google', 'one', 'zh-CN')).rejects.toThrow('quota');
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('omits the Vivaldi source for detection and maps explicit Chinese variants', async () => {
+  const bodies: unknown[] = [];
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return Response.json({ translatedText: ['Hello'] });
+  });
+  await translateFree('vivaldi', '你好', 'en');
+  await translateFree('vivaldi', '你好', 'en', undefined, 'zh-TW');
+  expect(bodies).toEqual([{ q: ['你好'], target: 'en' }, { q: ['你好'], source: 'zh-Hant', target: 'en' }]);
+});
+
+it.each(['youdao', 'so360'] as const)('rejects unsupported explicit sources on %s', async service => {
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  await expect(translateFree(service, 'Bonjour', 'zh-CN', undefined, 'fr')).rejects.toThrow('unsupported');
+  expect(fetcher).not.toHaveBeenCalled();
 });

@@ -14,6 +14,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { InlineRadioGroup } from '@/components/settings/InlineRadioGroup';
 import { PageScopeEditor } from './PageScopeEditor';
 import { LearningSettings } from './LearningSettings';
+import '@/assets/translation-direction.css';
+import { TranslationDirection } from '@/components/common/TranslationDirection';
 import { TranslationServicePicker } from './TranslationServicePicker';
 import { PagePatternsEditor } from './PagePatternsEditor';
 import { useStorageItem } from '@/hooks/useStorageItem';
@@ -21,8 +23,8 @@ import { providerCredentials, customProviders, type ModelIdentity } from '@/lib/
 import { resolvePageScope } from '@/lib/page-actions/match';
 import {
   isFreeService,
-  requiresChineseTarget,
-  isSimplifiedChinese,
+  isChineseEnglishOnly,
+  supportsDirection,
   isCustom,
   removeBallAction,
   shortcutKey,
@@ -466,12 +468,17 @@ function List({ ball, update }: Props) {
 function Translation({ ball: b, update: u }: Props) {
   const [secret, setSecret] = useState('');
   const unavailable = b.service === 'local' && !('Translator' in window);
-  const restricted = requiresChineseTarget(b.service);
-  const wrongTarget = restricted && !isSimplifiedChinese(b.language || getUiLanguage());
+  const restricted = isChineseEnglishOnly(b.service);
+  const wrongTarget = restricted && !supportsDirection(b.service, b.sourceLanguage, b.language || getUiLanguage());
   return (
     <>
       <section className={section} id="ball-translation">
-        <h3 className="font-semibold">{l('translation')}</h3>
+        <div className={row}>
+          <h3 className="font-semibold">{l('translation')}</h3>
+          <button className="text-xs text-primary" onClick={() => void u({ sourceLanguage: '', language: '' })}>
+            {l('resetLanguages')}
+          </button>
+        </div>
         <div className={row}>
           <span>{l('service')}</span>
           <TranslationServicePicker value={b.service} onChange={(service) => void u({ service })} />
@@ -504,7 +511,7 @@ function Translation({ ball: b, update: u }: Props) {
         {restricted && (
           <p role={wrongTarget ? 'alert' : undefined}
             className={wrongTarget ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
-            {l('englishToChinese')}
+            {l('chineseEnglish')}
           </p>
         )}
         {['googleApi', 'azure'].includes(b.service) && (
@@ -542,6 +549,10 @@ function Translation({ ball: b, update: u }: Props) {
             </Button>
           </div>
         )}
+        <div className={row}>
+          <span>{l('direction')}</span>
+          <TranslationDirection ball={b} change={(field, value) => void u({ [field]: value })} />
+        </div>
         <SelectField
           title={l('range')}
           value={b.whole ? 'whole' : 'main'}
@@ -549,21 +560,6 @@ function Translation({ ball: b, update: u }: Props) {
         >
           <option value="main">{l('main')}</option>
           <option value="whole">{l('whole')}</option>
-        </SelectField>
-        <SelectField title={l('target')} value={b.language} change={(language) => void u({ language })}>
-          <option value="">{l('follow')}</option>
-          {Object.entries({
-            ...Object.fromEntries(
-              ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'ru', 'pt'].map((k) => [
-                k,
-                new Intl.DisplayNames([k], { type: 'language' }).of(k),
-              ]),
-            ),
-          }).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
         </SelectField>
         <div className="flex flex-wrap gap-2 border-t pt-4">
           {(['both', 'only'] as const).map((v) => (

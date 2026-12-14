@@ -157,7 +157,6 @@ export function TranslationChoice({ ball, side, choose, modelPicker }: {
                     onClick={() => service === 'model' ? open('transModel') : void save(service)}>
                     <ServiceMark service={service} className="cb-brand" />
                     {label(service)}
-                    {ball.service === service && <Check size={14} />}
                   </button>
                 ))}
               </div>
@@ -175,7 +174,8 @@ export function TranslationChoice({ ball, side, choose, modelPicker }: {
                   const selected = provider === model?.provider && item.id === model.modelId;
                   return <button key={item.id} className="cb-choice" aria-pressed={selected} title={item.id}
                     onClick={() => void save('model', { provider, modelId: item.id })}>
-                    {item.name || item.id}{selected && <Check size={14} />}
+                    <Check size={14} aria-hidden="true" />
+                    {item.name || item.id}
                   </button>;
                 })}
               </div>

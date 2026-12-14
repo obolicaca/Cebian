@@ -1,6 +1,5 @@
 import { pageInteractionSettings, resolvePageInteractionSettings, lastSelectedModel, customProviders, providerCredentials, type ModelIdentity } from '@/lib/persistence/storage';
-import { pageInteractionLock, services, visibleActions, type BallOptions, type Shortcut } from '@/lib/page-actions/ball';
-import { languageDefaults, learningLanguages, resolveLearning } from '@/lib/page-actions/learning';
+import { isTranslationLanguage, pageInteractionLock, services, visibleActions, type BallOptions, type Shortcut } from '@/lib/page-actions/ball';
 import { listUsableModelGroups, isUsableModel } from '@/lib/providers/usable-models';
 import { customProviderKey } from '@/lib/providers/custom-models';
 import { BAILIAN_ID } from '@/lib/providers/bailian';
@@ -27,14 +26,12 @@ async function translationModels() {
 }
 
 function setReadingPreference(ball: BallOptions, field: string, value: unknown) {
-  if (field === 'reading' && (value === 'only' || value === 'both')) ball.reading = value;
+  if ((field === 'sourceLanguage' || field === 'language') && isTranslationLanguage(value)) ball[field] = value;
+  else if (field === 'reading' && (value === 'only' || value === 'both')) ball.reading = value;
   else if (field === 'wordLearning' && typeof value === 'boolean') ball.wordLearning = value;
   else if (field === 'density' && typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100)
     ball.learning.density = value;
-  else if (field === 'lang' && typeof value === 'string' && learningLanguages.some(lang => lang === value)) {
-    if (ball.learning.lang !== value)
-      ball.learning = resolveLearning({ ...ball.learning, ...languageDefaults(value) });
-  } else throw Error('unsupported');
+  else throw Error('unsupported');
 }
 
 async function chooseTranslation(choice: { service: string; model?: ModelIdentity; add?: boolean }) {
@@ -105,11 +102,12 @@ function receiveBatch(port: chrome.runtime.Port) {
   const tab = sender.tab;
   const controller = new AbortController();
   port.onDisconnect.addListener(() => controller.abort());
-  const receive = async (m: { service: string; texts: string[]; target: string; sensitive: boolean; session?: string }) => {
+  const receive = async (m: { service: string; sourceLanguage?: string; texts: string[]; target: string; sensitive: boolean; session?: string }) => {
     port.onMessage.removeListener(receive);
     const result = await (async () => {
       const { b } = await allowed(sender, 'translate');
-      if ((b.service === 'chat' && !m.session) || m.service !== b.service || (b.language && b.language !== m.target)) throw Error('unsupported');
+      if ((b.service === 'chat' && !m.session) || m.service !== b.service ||
+          (m.sourceLanguage ?? '') !== b.sourceLanguage || (b.language && b.language !== m.target)) throw Error('unsupported');
       const privatePage = !!tab.incognito || m.sensitive || /login|password|checkout|payment|banking/i.test(sender.url ?? '');
       const value = await translateBatch(
         b, m.texts, m.target, privatePage, sender.documentId ?? 'ball-mode:' + tab.id, controller.signal,
@@ -178,6 +176,9 @@ export function setupBall() {
           await pageInteractionSettings.setValue(interaction);
           return { saved: true };
         }
+        if ((m.op === 'translate' || m.op === 'learn') &&
+            ((m.sourceLanguage ?? '') !== b.sourceLanguage || (b.language && b.language !== m.target)))
+          throw Error('unsupported');
         const learnWithChat = b.learning.authorized && b.learning.model === 'chat';
         if (m.op === 'pinChat') {
           if (b.service !== 'chat' && !learnWithChat) throw Error('unsupported');
