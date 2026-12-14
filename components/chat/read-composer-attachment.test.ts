@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { expect, it, vi } from 'vitest';
 import { buildTextPrefix } from '@/lib/agent/attachments';
 import { readFileAttachment, readFolderAttachment } from './read-composer-attachment';
-import { isLocalFile, readAttachmentFile } from '@/lib/agent/attachment-file';
+import { isLocalFile, readAttachmentFile, readAttachmentFolder } from '@/lib/agent/attachment-file';
 import { readFolderUploadContents, releaseFolderUploads } from '@/lib/persistence/folder-uploads';
 
 vi.mock('@/lib/i18n', () => ({ t: (key: string) => key }));
@@ -80,4 +80,46 @@ it('retains the original packed archive for preview while sending the expanded e
   } finally {
     await releaseFolderUploads([attachment]);
   }
+});
+
+it('previews a one-member staged folder with full extracted text and leaves the draft readable after a manifest error', async () => {
+  const file = new File(['original'], 'deck.pptx');
+  const folder = await readFolderAttachment('docs', [{ path: 'sub/deck.pptx', file }], signal, false);
+  try {
+    const snapshot = await readAttachmentFolder(folder);
+    expect(snapshot.name).toBe('docs');
+    expect(snapshot.files).toHaveLength(1);
+    expect(snapshot.files[0].path).toBe('sub/deck.pptx');
+    expect(snapshot.files[0].extracted).toBe('Full text '.repeat(5000));
+    expect(await snapshot.files[0].blob.text()).toBe('original');
+    await expect(readAttachmentFolder({ ...folder, paths: ['other'] })).rejects.toThrow();
+    await readFolderUploadContents(folder);
+  } finally {
+    await releaseFolderUploads([folder]);
+  }
+  await expect(readAttachmentFolder(folder)).rejects.toThrow();
+});
+
+it('reads inline originals by relative path and excludes only declared parse caches', async () => {
+  const folder = await readAttachmentFolder({
+    type: 'folder', name: 'docs', fileCount: 3,
+    files: [{ path: 'a/doc.pdf', data: 'AP8=' }, { path: 'b/parsed.md', data: '' }, { path: 'cache.md', data: 'YQ==' }],
+    officeEntries: [{ path: 'a/doc.pdf', textPath: 'cache.md' }],
+  });
+  expect(folder.files.map(file => file.path)).toEqual(['a/doc.pdf', 'b/parsed.md']);
+  expect(new Uint8Array(await folder.files[0].blob.arrayBuffer())).toEqual(new Uint8Array([0, 255]));
+  expect(folder.files[0].extracted).toBe('a');
+  expect(folder.files[1].extracted).toBeUndefined();
+  expect(folder.files[1].blob.size).toBe(0);
+});
+
+it('rejects inconsistent or ambiguous folder manifests before preview', async () => {
+  const folder = { type: 'folder' as const, name: 'docs', fileCount: 2, files: [{ path: 'a', data: '' }, { path: 'b', data: '' }] };
+  for (const invalid of [
+    { ...folder, fileCount: 1 }, { ...folder, name: '../docs' }, { ...folder, paths: ['b', 'a'] },
+    { ...folder, singleFile: true as const }, { ...folder, archive: '' },
+    { ...folder, librarySource: { kind: 'folder' as const, path: '/docs' } },
+    ...[['a', 'a'], ['a', 'a/b/c'], ['a/b', 'a'], ['/a', 'b'], ['a/../b', 'b'], ['a', 'C:/b']]
+      .map(paths => ({ ...folder, files: paths.map(path => ({ path, data: '' })) })),
+  ]) await expect(readAttachmentFolder(invalid)).rejects.toThrow();
 });

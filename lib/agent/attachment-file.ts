@@ -1,5 +1,5 @@
 import { MAX_TEXT_FILE_SIZE, type Attachment } from './attachments';
-import { isFolderRelativePath, MAX_PROJECT_ARCHIVE_BYTES, type FolderAttachment } from './folder-attachment';
+import { isFolderRelativePath, validateFolderManifest, MAX_FOLDER_FILES, MAX_PROJECT_ARCHIVE_BYTES, type FolderAttachment } from './folder-attachment';
 import { decodeText } from '@/lib/content/decode-text';
 import { mimeFromPath } from '@/lib/content/mime';
 import { readFolderUploadContents, releaseFolderUploads, retainFolderUploads } from '@/lib/persistence/folder-uploads';
@@ -11,16 +11,19 @@ function isLocalFile(attachment: Attachment) {
   return attachment.type === 'folder' && (attachment.singleFile === true || !!attachment.office || attachment.archive !== undefined);
 }
 
-async function readStagedFile(folder: FolderAttachment) {
+function checkAttachmentPaths(paths: string[] | undefined, files: { path: string }[]) {
+  if (paths === undefined) return;
+  if (!Array.isArray(paths) || paths.length !== files.length || files.some((file, i) => file.path !== paths[i])) {
+    throw Error('Invalid attachment manifest');
+  }
+}
+
+async function readStagedContents(folder: FolderAttachment) {
   const [retained] = await retainFolderUploads([folder]);
   try {
-    const { files, officeText, originalArchive } = await readFolderUploadContents(retained);
-    if (folder.paths && (folder.paths.length !== files.length || files.some((file, i) => file.path !== folder.paths?.[i]))) {
-      throw Error('Invalid attachment manifest');
-    }
-    if (originalArchive) return { bytes: originalArchive };
-    if (files.length !== 1 || files[0].path !== folder.name) throw Error('Attachment unavailable');
-    return { bytes: files[0].blob, extracted: officeText };
+    const contents = await readFolderUploadContents(retained);
+    checkAttachmentPaths(folder.paths, contents.files);
+    return contents;
   } finally {
     await releaseFolderUploads([retained]);
   }
@@ -39,7 +42,12 @@ async function readSingleFile(folder: FolderAttachment): Promise<{ bytes: BlobPa
     if (folder.uploadId !== undefined || folder.files || folder.fileCount !== 0) throw Error('Invalid archive');
     return { bytes: decodeBytes(folder.archive, MAX_PROJECT_ARCHIVE_BYTES) };
   }
-  if (folder.uploadId !== undefined) return readStagedFile(folder);
+  if (folder.uploadId !== undefined) {
+    const { files, officeText, originalArchive } = await readStagedContents(folder);
+    if (originalArchive) return { bytes: originalArchive };
+    if (files.length !== 1 || files[0].path !== folder.name) throw Error('Attachment unavailable');
+    return { bytes: files[0].blob, extracted: officeText };
+  }
   if (folder.fileCount !== 1 || (folder.paths && (folder.paths.length !== 1 || folder.paths[0] !== folder.name))) {
     throw Error('Invalid attachment manifest');
   }
@@ -60,4 +68,46 @@ async function readAttachmentFile(attachment: Attachment): Promise<{ file: File;
   return { file: new File([bytes], attachment.name, { type: mimeFromPath(attachment.name) }), extracted };
 }
 
-export { isLocalFile, readAttachmentFile };
+function canPreviewLocalAttachment(attachment: Attachment) {
+  return !attachment.librarySource && (attachment.type === 'file' || attachment.type === 'folder');
+}
+
+function readInlineContents(folder: FolderAttachment) {
+  if (!Array.isArray(folder.files) || folder.files.length !== folder.fileCount || folder.files.length > MAX_FOLDER_FILES) {
+    throw Error('Invalid attachment manifest');
+  }
+  checkAttachmentPaths(folder.paths, folder.files);
+  let remaining = MAX_PROJECT_ARCHIVE_BYTES;
+  const files = folder.files.map(({ path, data }) => {
+    const bytes = decodeBytes(data, remaining);
+    remaining -= bytes.length;
+    return { path, blob: new Blob([bytes], { type: mimeFromPath(path) }) };
+  });
+  return { files, officeEntries: undefined };
+}
+
+async function readAttachmentFolder(folder: Attachment) {
+  if (folder.type !== 'folder' || folder.librarySource || isLocalFile(folder)) throw Error('Attachment unavailable');
+  const { files, officeEntries } = folder.uploadId === undefined ? readInlineContents(folder) : await readStagedContents(folder);
+  validateFolderManifest(folder.name, files);
+  const texts = new Map(officeEntries?.map(entry => [entry.path, entry.text]));
+  const caches = new Set<string>();
+  if (folder.officeEntries?.length) {
+    const blobs = new Map(files.map(file => [file.path, file.blob]));
+    for (const { path, textPath } of folder.officeEntries) {
+      if (!textPath || path === textPath || !blobs.has(path)) continue;
+      const cache = blobs.get(textPath);
+      if (!cache) continue;
+      caches.add(textPath);
+      if (folder.uploadId === undefined) texts.set(path, await cache.text());
+    }
+  }
+  const originals = files.filter(file => !caches.has(file.path));
+  if (!originals.length) throw Error('Attachment unavailable');
+  return {
+    name: folder.name,
+    files: originals.map(({ path, blob }) => ({ path, blob, extracted: texts.get(path) })),
+  };
+}
+
+export { isLocalFile, canPreviewLocalAttachment, readAttachmentFile, readAttachmentFolder };

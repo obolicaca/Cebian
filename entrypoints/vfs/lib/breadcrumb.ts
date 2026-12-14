@@ -22,7 +22,7 @@ interface CrumbSegment {
   kind: 'local' | 'root' | 'session' | 'dir' | 'file';
   /** 显示文本（根锚点 / 会话标题 / 目录名 / 文件名）。 */
   label: string;
-  /** 点击跳转的真实 VFS 路径。 */
+  /** 当前来源内的导航路径。 */
   path: string;
   icon?: LucideIcon;
   /** 仅会话段：完整 UUID（即真实目录名），hover 展示。 */
@@ -130,5 +130,20 @@ function buildCrumbs(
   return collapse(expandSegments(path, isDir, session));
 }
 
-export { buildCrumbs };
+function attachmentCrumbs(path: string, isDir: boolean, folderName?: string): Crumb[] {
+  const segments: CrumbSegment[] = [{ kind: 'local', label: t('vfs.localAttachment'), path: '' }];
+  if (!folderName) {
+    if (path) segments.push({ kind: 'file', label: path, path });
+    return segments;
+  }
+  segments.push({ kind: 'dir', label: folderName, path: '/' });
+  let current = '';
+  for (const label of path.split('/').filter(Boolean)) {
+    current += '/' + label;
+    segments.push({ kind: current === path && !isDir ? 'file' : 'dir', label, path: current });
+  }
+  return collapse(segments);
+}
+
+export { attachmentCrumbs, buildCrumbs };
 export type { Crumb, CrumbSegment };

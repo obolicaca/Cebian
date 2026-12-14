@@ -1,4 +1,4 @@
-import { isLocalFile, readAttachmentFile } from '@/lib/agent/attachment-file';
+import { canPreviewLocalAttachment, isLocalFile, readAttachmentFile, readAttachmentFolder } from '@/lib/agent/attachment-file';
 import { shareAttachmentPreview } from '@/lib/ui/attachment-preview';
 import type { Attachment } from '@/lib/agent/attachments';
 import { skillDirectoryName } from '@/lib/ai-config/selected-skills';
@@ -74,15 +74,17 @@ function createAttachmentPreviews(getAttachments: () => readonly Attachment[]) {
     remove([...owners.keys()]);
   }
   async function open(attachment: Attachment) {
-    if (!isLocalFile(attachment) || !getAttachments().includes(attachment)) return;
+    if (!canPreviewLocalAttachment(attachment) || !getAttachments().includes(attachment)) return;
     remove([attachment]);
     const owner = new AbortController();
     owners.set(attachment, owner);
     const read = async () => {
       if (!getAttachments().includes(attachment)) throw Error('Attachment unavailable');
-      const file = await readAttachmentFile(attachment);
+      const snapshot = isLocalFile(attachment)
+        ? await readAttachmentFile(attachment)
+        : { folder: await readAttachmentFolder(attachment) };
       if (!getAttachments().includes(attachment)) throw Error('Attachment unavailable');
-      return file;
+      return snapshot;
     };
     await shareAttachmentPreview(id => openPreview(async () => `#attachment=${id}`, owner.signal), read, owner.signal);
   }

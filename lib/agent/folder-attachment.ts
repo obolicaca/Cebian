@@ -35,3 +35,16 @@ export function isLibraryImportSnapshotPath(path: string): boolean {
   return path.startsWith('/') && root === 'workspaces' && isValidSessionId(session) &&
     `${uploads}/${marker}` === LIBRARY_IMPORT_DIR && (copy === undefined || isValidSessionId(copy));
 }
+
+export function validateFolderManifest(name: string, files: { path: string }[]) {
+  if (typeof name !== 'string' || !isFolderRelativePath(name) || name.includes('/')
+    || !Array.isArray(files) || !files.length || files.length > MAX_FOLDER_FILES) throw Error('Invalid folder manifest');
+  const paths = new Set(files.map(file => file.path));
+  if (paths.size !== files.length) throw Error('Duplicate attachment path');
+  for (const path of paths) {
+    if (typeof path !== 'string' || !isFolderRelativePath(path)) throw Error('Invalid attachment path');
+    for (let slash = path.indexOf('/'); slash !== -1; slash = path.indexOf('/', slash + 1)) {
+      if (paths.has(path.slice(0, slash))) throw Error('Conflicting attachment paths');
+    }
+  }
+}

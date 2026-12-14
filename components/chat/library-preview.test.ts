@@ -125,7 +125,10 @@ it('rejects missing, deleted, redirected and unrelated prompt paths without gues
   expect(tabs).toHaveLength(0);
 });
 
-it('navigates to an opaque local preview in the same tab and stops serving a replaced draft file', async () => {
+it.each([
+  { type: 'file' as const, name: 'private.md', content: 'confidential', mimeType: 'text/markdown', size: 12 },
+  { type: 'folder' as const, name: 'private', fileCount: 1, files: [{ path: 'nested/a', data: 'YQ==' }] },
+])('navigates to an opaque local preview and stops serving a replaced draft $type', async attachment => {
   const tabs = stubPreviewTabs();
   const connections = new Set<unknown>();
   Object.assign(chrome.runtime, { onConnect: {
@@ -135,7 +138,6 @@ it('navigates to an opaque local preview in the same tab and stops serving a rep
   const original = '~/.cebian/prompts/demo.md';
   await vfs.writeFile(original, 'template');
   await openPromptOriginal(original);
-  const attachment = { type: 'file' as const, name: 'private.md', content: 'confidential', mimeType: 'text/markdown', size: 12 };
   let draft = [attachment];
   const previews = createAttachmentPreviews(() => draft);
   await previews.open(attachment);

@@ -1,4 +1,20 @@
+import { MAX_FOLDER_BYTES, validateFolderManifest } from '@/lib/agent/folder-attachment';
 import { isValidSessionId } from '@/lib/utils';
+
+type AttachmentFolder = {
+  name: string;
+  files: { path: string; blob: Blob; extracted?: string }[];
+};
+
+function validateFolder(folder: AttachmentFolder) {
+  validateFolderManifest(folder.name, folder.files);
+  let total = 0;
+  for (const { blob, extracted } of folder.files) {
+    if (!(blob instanceof Blob) || (extracted !== undefined && typeof extracted !== 'string')) throw Error('Invalid folder file');
+    total += blob.size;
+    if (total > MAX_FOLDER_BYTES) throw Error('Folder attachment exceeds the size limit');
+  }
+}
 
 const prefix = 'cebian-attachment-preview:';
 
@@ -6,7 +22,7 @@ const prefix = 'cebian-attachment-preview:';
 // 避免 Chrome Port 的 JSON 序列化和消息大小限制。
 async function shareAttachmentPreview(
   navigate: (id: string) => Promise<number | undefined>,
-  read: () => Promise<{ file: File; extracted?: string }>,
+  read: () => Promise<{ file: File; extracted?: string } | { folder: AttachmentFolder }>,
   signal: AbortSignal,
 ) {
   if (signal.aborted) return;
@@ -23,11 +39,17 @@ async function shareAttachmentPreview(
     const tab = await chrome.tabs.get(tabId);
     if ((tab.pendingUrl || tab.url) !== url || !clients.has(port)) throw Error('Inactive preview');
     port.postMessage('ready');
-    const { file, extracted } = await read();
+    const snapshot = await read();
     if (!clients.has(port)) return;
     const channel = new BroadcastChannel(port.name);
     try {
-      channel.postMessage({ name: file.name, blob: file, extracted });
+      if ('folder' in snapshot) {
+        validateFolder(snapshot.folder);
+        channel.postMessage({ folder: snapshot.folder });
+      } else {
+        const { file, extracted } = snapshot;
+        channel.postMessage({ name: file.name, blob: file, extracted });
+      }
     } finally {
       channel.close();
     }
@@ -63,7 +85,12 @@ async function shareAttachmentPreview(
   }
 }
 
-function watchAttachmentPreview(id: string, onFile: (file: File, extracted?: string) => void, onExpired: () => void): () => void {
+function watchAttachmentPreview(
+  id: string,
+  onFile: (file: File, extracted?: string) => void,
+  onExpired: () => void,
+  onFolder?: (folder: AttachmentFolder) => void,
+): () => void {
   if (!isValidSessionId(id)) {
     onExpired();
     return () => {};
@@ -94,6 +121,18 @@ function watchAttachmentPreview(id: string, onFile: (file: File, extracted?: str
   channel.onmessageerror = expire;
   channel.onmessage = ({ data }) => {
     if (closed) return;
+    if (data?.folder !== undefined) {
+      if (!onFolder || data.blob !== undefined) return expire();
+      try {
+        validateFolder(data.folder);
+      } catch {
+        return expire();
+      }
+      clearTimeout(timeout);
+      channel.close();
+      onFolder(data.folder);
+      return;
+    }
     if (!(data?.blob instanceof Blob) || typeof data.name !== 'string') return expire();
     clearTimeout(timeout);
     channel.close();
@@ -102,4 +141,5 @@ function watchAttachmentPreview(id: string, onFile: (file: File, extracted?: str
   return stop;
 }
 
+export type { AttachmentFolder };
 export { shareAttachmentPreview, watchAttachmentPreview };

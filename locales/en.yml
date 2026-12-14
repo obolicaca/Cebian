@@ -2025,6 +2025,9 @@ vfs:
       size: "Size"
       asc: "Ascending"
       desc: "Descending"
+  fileCount:
+    1: "1 file"
+    n: "$1 files"
   localAttachment: "Local attachment"
   attachmentExpired: "Attachment preview expired. Reopen it from the conversation."
   backToRoot: "Back to root"

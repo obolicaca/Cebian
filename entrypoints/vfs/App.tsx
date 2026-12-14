@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
-import { watchAttachmentPreview } from '@/lib/ui/attachment-preview';
+import { mimeFromPath } from '@/lib/content/mime';
+import { watchAttachmentPreview, type AttachmentFolder } from '@/lib/ui/attachment-preview';
 import { vfs } from '@/lib/persistence/vfs';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { themePreference } from '@/lib/persistence/storage';
@@ -12,7 +13,8 @@ import { t } from '@/lib/i18n';
 import { applyTheme, resolveTheme } from './lib/theme';
 import { dualViewTypeOf, getHashPath, navigateTo, sessionUuidOf, workspaceUuidOf } from './lib/path-utils';
 import { zipDirectory, zipNameFor } from '@/lib/persistence/vfs-download';
-import { buildCrumbs, type Crumb } from './lib/breadcrumb';
+import { lookupAttachment } from './lib/attachment-folder';
+import { attachmentCrumbs, buildCrumbs, type Crumb } from './lib/breadcrumb';
 import { loadView, releaseView } from './lib/load-view';
 import { Breadcrumbs } from './ui/Breadcrumbs';
 import { DirView } from './ui/DirView';
@@ -33,6 +35,11 @@ export default function App() {
   // 必须继续（显式下载不打断）。handler 在点击时从闭包捕获目标路径，与后续 view 无关。
   const [isDownloading, setIsDownloading] = useState(false);
   const [mode, setMode] = useState<ViewMode>('preview');
+
+  const main = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (main.current && view.local) main.current.scrollTop = view.local.folder?.scrollTop ?? 0;
+  }, [view]);
 
   // ── 主题同步 ──
   useEffect(() => {
@@ -65,19 +72,52 @@ export default function App() {
       const { signal } = controller;
       let held: ViewState | undefined;
       let unsubscribe: (() => void) | undefined;
+      let pending: AbortController | undefined;
+      function clearView() {
+        pending?.abort();
+        if (held) releaseView(held);
+        held = undefined;
+      }
+
       release = () => {
         controller.abort();
         unsubscribe?.();
-        if (held) releaseView(held);
-        held = undefined;
+        clearView();
       };
 
-      async function render(source: File | string, extracted?: string) {
-        const next = await loadView(source, signal, extracted);
+      async function render(source: File | string, extracted?: string, member?: Pick<ViewState, 'path' | 'local'>) {
+        const request = new AbortController();
+        pending = request;
+        const next = await loadView(source, request.signal, extracted);
         // 切换标签内容或草稿失效后，迟到的解析结果只能释放。
-        if (signal.aborted) return releaseView(next);
-        held = next;
-        setView(next);
+        if (request.signal.aborted) return releaseView(next);
+        held = member ? { ...next, path: member.path, local: { ...next.local, ...member.local } } : next;
+        setView(held);
+      }
+
+      function browse({ name, files }: AttachmentFolder) {
+        const positions = new Map<string, number>();
+        let directory: string | undefined;
+        function navigate(path: string) {
+          if (signal.aborted) return;
+          const item = lookupAttachment(files, path);
+          if (!item) return;
+          if (directory) positions.set(directory, main.current?.scrollTop ?? 0);
+          clearView();
+          setMode('preview');
+          const folder = { name, navigate, scrollTop: positions.get(path) ?? 0 };
+          if ('entries' in item) {
+            directory = path;
+            setView({ kind: 'dir', path, entries: item.entries, local: { folder: { ...folder, count: item.count } } });
+            return;
+          }
+          directory = undefined;
+          const file = new File([item.blob], path.slice(path.lastIndexOf('/') + 1), { type: mimeFromPath(path) });
+          const member = { path, local: { folder } };
+          setView({ kind: 'loading', ...member });
+          void render(file, item.extracted, member);
+        }
+        navigate('/');
       }
 
       setMode('preview');
@@ -88,7 +128,7 @@ export default function App() {
           if (signal.aborted) return;
           release();
           setView({ kind: 'error', path: '', local: {}, message: t('vfs.attachmentExpired') });
-        });
+        }, browse);
         return;
       }
       const path = getHashPath();
@@ -144,11 +184,7 @@ export default function App() {
 
   // 加载态且没有继承到会话标签时，会话段只显示短 ID（标签还没查回来，不是会话已删）。
   const crumbs = useMemo<Crumb[]>(() => {
-    if (view.local) {
-      const segments: Crumb[] = [{ kind: 'local', label: t('vfs.localAttachment'), path: '' }];
-      if (view.path) segments.push({ kind: 'file', label: view.path, path: view.path });
-      return segments;
-    }
+    if (view.local) return attachmentCrumbs(view.path, view.kind === 'dir', view.local.folder?.name);
     return buildCrumbs(
       view.path,
       view.kind === 'dir' ? true : view.kind === 'file' ? false : undefined,
@@ -168,7 +204,7 @@ export default function App() {
           <img src={BRAND_ICON} alt="Cebian" title="Cebian" className="size-6 rounded-md shrink-0" />
           <div className="h-4 w-px bg-border shrink-0" />
           <div className="flex-1 min-w-0">
-            <Breadcrumbs crumbs={crumbs} />
+            <Breadcrumbs crumbs={crumbs} onNavigate={view.local?.folder?.navigate} />
           </div>
           <Toolbar
             view={view}
@@ -179,7 +215,7 @@ export default function App() {
           />
         </header>
 
-        <main className="flex-1 min-h-0 overflow-auto relative">
+        <main ref={main} className="flex-1 min-h-0 overflow-auto relative">
           {view.kind === 'loading' && (
             <div className="flex items-center justify-center py-20">
               <Spinner className="size-5 text-primary" aria-label={t('common.loading')} />
@@ -191,6 +227,7 @@ export default function App() {
               <DirView
                 path={view.path}
                 entries={view.entries}
+                onNavigate={view.local?.folder?.navigate}
                 workspaceLabels={view.workspaceLabels}
                 workspaceRow={workspaceUuidOf(view.path) ? view.session : undefined}
               />

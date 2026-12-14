@@ -2010,6 +2010,9 @@ vfs:
       size: "大小"
       asc: "遞增"
       desc: "遞減"
+  fileCount:
+    1: "1 個檔案"
+    n: "$1 個檔案"
   localAttachment: "本機附件"
   attachmentExpired: "附件預覽已失效，請返回對話重新開啟"
   backToRoot: "回到根目錄"

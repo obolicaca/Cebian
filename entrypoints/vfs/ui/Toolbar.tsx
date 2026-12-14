@@ -101,7 +101,10 @@ function fileMetaParts(media: FileMedia, mode: ViewMode | undefined): React.Reac
 
 /** 元信息按类型给最有用的一两项，各段之间用 `·` 分隔。 */
 function describe(view: ViewState, mode: ViewMode | undefined): React.ReactNode | null {
-  if (view.kind === 'dir') return t('vfs.itemCount', view.entries.length);
+  if (view.kind === 'dir') {
+    const count = view.local?.folder?.count;
+    return count === undefined ? t('vfs.itemCount', view.entries.length) : t('vfs.fileCount', count);
+  }
   if (view.kind !== 'file') return null;
   return fileMetaParts(view.media, mode).flatMap((part, i) =>
     i === 0 ? [part] : [<span key={`sep${i}`} className="opacity-50"> · </span>, part],

@@ -1,5 +1,5 @@
 import { attachmentToken, describeCopiedChatText, findAttachmentTokens, type CopyableAttachment } from '@/lib/agent/attachment-tokens';
-import { isLocalFile } from '@/lib/agent/attachment-file';
+import { canPreviewLocalAttachment } from '@/lib/agent/attachment-file';
 import { RECORDING_MIME, type Attachment, type ImageAttachment } from '@/lib/agent/attachments';
 import { toast } from 'sonner';
 import { downloadFile } from '@/lib/browser/downloads';
@@ -148,7 +148,7 @@ class AttachmentPillWidget extends WidgetType {
     const name = att.type === 'element' ? att.selector : (att.type === 'recording' || att.type === 'folder') ? att.name : attachmentName(att);
     pill.className = attachmentPillClass(att.type);
     const original = att.librarySource && att.type !== 'element' && att.type !== 'recording';
-    const local = isLocalFile(att);
+    const local = canPreviewLocalAttachment(att);
     const hint = original ? t('chat.composer.viewOriginal') : local ? t('chat.composer.viewLocalAttachment') : undefined;
     const icon = document.createElement('span');
     icon.className = 'group relative size-3.5 shrink-0';
@@ -248,7 +248,7 @@ class AttachmentPillWidget extends WidgetType {
     this.detach?.();
   }
   override ignoreEvent(event: Event) {
-    if (this.attachment && (this.attachment.librarySource || isLocalFile(this.attachment))) {
+    if (this.attachment && (this.attachment.librarySource || canPreviewLocalAttachment(this.attachment))) {
       return event.target instanceof Element && !!event.target.closest('button');
     }
     return event.type !== 'keydown' || (this.attachment?.type === 'image' &&

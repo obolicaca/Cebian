@@ -106,3 +106,54 @@ it.each(['viewer', 'owner'])('drops late bytes when the %s disappears during a r
     owner.abort();
   }
 });
+
+it('delivers cloned folder blobs to the folder callback and expires them with the owner', async () => {
+  const { tab, owner } = setup();
+  const onFile = vi.fn();
+  const onFolder = vi.fn();
+  const expired = vi.fn();
+  const folder = { name: 'docs', files: [{ path: 'sub/doc.pdf', blob: new Blob(['bytes']), extracted: 'full text' }] };
+  let key = '';
+  await shareAttachmentPreview(async id => {
+    key = id;
+    tab.url = `chrome-extension://test/vfs.html#attachment=${id}`;
+    return tab.id;
+  }, async () => ({ folder }), owner.signal);
+  const stop = watchAttachmentPreview(key, onFile, expired, onFolder);
+  try {
+    await vi.waitFor(() => expect(onFolder).toHaveBeenCalledOnce());
+    const snapshot = onFolder.mock.calls[0][0];
+    expect(snapshot).toEqual(folder);
+    expect(snapshot.files[0].blob).not.toBe(folder.files[0].blob);
+    expect(await snapshot.files[0].blob.text()).toBe('bytes');
+    expect(onFile).not.toHaveBeenCalled();
+    expect(expired).not.toHaveBeenCalled();
+    owner.abort();
+    expect(expired).toHaveBeenCalledOnce();
+  } finally {
+    stop();
+    owner.abort();
+  }
+});
+
+it.each([
+  [{ path: 'a', blob: new Blob() }, { path: 'a/b', blob: new Blob() }],
+  [{ path: '../private', blob: new Blob() }],
+  [{ path: 'file', blob: 'not a blob' }],
+].map(files => ({ files })))('expires malformed folder messages at the receiver %#', async ({ files }) => {
+  setup();
+  const connect = vi.spyOn(chrome.runtime, 'connect');
+  const expired = vi.fn();
+  const received = vi.fn();
+  const stop = watchAttachmentPreview(crypto.randomUUID(), received, expired, received);
+  const sender = new BroadcastChannel(connect.mock.results[0].value.name);
+  try {
+    sender.postMessage({ folder: { name: 'docs', files } });
+    await vi.waitFor(() => expect(expired).toHaveBeenCalledOnce());
+    expect(received).not.toHaveBeenCalled();
+  } finally {
+    stop();
+    sender.close();
+    connect.mockRestore();
+  }
+});

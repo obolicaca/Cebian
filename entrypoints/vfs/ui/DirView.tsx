@@ -11,8 +11,10 @@ export function DirView({
   entries,
   workspaceLabels,
   workspaceRow,
+  onNavigate = navigateTo,
 }: {
   path: string;
+  onNavigate?: (path: string) => void;
   entries: DirEntry[];
   /** 当 `path` 为 `/workspaces` 时存在：把 UUID 子目录翻译成会话标签并按最后活动倒序。 */
   workspaceLabels?: Map<string, SessionLabelRow>;
@@ -55,7 +57,7 @@ export function DirView({
       <div className="border border-border rounded-lg overflow-hidden divide-y divide-border">
         {showUpNav && (
           <button
-            onClick={() => navigateTo(parentOf(path))}
+            onClick={() => onNavigate(parentOf(path))}
             className="group w-full flex items-center gap-3 px-4 py-2.5 hover:bg-accent/50 transition-colors text-left"
           >
             <ArrowUp size={16} className="text-muted-foreground group-hover:text-primary transition-colors" />
@@ -74,7 +76,7 @@ export function DirView({
           return (
             <button
               key={entry.name}
-              onClick={() => navigateTo(fullPath)}
+              onClick={() => onNavigate(fullPath)}
               className="group w-full flex items-center gap-3 px-4 py-2.5 hover:bg-accent/50 transition-colors text-left"
             >
               {entry.isDir ? (

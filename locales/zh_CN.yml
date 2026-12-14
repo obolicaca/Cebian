@@ -2011,6 +2011,9 @@ vfs:
       asc: "升序"
       desc: "降序"
 
+  fileCount:
+    1: "1 个文件"
+    n: "$1 个文件"
   localAttachment: "本地附件"
   attachmentExpired: "附件预览已失效，请返回对话重新打开"
   backToRoot: "返回根目录"
