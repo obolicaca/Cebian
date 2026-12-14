@@ -37,6 +37,11 @@ it('opens imported images in the same preview tab and leaves local copies and ou
   expect(tabs).toHaveLength(0);
   await openLibraryOriginal(first);
   expect(tabs[0].url).toBe('chrome-extension://test/vfs.html#/uploads/a/a%20%23.png');
+  tabs[0].pendingUrl = tabs[0].url;
+  tabs[0].url = 'about:blank';
+  await openLibraryOriginal(first);
+  expect(tabs).toHaveLength(1);
+  expect(tabs[0].pendingUrl).toContain('/uploads/a/');
   await openLibraryOriginal(second);
   expect(tabs).toHaveLength(1);
   expect(tabs[0].url).toBe('chrome-extension://test/vfs.html#/uploads/b/a%20%23.png');

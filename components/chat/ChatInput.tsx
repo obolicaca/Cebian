@@ -3,6 +3,7 @@ import { ConversationWebPages } from './ConversationWebPages';
 import { composeInstruction, composerSnapshot } from './composer-content';
 import type { TaskContent } from '@/lib/tasks/types';
 import { prepareLibraryDraft, restoreCopiedFolder } from './library-import';
+import { restoreAttachmentOrder, trimLibraryHistory } from './attachment-history';
 import { ComposerUploadButton } from './ComposerUploadButton';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useImperativeHandle, forwardRef, type KeyboardEvent, type Ref } from 'react';
@@ -1165,11 +1166,15 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         if (restored.length >= slots || (attachment.type === 'image' && !canDraftImagesRef.current)) {
           void releaseFolderUploads([attachment]);
         } else {
-          pastedAttachmentIds.current.add(id);
+          if (!attachment.librarySource) pastedAttachmentIds.current.add(id);
           restored.push(attachment);
         }
       }
-      if (restored.length) updateAttachments((prev) => [...prev, ...restored]);
+      if (restored.length) updateAttachments(prev => restoreAttachmentOrder(prev, restored, activeIds, attachmentIds.current));
+    }
+    // 同一次撤销可能既移除又恢复引用，先取回当前需要的附件再淘汰旧项。
+    if (removed.some(attachment => attachment.librarySource)) {
+      void trimLibraryHistory(removedPastes.current, attachmentIds.current);
     }
     if (userTyped) {
       const mention = /(?:^|[^a-zA-Z0-9_@])@([^@\s⟦⟧]*)$/u.exec(text.slice(0, caret));

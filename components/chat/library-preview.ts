@@ -11,9 +11,9 @@ async function navigate(path: string) {
   const { id: windowId } = await chrome.windows.getCurrent();
   const tab = preview && await chrome.tabs.get(preview.id).catch(() => undefined);
   if (preview && tab && windowId !== undefined && tab.windowId === windowId
-    && tab.url === preview.url && (!tab.pendingUrl || tab.pendingUrl === preview.url)) {
+    && (tab.pendingUrl || tab.url) === preview.url) {
     try {
-      if (preview.url === url) await chrome.tabs.reload(preview.id);
+      if (preview.url === url && !tab.pendingUrl) await chrome.tabs.reload(preview.id);
       await chrome.tabs.update(preview.id, preview.url === url ? { active: true } : { active: true, url });
       preview.url = url;
       return;
