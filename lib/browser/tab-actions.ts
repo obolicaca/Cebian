@@ -120,7 +120,7 @@ export function waitForNavigation(tabId: number, timeout: number): Promise<strin
 const NAVIGATE_LOADING_GRACE_MS = 2_000;
 
 /**
- * 把一个**已有**标签页导航到 `url` 并等这次导航完成。
+ * 把已有标签页导航到目标网址或重新加载，等待本次导航完成。
  *
  * 与 `waitForNavigation` 的区别：那边的 catch-up 分支会把上一页遗留的 `complete` 当成
  * 本次完成——对停在旧结果页上的复用 tab 来说，`tabs.update` 返回时状态还是旧页的
@@ -130,16 +130,20 @@ const NAVIGATE_LOADING_GRACE_MS = 2_000;
  */
 export function navigateAndWait(
   tabId: number,
-  url: string,
+  target: string | { reload: true; signal?: AbortSignal },
   timeout: number,
   acceptsTab: (tab: chrome.tabs.Tab) => boolean = () => true,
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
+    const signal = typeof target === 'string' ? undefined : target.signal;
+    signal?.throwIfAborted();
     let settled = false;
     let sawLoading = false;
     const cleanup = () => {
       chrome.tabs.onUpdated.removeListener(onUpdated);
       chrome.tabs.onRemoved.removeListener(onRemoved);
+      if (typeof target !== 'string') chrome.webNavigation.onErrorOccurred.removeListener(onError);
+      signal?.removeEventListener('abort', onAbort);
       clearTimeout(timer);
       clearTimeout(grace);
     };
@@ -151,14 +155,15 @@ export function navigateAndWait(
     };
 
     const timer = setTimeout(() => settle(reject, new Error(`Navigation timeout: ${timeout}ms`)), timeout);
-    const grace = setTimeout(() => {
+    // 刷新前后的 URL 相同，旧页面的 complete 即使过了宽限期也不能证明刷新完成。
+    const grace = typeof target === 'string' ? setTimeout(() => {
       if (sawLoading) return;
       sawLoading = true;
       chrome.tabs.get(tabId).then(
         (tab) => { if (tab.status === 'complete' && acceptsTab(tab)) settle(resolve, undefined); },
         (e) => settle(reject, e),
       );
-    }, NAVIGATE_LOADING_GRACE_MS);
+    }, NAVIGATE_LOADING_GRACE_MS) : undefined;
     const onUpdated = (updatedTabId: number, info: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) => {
       if (updatedTabId !== tabId) return;
       if (info.status === 'loading' || info.url !== undefined) sawLoading = true;
@@ -167,10 +172,20 @@ export function navigateAndWait(
     const onRemoved = (removedTabId: number) => {
       if (removedTabId === tabId) settle(reject, new Error('Tab was closed during navigation'));
     };
+    const onAbort = () => settle(reject, signal?.reason);
+    const onError = (event: chrome.webNavigation.WebNavigationFramedErrorCallbackDetails) => {
+      if (event.tabId === tabId && event.frameId === 0) settle(reject, new Error(`Reload failed: ${event.error}`));
+    };
     chrome.tabs.onUpdated.addListener(onUpdated);
     chrome.tabs.onRemoved.addListener(onRemoved);
 
-    chrome.tabs.update(tabId, { url }).catch((e) => settle(reject, e));
+    if (typeof target === 'string') {
+      chrome.tabs.update(tabId, { url: target }).catch((e) => settle(reject, e));
+    } else {
+      chrome.webNavigation.onErrorOccurred.addListener(onError);
+      signal?.addEventListener('abort', onAbort);
+      chrome.tabs.reload(tabId).catch(error => settle(reject, error));
+    }
   });
 }
 

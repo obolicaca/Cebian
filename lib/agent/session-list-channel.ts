@@ -57,6 +57,15 @@ function post(msg: ClientMessage): boolean {
  * onDisconnect → setPort(null)，下面会把标志清掉。
  */
 let listInFlight = false;
+let missing = new Set<string>();
+const arrivedDuringRequest = new Set<string>();
+
+function finishList(sessions: SessionMeta[]) {
+  listInFlight = false;
+  for (const session of sessions) arrivedDuringRequest.delete(session.id);
+  if (arrivedDuringRequest.size && listListeners.size) requestList();
+  arrivedDuringRequest.clear();
+}
 
 function requestList(): void {
   if (listInFlight) return;
@@ -71,13 +80,15 @@ export const sessionListChannel = {
     portRef = p;
     // 换端口（含断开）：旧端口上的在途请求永远不会回来了，清掉标志。
     listInFlight = false;
+    missing.clear();
+    arrivedDuringRequest.clear();
     // 重连后（SW 被回收再起来）自动补一次拉取，订阅方不必自己盯连接状态。
     if (p && listListeners.size > 0) requestList();
   },
 
   /** 后台回了一份列表——扇出给订阅方。单个订阅方抛错不牵连兄弟（同 recorderChannel）。 */
   publishList(sessions: SessionMeta[]): void {
-    listInFlight = false;
+    finishList(sessions);
     for (const l of listListeners) {
       try { l(sessions); } catch (err) { console.warn('[sessionListChannel] list listener threw:', err); }
     }
@@ -113,7 +124,7 @@ export const sessionListChannel = {
 
   /** 后台处理列表请求时出错了。订阅方据此立刻收掉 loading，不必干等超时。 */
   publishError(message: string): void {
-    listInFlight = false;
+    finishList([]);
     for (const l of errorListeners) {
       try { l(message); } catch (err) { console.warn('[sessionListChannel] error listener threw:', err); }
     }
@@ -150,6 +161,18 @@ export const sessionListChannel = {
   subscribeError(l: ErrorListener): () => void {
     errorListeners.add(l);
     return () => { errorListeners.delete(l); };
+  },
+
+  /** 同一批未知活动只补拉一次。在途旧列表可能尚未包含新会话，等它返回后再核对。 */
+  refreshMissing(ids: string[]): void {
+    const added = ids.filter(id => !missing.has(id));
+    missing = new Set(ids);
+    if (!added.length || !listListeners.size) return;
+    if (listInFlight) {
+      for (const id of added) arrivedDuringRequest.add(id);
+    } else {
+      requestList();
+    }
   },
 
   /** 重新拉一次列表。用于「本地状态可能已经不对了」的场景（如删除失败后回滚）。 */

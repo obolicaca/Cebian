@@ -157,6 +157,8 @@ export function ConversationWebPages({ sessionId, draft, running, onReference, o
     dismissDescription={t('chat.composer.pages.hideDescription')}
     marker={<TaskStatusDot status={status} />}
     detail={`${summary} · ${current.title}`}
+    // 首次批准后，临时网页可能先于记录落库消失。重挂时沿用用户展开时保存的顺序。
+    defaultExpanded={order.length > 0}
     onExpand={open => setOrder(open ? ranked.map(pageKey) : [])}>
     <ul className="max-h-[min(10rem,18dvh)] space-y-1 overflow-y-auto overscroll-contain">{sorted.map(page =>
       <PageRow key={pageKey(page)} status={statuses.get(page)} {...{ page, running, onReference, onPageSelected, disabled }} />)}</ul>

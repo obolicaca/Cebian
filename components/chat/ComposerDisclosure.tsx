@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { showConfirm } from '@/lib/ui/dialog';
 
-export function ComposerDisclosure({ title, detail, marker, onExpand, children, itemKeys, dismissTitle, dismissDescription }: {
+export function ComposerDisclosure({ title, detail, marker, defaultExpanded, onExpand, children, itemKeys, dismissTitle, dismissDescription }: {
+  defaultExpanded?: boolean;
   marker?: ReactNode;
   title: string; detail?: string; onExpand?: (expanded: boolean) => void; children: ReactNode;
   itemKeys: readonly string[]; dismissTitle: string; dismissDescription: string;
@@ -20,10 +21,12 @@ export function ComposerDisclosure({ title, detail, marker, onExpand, children, 
     const snapshot = new Set(itemKeys);
     if (await showConfirm({ title: dismissTitle, description: dismissDescription, confirmText: t('chat.composer.hideDisclosure') })) {
       setDismissed(snapshot);
+      onExpand?.(false);
     }
   }
 
-  return <Accordion data-composer-disclosure="" type="single" collapsible onValueChange={value => onExpand?.(Boolean(value))}
+  return <Accordion data-composer-disclosure="" type="single" collapsible defaultValue={defaultExpanded ? 'list' : undefined}
+    onValueChange={value => onExpand?.(Boolean(value))}
     className="@container/composer-disclosure mb-1.5 overflow-hidden rounded-lg border border-border bg-muted/20">
     <AccordionItem value="list">
       {/* Match the row action center: 4px list padding + 1px row border + 10px row padding + 12px button radius. */}

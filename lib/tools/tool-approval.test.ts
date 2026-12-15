@@ -4,6 +4,7 @@ import type { BeforeToolCallContext } from '@earendil-works/pi-agent-core';
 import { createPermissionGate, type RequestDecisionFn } from '@/lib/agent/tool-permissions';
 import { vfs } from '@/lib/persistence/vfs';
 import { tabTool } from './tab';
+import { trackPageTool } from './track-page-tool';
 import { chromeApiTool } from './chrome-api-tool';
 import { createPackageBrowserTabsTool } from './package-browser-tabs';
 import { readPageTool } from './read-page';
@@ -88,6 +89,22 @@ describe('approval for opening web tabs', () => {
 });
 
 describe('browser and network operations under the three approval policies', () => {
+  it('targets the bound web MCP tab during approval without trusting an argument or a shared tool name', async () => {
+    const decide = vi.fn<RequestDecisionFn>(async () => 'denied');
+    const gate = createPermissionGate([], decide, () => 'ask');
+    const name = 'browser_mcp__lookup_001';
+    const tool = { ...readPageTool, name };
+    const first = trackPageTool('first', tool, 7);
+    const second = trackPageTool('second', tool, 8);
+    for (const candidate of [first, second, tool]) {
+      const args = { tabId: 99 };
+      await gate({
+        toolCall: { id: crypto.randomUUID(), name, arguments: args }, args, context: { tools: [candidate] },
+      } as unknown as BeforeToolCallContext);
+    }
+    expect(decide.mock.calls.map(call => call[3])).toEqual([7, 8, undefined]);
+  });
+
   it.each(['ask', 'assist'] as const)('reuses %s interaction approval across actions, tabs, frames and sites in one conversation', async policy => {
     let url = 'https://app.example/first';
     const decide = vi.fn<RequestDecisionFn>();

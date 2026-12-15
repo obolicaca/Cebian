@@ -48,10 +48,10 @@ class Execution {
     calls.add(call);
     this.calls.set(tabId, calls);
     this.notify();
-    return () => {
+    return (completed = true) => {
       if (this.calls.get(tabId) !== calls || !calls.delete(call) || calls.size) return;
       this.calls.delete(tabId);
-      if (this.status !== 'running') {
+      if (!completed || this.status !== 'running') {
         this.notify();
         return;
       }

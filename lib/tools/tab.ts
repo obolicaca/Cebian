@@ -1,4 +1,4 @@
-import { createWebTab } from '@/lib/browser/tab-actions';
+import { createWebTab, navigateAndWait } from '@/lib/browser/tab-actions';
 import { consumeToolApproval } from './tool-approval';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
@@ -99,7 +99,7 @@ export const tabTool: AgentTool<typeof TabParameters> = {
         if (params.tabId == null) {
           throw new Error('"tabId" is required for reload action.');
         }
-        await chrome.tabs.reload(params.tabId);
+        await navigateAndWait(params.tabId, { reload: true, signal }, 60_000);
         return {
           content: [{ type: 'text', text: `Reloaded tab: ${params.tabId}` }],
           details: {},

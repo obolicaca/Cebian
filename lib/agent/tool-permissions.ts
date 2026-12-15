@@ -335,7 +335,7 @@ function createPermissionGate(
             if (reusableScope) await revalidateBeforeGrant?.();
             requestSignal?.throwIfAborted();
           };
-          const tabId = pageTarget(toolName, context.args);
+          const tabId = pageTarget(toolName, context.args, context.context.tools);
           if (conversationGrants) {
             return requestDecision(request, requestSignal, async () => {
               await validateGrant();

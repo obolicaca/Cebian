@@ -4,12 +4,12 @@ import { safePageUrl, type ConversationPage } from '@/lib/agent/conversation-pag
 import { recordConversationPage } from '@/lib/persistence/db';
 import { waitForNavigation } from '@/lib/browser/tab-actions';
 import { TOOL_CHROME_API, TOOL_EXECUTE_JS, TOOL_INTERACT, TOOL_TAB } from './names';
-import { pageTarget, tracked } from './page-target';
+import { bindPageTarget, pageTarget, tracked } from './page-target';
 
 /** Observe only the tab identified by this session's actual tool invocation. */
 export function trackPageTool(sessionId: string, tool: AgentTool<any>, targetTabId?: number): AgentTool<any> {
   if (targetTabId === undefined && !tracked.has(tool.name)) return tool;
-  return { ...tool, async execute(callId, params, ...rest) {
+  const wrapped: AgentTool<any> = { ...tool, async execute(callId, params, ...rest) {
     const run = taskActivity.current(sessionId);
     const started = performance.timeOrigin + performance.now();
     const opening = tool.name === TOOL_TAB && params.action === 'open';
@@ -49,10 +49,14 @@ export function trackPageTool(sessionId: string, tool: AgentTool<any>, targetTab
       }
       return result;
     } catch (error) {
+      finish?.(false);
+      finish = undefined;
       if (page) await record({ ...page, status: 'failed' });
       throw error;
     } finally {
       finish?.();
     }
   } };
+  if (targetTabId !== undefined) bindPageTarget(wrapped, targetTabId);
+  return wrapped;
 }

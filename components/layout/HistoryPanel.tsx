@@ -23,6 +23,7 @@ import { normalizeSearchText } from '@/lib/agent/history-search';
 import { useTaskHistory } from '@/hooks/useTaskHistory';
 import { useLiveTasks } from '@/hooks/useLiveTasks';
 import { summarizeTasks } from '@/lib/agent/task-activity';
+import { sessionListChannel } from '@/lib/agent/session-list-channel';
 import { TaskStatusDot } from '@/components/common/TaskStatusDot';
 import { groupLabel, RunStatusLabel } from '@/components/tasks/TaskRecords';
 import { useHistorySearch } from '@/hooks/useHistorySearch';
@@ -75,6 +76,10 @@ export function HistoryPanel({ displayActions, tab, onTabChange, open, onClose, 
     for (const row of tasks.sessions) byId.set(row.id, row.archivedAt == null ? 'automatic' : 'archived');
     return byId;
   }, [ordinary.sessions, tasks.sessions]);
+  useEffect(() => {
+    const missing = open ? live.map(task => task.sessionId).filter(id => !categories.has(id)) : [];
+    sessionListChannel.refreshMissing(missing);
+  }, [open, live, categories]);
   const loading = automatic ? tasks.loading : ordinary.loading || (archived && tasks.loading);
   const taskHistoryFailed = (automatic || archived) && tasks.failed;
   const allSessions = useMemo(() => archived
