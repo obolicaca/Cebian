@@ -538,6 +538,7 @@ settings:
       addAndUse: "新增並使用"
       modelIdentifier: "模型 ID"
       remove: "確認刪除"
+      start: "開始翻譯"
       pause: "暫停翻譯"
       resume: "繼續翻譯"
       retry: "重試失敗段落"

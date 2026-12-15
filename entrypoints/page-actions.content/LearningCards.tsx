@@ -48,7 +48,7 @@ function positionCard(el: HTMLElement, left: number, top: number) {
   el.style.top = Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, top)) + 'px';
 }
 
-export function LearningCards({ learning, target }: Props) {
+export function LearningCards({ learning, target, dark }: Props & { dark: boolean }) {
   const [anchor, setAnchor] = useState<HTMLElement>();
   const [showingMeaning, setShowingMeaning] = useState(false);
   const [pinned, setPinned] = useState(false);
@@ -248,7 +248,7 @@ export function LearningCards({ learning, target }: Props) {
   const item = anchor && wordData.get(anchor);
   if (!item || !anchor) return null;
   return (
-    <div className="cb-tools">
+    <div className="cb-tools" data-theme={dark ? 'dark' : 'light'}>
       <section
         ref={card}
         className="cb-word-card"

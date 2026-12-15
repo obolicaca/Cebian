@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 悬浮球与图标随 Cebian 浅色 / 暗色 / 跟随系统主题自动切换，暗色主题下使用专属暗底暖橙图标与深色胶囊样式。
+- 悬浮球翻译面板在未翻译时支持先切换阅读模式，并通过底部的「开始翻译」「暂停翻译」「继续翻译」和「显示原文」控制整页翻译流程。
 - 对话网页的「用此页继续」改为书签按钮。在资料库「收藏」中按「网页」筛选，点击名称打开网页，点击来源返回原对话。
 - 悬浮球用绿点表示 Agent 正在操作当前标签页，橙点表示等待批准或回答。关闭侧栏后仍可查看，在「设置 → 页面交互 → 悬浮球」中可单独关闭提示。
 - 对话网页和历史记录用绿点标记正在操作的网页和运行中的任务，用橙点提示等待批准或回答。Agent 刷新网页时会等待加载完成。悬停历史记录入口可查看后台任务数量。「设置 → 外观」可关闭运行绿点。
@@ -39,6 +41,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 本地附件支持临时预览和逐层浏览文件夹。可选择保存位置、修改名称，将单个文件或整个文件夹保存到资料库。同名文件可确认覆盖，部分失败时可重试。
 - 图片编辑器顶部工具栏新增「保存到资料库」。可将当前画面保存为 PNG，继续编辑后再用 ✓ 将另一个版本应用到对话附件。
 
+- The floating button and its icon now follow Cebian’s light, dark, and system theme preference, using a dedicated dark capsule and icon in dark mode.
+- The floating button’s translation panel lets you pick a reading mode before translating and control page translation with Start, Pause, Resume, and Show original buttons at the bottom.
 - Bookmark a page from the conversation with the button that replaces “Continue with this page”. Filter favorites by Webpage in the library, click the title to open the page, or click its source to return to the chat.
 - A green dot on the floating ball means the agent is working in this tab. An orange dot means it needs your approval or answer. These indicators work with the side panel closed and have a separate switch in Settings → Page interaction → Floating ball.
 - Green dots mark pages the agent is using and running tasks in history. Orange dots indicate a pending approval or question. When the agent reloads a page, it waits for the page to finish loading. Hover over History to see background task counts. Hide green dots in Settings → Appearance.

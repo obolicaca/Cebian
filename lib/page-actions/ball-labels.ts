@@ -88,6 +88,7 @@ type BallKey =
   | 'addAndUse'
   | 'modelIdentifier'
   | 'remove'
+  | 'start'
   | 'pause'
   | 'resume'
   | 'retry'

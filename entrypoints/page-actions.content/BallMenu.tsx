@@ -18,13 +18,14 @@ type Props = {
   size: number;
   drag: boolean;
   url: string;
+  dark: boolean;
   children: ReactNode;
 };
 const viewportHeight = () =>
   (document.compatMode === 'BackCompat'
     ? document.body?.clientHeight
     : document.documentElement?.clientHeight) || innerHeight;
-export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
+export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Props) {
   const actions = visibleActions(b, url);
   const translation = actions.find((a) => a.id === 'translate');
   const [open, setOpen] = useState(false),
@@ -45,19 +46,32 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
     learning,
   } = useReading(b, url, !!translation && !hidden);
   const modelPicker = useRef<(button: HTMLButtonElement) => void>(null);
-  const selectedMode = mode ?? b.reading;
+  const [preferredReading, setPreferredReading] = useState<Reading>(b.reading);
+  const latestReading = useRef<Reading>(b.reading);
+  latestReading.current = b.reading;
+  const readingSaveSeq = useRef(0);
+  useEffect(() => {
+    setPreferredReading(b.reading);
+  }, [b.reading]);
+  const selectedMode = mode ?? preferredReading;
   const [message, setMessage] = useState(''),
     [undo, setUndo] = useState('');
   function savePreference(field: 'sourceLanguage' | 'language' | 'reading' | 'wordLearning' | 'density', value: string | boolean | number) {
+    const seq = field === 'reading' ? ++readingSaveSeq.current : 0;
     void call({ op: 'readingPreference', field, value })
       .then(result => {
         if (!result?.saved) throw Error('failed');
       })
-      .catch(() => setMessage(t('errors.pageActionSaveFailed')));
+      .catch(() => {
+        if (field === 'reading' && seq === readingSaveSeq.current) setPreferredReading(latestReading.current);
+        setMessage(t('errors.pageActionSaveFailed'));
+      });
   }
-  function selectReading(next: Reading) {
+  // 未开始翻译时点击模式切换仅更新偏好；已开始翻译或快捷键触发时立即应用到页面。
+  function selectReading(next: Reading, start = true) {
+    setPreferredReading(next);
     savePreference('reading', next);
-    show(next);
+    if (start || mode) show(next);
   }
   const [popup, setPopup] = useState(''),
     [result, setResult] = useState('');
@@ -119,7 +133,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
     close();
     try {
       if (a.id === 'translate') {
-        show(mode ? null : b.reading);
+        show(mode ? null : selectedMode);
         return;
       }
       if (a.id === 'tabs') {
@@ -234,6 +248,13 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
   }
   if (suppressed) return null;
   const center = Math.min(height - size / 2, Math.max(size / 2, height * ratio));
+  // 关闭按钮沿悬浮球内侧弧线向下偏移 45°，贴近视口底边时沿同一弧线向内收拢，避免超出底边或被球体遮挡。
+  const closeRadius = size / 2 + 4;
+  const closeOffset = closeRadius * Math.SQRT1_2;
+  const closeTop = Math.max(0, Math.min(height - 18, Math.round(center + closeOffset - 9)));
+  const closeDy = closeTop + 9 - center;
+  const closeDx = Math.sqrt(Math.max(0, closeRadius * closeRadius - closeDy * closeDy));
+  const closeSide = Math.round(size / 2 + closeDx - 9);
   const step = Math.max(46, size + 6),
     above = Math.max(0, Math.floor((center - 18) / step)),
     below = Math.max(0, Math.floor((height - center - 18) / step));
@@ -263,13 +284,14 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
   return (
     <>
       {mode === 'only' && learning && (
-        <LearningCards key={JSON.stringify([target, learning, url])} learning={learning} target={target} />
+        <LearningCards key={JSON.stringify([target, learning, url])} learning={learning} target={target} dark={dark} />
       )}
       <div
         onClickCapture={(e) => {
           if (!e.isTrusted) e.stopPropagation();
         }}
         className="cb-tools"
+        data-theme={dark ? 'dark' : 'light'}
         onPointerEnter={enter}
         onPointerLeave={(e) => {
           if (!e.currentTarget.querySelector('.cb-picker:popover-open,.cb-language-popup:popover-open')) setTimer(close, 300);
@@ -311,23 +333,6 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
                 </button>
               </section>
             )}
-            <button
-              aria-label={l('settings')}
-              style={{ position: 'fixed', [side]: size - 5, top: center - 9, width: 18, height: 18 }}
-              onClick={() => setPanel('close')}
-            >
-              <X size={13} />
-            </button>
-            {panel === 'close' && (
-              <section style={sheet(center - 50, 160)}>
-                {(['visit', 'site', 'off'] as const).map((k) => (
-                  <button key={k} onClick={() => void hideBall(k)}>
-                    {l(k)}
-                  </button>
-                ))}
-                <button onClick={() => settings()}>{l('settings')}</button>
-              </section>
-            )}
             {expanded &&
               actions.slice(0, count).map((a, i) => {
                 const trans = a.id === 'translate',
@@ -358,6 +363,30 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
                   </div>
                 );
               })}
+            <button
+              aria-label={l('settings')}
+              style={{
+                position: 'fixed',
+                zIndex: 2147483646,
+                [side]: closeSide,
+                top: closeTop,
+                width: 18,
+                height: 18,
+              }}
+              onClick={() => setPanel('close')}
+            >
+              <X size={13} />
+            </button>
+            {panel === 'close' && (
+              <section style={sheet(center - 50, 160)}>
+                {(['visit', 'site', 'off'] as const).map((k) => (
+                  <button key={k} onClick={() => void hideBall(k)}>
+                    {l(k)}
+                  </button>
+                ))}
+                <button onClick={() => settings()}>{l('settings')}</button>
+              </section>
+            )}
             {expanded && actions.length > count && (
               <button
                 aria-label={l('more')}
@@ -397,6 +426,14 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
                       : p.done < p.total - p.failed ? l('translating') : l('progress')}
                   </strong>
                   {p && <span>{p.done} / {p.total}</span>}
+                  <button
+                    className="cb-translation-settings"
+                    aria-label={l('settings')}
+                    title={l('settings')}
+                    onClick={() => settings(true)}
+                  >
+                    <Settings size={15} />
+                  </button>
                 </div>
                 {p && (
                   <div className="cb-progress" role="progressbar" aria-label={l('progress')}
@@ -407,7 +444,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
                 {p?.error && <p role="alert">{l(p.error === 'quota' ? 'quota' : 'unsupported')}</p>}
                 <div className="cb-modes">
                   {(['both', 'only'] as const).map((m) => (
-                    <button key={m} aria-pressed={selectedMode === m} onClick={() => selectReading(m)}>
+                    <button key={m} aria-pressed={selectedMode === m} onClick={() => selectReading(m, false)}>
                       {l(m)}
                     </button>
                   ))}
@@ -471,21 +508,26 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
                   </button>
                 )}
                 <div className="cb-translation-tools">
-                  {p && (
-                    <>
-                      <button onClick={() => reader.current?.pause(!p.paused)}>
-                        {p.paused ? <Play size={15} /> : <Pause size={15} />}
-                        {l(p.paused ? 'resume' : 'pause')}
-                      </button>
-                      <button onClick={() => { show(null); close(); }}>
-                        <RotateCcw size={15} />
-                        {l('source')}
-                      </button>
-                    </>
+                  {p ? (
+                    <button onClick={() => reader.current?.pause(!p.paused)}>
+                      {p.paused ? <Play size={15} /> : <Pause size={15} />}
+                      <span>{l(p.paused ? 'resume' : 'pause')}</span>
+                    </button>
+                  ) : (
+                    <button onClick={() => show(selectedMode)}>
+                      <Play size={15} />
+                      <span>{l('start')}</span>
+                    </button>
                   )}
-                  <button aria-label={l('settings')} title={l('settings')} onClick={() => settings(true)}>
-                    <Settings size={16} />
-                    {!p && l('settings')}
+                  <button
+                    disabled={!p}
+                    onClick={() => {
+                      show(null);
+                      close();
+                    }}
+                  >
+                    <RotateCcw size={15} />
+                    <span>{l('source')}</span>
                   </button>
                 </div>
               </section>

@@ -9,12 +9,14 @@ import { themePreference } from '@/lib/persistence/storage';
 export function useIsDark(): boolean {
   const [theme] = useStorageItem(themePreference, 'system');
   const [matchesDark, setMatchesDark] = useState(
-    () => window.matchMedia('(prefers-color-scheme: dark)').matches,
+    () => window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? false,
   );
 
   useEffect(() => {
     if (theme !== 'system') return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return;
+    setMatchesDark(mq.matches);
     const handler = (e: MediaQueryListEvent) => setMatchesDark(e.matches);
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);

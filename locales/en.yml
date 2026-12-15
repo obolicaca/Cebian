@@ -543,6 +543,7 @@ settings:
       addAndUse: "Add and use"
       modelIdentifier: "Model ID"
       remove: "Confirm removal"
+      start: "Start"
       pause: "Pause"
       resume: "Resume"
       retry: "Retry failed paragraphs"
