@@ -59,6 +59,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 变更 / Changed
 
+- 新对话欢迎页的「整理我的标签页」改为直接按悬浮球的标签页分类设置分组当前窗口标签页并支持撤销；悬浮球的「总结当前页面」与「提取页面要点」改为向侧边栏 Agent 发送标准提示词，完整启用读页等工具能力。
 - 保存附件、上传文件和上传文件夹时，目录选择框与资料库筛选框样式统一。保存时可直接采用建议名或确认覆盖同名文件。
 - 图片预览区改用与浅色聊天页一致的浅灰色背景。
 - 悬浮球将学习语言和原文比例放在同一组，缩短比例滑条，并提供选择学习模型的提示入口。
@@ -69,6 +70,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 下拉框的选中标记与审批菜单使用同款对号，统一线条和颜色。
 - 在「页面交互」里，划词工具条和悬浮球的操作都可通过左侧手柄拖动排序，或聚焦手柄后按上下方向键调整顺序。右侧三点菜单可编辑操作、删除自定义操作。
 
+- “Organize my tabs” on the new-chat welcome screen now directly groups tabs in the current window using the floating button’s tab-grouping settings with undo support; “Summarize this page” and “Extract key points” on the floating button now send standard prompts to the sidebar agent with full tool access.
 - Destination menus for saving attachments and uploading files or folders now match the library filters. When saving, choose a suggested name or confirm overwriting the existing file.
 - The image preview now uses the same light gray background as the chat in light mode.
 - The floating button groups the learning language and original text percentage together, with a shorter slider and a prompt to choose a model.

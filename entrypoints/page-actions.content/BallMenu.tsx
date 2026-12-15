@@ -1,9 +1,9 @@
-import { cloneElement, isValidElement, useEffect, useState, useRef, type ReactNode } from 'react';
+import { cloneElement, isValidElement, useEffect, useState, useRef, type CSSProperties, type ReactNode } from 'react';
 import { BookOpen, ChevronRight, Languages, MoreHorizontal, Pause, Play, RotateCcw, Settings, Sparkles, X } from 'lucide-react';
 import { TranslationDirection } from '@/components/common/TranslationDirection';
 import { supportsDirection } from '@/lib/page-actions/ball';
 import { BallIcon } from '@/components/common/BallIcon';
-import { visibleActions, shortcutKey, type BallOptions, type Reading, type Shortcut } from '@/lib/page-actions/ball';
+import { isCustom, visibleActions, shortcutKey, type BallOptions, type Reading, type Shortcut } from '@/lib/page-actions/ball';
 import { actionTitle, label as l } from '@/lib/page-actions/ball-labels';
 import { pageInteractionSettings, resolvePageInteractionSettings } from '@/lib/persistence/storage';
 import { snapshot } from './snapshot';
@@ -20,12 +20,16 @@ type Props = {
   url: string;
   children: ReactNode;
 };
+const viewportHeight = () =>
+  (document.compatMode === 'BackCompat'
+    ? document.body?.clientHeight
+    : document.documentElement?.clientHeight) || innerHeight;
 export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
   const actions = visibleActions(b, url);
   const translation = actions.find((a) => a.id === 'translate');
   const [open, setOpen] = useState(false),
     [panel, setPanel] = useState('');
-  const [height, setHeight] = useState(innerHeight),
+  const [height, setHeight] = useState(viewportHeight),
     [full, setFull] = useState(!!document.fullscreenElement);
   const [hidden, hide] = useState(false);
   const {
@@ -67,6 +71,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
   }
   function enter() {
     clearTimeout(timer.current);
+    setHeight(viewportHeight());
     if (!drag && !open) setTimer(() => setOpen(true), b.hover ? b.delay : 0);
   }
   function setTimer(fn: () => void, delay: number) {
@@ -82,12 +87,14 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
     setMessage('');
   }
   useEffect(() => {
-    const resize = () => setHeight(innerHeight),
+    const resize = () => setHeight(viewportHeight()),
       fullscreen = () => setFull(!!document.fullscreenElement);
     window.addEventListener('resize', resize);
+    window.visualViewport?.addEventListener('resize', resize);
     document.addEventListener('fullscreenchange', fullscreen);
     return () => {
       window.removeEventListener('resize', resize);
+      window.visualViewport?.removeEventListener('resize', resize);
       document.removeEventListener('fullscreenchange', fullscreen);
       clearTimeout(timer.current);
       port.current?.disconnect();
@@ -121,6 +128,16 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
         const r = await call({ id: a.id, op: 'tabs', undo: token });
         setMessage(l(r.error ?? r.status));
         setUndo(r.undo ?? '');
+        return;
+      }
+      // 内置「总结 / 提取」直接交由侧边栏 Agent 走正常对话与读页工具，不再抓取纯文本快照。
+      if (!isCustom(a.id)) {
+        const r = await call({
+          id: a.id,
+          op: 'panel',
+          request: crypto.randomUUID(),
+        });
+        if (r.error) setMessage(l(r.error));
         return;
       }
       const { text, long, empty } = reader.current
@@ -233,15 +250,12 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
   const progress = p ? l('progress') + ' ' + p.done + '/' + p.total : '';
   const panelTop = translation ? Math.max(5, y(actions.indexOf(translation)) - 18) : 5;
   const percent = p ? (100 * p.done) / Math.max(1, p.total) : 0;
-  const ring = p
-    ? {
-        outline: '2px solid transparent',
-        background:
-          'radial-gradient(closest-side,white 88%,transparent 90%),conic-gradient(#ec600e ' +
-          percent +
-          '%,#dedad7 0)',
-      }
-    : {};
+  const progressStyle = p ? ({ '--cb-progress': `${percent}%` } as CSSProperties) : undefined;
+  // 进度环直接挂进悬浮球按钮内部，避免横向滚动条/缩放/拖拽引起的位置漂移。
+  const ballRing =
+    p && !expanded && !drag ? (
+      <span aria-hidden="true" className="cb-ball-ring" style={progressStyle} />
+    ) : null;
   const settings = (translation = false) => {
     close();
     void call({ op: 'settings', translation });
@@ -262,6 +276,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
         }}
         onFocus={() => {
           clearTimeout(timer.current);
+          setHeight(viewportHeight());
           setOpen(true);
         }}
         onBlur={(e) => {
@@ -269,25 +284,19 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
         }}
       >
         <div onPointerDown={close} onPointerEnter={() => setPanel('')}>
-          {isValidElement<{ title: string }>(children) && progress
-            ? cloneElement(children, { title: progress })
+          {isValidElement<{ title?: string; children?: ReactNode }>(children) && (progress || ballRing)
+            ? cloneElement(
+                children,
+                progress ? { title: progress } : undefined,
+                ...(Array.isArray(children.props.children)
+                  ? children.props.children
+                  : children.props.children === undefined
+                    ? []
+                    : [children.props.children]),
+                ballRing,
+              )
             : children}
         </div>
-        {p && !expanded && (
-          <div
-            aria-hidden
-            style={{
-              position: 'fixed',
-              [side]: 0,
-              top: center - size / 2,
-              width: size,
-              height: size,
-              borderRadius: '50%',
-              ...ring,
-              mask: 'radial-gradient(transparent 61%,black 62%)',
-            }}
-          />
-        )}
         {open && !drag && (
           <>
             {!b.hover && mode && (
@@ -333,7 +342,8 @@ export function BallMenu({ b, side, ratio, size, drag, url, children }: Props) {
                     onFocus={focus}
                   >
                     <button
-                      style={{ width: 36, height: 36, ...(trans ? ring : {}) }}
+                      className={trans && p ? 'cb-translate-ring' : undefined}
+                      style={{ width: 36, height: 36, ...(trans && progressStyle ? progressStyle : {}) }}
                       aria-label={name}
                       aria-pressed={trans ? !!mode : undefined}
                       onClick={() => void run(a)}

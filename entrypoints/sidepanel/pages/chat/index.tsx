@@ -29,6 +29,8 @@ import { useBackgroundAgent } from '@/hooks/useBackgroundAgent';
 import { useStickToBottom } from '@/hooks/useStickToBottom';
 import { useFileDropZone, type FileDrop } from '@/hooks/useFileDropZone';
 import { PAGE_QUOTE_KEY_PREFIX } from '@/lib/page-actions/types';
+import { organizeWindowTabs } from '@/lib/page-actions/channel';
+import { label as ballLabel } from '@/lib/page-actions/ball-labels';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { lastSelectedModel, lastSelectedThinkingLevel as thinkingLevelStorage, providerCredentials, customProviders, type FollowUpDelivery, type ModelIdentity, type ThinkingLevel } from '@/lib/persistence/storage';
 import { hasUsableModel } from '@/lib/providers/usable-models';
@@ -474,12 +476,48 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
   // message array belongs to a different chat and must not be rendered.
   const sessionLoading = !isNewChat && routeSessionId !== activeSessionId;
   const ballWindow = useRef<number | undefined>(undefined);
+  const [organizingTabs, setOrganizingTabs] = useState(false);
+  const organizingTabsRef = useRef(false);
+  const handleOrganizeTabs = useCallback(async (undo?: string, targetWindowId?: number) => {
+    if (organizingTabsRef.current) return;
+    organizingTabsRef.current = true;
+    setOrganizingTabs(true);
+    const toastId = toast.loading(ballLabel('group') + '…');
+    try {
+      const windowId = targetWindowId ?? ballWindow.current ?? (await chrome.windows.getCurrent()).id;
+      if (windowId === undefined) {
+        toast.error(ballLabel('failed'), { id: toastId });
+        return;
+      }
+      const res = await organizeWindowTabs(windowId, undo, turnModel ?? undefined);
+      if ('error' in res) {
+        toast.error(ballLabel(res.error), { id: toastId });
+        return;
+      }
+      if (res.status === 'none') {
+        toast.info(ballLabel('none'), { id: toastId });
+        return;
+      }
+      toast.success(ballLabel(res.status), {
+        id: toastId,
+        duration: res.undo ? 60_000 : 5_000,
+        action: res.undo
+          ? { label: ballLabel('undo'), onClick: () => void handleOrganizeTabs(res.undo, windowId) }
+          : undefined,
+      });
+    } catch {
+      toast.error(ballLabel('failed'), { id: toastId });
+    } finally {
+      organizingTabsRef.current = false;
+      setOrganizingTabs(false);
+    }
+  }, [turnModel]);
   useEffect(() => {
     if (pageQuoteTabId === undefined) void chrome.windows.getCurrent().then(w => { ballWindow.current = w.id; });
   }, [pageQuoteTabId]);
   useEffect(() => {
     if (pageQuoteTabId !== undefined || taskTranscript) return;
-    type Delivery = { kind: string; windowId: number; expected?: string; model?: ModelIdentity; title: string; text: string };
+    type Delivery = { kind: string; windowId: number; expected?: string; model?: ModelIdentity; title?: string; text: string };
     const deliver = (m: Delivery, sender: chrome.runtime.MessageSender, reply: (result: boolean | string | null) => void) => {
       if (!m || ballWindow.current === undefined || ballWindow.current !== m.windowId || sender.tab || sender.id !== chrome.runtime.id) return;
       if (m.kind === 'ball-destination') {
@@ -498,7 +536,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
       onPageQuote?.();
       void send(m.text, undefined, m.expected ?? undefined, {
         model: turnModel ?? undefined, actionModel: m.model, thinkingLevel: turnThinking, approvalPolicy,
-      }, undefined, 'queue', undefined, { text: m.title, references: [] })
+      }, undefined, 'queue', undefined, m.title ? { text: m.title, references: [] } : undefined, true)
         .then(r => reply(r.status === 'dispatched'), () => reply(false));
       return true;
     };
@@ -605,6 +643,8 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
             <WelcomeScreen
               hasModel={canStartChat}
               onPickExample={(prompt) => inputRef.current?.fill(prompt)}
+              onOrganizeTabs={() => void handleOrganizeTabs()}
+              organizingTabs={organizingTabs}
               onOpenSettings={() => onOpenSettings?.()}
             />
           )}

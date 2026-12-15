@@ -790,6 +790,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     delivery?: FollowUpDelivery,
     selectedSkills?: SelectedSkill[],
     composerDisplay?: ComposerDisplay,
+    requireAck?: boolean,
   ): Promise<PromptDispatchResult> => {
     if (approvalWriteRef.current) return { status: 'notDispatched', reason: 'unavailable' };
     if (turn?.approvalPolicy !== undefined) turn = { ...turn, approvalPolicy: confirmedApprovalPolicy.current };
@@ -803,7 +804,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       return { status: 'notDispatched', reason: 'unavailable' };
     }
     const startedSessionId = expectedSessionId;
-    const requestId = hasFolder || selectedSkills?.length || (delivery === 'queue' && composerDisplay) || findTabReferences(trimmed).length ? crypto.randomUUID() : undefined;
+    const requestId = hasFolder || selectedSkills?.length || requireAck || findTabReferences(trimmed).length ? crypto.randomUUID() : undefined;
     const pendingSessionId = startedSessionId ?? (requestId ? crypto.randomUUID() : undefined);
     const waitForAck = (): Promise<PromptDispatchResult> => {
       if (!requestId) return Promise.resolve({ status: 'dispatched', sessionId: startedSessionId });

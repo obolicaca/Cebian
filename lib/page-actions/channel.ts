@@ -2,6 +2,7 @@
 // 订阅指令（background 侧编排在 manager.ts）。仅 UI 上下文导入。
 
 import { browser } from 'wxt/browser';
+import type { ModelIdentity } from '@/lib/persistence/storage';
 import {
   PAGE_ACTION_KIND,
   PAGE_ACTION_PORT,
@@ -27,6 +28,45 @@ export async function favoritePageSelection(text: string, title: string, markdow
   return (await browser.runtime.sendMessage({
     kind: PAGE_ACTION_KIND, type: 'favorite_selection', text, markdown, title,
   } satisfies PageActionMessage)) === true;
+}
+
+const ORGANIZE_TABS_STATUSES = ['done', 'none', 'partial'] as const;
+const ORGANIZE_TABS_ERRORS = ['unsupported', 'failed', 'quota', 'partial'] as const;
+type OrganizeTabsStatus = (typeof ORGANIZE_TABS_STATUSES)[number];
+type OrganizeTabsError = (typeof ORGANIZE_TABS_ERRORS)[number];
+type OrganizeTabsOutcome =
+  | { status: OrganizeTabsStatus; undo?: string }
+  | { error: OrganizeTabsError };
+
+/** 扩展页（侧边栏 / 独立对话标签页）：调用与悬浮球相同的后台标签页分组接口，整理指定窗口的标签页或撤销上次分组。 */
+export async function organizeWindowTabs(
+  windowId: number,
+  undo?: string,
+  model?: ModelIdentity,
+): Promise<OrganizeTabsOutcome> {
+  try {
+    const res: unknown = await browser.runtime.sendMessage({
+      kind: 'ball-organize-tabs',
+      windowId,
+      ...(undo ? { undo } : {}),
+      ...(model ? { model } : {}),
+    });
+    if (res && typeof res === 'object') {
+      const record = res as Record<string, unknown>;
+      if (typeof record.error === 'string' && (ORGANIZE_TABS_ERRORS as readonly string[]).includes(record.error)) {
+        return { error: record.error as OrganizeTabsError };
+      }
+      if (typeof record.status === 'string' && (ORGANIZE_TABS_STATUSES as readonly string[]).includes(record.status)) {
+        return {
+          status: record.status as OrganizeTabsStatus,
+          ...(typeof record.undo === 'string' && record.undo ? { undo: record.undo } : {}),
+        };
+      }
+    }
+    return { error: 'failed' };
+  } catch {
+    return { error: 'failed' };
+  }
 }
 
 /** 内容脚本：点击悬浮球，请求 toggle 当前窗口的侧边栏。 */

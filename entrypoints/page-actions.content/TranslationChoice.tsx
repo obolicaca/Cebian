@@ -1,5 +1,5 @@
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronLeft, Globe, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, Globe, Plus, Search, X } from 'lucide-react';
 import { ServiceMark, translationGroups } from '@/components/common/TranslationServices';
 import { t } from '@/lib/i18n';
 import { label } from '@/lib/page-actions/ball-labels';
@@ -132,7 +132,7 @@ export function TranslationChoice({ ball, side, choose, modelPicker }: {
       {row('service', label(ball.service))}
       {ball.service === 'model' && row('transModel', active?.name || model?.modelId || t('chat.model.select'))}
       {view && (
-        <div ref={menu} popover="auto" role="dialog" aria-label={label(view)} className="cb-picker"
+        <div ref={menu} popover="auto" role="dialog" aria-label={label(view)} className="cb-picker" data-view={view}
           onToggle={e => { if (!e.currentTarget.matches(':popover-open')) setView(undefined); }}
           onKeyDown={event => {
             event.stopPropagation();
@@ -163,8 +163,11 @@ export function TranslationChoice({ ball, side, choose, modelPicker }: {
             </div>
           ))}
           {view === 'transModel' && <>
-            <input type="search" placeholder={t('chat.model.searchPlaceholder')} value={query}
-              onChange={e => setQuery(e.target.value)} />
+            <label className="cb-model-search">
+              <Search size={15} aria-hidden="true" />
+              <input type="search" placeholder={t('chat.model.searchPlaceholder')} value={query}
+                onChange={e => setQuery(e.target.value)} />
+            </label>
             {!catalog && !failed && <p>{t('common.loading')}</p>}
             {groups?.length === 0 && <p>{t('chat.model.notFound')}</p>}
             {groups?.map(({ provider, label: name, models }) => (
@@ -174,8 +177,8 @@ export function TranslationChoice({ ball, side, choose, modelPicker }: {
                   const selected = provider === model?.provider && item.id === model.modelId;
                   return <button key={item.id} className="cb-choice" aria-pressed={selected} title={item.id}
                     onClick={() => void save('model', { provider, modelId: item.id })}>
+                    <span className="cb-choice-label">{item.name || item.id}</span>
                     <Check size={14} aria-hidden="true" />
-                    {item.name || item.id}
                   </button>;
                 })}
               </div>
