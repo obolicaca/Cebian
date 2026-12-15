@@ -1,9 +1,12 @@
 import 'fake-indexeddb/auto';
 import { expect, it, vi } from 'vitest';
 import { taskActivity } from '@/lib/agent/task-activity';
+import { createPermissionGate, type RequestDecisionFn } from '@/lib/agent/tool-permissions';
+import type { BeforeToolCallContext } from '@earendil-works/pi-agent-core';
 import { trackPageTool } from './track-page-tool';
 import { readPageTool } from './read-page';
 import { tabTool } from './tab';
+import { chromeApiTool } from './chrome-api-tool';
 
 function event<Args extends unknown[]>() {
   const listeners = new Set<(...args: Args) => void>();
@@ -14,7 +17,9 @@ function event<Args extends unknown[]>() {
   };
 }
 
-it.each(['complete', 'failed', 'cancelled', 'closed'])('tracks a slow reload until %s', async outcome => {
+it.each([tabTool, chromeApiTool].flatMap(tool =>
+  ['complete', 'failed', 'cancelled', 'closed'].map(outcome => ({ tool, outcome })),
+))('tracks a slow $tool.name reload until $outcome', async ({ tool, outcome }) => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const onUpdated = event<[number, { status: string }, { status: string }]>();
   const onRemoved = event<[number]>();
@@ -29,8 +34,11 @@ it.each(['complete', 'failed', 'cancelled', 'closed'])('tracks a slow reload unt
   const run = taskActivity.start('reload');
   const controller = new AbortController();
   try {
-    const result = trackPageTool('reload', tabTool).execute('reload', { action: 'reload', tabId: 7 }, controller.signal);
+    const params = tool === tabTool ? { action: 'reload', tabId: 7 }
+      : { namespace: 'tabs', method: 'reload', args: [7, { bypassCache: true }] };
+    const result = trackPageTool('reload', tool).execute('reload', params, controller.signal);
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    if (tool === chromeApiTool) expect(reload).toHaveBeenCalledWith(7, { bypassCache: true });
     await vi.advanceTimersByTimeAsync(3000);
     expect(taskActivity.snapshot()[0].tabs).toEqual([7]);
     tab.status = 'loading';
@@ -54,6 +62,37 @@ it.each(['complete', 'failed', 'cancelled', 'closed'])('tracks a slow reload unt
   } finally {
     run.end();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps implicit reload approval and activity on the approved tab after focus changes', async () => {
+  let active = 7;
+  const query = vi.fn(async () => [{ id: active, windowId: 1 }]);
+  const reload = vi.fn(async () => {});
+  const onUpdated = event<[number, { status: string }, {}]>();
+  vi.stubGlobal('chrome', {
+    tabs: { query, reload, onUpdated, onRemoved: event(),
+      get: async (id: number) => ({ id, url: `https://example.org/${id}` }) },
+    webNavigation: { onErrorOccurred: event() },
+  });
+  const run = taskActivity.start('implicit');
+  try {
+    const decide = vi.fn<RequestDecisionFn>(async () => { active = 8; return 'once'; });
+    const gate = createPermissionGate([], decide, () => 'ask');
+    const args = { namespace: 'tabs', method: 'reload', args: [{ bypassCache: false }] };
+    const toolCall = { id: 'implicit', name: 'chrome_api', arguments: args };
+    expect(await gate({ toolCall, args, context: {} } as unknown as BeforeToolCallContext)).toBeUndefined();
+    expect(decide.mock.calls[0][3]).toBe(7);
+    const result = trackPageTool('implicit', chromeApiTool).execute('implicit', args);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledWith(7, { bypassCache: false }));
+    expect(query).toHaveBeenCalledOnce();
+    expect(taskActivity.snapshot()[0].tabs).toEqual([7]);
+    onUpdated.emit(7, { status: 'loading' }, {});
+    onUpdated.emit(7, { status: 'complete' }, {});
+    await expect(result).resolves.toEqual({ content: [{ type: 'text', text: '(no return value)' }], details: {} });
+  } finally {
+    run.end();
     vi.unstubAllGlobals();
   }
 });

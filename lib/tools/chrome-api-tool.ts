@@ -1,4 +1,5 @@
-import { consumeToolApproval } from './tool-approval';
+import { consumeToolApproval, identifyImplicitChromeTarget } from './tool-approval';
+import { navigateAndWait } from '@/lib/browser/tab-actions';
 import { Type } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { TOOL_CHROME_API } from '@/lib/tools/names';
@@ -396,6 +397,16 @@ const ChromeApiParameters = Type.Object({
   })),
 });
 
+async function reloadTab(args: unknown[], signal?: AbortSignal) {
+  const [tabId, properties] = typeof args[0] === 'number' ? args
+    : (await identifyImplicitChromeTarget('tabs', 'reload', args))?.args ?? [];
+  if (typeof tabId !== 'number' || args.length > 2 ||
+    (properties != null && (typeof properties !== 'object' || Array.isArray(properties)))) {
+    throw new Error('Expected tabs.reload(tabId?, reloadProperties?).');
+  }
+  await navigateAndWait(tabId, { reload: true, properties: properties ?? undefined, signal }, 60_000);
+}
+
 // ─── Tool definition ───
 
 export const chromeApiTool: AgentTool<typeof ChromeApiParameters> = {
@@ -452,7 +463,10 @@ export const chromeApiTool: AgentTool<typeof ChromeApiParameters> = {
       throw new Error(`chrome.${namespace}.${method} is not a function.`);
     }
 
-    const result = await target[finalMethod](...(approval?.chromeTarget?.args ?? args));
+    const callArgs = approval?.chromeTarget?.args ?? args;
+    const result = namespace === 'tabs' && method === 'reload'
+      ? await reloadTab(callArgs, signal)
+      : await target[finalMethod](...callArgs);
     if (approval?.chromeTarget?.recheckResult) await approval.check();
 
     let text: string;

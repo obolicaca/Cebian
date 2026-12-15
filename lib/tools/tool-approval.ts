@@ -8,6 +8,7 @@ import { assertFileAccess } from '@/lib/browser/file-access';
 import { isInjectablePage } from '@/lib/browser/tab-actions';
 import { isValidSessionId } from '@/lib/utils';
 import { isChromeCallAllowed } from './chrome-api-whitelist';
+import { bindReloadTarget } from './page-target';
 import { grantsPageExec, parsePermission } from './permissions';
 import * as tools from './names';
 import { bindDraftBatch } from './draft-task';
@@ -469,6 +470,9 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
       const classified = { ...action, kind: routineTab || routineRead ? 'browserNetwork' as const : 'manual' as const };
       const target = await identifyImplicitChromeTarget(String(args.namespace), String(args.method), apiArgs);
       if (!target) return { action: classified };
+      if (args.namespace === 'tabs' && args.method === 'reload' && typeof target.args[0] === 'number') {
+        bindReloadTarget(args, target.args[0]);
+      }
       return {
         action: { ...classified, title: `${classified.title} on ${target.label}`, grantScope: [args, target.scope] },
         revalidate: target.check,

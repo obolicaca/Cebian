@@ -130,7 +130,7 @@ const NAVIGATE_LOADING_GRACE_MS = 2_000;
  */
 export function navigateAndWait(
   tabId: number,
-  target: string | { reload: true; signal?: AbortSignal },
+  target: string | { reload: true; properties?: chrome.tabs.ReloadProperties; signal?: AbortSignal },
   timeout: number,
   acceptsTab: (tab: chrome.tabs.Tab) => boolean = () => true,
 ): Promise<void> {
@@ -184,7 +184,14 @@ export function navigateAndWait(
     } else {
       chrome.webNavigation.onErrorOccurred.addListener(onError);
       signal?.addEventListener('abort', onAbort);
-      chrome.tabs.reload(tabId).catch(error => settle(reject, error));
+      try {
+        const request = target.properties === undefined
+          ? chrome.tabs.reload(tabId) : chrome.tabs.reload(tabId, target.properties);
+        request.catch(error => settle(reject, error));
+      } catch (error) {
+        // Chrome 对非法参数会同步抛错，也要释放监听器。
+        settle(reject, error);
+      }
     }
   });
 }
