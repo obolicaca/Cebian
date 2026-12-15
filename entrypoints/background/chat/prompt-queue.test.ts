@@ -17,6 +17,53 @@ const userMessage = (text: string): AgentMessage =>
 const ids = (queue: PromptQueue) => queue.view().map((v) => `${v.id}:${v.status}`);
 
 describe('PromptQueue', () => {
+  it.each(['append', 'delete', 'dispatch', 'reorder', 'steer'])('拒绝拖动期间已变化的队列：%s', change => {
+    const queue = new PromptQueue();
+    for (const id of ['a', 'b', 'c']) queue.enqueue(prompt(id));
+    const expected = queue.view();
+    if (change === 'append') queue.enqueue(prompt('d'));
+    if (change === 'delete') queue.remove('a');
+    if (change === 'dispatch') expect(queue.takeNext()?.id).toBe('a');
+    if (change === 'reorder') queue.move({ id: 'a', targetId: 'b', expected });
+    if (change === 'steer') queue.addSteering(queue.takeQueued('c')!, userMessage('c'), []);
+    const current = queue.view();
+    queue.move({ id: 'b', targetId: change === 'steer' ? 'a' : 'c', expected });
+    expect(queue.view()).toEqual(current);
+  });
+
+  it('移动跳过插话，插话不能拖放，仍由原消息消费一次', () => {
+    const queue = new PromptQueue();
+    const message = userMessage('s');
+    queue.enqueue(prompt('a'));
+    queue.addSteering(prompt('s'), message, ['/s']);
+    queue.enqueue(prompt('b'));
+    queue.move({ id: 'b', targetId: 'a', expected: queue.view() });
+    expect(ids(queue)).toEqual(['b:queued', 's:steering', 'a:queued']);
+    queue.move({ id: 's', targetId: 'a', expected: queue.view() });
+    queue.move({ id: 'a', targetId: 's', expected: queue.view() });
+    expect(ids(queue)).toEqual(['b:queued', 's:steering', 'a:queued']);
+    expect(queue.consumeSteered(message)).toBe(true);
+    expect(queue.consumeSteered(message)).toBe(false);
+    expect([queue.takeNext()?.id, queue.takeNext()?.id, queue.takeNext()]).toEqual(['b', 'a', undefined]);
+  });
+
+  it('首项移到末尾后，展示与派发顺序一致，保留附件、引用、模型和暂停状态', () => {
+    const queue = new PromptQueue();
+    const [a, b, c] = ['a', 'b', 'c'].map(id => prompt(id, {
+      attachments: [{ type: 'image', source: 'paste', data: id, mimeType: 'image/png' }],
+      composerDisplay: { text: '/' + id, references: [{ kind: 'prompt', name: id, promptIndex: 0, from: 0, to: 2 }] },
+      slashPrompts: [{ name: id, body: 'body-' + id }],
+      turn: { model: { provider: 'test', modelId: id } },
+    }));
+    for (const item of [a, b, c]) queue.enqueue(item);
+    queue.paused = true;
+    queue.move({ id: 'a', targetId: 'c', expected: queue.view() });
+    expect(queue.paused).toBe(true);
+    expect(ids(queue)).toEqual(['b:queued', 'c:queued', 'a:queued']);
+    queue.paused = false;
+    expect([queue.takeNext(), queue.takeNext(), queue.takeNext(), queue.takeNext()]).toEqual([b, c, a, undefined]);
+  });
+
   it('排队项按入队顺序出队，插话中的项不会被取出', () => {
     const queue = new PromptQueue();
     queue.enqueue(prompt('a'));

@@ -418,6 +418,19 @@ describe('queue on stop', () => {
     return { session, dispatch };
   }
 
+  it('advances once from the confirmed order even when another viewer submits a stale move', async () => {
+    const { dispatch } = await queueTwo();
+    await sessionManager.prompt(SID, 'third', [], undefined, undefined, 'queue');
+    const expected = sessionManager.getQueueState(SID).queue;
+    const [first, second, third] = expected;
+    sessionManager.moveQueued(SID, { id: first.id, targetId: third.id, expected });
+    sessionManager.moveQueued(SID, { id: second.id, targetId: first.id, expected });
+    expect(sessionManager.getQueueState(SID).queue).toEqual([second, third, first]);
+    await sessionManager.cancel(SID, { advanceQueue: true });
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(SID, expect.objectContaining({ id: second.id }));
+    expect(sessionManager.getQueueState(SID).queue).toEqual([third, first]);
+  });
+
   it('waits for teardown, then dispatches the original queue head exactly once', async () => {
     const { session, dispatch } = await queueTwo();
     const idle = Promise.withResolvers<void>();

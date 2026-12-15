@@ -5,7 +5,7 @@
 // 队列不挂在 AgentSession 上：停止任务会拆掉 AgentSession，而停止后队列要保留。
 
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
-import type { QueuedPrompt, QueuedPromptView } from '@/lib/ipc/protocol';
+import type { QueuedPrompt, QueuedPromptView, QueueMove } from '@/lib/ipc/protocol';
 
 /** 插话项额外记住的东西：交给 `agent.steer()` 的那条消息（按引用匹配消费），以及组装它时
  *  写下的 HAR（插话被撤回时要删掉）。 */
@@ -35,6 +35,20 @@ class PromptQueue {
 
   enqueue(prompt: QueuedPrompt): void {
     this.entries.push({ prompt });
+  }
+
+  move({ id, targetId, expected }: QueueMove): void {
+    // 拖动期间任一项出队、追加、移动或转为插话，都让旧操作失效。
+    if (!Array.isArray(expected) || expected.length !== this.entries.length ||
+      this.entries.some(({ prompt, steering }, i) => expected[i]?.id !== prompt.id ||
+        expected[i].status !== (steering ? 'steering' : 'queued'))) return;
+    const queued = this.entries.filter(e => !e.steering);
+    const from = queued.findIndex(e => e.prompt.id === id);
+    const to = queued.findIndex(e => e.prompt.id === targetId);
+    if (from < 0 || to < 0 || from === to) return;
+    queued.splice(to, 0, queued.splice(from, 1)[0]);
+    let index = 0;
+    this.entries = this.entries.map(entry => entry.steering ? entry : queued[index++]);
   }
 
   /** 把一条刚取出、却没能发出去的排队项放回队首。 */

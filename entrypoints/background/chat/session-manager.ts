@@ -80,6 +80,7 @@ import type {
   ContextUsage,
   QueuedPrompt,
   QueuedPromptView,
+  QueueMove,
   TurnSettings,
 } from '@/lib/ipc/protocol';
 import { PromptQueue } from './prompt-queue';
@@ -1908,6 +1909,12 @@ class SessionManager {
   getQueueState(sessionId: string): { queue: QueuedPromptView[]; paused: boolean } {
     const queue = this.queues.get(sessionId);
     return { queue: queue?.view() ?? [], paused: queue?.paused ?? false };
+  }
+
+  moveQueued(sessionId: string, move: QueueMove): void {
+    this.queues.get(sessionId)?.move(move);
+    // 即使移动失效或队列已空，也把当前顺序同步回发起窗口。
+    this.broadcastQueue(sessionId);
   }
 
   /** 删除一条排队 / 插话中的消息。 */

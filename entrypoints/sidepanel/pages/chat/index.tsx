@@ -230,6 +230,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
     send,
     cancel,
     removeQueued,
+    moveQueued,
     takeQueued,
     consumeFollowUp,
     selectConversationPage,
@@ -544,6 +545,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
         queue={composerSessionId && composerSessionId === activeSessionId ? queue : []}
         queuePaused={queuePaused}
         onRemoveQueued={removeQueued}
+        onMoveQueued={moveQueued}
         onPageSelected={(page, previous) => selectConversationPage(composerSessionId, page, previous)}
         onTakeQueued={takeQueued}
         onSendQueuedNow={sendQueuedNow}

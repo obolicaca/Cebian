@@ -85,6 +85,13 @@ export interface QueuedPromptView {
   status: 'queued' | 'steering';
 }
 
+export interface QueueMove {
+  id: string;
+  /** 移动后占据此消息原来的位置。 */
+  targetId: string;
+  expected: Pick<QueuedPromptView, 'id' | 'status'>[];
+}
+
 // ─── Client → Background (requests) ───
 
 export type ClientMessage =
@@ -116,6 +123,7 @@ export type ClientMessage =
   /** 删除一条排队 / 插话中的消息。 */
   | { type: 'consume_follow_up_suggestion'; sessionId: string; sourceEntryId: string; action: FollowUpAction; requestId: string }
   | { type: 'queue_remove'; sessionId: string; id: string }
+  | { type: 'queue_move'; sessionId: string; move: QueueMove }
   /** 取回一条排队消息去编辑：后台把它移出队列，只给发起端口回 `queue_taken`（取不到也回）。 */
   | { type: 'queue_take'; sessionId: string; id: string }
   /** 立即发送一条排队消息：会话空闲时直接派发，运行中则转为插话。 */
@@ -210,6 +218,7 @@ export const CLIENT_MESSAGE_TYPES = [
   'conversation_page_selected',
   'consume_follow_up_suggestion',
   'queue_remove',
+  'queue_move',
   'queue_take',
   'queue_send_now',
   'retry',

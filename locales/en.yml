@@ -1568,6 +1568,8 @@ chat:
       hide: "Hide queued tasks?"
       hideDescription: "Existing tasks stay in the queue. The bar returns when another task is queued."
       queued: "Queued"
+      # $1 = queued message position
+      reorder: "Drag queued message $1 to reorder or use the up and down arrow keys"
       steering: "Steering"
       sendNow: "Send now"
       paused: "Paused — the last run didn't finish normally. Queued messages won't send on their own."

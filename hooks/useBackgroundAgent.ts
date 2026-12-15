@@ -16,6 +16,7 @@ import {
   type FollowUpSuggestionView,
   type QueuedPrompt,
   type QueuedPromptView,
+  type QueueMove,
   type ServerMessage,
   type SessionSnapshot,
   type TurnSettings,
@@ -868,6 +869,10 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
 
   // ─── 排队消息（issue #96）：都以后台广播的 queue_updated 收敛，不做乐观更新 ───
 
+  const moveQueued = useCallback((sessionId: string, move: QueueMove) => {
+    if (sessionId === sessionIdRef.current) postMessage({ type: 'queue_move', sessionId, move });
+  }, [postMessage]);
+
   const removeQueued = useCallback((id: string) => {
     const sessionId = sessionIdRef.current;
     if (sessionId) postMessage({ type: 'queue_remove', sessionId, id });
@@ -1177,6 +1182,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     send,
     cancel,
     removeQueued,
+    moveQueued,
     takeQueued,
     sendQueuedNow,
     retry,

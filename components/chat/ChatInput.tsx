@@ -34,7 +34,7 @@ import { useEmbeddedBrowserPanel } from '@/hooks/useEmbeddedBrowserPanel';
 import { loadHistoryReference } from '@/lib/agent/history-reference';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { providerCredentials, customProviders as customProvidersStorage, followUpDelivery, type FollowUpDelivery, type ThinkingLevel, type ModelIdentity } from '@/lib/persistence/storage';
-import type { ContextUsage, FollowUpSuggestionView, QueuedPromptView } from '@/lib/ipc/protocol';
+import type { ContextUsage, FollowUpSuggestionView, QueuedPromptView, QueueMove } from '@/lib/ipc/protocol';
 import { getChatThinkingLevels, clampChatThinkingLevel } from '@/lib/providers/thinking-levels';
 import { resolveModel } from '@/lib/providers/resolve-model';
 import { findCustomProvider } from '@/lib/providers/custom-models';
@@ -113,6 +113,7 @@ interface ChatInputProps {
   queue?: QueuedPromptView[];
   queuePaused?: boolean;
   onRemoveQueued?: (id: string) => void;
+  onMoveQueued?: (sessionId: string, move: QueueMove) => void;
   /** 取回一条排队消息的完整内容（后台同时移出队列）。 */
   onTakeQueued?: (id: string) => Promise<QueueTakeResult>;
   onSendQueuedNow?: (id: string) => void;
@@ -155,7 +156,7 @@ type TaskEditorProps = Pick<ChatInputProps, 'model' | 'onOpenSettings'> & {
 } & { [K in Exclude<keyof ChatInputProps, 'model' | 'onOpenSettings'>]?: never };
 
 export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDraft?: never; readDraft?: never; onDraftChange?: never }) | TaskEditorProps>(function ChatInput(
-  { taskDraft, readDraft, onDraftChange, followUpSuggestion, onConsumeFollowUp, onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel = 'off', onModelChange, onThinkingChange, approvalPolicy = 'ask', onApprovalPolicyChange, approvalPolicyDisabled, contextUsage = null, agentBusy, onCompact, onDispatchingChange, queue = [], queuePaused = false, onPageSelected, onRemoveQueued, onTakeQueued, onSendQueuedNow },
+  { taskDraft, readDraft, onDraftChange, followUpSuggestion, onConsumeFollowUp, onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel = 'off', onModelChange, onThinkingChange, approvalPolicy = 'ask', onApprovalPolicyChange, approvalPolicyDisabled, contextUsage = null, agentBusy, onCompact, onDispatchingChange, queue = [], queuePaused = false, onPageSelected, onRemoveQueued, onMoveQueued, onTakeQueued, onSendQueuedNow },
   ref,
 ) {
   const [initialDraft] = useState(taskDraft);
@@ -1701,6 +1702,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         key={sessionId}
         queue={queue}
         paused={queuePaused}
+        onMove={sessionId && onMoveQueued ? move => onMoveQueued(sessionId, move) : undefined}
         disabled={isDispatching}
         onSendNow={(id) => onSendQueuedNow?.(id)}
         onEdit={(item) => void handleEditQueued(item)}

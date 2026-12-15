@@ -269,6 +269,10 @@ const chatClientHandlers: ClientHandlerMap = {
     }
   },
 
+  queue_move(_port, msg) {
+    sessionManager.moveQueued(msg.sessionId, msg.move);
+  },
+
   queue_remove(_port, msg) {
     sessionManager.removeQueued(msg.sessionId, msg.id);
   },
