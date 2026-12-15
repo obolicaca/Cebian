@@ -7,6 +7,8 @@ import {
 } from '@/lib/backup/sources/storage';
 import {
   lastSelectedModel,
+  pageInteractionSettings,
+  resolvePageInteractionSettings,
   userInstructions,
   customProviders,
   mcpServers,
@@ -44,6 +46,17 @@ beforeEach(() => {
 });
 
 describe('collectStorage', () => {
+  it('悬浮球任务提示偏好随普通设置备份恢复', async () => {
+    const settings = resolvePageInteractionSettings(undefined);
+    settings.ball.showTaskStatus = false;
+    await pageInteractionSettings.setValue(settings);
+    const options = { settings: true, credentials: false };
+    const data = await collectStorage(options);
+    await pageInteractionSettings.removeValue();
+    await restoreStorage(data, { ...options, strategy: 'replace' });
+    expect(resolvePageInteractionSettings(await pageInteractionSettings.getValue()).ball.showTaskStatus).toBe(false);
+  });
+
   it('settings 含非密钥项，且绝不含任何密钥', async () => {
     await lastSelectedModel.setValue({ provider: 'openai', modelId: 'gpt' });
     await userInstructions.setValue('hi');

@@ -46,6 +46,7 @@ export interface Shortcut {
   key?: string;
 }
 export interface BallOptions {
+  showTaskStatus: boolean;
   hover: boolean;
   delay: number;
   fullscreen: boolean;
@@ -118,6 +119,7 @@ export function resolveBall(raw: Partial<BallOptions> = {}): BallOptions {
   // 移除服务后必须由用户重新指定接收方，不能自动切到对话模型。
   const service = raw.service == null ? 'chat' : services.find((s) => s === raw.service) ?? 'unavailable';
   return {
+    showTaskStatus: raw.showTaskStatus !== false,
     hover: raw.hover !== false,
     fullscreen: raw.fullscreen !== false,
     delay: Number.isFinite(raw.delay) ? Math.max(0, Math.min(1000, raw.delay!)) : 200,

@@ -12,6 +12,7 @@ import {
   resolveAutoTitleSettings,
   resolveOrganizeSettings,
   resolvePageInteractionSettings,
+  pageInteractionSettings,
 } from '@/lib/persistence/storage';
 
 // organize 配置的回填：早期只存 { enabled }，后续加了 organize 子结构。WXT 的 fallback
@@ -99,6 +100,18 @@ describe('memoryOrganizeState 存储项', () => {
 });
 
 describe('悬浮球外观', () => {
+  it('旧设置默认显示当前页任务状态，独立开关随页面交互设置保存', async () => {
+    fakeBrowser.reset();
+    const settings = resolvePageInteractionSettings({ showFloatingBall: false });
+    expect(settings.ball.showTaskStatus).toBe(true);
+    settings.ball.showTaskStatus = false;
+    await pageInteractionSettings.setValue(settings);
+    const saved = resolvePageInteractionSettings(await pageInteractionSettings.getValue());
+    expect(saved.ball.showTaskStatus).toBe(false);
+    expect(resolveChatAppearance(undefined).showTaskRunningDots).toBe(true);
+    expect(resolvePageInteractionSettings({ ...saved, showFloatingBall: true }).ball.showTaskStatus).toBe(false);
+  });
+
   it('恢复异常备份时限制尺寸和透明度', () => {
     expect(resolvePageInteractionSettings({ ballSize: 99, ballOpacity: -1 } as never))
       .toMatchObject({ ballSize: 40, ballOpacity: 20 });

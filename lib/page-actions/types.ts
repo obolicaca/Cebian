@@ -12,6 +12,7 @@ import type { PageScope } from './match';
 
 /** 页面交互 runtime 消息的统一 kind 标记（区分于 recorder 等其它 runtime 消息）。 */
 export const PAGE_ACTION_KIND = 'cebian_page_action';
+export const BALL_TASK_PORT = 'ball-task-status';
 export const PAGE_QUOTE_KEY_PREFIX = 'cebian.pageQuote.';
 export const SEARCH_NO_RESULTS = 'page-search-no-results';
 export const SEARCH_NOT_CONFIGURED = 'page-search-not-configured';

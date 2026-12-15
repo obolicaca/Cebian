@@ -634,7 +634,6 @@ const chatClientHandlers: ClientHandlerMap = {
  * 在 `index.ts` 启动序列里、`setupPortRegistry()` 之前同步调用。
  */
 function setupChatClientHandlers(): void {
-  taskActivity.onChange = tasks => broadcastAll({ type: 'task_activity', tasks });
   onPortConnect(port => post(port, { type: 'task_activity', tasks: taskActivity.snapshot() }));
   chrome.tabs.onRemoved.addListener(tabId => taskActivity.close(tabId));
   registerClientHandlers(chatClientHandlers);

@@ -17,15 +17,17 @@ import { setupMcpOriginRules } from './mcp/origin-rules';
 import { seedDevStorage } from './providers/dev-seed';
 import { registerBackupHandler } from './chat/backup-handler';
 import { setupBall } from './page-actions/ball';
+import { BallTaskStatus } from './page-actions/ball-task-status';
+import { taskActivity } from '@/lib/agent/task-activity';
 import { setupPageActions } from '@/lib/page-actions/manager';
 import { trackTabOpeningOrder } from '@/lib/browser/tab-opening-order';
 import { runPageActionStream, materializeHandoff } from './page-actions/runner';
-import { SUPPRESS_KIND } from '@/lib/page-actions/types';
+import { BALL_TASK_PORT, SUPPRESS_KIND } from '@/lib/page-actions/types';
 import { isRecorderRuntimeMessage, RECORDER_MSG_KIND, type RecorderControlMessage } from '@/lib/recorder/protocol';
 import { isInjectablePage } from '@/lib/browser/tab-actions';
 import { setupUpdateNotice } from './lifecycle/update-notice';
 import { setupDefaultSkills } from './lifecycle/default-skills';
-import { setupPortRegistry } from './ipc/port-registry';
+import { broadcastAll, setupPortRegistry } from './ipc/port-registry';
 import { setupClientRouter } from './ipc/client-router';
 import { followLanguagePreference, initI18n } from '@/lib/i18n';
 import { initializeFolderUploads } from '@/lib/persistence/folder-uploads';
@@ -66,6 +68,14 @@ export default defineBackground(() => {
 
   // 注册页面交互（悬浮球 / 划词工具条）的 runtime 消息处理器。
   setupBall();
+  const ballStatus = new BallTaskStatus((id, options) => chrome.tabs.connect(id, options));
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (message === BALL_TASK_PORT) ballStatus.present(sender);
+  });
+  taskActivity.onChange = tasks => {
+    broadcastAll({ type: 'task_activity', tasks });
+    ballStatus.update(tasks);
+  };
   setupPageActions({
     runStream: runPageActionStream,
     isChatBusy: (sessionId) => sessionManager.isBusy(sessionId),

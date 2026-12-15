@@ -18,6 +18,7 @@ import { toggleSidePanel } from '@/lib/page-actions/channel';
 import { matchesPageScope } from '@/lib/page-actions/match';
 import { t } from '@/lib/i18n';
 import { BallMenu } from './BallMenu';
+import { BallTaskDot } from './BallTaskDot';
 import type { BallOptions } from '@/lib/page-actions/ball';
 import { useCurrentUrl } from './useCurrentUrl';
 
@@ -153,12 +154,14 @@ function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:B
       style={style}
       title={tooltip}
       aria-label={tooltip}
+      aria-describedby={b.showTaskStatus ? 'cb-task-status' : undefined}
       onPointerDown={onPointerDown}
       onClick={onClick}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
     >
       <img src={ICON_URL} alt="" style={imgStyle} draggable={false} />
+      {b.showTaskStatus && <BallTaskDot />}
     </button>
     </BallMenu>
   );

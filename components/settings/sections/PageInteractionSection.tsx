@@ -156,6 +156,14 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
           className="min-w-0 space-y-3 disabled:opacity-50"
         >
           <BallAppearance settings={settings} disabled={loading || readFailed} onChange={patch} update={update}/>
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0 space-y-1">
+              <Label htmlFor="ball-task-status" className="text-sm">{t('settings.pageInteraction.ball.taskStatus')}</Label>
+              <p id="ball-task-hint" className="text-xs text-muted-foreground">{t('settings.pageInteraction.ball.taskStatusHint')}</p>
+            </div>
+            <Switch id="ball-task-status" aria-describedby="ball-task-hint" checked={ball.showTaskStatus}
+              onCheckedChange={showTaskStatus => update({ showTaskStatus })} className="shrink-0" />
+          </div>
           <BallSettings open={openShortcut} ball={ball} update={update} translationSummary={pageSummary} />
           <section id="ball-scope" className="space-y-3 pt-3 text-sm">
             <div className="space-y-1">

@@ -413,6 +413,8 @@ settings:
     ball:
       iconKeywords: "Sparkles|FileText|Languages|ListChecks|Globe|Bookmark|Search|Link|Image|Code|Pencil|MessageSquare|Brain|Lightbulb|BookOpen|ChartColumn|Star|Mail|Camera|Folder|Copy|ScanText|Table|Download|Zap|LayoutGrid"
       hover: "Show shortcuts on hover"
+      taskStatus: "Show task status for the current page"
+      taskStatusHint: "A green dot means the agent is working on this page. An orange dot means it’s waiting for your approval or answer."
       delay: "Hover delay"
       fullscreen: "Hide in fullscreen"
       actions: "Floating ball shortcuts"

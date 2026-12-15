@@ -1,3 +1,42 @@
+#cb-task-status {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  pointer-events: none;
+}
+#cb-task-status > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#cb-task-status[data-status] {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f28a24;
+  box-shadow: 0 0 0 1.5px white;
+}
+#cb-task-status[data-status='running'] {
+  background: #22c55e;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #cb-task-status[data-status]::after {
+    content: '';
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    background: inherit;
+    animation: cb-task-pulse 1.8s ease-out infinite;
+  }
+}
+@keyframes cb-task-pulse {
+  from { opacity: .48; transform: scale(1); }
+  80%, to { opacity: 0; transform: scale(2.6); }
+}
 .cb-tools {
   position: fixed;
   z-index: 2147483647;

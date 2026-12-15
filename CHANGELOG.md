@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 悬浮球用绿点表示 Agent 正在操作当前标签页，橙点表示等待批准或回答。关闭侧栏后仍可查看，在「设置 → 页面交互 → 悬浮球」中可单独关闭提示。
 - 对话网页和历史记录用绿点标记正在操作的网页和运行中的任务，用橙点提示等待批准或回答。Agent 刷新网页时会等待加载完成。悬停历史记录入口可查看后台任务数量。「设置 → 外观」可关闭运行绿点。
 - 拖动排队消息左侧的六点手柄，或聚焦手柄后按上下方向键，可调整发送顺序。新顺序同步到同一对话的其他窗口，已插入当前任务的消息保持原位。
 - 在「设置 → 对话 → 联网搜索」中，拖动引擎左侧的六点手柄或聚焦后按上下方向键，即可调整尝试顺序。停用的引擎也能移动，首选始终是排在最前的已启用引擎。
@@ -37,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 本地附件支持临时预览和逐层浏览文件夹。可选择保存位置、修改名称，将单个文件或整个文件夹保存到资料库。同名文件可确认覆盖，部分失败时可重试。
 - 图片编辑器顶部工具栏新增「保存到资料库」。可将当前画面保存为 PNG，继续编辑后再用 ✓ 将另一个版本应用到对话附件。
 
+- A green dot on the floating ball means the agent is working in this tab. An orange dot means it needs your approval or answer. These indicators work with the side panel closed and have a separate switch in Settings → Page interaction → Floating ball.
 - Green dots mark pages the agent is using and running tasks in history. Orange dots indicate a pending approval or question. When the agent reloads a page, it waits for the page to finish loading. Hover over History to see background task counts. Hide green dots in Settings → Appearance.
 - Drag the six-dot handle beside a queued message or focus it and press the up or down arrow key to change the sending order. The new order syncs across windows showing the same conversation. Messages already steering the current task stay in place.
 - In Settings → Chat → Web search, drag an engine’s six-dot handle or focus it and use the up and down arrow keys to change the search order. You can move disabled engines too. The first enabled engine is preferred.
