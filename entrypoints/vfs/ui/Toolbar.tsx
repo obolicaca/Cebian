@@ -1,4 +1,7 @@
-import { Code, Download, Eye, Link, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import { LibraryUpload, viewSavedItem } from '@/components/layout/LibraryUpload';
+import { UPLOADS_ROOT } from '@/lib/persistence/vfs-paths';
+import { BookmarkPlus, Code, Download, Eye, Link, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { CopyButton } from '@/components/common/CopyButton';
 import { Button } from '@/components/ui/button';
@@ -101,11 +104,23 @@ function fileMetaParts(media: FileMedia, mode: ViewMode | undefined): React.Reac
 
 /** 元信息按类型给最有用的一两项，各段之间用 `·` 分隔。 */
 function describe(view: ViewState, mode: ViewMode | undefined): React.ReactNode | null {
-  if (view.kind === 'dir') return t('vfs.itemCount', view.entries.length);
+  if (view.kind === 'dir') {
+    const count = view.local?.folder?.count;
+    return count === undefined ? t('vfs.itemCount', view.entries.length) : t('vfs.fileCount', count);
+  }
   if (view.kind !== 'file') return null;
   return fileMetaParts(view.media, mode).flatMap((part, i) =>
     i === 0 ? [part] : [<span key={`sep${i}`} className="opacity-50"> · </span>, part],
   );
+}
+
+function attachmentDescription(view: ViewState, name: string) {
+  const local = view.local;
+  const parts = [t('vfs.localAttachment'), local?.folder && !local.root ? local.folder.name + view.path : name];
+  if (local?.root) parts.push(t('vfs.fileCount', local.root.files.length));
+  if (local?.format === 'text') parts.push(t('vfs.library.textFormat'));
+  if (local?.format === 'markdown') parts.push(t('vfs.library.markdownFormat'));
+  return parts.join(' · ');
 }
 
 /** 页头右侧：元信息 │ 预览/源码 · 复制路径 · 复制内容 · 下载。
@@ -114,11 +129,16 @@ function describe(view: ViewState, mode: ViewMode | undefined): React.ReactNode 
  *  到了才知道该不该显示。下载中即使 view 已切到 loading 也保持按钮挂载，否则用户会
  *  失去忙碌指示。复制内容始终复制源码（与模式无关），那才是用户要贴到别处的东西。 */
 function Toolbar({ view, mode, onModeChange, isDownloading, onDownload }: ToolbarProps) {
+  const [savingSignal, setSavingSignal] = useState<AbortSignal>();
+  const source = view.local?.file ?? view.local?.root;
+  const saveLabel = t(view.local?.root ? 'vfs.library.saveFolder' : 'vfs.library.saveAttachment');
   const meta = describe(view, mode);
   // error 态也保留「复制路径」：用户要把打不开的路径贴出去反馈时正需要它。
   const path = view.path;
-  const loaded = view.kind === 'dir' || view.kind === 'file';
-  const textContent = view.kind === 'file' && 'content' in view.media ? view.media.content : null;
+  const loaded = view.local ? !!view.local.file : view.kind === 'dir' || view.kind === 'file';
+  const media = view.kind === 'file' ? view.media : undefined;
+  const textContent = media && 'content' in media ? media.content
+    : view.local && media?.type === 'document' ? media.extracted : null;
 
   return (
     <div className="flex items-center gap-2 shrink-0">
@@ -129,6 +149,17 @@ function Toolbar({ view, mode, onModeChange, isDownloading, onDownload }: Toolba
         </>
       )}
 
+      {source && view.local?.signal && <>
+        <Button size="sm" className="h-7 gap-1.5 px-2 text-xs" aria-label={saveLabel} title={saveLabel}
+          onClick={() => setSavingSignal(view.local?.signal)}>
+          <BookmarkPlus className="size-4" />
+          <span className="hidden sm:inline">{saveLabel}</span>
+        </Button>
+        {savingSignal === view.local.signal && <LibraryUpload initial={UPLOADS_ROOT} kind={view.local.root ? 'folder' : 'files'}
+          attachment={{ source, signal: view.local.signal, description: attachmentDescription(view, source.name) }}
+          onClose={() => setSavingSignal(undefined)}
+          onLatest={viewSavedItem} />}
+      </>}
       {mode && (
         <div role="group" aria-label={t('vfs.viewMode')} className="inline-flex p-0.5 rounded-md border border-border bg-muted">
           <ModeButton active={mode === 'preview'} onClick={() => onModeChange('preview')} icon={<Eye className="size-3.5" />} label={t('vfs.preview')} />
@@ -136,15 +167,17 @@ function Toolbar({ view, mode, onModeChange, isDownloading, onDownload }: Toolba
         </div>
       )}
 
-      <IconButton
-        label={t('vfs.copyPath')}
-        onClick={async () => {
-          if (await copyText(path, { silent: true })) toast.success(t('vfs.pathCopied'));
-          else toast.error(t('common.copyFailed'));
-        }}
-      >
-        <Link className="size-4" />
-      </IconButton>
+      {!view.local && (
+        <IconButton
+          label={t('vfs.copyPath')}
+          onClick={async () => {
+            if (await copyText(path, { silent: true })) toast.success(t('vfs.pathCopied'));
+            else toast.error(t('common.copyFailed'));
+          }}
+        >
+          <Link className="size-4" />
+        </IconButton>
+      )}
 
       {textContent !== null && <CopyButton text={textContent} />}
 

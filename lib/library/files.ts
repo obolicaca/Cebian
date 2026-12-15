@@ -1,7 +1,7 @@
 import { isLibraryImportSnapshotPath } from '@/lib/agent/folder-attachment';
 import Dexie, { type EntityTable } from 'dexie';
 import { getSessionLabels } from '@/lib/persistence/db';
-import { isSafeRelPath, normalizePath, vfs, type VfsDirectoryIdentity } from '@/lib/persistence/vfs';
+import { isSafeRelPath, normalizePath, vfs, VfsTargetChanged, type VfsDirectoryIdentity } from '@/lib/persistence/vfs';
 import { UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
 
 interface LibraryFileEntry {
@@ -222,9 +222,17 @@ interface LibraryUploadResult {
   items: LibraryUploadItem[];
   savedCount: number;
   failedCount: number;
+  indexError?: string;
 }
 
+type LibraryTarget = Readonly<Awaited<ReturnType<typeof vfs.inspectEntry>>>;
+const inspectedTargets = new WeakSet<LibraryTarget>();
+
+type PendingIndexEntry = LocalUpload & { identity: VfsDirectoryIdentity };
+
 interface LibraryUploadOptions {
+  target?: LibraryTarget;
+  overwrite?: boolean;
   retry?: LibraryUploadResult;
 }
 
@@ -233,7 +241,10 @@ const uploadAttempts = new WeakMap<LibraryUploadResult, {
   destination: string;
   items: LibraryUploadItem[];
   plan: PlannedUpload[];
+  target?: LibraryTarget;
+  overwrite: boolean;
   directories: Map<string, VfsDirectoryIdentity>;
+  pendingIndex: PendingIndexEntry[];
   retry?: Promise<LibraryUploadResult>;
 }>();
 
@@ -247,6 +258,15 @@ async function validateUploadDestination(raw: string, destination: string): Prom
   if (sessionId && (await getSessionLabels([sessionId])).length === 0) {
     throw new Error('The destination conversation is unavailable.');
   }
+}
+
+async function inspectLibraryTarget(destination: string, name: string, isDirectory: boolean): Promise<LibraryTarget> {
+  const path = normalizePath(destination);
+  await validateUploadDestination(destination, path);
+  if (!isSafeRelPath(name) || name.includes('/') || !name.trim()) throw new Error('Invalid upload name.');
+  const target = await vfs.inspectEntry(path, name, isDirectory);
+  inspectedTargets.add(target);
+  return Object.freeze(target);
 }
 
 interface PlannedUpload {
@@ -295,7 +315,9 @@ async function saveUpload(
   destinationError: string | undefined,
   previous: LibraryUploadItem[],
   directories: Map<string, VfsDirectoryIdentity>,
-  localUploads: LocalUpload[],
+  localUploads: PendingIndexEntry[],
+  target: LibraryTarget | undefined,
+  overwrite: boolean,
 ): Promise<LibraryUploadResult> {
   const items: LibraryUploadItem[] = [];
   const savedDirectories = new Map<string, string>();
@@ -315,12 +337,16 @@ async function saveUpload(
       const identity = parent && directories.get(parent);
       if (!parent || !identity) throw new Error('The parent directory was not saved.');
       const bytes = file === undefined ? undefined : new Uint8Array(await file.arrayBuffer());
-      const { path, ino, directoryIdentity } = await vfs.createUniqueEntry(parent, relativePath.slice(split + 1), identity, bytes);
-      if (directoryIdentity) directories.set(path, directoryIdentity);
+      const { path, ino, identity: savedIdentity } = overwrite && target && bytes
+        ? await vfs.replaceRegularFile(target, bytes)
+        : await vfs.createUniqueEntry(parent, relativePath.slice(split + 1), identity, bytes, index === 0 ? target?.name : undefined);
+      if (item.isDirectory) directories.set(path, savedIdentity);
       if (item.isDirectory) savedDirectories.set(relativePath, path);
       items.push({ ...item, status: 'saved', path });
-      if (workspaceIdForPath(path)) localUploads.push({ path, ino, isDirectory: item.isDirectory });
+      localUploads.push({ path, ino, isDirectory: item.isDirectory, identity: savedIdentity });
     } catch (error) {
+      // 根项已提交后必须返回部分结果，重试才能继续使用实际分配的目录。
+      if (target && index === 0 && error instanceof VfsTargetChanged) throw error;
       items.push({ ...item, status: 'failed', error: messageForError(error) });
     }
   }
@@ -328,13 +354,44 @@ async function saveUpload(
   return { destination, items, savedCount, failedCount: items.length - savedCount };
 }
 
+async function indexUploads(path: string, entries: PendingIndexEntry[], rootPath?: string) {
+  const rootIdentity = rootPath ? entries.find(entry => entry.path === rootPath)?.identity : undefined;
+  if (!entries.length || (rootPath && !rootIdentity)) return;
+  const savedPaths = new Set(entries.filter(item => !item.isDirectory).map(item => item.path));
+  await uploads.transaction('rw', uploads.roots, uploads.items, async () => {
+    if (workspaceIdForPath(path) && entries.length) {
+      await uploads.items.bulkPut(entries.map(({ path, ino, isDirectory }) => ({ path, ino, isDirectory })));
+    }
+    if (rootPath && rootIdentity) {
+      const existing = await uploads.roots.get(rootPath);
+      const members = existing?.ino === rootIdentity.ino && existing.mtimeMs === rootIdentity.mtimeMs ? existing.members : [];
+      await uploads.roots.put({ path: rootPath, ...rootIdentity,
+        members: [...new Set([...members, ...savedPaths])],
+        indexedItems: true,
+      });
+    }
+    // A separately uploaded file can reuse a removed member's exact path. Only
+    // ancestor records can own such a path; do not rescan unrelated uploads.
+    if (savedPaths.size) {
+      const parts = path.slice(1).split('/');
+      const ancestors = parts.map((_, index) => '/' + parts.slice(0, index + 1).join('/'));
+      for (const ancestor of await uploads.roots.bulkGet(ancestors)) {
+        if (!ancestor) continue;
+        const members = ancestor.members.filter(member => !savedPaths.has(member));
+        if (members.length !== ancestor.members.length) await uploads.roots.update(ancestor.path, { members });
+      }
+    }
+  });
+}
+
 async function uploadLibraryItems(
   destination: string,
   input: LibraryUploadInput,
-  { retry }: LibraryUploadOptions = {},
+  options: LibraryUploadOptions = {},
 ): Promise<LibraryUploadResult> {
   const path = normalizePath(destination);
   const plan = planUpload(input);
+  const { retry } = options;
   const previous = retry && uploadAttempts.get(retry);
   if (retry && (
     !previous || previous.destination !== path || previous.plan.length !== plan.length ||
@@ -343,57 +400,68 @@ async function uploadLibraryItems(
   )) {
     throw new Error('Retry requires the original upload selection and destination.');
   }
-  const attempt = previous?.retry ?? (async () => {
+  const target = previous ? previous.target : options.target;
+  const overwrite = previous ? previous.overwrite : options.overwrite === true;
+  if (overwrite && !target?.canOverwrite) throw new Error('Confirm a regular file before overwriting.');
+  if (target) {
+    const folder = 'name' in input;
+    const name = plan[0]?.relativePath;
+    if (!inspectedTargets.has(target) || (!folder && plan.length !== 1) || folder !== target.isDirectory || !plan[0]?.valid ||
+      target.parent !== path || target.path !== `${path}/${target.name}` ||
+      (target.name !== name && (overwrite || name !== target.suggestion))) {
+      throw new VfsTargetChanged(target.path);
+    }
+  }
+  if (previous?.retry) return previous.retry;
+  const attempt = (async () => {
     const directories = new Map(previous?.directories);
     let destinationError: string | undefined;
     if (plan.length > 0) {
       try {
         await validateUploadDestination(destination, path);
-        if (!directories.has(path)) directories.set(path, await vfs.identifyDirectory(path));
+        if (!directories.has(path)) directories.set(path, target?.directory ?? await vfs.identifyDirectory(path, !!target));
       } catch (error) {
+        if (target && previous?.items[0]?.status !== 'saved') throw error;
         destinationError = messageForError(error);
       }
     }
-    const localUploads: LocalUpload[] = [];
-    const result = await saveUpload(path, plan, destinationError, previous?.items ?? [], directories, localUploads);
+    const localUploads: PendingIndexEntry[] = [];
+    const result = await saveUpload(path, plan, destinationError, previous?.items ?? [], directories, localUploads, target, overwrite);
     const root = result.items[0];
-    const savedPaths = new Set(result.items.flatMap((item, index) =>
-      item.status === 'saved' && !item.isDirectory && previous?.items[index]?.status !== 'saved' ? [item.path] : []));
-    await uploads.transaction('rw', uploads.roots, uploads.items, async () => {
-      if (localUploads.length) await uploads.items.bulkPut(localUploads);
-      if ('name' in input && root?.status === 'saved') {
-        const existing = previous && await uploads.roots.get(root.path);
-        await uploads.roots.put({ path: root.path, ...directories.get(root.path)!,
-          members: [...(existing?.members ?? []), ...savedPaths],
-          indexedItems: true,
-        });
+    const rootPath = root?.status === 'saved' && root.isDirectory ? root.path : undefined;
+    const pending = [...(previous?.pendingIndex ?? []), ...localUploads];
+    if (rootPath && pending.length && !pending.some(entry => entry.path === rootPath)) {
+      const identity = directories.get(rootPath)!;
+      pending.push({ path: rootPath, ino: identity.ino, isDirectory: true, identity });
+    }
+    try {
+      if (pending.length) {
+        await vfs.withCurrentEntries(pending, entries => indexUploads(path, entries, rootPath));
       }
-      // A separately uploaded file can reuse a removed member's exact path. Only
-      // ancestor records can own such a path; do not rescan unrelated uploads.
-      if (savedPaths.size) {
-        const parts = path.slice(1).split('/');
-        const ancestors = parts.map((_, index) => '/' + parts.slice(0, index + 1).join('/'));
-        for (const ancestor of await uploads.roots.bulkGet(ancestors)) {
-          if (!ancestor) continue;
-          const members = ancestor.members.filter(member => !savedPaths.has(member));
-          if (members.length !== ancestor.members.length) await uploads.roots.update(ancestor.path, { members });
-        }
-      }
-    }).catch(error => {
-      // Indexing is a presentation optimization. The VFS writes already committed;
-      // reporting them as failed would invite a second, numbered copy on retry.
-      console.warn('[library] Latest provenance update failed', error);
+    } catch (error) {
+      // 文件已经落盘，重试时仅补写尚未提交的索引记录。
+      result.indexError = messageForError(error) || 'Could not update the library index.';
+    }
+    if (previous?.pendingIndex.length && !result.indexError) {
+      vfs.notifyMetadataChange(root?.status === 'saved' ? root.path : path);
+    }
+    uploadAttempts.set(result, {
+      destination: path, items: result.items.map(item => ({ ...item })), plan, directories, target, overwrite,
+      pendingIndex: result.indexError ? pending : [],
     });
-    uploadAttempts.set(result, { destination: path, items: result.items.map(item => ({ ...item })), plan, directories });
     return result;
   })();
-  if (previous) previous.retry = attempt;
-  return attempt;
+  if (!previous) return attempt;
+  previous.retry = attempt.catch(error => {
+    delete previous.retry;
+    throw error;
+  });
+  return previous.retry;
 }
 
 export {
   LIBRARY_ROOTS, UPLOADS_ROOT, WORKSPACES_ROOT,
   listLatestLibraryEntries, filterLibraryFiles, listLibraryDirectory, listLibraryFiles, listLibraryTree, searchLibraryFiles,
-  uploadLibraryItems, recordLocalLibraryUploads,
+  inspectLibraryTarget, type LibraryTarget, uploadLibraryItems, recordLocalLibraryUploads,
   type LibraryFileEntry, type LibraryUploadInput, type LibraryUploadResult,
 };

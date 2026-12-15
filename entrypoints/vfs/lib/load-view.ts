@@ -6,6 +6,7 @@
  * 一次加载是否已经被更新的导航作废。
  */
 import { vfs } from '@/lib/persistence/vfs';
+import { decodeText } from '@/lib/content/decode-text';
 import { loadPdfJs } from '@/lib/content/pdf-loader';
 import { mimeFor } from '@/lib/content/mime';
 import { SPREADSHEET_EXTENSIONS } from '@/lib/content/office-formats';
@@ -59,7 +60,7 @@ async function loadSession(p: string) {
   }
 }
 
-async function loadFileMedia(p: string, size: number, signal: AbortSignal): Promise<FileMedia> {
+async function loadFileMedia(p: string, size: number, signal: AbortSignal, attachment?: File, extractedText?: string): Promise<FileMedia> {
   // 所有类型共用一个体积上限：50 MB 的 markdown 和 50 MB 的图片一样难渲染，
   // 占位提示仍让用户可以回落到下载。
   if (size > MAX_PREVIEW_BYTES) return { type: 'tooLarge', size };
@@ -68,45 +69,45 @@ async function loadFileMedia(p: string, size: number, signal: AbortSignal): Prom
   const ext = fileExtension(name);
   const klass = classifyFile(name);
 
+  // 本地文件名只参与格式判断，同名 VFS 文件不能成为读取失败时的后备来源。
+  const readBytes = async () => attachment
+    ? new Uint8Array(await attachment.arrayBuffer())
+    : await vfs.readFile(p) as unknown as Uint8Array;
+
   if (klass === 'document') {
+    const spreadsheet = SPREADSHEET_EXTENSIONS.includes('.' + ext);
+    if (extractedText && !spreadsheet) return { type: 'document', extracted: extractedText, size };
     const { parseOfficeDocument } = await import('@/lib/content/parse-office-document');
     try {
-      const bytes = await vfs.readFile(p) as unknown as Uint8Array;
-      const file = new Blob([bytes as BlobPart]);
-      if (SPREADSHEET_EXTENSIONS.includes('.' + ext)) {
+      const file = attachment ?? new Blob([await readBytes() as BlobPart]);
+      if (spreadsheet) {
         return { type: 'spreadsheet', sheets: await parseOfficeDocument(name, file, signal, true), size };
       }
       const extracted = await parseOfficeDocument(name, file, signal);
       return { type: 'document', extracted, size };
     } catch (error) {
       if (signal.aborted) throw error;
+      if (extractedText) return { type: 'document', extracted: extractedText, size, notice: t('vfs.unreadableDocument') };
       return { type: 'unreadable', size };
     }
   }
-  if (klass === 'text' || klass === 'markdown' || klass === 'structured') {
-    const raw = (await vfs.readFile(p, 'utf8')) as unknown as string;
-    return { type: klass, content: raw, lines: countLines(raw), size };
-  }
-  if (klass === 'code') {
-    const raw = (await vfs.readFile(p, 'utf8')) as unknown as string;
-    // classifyFile 已保证 ext 在表里，这里的 `?? ext` 只是给 TS 的兜底。
-    return { type: 'code', lang: codeLanguageOf(ext) ?? ext, content: raw, lines: countLines(raw), size };
-  }
-  if (klass === 'html') {
-    const raw = (await vfs.readFile(p, 'utf8')) as unknown as string;
-    return { type: 'html', content: raw, lines: countLines(raw), size };
+  if (klass === 'text' || klass === 'markdown' || klass === 'structured' || klass === 'html' || klass === 'code') {
+    const content = attachment ? decodeText(await readBytes()) : await vfs.readFile(p, 'utf8') as unknown as string;
+    const text = { content, lines: countLines(content), size };
+    if (klass === 'code') return { type: klass, lang: codeLanguageOf(ext) ?? ext, ...text };
+    return { type: klass, ...text };
   }
   if (klass === 'svg') {
     // 源码与预览都要：源码按 utf8 解码，预览用同一份字节建 blob URL。
-    const data = (await vfs.readFile(p)) as unknown as Uint8Array;
+    const data = await readBytes();
     const raw = new TextDecoder().decode(data);
     const url = URL.createObjectURL(new Blob([data as BlobPart], { type: mimeFor(ext) }));
     const dimensions = await readImageDimensions(url);
     return { type: 'svg', content: raw, lines: countLines(raw), size, url, dimensions };
   }
-  if (klass === 'pdf') return loadPdf(p, size, signal);
+  if (klass === 'pdf') return loadPdf(p, size, signal, readBytes);
   if (klass === 'image' || klass === 'video' || klass === 'audio') {
-    const data = (await vfs.readFile(p)) as unknown as Uint8Array;
+    const data = await readBytes();
     const mime = mimeFor(ext);
     // `as BlobPart`：TS DOM lib 把 Uint8Array 标成 `Uint8Array<ArrayBufferLike>`，
     // BlobPart 的 ArrayBufferView 约束不直接接受，但 vfs 给的一定是普通 ArrayBuffer。
@@ -126,9 +127,9 @@ async function loadFileMedia(p: string, size: number, signal: AbortSignal): Prom
  *  loadingTask 是 pdf.js 6 唯一的销毁入口：解析失败时必须由这里销毁（否则 worker 侧泄漏，
  *  App 的 `releaseView` 也拿不到它）；导航已作废（`signal`）时同样立即销毁，不让一个 50 MB 的
  *  旧 PDF 继续解析到底。 */
-async function loadPdf(p: string, size: number, signal: AbortSignal): Promise<FileMedia> {
+async function loadPdf(p: string, size: number, signal: AbortSignal, readBytes: () => Promise<Uint8Array>): Promise<FileMedia> {
   signal.throwIfAborted();
-  const data = (await vfs.readFile(p)) as unknown as Uint8Array;
+  const data = await readBytes();
   signal.throwIfAborted();
   const pdfjs = await loadPdfJs();
   signal.throwIfAborted();
@@ -200,12 +201,27 @@ function releaseView(view: ViewState): void {
   }
 }
 
-/** 解析 `p` 为完整的 ViewState。任何失败都收敛为 `{ kind: 'error' }`，不抛出。
+/** 解析 VFS 路径或本地快照为完整的 ViewState。任何失败都收敛为 `{ kind: 'error' }`，不抛出。
  *  会话标签与文件内容并行解析且永不 reject，所以 error 状态也能带上 session，
  *  面包屑在「文件不存在」时仍显示会话标题而不是「未知会话」。
  *  `signal` 由 App 在更新的导航到来时 abort：结果无论如何都会被丢弃，重活（PDF 解析）
  *  可以提前停下；已创建的资源仍由调用方对返回值调 `releaseView` 兜底。 */
-async function loadView(p: string, signal: AbortSignal): Promise<ViewState> {
+async function loadView(source: string | File, signal: AbortSignal, extracted?: string): Promise<ViewState> {
+  if (typeof source !== 'string') {
+    const path = source.name;
+    const local = { file: source };
+    try {
+      const media = await loadFileMedia(path, source.size, signal, source, extracted);
+      return { kind: 'file', path, local, media };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : t('vfs.unknownError');
+      if (extracted && !signal.aborted && classifyFile(path) === 'pdf') {
+        return { kind: 'file', path, local, media: { type: 'document', extracted, size: source.size, notice: message } };
+      }
+      return { kind: 'error', path, local, message };
+    }
+  }
+  const p = source;
   const sessionPromise = loadSession(p);
   try {
     const st = await vfs.stat(p);

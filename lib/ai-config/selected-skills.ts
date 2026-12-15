@@ -10,14 +10,22 @@ export interface SelectedSkill {
 export interface ResolvedSkill { skill: SelectedSkill; body: string }
 export const SELECTED_SKILLS_ONLY_REQUEST = 'Follow the selected skills above for this task. Ask for any missing input before acting.';
 
+function skillDirectoryName(path: string): string | undefined {
+  if (typeof path !== 'string') return;
+  const parts = path.split('/');
+  const directory = parts[3];
+  if (parts.length !== 5 || !directory || directory === '.' || directory === '..') return;
+  if (path === `${CEBIAN_SKILLS_DIR}/${directory}/${SKILL_ENTRY_FILE}`) return directory;
+}
+
 /** The client supplies identities, never trusted skill instructions. */
 export async function resolveSelectedSkills(skills: readonly SelectedSkill[]): Promise<ResolvedSkill[]> {
   const seen = new Set<string>();
   const resolved: ResolvedSkill[] = [];
   for (const skill of skills) {
     const path = skill.filePath;
-    const parts = path.split('/');
-    if (parts.length !== 5 || path !== `${CEBIAN_SKILLS_DIR}/${parts[3]}/${SKILL_ENTRY_FILE}` || !parts[3] || parts[3] === '.' || parts[3] === '..' || seen.has(path)) {
+    const directory = skillDirectoryName(path);
+    if (!directory || seen.has(path)) {
       throw new Error(`Invalid or duplicate Skill: ${skill.name}`);
     }
     seen.add(path);
@@ -25,7 +33,7 @@ export async function resolveSelectedSkills(skills: readonly SelectedSkill[]): P
       const raw = await vfs.readFile(path, 'utf8');
       const content = typeof raw === 'string' ? raw : new TextDecoder().decode(raw as Uint8Array);
       const { data, body } = parseFrontmatter(content);
-      const name = typeof data.name === 'string' ? data.name : parts[3];
+      const name = typeof data.name === 'string' ? data.name : directory;
       const metadata = data.metadata && typeof data.metadata === 'object' ? data.metadata as Record<string, unknown> : undefined;
       if (name !== skill.name || metadata?.disabled === true || !body.trim()) throw new Error('unavailable');
       resolved.push({ skill, body: content });
@@ -44,3 +52,5 @@ export function buildSelectedSkillsBlock(resolved: readonly ResolvedSkill[]): st
 export function buildSelectedSkillNamesBlock(skills: readonly SelectedSkill[]): string {
   return `<selected-skills>\n${skills.map((skill) => `<skill name="${escapeXml(skill.name, { forAttribute: true })}" path="${escapeXml(skill.filePath, { forAttribute: true })}"></skill>`).join('\n')}\n</selected-skills>`;
 }
+
+export { skillDirectoryName };

@@ -1,8 +1,11 @@
+import { Dialog as EditorDialog } from 'radix-ui';
 import { TabIdentity } from './TabIdentity';
 import { ConversationWebPages } from './ConversationWebPages';
-import { composeInstruction, composerSnapshot } from './composer-content';
+import { composeInstruction, composerSnapshot, restorePromptBindings, restoreSkillBindings } from './composer-content';
 import type { TaskContent } from '@/lib/tasks/types';
+import { createAttachmentPreviews } from './library-preview';
 import { prepareLibraryDraft, restoreCopiedFolder } from './library-import';
+import { restoreAttachmentOrder, trimLibraryHistory } from './attachment-history';
 import { ComposerUploadButton } from './ComposerUploadButton';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useImperativeHandle, forwardRef, type KeyboardEvent, type Ref } from 'react';
@@ -11,7 +14,9 @@ import { attachmentName, imageAttachmentSrc } from './attachment-pill';
 import { capturePage, type CaptureMode } from '@/lib/image-editor/protocol';
 import { editedAttachment } from '@/lib/image-editor/attachment';
 import { editImage } from '@/components/image-editor/session';
-import type { EditableImage, EditorResult } from '@/lib/image-editor/model';
+import { LibraryUpload, viewSavedItem } from '@/components/layout/LibraryUpload';
+import { UPLOADS_ROOT } from '@/lib/persistence/vfs-paths';
+import { pngFilename, type EditableImage, type EditorResult } from '@/lib/image-editor/model';
 import { attachmentToken, copiedAttachmentLabel, describeAttachmentTokens, findAttachmentTokens, stripAttachmentTokens, validateCopiedAttachment, type CopyableAttachment } from '@/lib/agent/attachment-tokens';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -40,15 +45,13 @@ import { startElementPicker, cancelElementPicker } from '@/lib/browser/element-p
 import { listTabsNewestFirst } from '@/lib/browser/tab-opening-order';
 import { scanPrompts, scanSkillIndex, type PromptMeta, type SkillMeta } from '@/lib/ai-config/scanner';
 import { resolveSelectedSkills, type SelectedSkill } from '@/lib/ai-config/selected-skills';
-import { findPromptTokens, findSkillTokens, findSlashToken, tokensToSkills, type SlashToken } from '@/lib/ai-config/skill-tokens';
+import { findPromptTokens, findSkillTokens, findSlashToken, tokensToSkills, type SkillToken, type SlashToken } from '@/lib/ai-config/skill-tokens';
 import { findQuoteTokens, quoteToken } from '@/lib/agent/quote-tokens';
 import { ComposerEditor, isComposerLineBreak, type ComposerEditorHandle } from '@/components/chat/ComposerEditor';
-import { replaceTemplateVars } from '@/lib/ai-config/template';
+import { selectPrompt } from './prompt-reference';
+import type { PromptBinding } from './prompt-bindings';
 import { gatherTemplateVars } from '@/lib/ai-config/template-vars-sidepanel';
 import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
-import { vfs } from '@/lib/persistence/vfs';
-import { parseFrontmatter } from '@/lib/content/frontmatter';
-import { CEBIAN_PROMPTS_DIR } from '@/lib/persistence/vfs-paths';
 import { COMPOSER_FILE_EXTENSIONS, COMPOSER_TASK_FILE_EXTENSIONS, COMPOSER_IMAGE_EXTENSIONS, MAX_ATTACHMENT_COUNT, type Attachment, type ImageAttachment } from '@/lib/agent/attachments';
 import { isOfficeDocument } from '@/lib/content/office-formats';
 import { useRecorder } from '@/hooks/useRecorder';
@@ -156,9 +159,38 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   ref,
 ) {
   const [initialDraft] = useState(taskDraft);
-  const [value, setValue] = useState(() => initialDraft?.composerDisplay?.text ?? [
-    initialDraft?.instruction, ...[...(initialDraft?.slashPrompts ?? []), ...(initialDraft?.selectedSkills ?? [])].map(item => '/' + item.name),
-  ].filter(Boolean).join(' '));
+  const [composer, setComposer] = useState<{
+    value: string;
+    bindings: readonly SkillToken[];
+    selectedPrompts: readonly PromptBinding[];
+  }>(() => {
+    const value = initialDraft?.composerDisplay?.text ?? [
+      initialDraft?.instruction, ...[...(initialDraft?.slashPrompts ?? []), ...(initialDraft?.selectedSkills ?? [])].map(item => '/' + item.name),
+    ].filter(Boolean).join(' ');
+    return {
+      value,
+      bindings: restoreSkillBindings(value, initialDraft?.selectedSkills, initialDraft?.composerDisplay),
+      selectedPrompts: restorePromptBindings(value, initialDraft?.slashPrompts, initialDraft?.composerDisplay),
+    };
+  });
+  const { value, bindings, selectedPrompts } = composer;
+  const selectedPromptsRef = useRef(selectedPrompts);
+  selectedPromptsRef.current = selectedPrompts;
+  const bindingsRef = useRef(bindings);
+  bindingsRef.current = bindings;
+  const setValue = useCallback((value: string) => {
+    setComposer(prev => {
+      if (value === prev.value) return prev;
+      // 听写等外部写入保留两侧未变的引用。
+      const delta = value.length - prev.value.length;
+      const keep = <T extends SkillToken | PromptBinding>(token: T): T[] => {
+        if (value.startsWith(prev.value.slice(0, token.to))) return [token];
+        if (!value.endsWith(prev.value.slice(token.from))) return [];
+        return [{ ...token, from: token.from + delta, to: token.to + delta }];
+      };
+      return { value, bindings: prev.bindings.flatMap(keep), selectedPrompts: prev.selectedPrompts.flatMap(keep) };
+    });
+  }, []);
   const embeddedBrowserPanel = useEmbeddedBrowserPanel();
   const [tabMenu, setTabMenu] = useState<{ from: number; to: number; query: string } | null>(null);
   const [browserTabs, setBrowserTabs] = useState<chrome.tabs.Tab[]>([]);
@@ -267,45 +299,31 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
 
   const historyReferences = useMemo(() => findQuoteTokens(value).flatMap(({ title, sessionId }) =>
     title === undefined ? [] : [{ title, sessionId }]), [value]);
-  const [slashPrompts, setSlashPrompts] = useState<SlashPrompt[]>(initialDraft?.slashPrompts ?? []);
+
   // 选中一条提示词要 await 读 VFS + 采集模板变量（页面脚本注入、剪贴板），期间用户可能
   // 已经切了会话、又点了另一条、把已挂的标记退格摘掉，或者干脆已经把消息发出去了。
   // 这四处都自增，选中落定前比对世代号，过期的结果直接丢弃。
   const slashPromptSeqRef = useRef(0);
   const [prompts, setPrompts] = useState<PromptMeta[]>([]);
-  const [installedSkills, setSkills] = useState<SkillMeta[]>([]);
-  const skills = useMemo(() => {
-    const saved = initialDraft?.selectedSkills ?? [];
-    return [...installedSkills, ...saved.filter(skill => !installedSkills.some(item => item.name === skill.name))
-      .map(skill => ({ ...skill, description: '' }))];
-  }, [installedSkills, initialDraft]);
+  const [skills, setSkills] = useState<SkillMeta[]>([]);
   // 内联 pill 与发送解析共用的派生值：文档里的 Skill 引用（按出现顺序、去重）。
-  const promptNames = useMemo(() => prompts.map((p) => p.name), [prompts]);
-  const docTokens = useMemo(() => findSkillTokens(value, skills, promptNames), [value, skills, promptNames]);
+  const promptNames = useMemo(() => [...prompts, ...selectedPrompts].map(p => p.name), [prompts, selectedPrompts]);
+  const docTokens = useMemo(() => findSkillTokens(value, skills, promptNames, bindings), [value, skills, promptNames, bindings]);
   const docSkills = useMemo(() => tokensToSkills(docTokens), [docTokens]);
-  // Prompt 行对号与 Skill 同源：按文档里实际存在的引用派生，胶囊删掉对号即消失。
-  const docPromptTokens = useMemo(() => findPromptTokens(value, promptNames), [value, promptNames]);
-
-  // 已完成的 Prompt 胶囊与 Skill pill 一样抑制斜杠菜单：它是已提交的引用，不是开放查询。
+  // 只有明确选取的提示词才抑制相同名字的斜杠菜单。
   const menuTokens = useCallback((text: string) => [
-    ...findSkillTokens(text, skills, promptNames),
-    ...findPromptTokens(text, slashPrompts.map((p) => p.name)),
-  ], [skills, promptNames, slashPrompts]);
-  // 胶囊被移除（叉号 / 退格 / 整体改写）后 token 从文档消失，挂着的正文同步作废。
-  useEffect(() => {
-    const alive = slashPrompts.filter((p) => findPromptTokens(value, [p.name]).length > 0);
-    if (alive.length !== slashPrompts.length) {
-      setSlashPrompts(alive);
-      slashPromptSeqRef.current++;
-    }
-  }, [value, slashPrompts]);
+    ...findSkillTokens(text, skills, promptNames, bindingsRef.current),
+    ...selectedPromptsRef.current,
+  ], [skills, promptNames]);
+
   const [selectedPromptIndex, setSelectedPromptIndex] = useState<number | null>(null);
   const [isPicking, setIsPicking] = useState(false);
+
   // History navigation: null = editing the current draft; otherwise points
   // into `userHistory`. `draft` stashes whatever the user had typed before
   // entering history mode so we can restore it on ↓-past-end.
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState<typeof composer>();
   const { supported: mobileSupported, isActiveTabMobile, toggle: toggleMobile } = useMobileEmulation();
   const editorRef = useRef<ComposerEditorHandle>(null);
   const slashMenuRef = useRef<HTMLDivElement>(null);
@@ -423,8 +441,19 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   const {
     attachments, getAttachments, freeSlots, updateAttachments, ingestFiles, ingestWebImages, ingestFolder, folderMaxBytes, waitForIntake, pendingOffice,
   } = useComposerAttachments({ canDraftImages, isLocked: isComposerLocked, initial: initialDraft?.attachments, taskDraft: !!initialDraft, recordingComposer });
+  const [filePreviews] = useState(() => createAttachmentPreviews(getAttachments));
+  useLayoutEffect(() => filePreviews.sync(), [attachments, filePreviews]);
+  useLayoutEffect(() => filePreviews.clear, [filePreviews]);
   const uploadExtensions = initialDraft ? COMPOSER_TASK_FILE_EXTENSIONS : COMPOSER_FILE_EXTENSIONS;
 
+  const [imageMount, setImageMount] = useState<{ ready: (element: HTMLElement) => void }>();
+  const [imageSave, setImageSave] = useState<{
+    source: File;
+    dismiss?: AbortSignal;
+    switchedFromComposer?: boolean;
+    signal: AbortSignal;
+    close: () => void;
+  }>();
   const imageEdit = useRef<AbortController | null>(null);
   const editableImages = useRef(new WeakMap<ImageAttachment, EditableImage>());
   useLayoutEffect(() => () => imageEdit.current?.abort(), [sessionId]);
@@ -683,7 +712,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   }, [isPicking]);
 
   // 只挂了提示词、一个字没打也算可发——提示词本身就是这一轮的请求。
-  const canSend = stripAttachmentTokens(value).trim().length > 0 || slashPrompts.length > 0 || attachments.length > 0;
+  const canSend = stripAttachmentTokens(value).trim().length > 0 || selectedPrompts.length > 0 || attachments.length > 0;
   // Keep Stop available while the user drafts a follow-up.
   const canStop = isAgentRunning || agentBusy;
   const showStop = canStop;
@@ -707,7 +736,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   }
 
   const snapshotDraft = useCallback((outgoingText: string, outgoing: Attachment[]): TaskContent => {
-    const { text, skillsToSend, promptsToSend, references } = composeInstruction(outgoingText, skills, promptNames, slashPrompts);
+    const { text, skillsToSend, promptsToSend, references } = composeInstruction(outgoingText, skills, promptNames, [], bindingsRef.current, selectedPromptsRef.current);
     return {
       instruction: text,
       attachments: outgoing.length ? outgoing : undefined,
@@ -715,13 +744,13 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       slashPrompts: promptsToSend.length ? promptsToSend : undefined,
       composerDisplay: composerSnapshot(outgoingText, references, outgoing, savedIds) ?? { text: outgoingText, references: [] },
     };
-  }, [skills, promptNames, slashPrompts, savedIds]);
+  }, [skills, promptNames, savedIds]);
 
   const changeListener = useRef(onDraftChange);
   useLayoutEffect(() => { changeListener.current = onDraftChange; }, [onDraftChange]);
   useEffect(() => {
     changeListener.current?.(snapshotDraft(value, attachments));
-  }, [snapshotDraft, value, attachments]);
+  }, [snapshotDraft, value, bindings, attachments]);
 
   useImperativeHandle(readDraft, () => async () => {
     await editorRef.current?.pendingPaste();
@@ -740,7 +769,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       await pending;
       if (dispatchSessionId !== sessionIdRef.current || isDispatchingRef.current || sendingDictationRef.current) return;
     }
-    if (!stripAttachmentTokens(valueRef.current).trim() && !slashPrompts.length && !getAttachments().length) return;
+    if (!stripAttachmentTokens(valueRef.current).trim() && !selectedPrompts.length && !getAttachments().length) return;
     // 没选模型 → 引导去选；选了但已失效（下架 / 凭据被删）→ 说明原因并让用户重选。
     // 在这里拦住，用户输入的文案就还留在输入框里，不会因为后台 throw 而白打一遍。
     if (!currentModel || !modelUsable) {
@@ -771,7 +800,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     }
     const outgoingText = valueRef.current;
 
-    const { text, skillsToSend, promptsToSend, references } = composeInstruction(outgoingText, skills, promptNames, slashPrompts);
+    const { text, skillsToSend, promptsToSend, references } = composeInstruction(outgoingText, skills, promptNames, [], bindingsRef.current, selectedPromptsRef.current);
 
     imageEdit.current?.abort();
     libraryDraftGeneration.current++;
@@ -821,9 +850,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
                 const failedIds = new Set(failure.ids);
                 const failed = findTabReferences(draft).filter(({ ref }) => failedIds.has(ref.id));
                 if (!failed.length) return;
-                const cleaned = failed.reverse().reduce((next, { from, to }) =>
-                  next.slice(0, from) + next.slice(to + Number(draft[to] === ' ')), draft);
-                editor.replaceRange(0, draft.length, cleaned);
+                editor.deleteRanges(failed.map(({ from, to }) => ({ from, to: to + Number(draft[to] === ' ') })));
                 setTabFailures((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !failedIds.has(id))));
               },
             },
@@ -832,6 +859,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         return;
       }
       setTabFailures({});
+      filePreviews.remove(outgoing);
       void releaseFolderUploads(outgoing);
       // 新对话首发：session_created 广播把 sessionId 从 null 换成本轮创建的 id。
       // 带 Skill 时要等后台 ack 才返回，广播早已落地——这属于本轮发送自身，
@@ -844,10 +872,9 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       removedPastes.current.clear();
       pastedAttachmentIds.current.clear();
       updateAttachments(() => []);
-      setSlashPrompts([]);
       setSlashToken(null);
       setHistoryIndex(null);
-      setDraft('');
+      setDraft(undefined);
     } finally {
       isDispatchingRef.current = false;
       setIsDispatching(false);
@@ -857,7 +884,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   // 会话切换保留当前草稿及已选提示词，只作废尚未落定的提示词读取和语音结果。
   useEffect(() => {
     setHistoryIndex(null);
-    setDraft('');
+    setDraft(undefined);
     setSlashToken(null);
     slashPromptSeqRef.current++;
     interimSuffixRef.current = '';
@@ -978,17 +1005,17 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         // 是两件事。外部 `fill()` 同理。
         if (e.key === 'ArrowUp' && sel.start === 0 && sel.end === 0) {
           if (historyIndex === null) {
-            setDraft(editor.getValue());
+            setDraft(composer);
             const last = userHistory.length - 1;
             setHistoryIndex(last);
-            setValue(userHistory[last]);
+            setComposer({ value: userHistory[last], bindings: [], selectedPrompts: [] });
             moveCursor('start');
             return true;
           }
           if (historyIndex > 0) {
             const next = historyIndex - 1;
             setHistoryIndex(next);
-            setValue(userHistory[next]);
+            setComposer({ value: userHistory[next], bindings: [], selectedPrompts: [] });
             moveCursor('start');
             return true;
           }
@@ -999,10 +1026,10 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
           if (historyIndex < userHistory.length - 1) {
             const next = historyIndex + 1;
             setHistoryIndex(next);
-            setValue(userHistory[next]);
+            setComposer({ value: userHistory[next], bindings: [], selectedPrompts: [] });
           } else {
             setHistoryIndex(null);
-            setValue(draft);
+            setComposer(draft ?? { value: '', bindings: [], selectedPrompts: [] });
           }
           moveCursor('end');
           return true;
@@ -1055,9 +1082,8 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   };
   const restoreQueuedPrompt = (taken: TakenPrompt) => {
     const existing = new Set(docSkills.map((s) => s.filePath));
-    const skillSuffix = (taken.selectedSkills ?? [])
-      .filter((s) => !existing.has(s.filePath))
-      .map((s) => `/${s.name}`)
+    const appendedSkills = (taken.selectedSkills ?? []).filter(s => !existing.has(s.filePath));
+    const skillSuffix = appendedSkills.map((s) => `/${s.name}`)
       .join(' ');
     // 提示词胶囊的 token 也要回填进文档，否则正文挂上了却没有胶囊可见。
     const suffix = [...(taken.slashPrompts ?? []).map((p) => `/${p.name}`), skillSuffix].filter(Boolean).join(' ');
@@ -1073,21 +1099,25 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       attachmentIds.current.set(att, newId);
       remapped.set(id, attachmentToken(newId));
     });
-    setValue((prev) => {
-      if (taken.composerDisplay) {
-        const text = describeAttachmentTokens(taken.composerDisplay.text, remapped);
-        return prev.trim() ? `${prev}\n${text}` : text;
-      }
-      const { request } = splitTabReferenceContext(taken.text);
-      const base = request ? (prev.trim() ? `${prev}\n${request}` : request) : prev;
-      return suffix ? `${base}${base && !/\s$/.test(base) ? ' ' : ''}${suffix}` : base;
+    setComposer(prev => {
+      const display = taken.composerDisplay;
+      const request = display ? describeAttachmentTokens(display.text, remapped) : splitTabReferenceContext(taken.text).request;
+      const base = request ? (prev.value.trim() ? `${prev.value}\n` : '') : prev.value;
+      const separator = !display && suffix && (request || base) && !/\s$/.test(request || base) ? ' ' : '';
+      const text = display ? request : request + separator + suffix;
+      const restored = restoreSkillBindings(text, display ? taken.selectedSkills : appendedSkills, display);
+      const queuedPrompts = restorePromptBindings(text, taken.slashPrompts, display);
+      const shift = <T extends SkillToken | PromptBinding>(token: T) => ({
+        ...token, from: base.length + token.from, to: base.length + token.to,
+      });
+      return {
+        value: base + text,
+        bindings: [...prev.bindings, ...restored.map(shift)],
+        selectedPrompts: [...prev.selectedPrompts, ...queuedPrompts.map(shift)],
+      };
     });
     setHistoryIndex(null);
-    const takenPrompts = taken.slashPrompts ?? [];
-    if (takenPrompts.length) {
-      slashPromptSeqRef.current++;
-      setSlashPrompts((prev) => [...prev.filter((p) => !takenPrompts.some((q) => q.name === p.name)), ...takenPrompts]);
-    }
+    if (taken.slashPrompts?.length) slashPromptSeqRef.current++;
     if (restored.length < taken.attachments.length) toast.info(t('chat.composer.imageStripped'));
     if (restored.length > 0) updateAttachments((prev) => [...prev, ...restored]);
     focusCaretAtEnd();
@@ -1128,14 +1158,17 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     }
   };
 
-  const handleEditorUpdate = (text: string, caret: number, userTyped: boolean, historyAction?: 'undo' | 'redo') => {
+  const handleEditorUpdate = (text: string, caret: number, userTyped: boolean, bindings: readonly SkillToken[], selectedPrompts: readonly PromptBinding[], historyAction?: 'undo' | 'redo') => {
     if (text !== valueRef.current) {
       if (dictationRef.current) dictationRef.current.edited = true;
       interimSuffixRef.current = '';
       polishRequestRef.current++;
       valueRef.current = text;
     }
-    setValue(text);
+    bindingsRef.current = bindings;
+    if (selectedPrompts.length < selectedPromptsRef.current.length) slashPromptSeqRef.current++;
+    selectedPromptsRef.current = selectedPrompts;
+    setComposer({ value: text, bindings, selectedPrompts });
     const activeIds = new Set(findAttachmentTokens(text).map(({ id }) => id));
     const removed = getAttachments().filter((att) => {
       const id = attachmentIds.current.get(att);
@@ -1143,10 +1176,12 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     });
     previousAttachmentTokens.current = activeIds;
     if (removed.length) {
+      filePreviews.remove(removed);
       const removedAttachments = new Set(removed);
       const released = removed.filter((attachment) => {
         const id = attachmentIds.current.get(attachment)!;
-        if (!pastedAttachmentIds.current.delete(id) || !userTyped || isDispatchingRef.current) return true;
+        const restorable = pastedAttachmentIds.current.delete(id) || attachment.librarySource;
+        if (!restorable || !userTyped || isDispatchingRef.current) return true;
         removedPastes.current.set(id, attachment);
         return false;
       });
@@ -1164,11 +1199,15 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         if (restored.length >= slots || (attachment.type === 'image' && !canDraftImagesRef.current)) {
           void releaseFolderUploads([attachment]);
         } else {
-          pastedAttachmentIds.current.add(id);
+          if (!attachment.librarySource) pastedAttachmentIds.current.add(id);
           restored.push(attachment);
         }
       }
-      if (restored.length) updateAttachments((prev) => [...prev, ...restored]);
+      if (restored.length) updateAttachments(prev => restoreAttachmentOrder(prev, restored, activeIds, attachmentIds.current));
+    }
+    // 同一次撤销可能既移除又恢复引用，先取回当前需要的附件再淘汰旧项。
+    if (removed.some(attachment => attachment.librarySource)) {
+      void trimLibraryHistory(removedPastes.current, attachmentIds.current);
     }
     if (userTyped) {
       const mention = /(?:^|[^a-zA-Z0-9_@])@([^@\s⟦⟧]*)$/u.exec(text.slice(0, caret));
@@ -1230,7 +1269,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   // When the search is empty we keep the menu open even if there are no
   // prompts at all, so the user sees the "no prompts yet" empty state.
   const isSlashMenuVisible = menuOpen && (slashSearch !== null || slashFilter === '' || slashItems.length > 0);
-  const canUseFollowUp = !initialDraft && !value && !attachments.length && !pendingOffice.length && !slashPrompts.length &&
+  const canUseFollowUp = !initialDraft && !value && !attachments.length && !pendingOffice.length && !selectedPrompts.length &&
     !tabMenuOpen && !isSlashMenuVisible && !isPicking && !isDispatching && !agentBusy && !queue.length && !recorder.isOwner;
   const visibleSuggestion = canUseFollowUp ? followUpSuggestion : null;
 
@@ -1281,10 +1320,17 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       const prevChar = token.from > 0 ? value[token.from - 1] : undefined;
       const lead = prevChar !== undefined && !/\s/.test(prevChar) ? ' ' : '';
       const insert = already ? '' : `${lead}/${skill.name}${after !== undefined && /\s/.test(after) ? '' : ' '}`;
-      editor.replaceRange(token.from, token.to, insert);
+      const from = token.from + lead.length;
+      editor.replaceRange(token.from, token.to, insert, already ? [] : [
+        { name: skill.name, filePath: skill.filePath, from, to: from + skill.name.length + 1 },
+      ]);
     } else if (editor && !already) {
       const end = editor.getValue().length;
-      editor.replaceRange(end, end, `/${skill.name} `);
+      const lead = end && !/\s$/.test(editor.getValue()) ? ' ' : '';
+      const from = end + lead.length;
+      editor.replaceRange(end, end, `${lead}/${skill.name} `, [
+        { name: skill.name, filePath: skill.filePath, from, to: from + skill.name.length + 1 },
+      ]);
     }
     setSlashToken(null);
     editor?.focus();
@@ -1303,32 +1349,21 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     el?.scrollIntoView({ block: 'nearest' });
   }, [selectedPromptIndex, isSlashMenuVisible]);
 
-  const readPromptBody = async (prompt: PromptMeta) => {
-    const raw = await vfs.readFile(`${CEBIAN_PROMPTS_DIR}/${prompt.fileName}`, 'utf8');
-    const content = typeof raw === 'string' ? raw : new TextDecoder().decode(raw as Uint8Array);
-    return parseFrontmatter(content).body.trim();
-  };
-
-  const restorePastedPrompts = async (text: string, names: readonly string[]) => {
-    const candidates = prompts.filter(({ name }) => findPromptTokens(text, [name]).length > 0);
-    if (!candidates.length || isDispatchingRef.current) return;
+  const restorePastedPrompts = async (text: string, names: readonly string[]): Promise<SlashPrompt[]> => {
+    const selected = [...new Set(names)].flatMap(name => {
+      const matches = prompts.filter(prompt => prompt.name === name);
+      return matches.length === 1 && findPromptTokens(text, [name]).length ? matches : [];
+    });
+    if (!selected.length || isDispatchingRef.current) return [];
     const session = sessionIdRef.current;
     const seq = slashPromptSeqRef.current;
-    const selected = names.flatMap((name) => candidates.find((prompt) => prompt.name === name) ?? []);
-    if (!selected.length) return;
     try {
       const vars = await gatherTemplateVars();
-      const restored = await Promise.allSettled(selected.map(async (prompt) => ({
-        name: prompt.name,
-        body: replaceTemplateVars(await readPromptBody(prompt), vars),
-      })));
-      if (sessionIdRef.current !== session || slashPromptSeqRef.current !== seq || isDispatchingRef.current) return;
-      const live = restored.flatMap((result) =>
-        result.status === 'fulfilled' && findPromptTokens(valueRef.current, [result.value.name]).length
-          ? [result.value] : []);
-      if (live.length) setSlashPrompts((prev) => [...prev, ...live.filter(({ name }) => !prev.some((p) => p.name === name))]);
+      const restored = await Promise.allSettled(selected.map(prompt => selectPrompt(prompt, async () => vars)));
+      if (sessionIdRef.current !== session || slashPromptSeqRef.current !== seq || isDispatchingRef.current) return [];
+      return restored.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
     } catch {
-      // Leave the inserted text editable if prompt expansion fails.
+      return [];
     }
   };
 
@@ -1346,33 +1381,11 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       && slashPromptSeqRef.current === seq
       && sessionIdRef.current === selectedSessionId;
     try {
-      const body = await readPromptBody(prompt);
-      const vars = await gatherTemplateVars();
-      // 模板变量在**选中的这一刻**展开：挂上去的正文就是最终会发出去的文本。
-      const replaced = replaceTemplateVars(body, vars);
-      if (!stillCurrent()) return;
-      setSlashPrompts((prev) => [...prev.filter((p) => p.name !== prompt.name), { name: prompt.name, body: replaced }]);
-      // 用来筛选的那截 `/xxx` 就地换成 `/名字 ` 胶囊 token——提示词挂在光标处，
-      // 正文留在 state 里发送时进信封。读 VFS + 采集模板变量是个不短的 await，
-      // 期间用户完全可能接着往下敲，那些字是他要发的正文，一个都不能抹掉。
-      const insert = `/${prompt.name} `;
-      setValue((v) => {
-        // 优先按记录的词段位置换（菜单可在行中触发）；等待期间该段被改过再退回落底逻辑。
-        if (tokenAtSelect) {
-          const query = queryAtSelect.slice(tokenAtSelect.from, tokenAtSelect.to);
-          if (query ? v.slice(tokenAtSelect.from, tokenAtSelect.to) === query : v === queryAtSelect) {
-            const prev = tokenAtSelect.from > 0 ? v[tokenAtSelect.from - 1] : undefined;
-            const lead = prev !== undefined && !/\s/.test(prev) ? ' ' : '';
-            return v.slice(0, tokenAtSelect.from) + lead + insert + v.slice(tokenAtSelect.from + query.length).replace(/^[ \t]+/, '');
-          }
-        }
-        if (v.startsWith(queryAtSelect)) return insert + v.slice(queryAtSelect.length).replace(/^[ \t]+/, '');
-        // 等待期间把筛选词自己改短 / 改乱了：仍按「开头那截非空白」当筛选词换掉。
-        if (v.startsWith('/')) return insert + v.replace(/^\/\S*/, '').replace(/^[ \t]+/, '');
-        return insert + v;
-      });
+      const selected = await selectPrompt(prompt, gatherTemplateVars);
+      const editor = editorRef.current;
+      if (!editor || !tokenAtSelect || !stillCurrent()) return;
+      editor.insertPrompt(queryAtSelect, tokenAtSelect, selected);
       setSlashToken(null);
-      focusCaretAtEnd();
     } catch {
       if (stillCurrent()) toast.error(t('chat.composer.readPromptFailed'));
     }
@@ -1440,9 +1453,24 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         console.error('[Image editor]', error);
       }
     } finally {
+      controller.abort();
       if (imageEdit.current === controller) imageEdit.current = null;
     }
   };
+
+  function saveImage(signal: AbortSignal, name: string, png: Blob, dismiss?: AbortSignal, switchedFromComposer?: boolean) {
+    return new Promise<void>((resolve) => {
+      if (signal.aborted) return resolve();
+      const source = new File([png], pngFilename(name), { type: 'image/png' });
+      function close() {
+        signal.removeEventListener('abort', close);
+        setImageSave(current => current?.source === source ? undefined : current);
+        resolve();
+      }
+      signal.addEventListener('abort', close, { once: true });
+      setImageSave({ source, signal, dismiss, switchedFromComposer, close });
+    });
+  }
 
   const applyImageEdit = (
     signal: AbortSignal,
@@ -1483,7 +1511,9 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       return;
     }
     void runImageEdit(async (signal) => {
-      const outcome = await capturePage(mode, signal, (source, result) => applyImageEdit(signal, source, result));
+      const outcome = await capturePage(mode, signal,
+        (source, result) => applyImageEdit(signal, source, result),
+        (png, dismiss, switched) => saveImage(signal, t('chat.attachments.screenshot'), png, dismiss, switched));
       if (signal.aborted) return;
       if (outcome === 'interrupted') toast.info(t('chat.composer.screenshotInterrupted'));
       else if (outcome === 'busy') toast.info(t('chat.composer.imageEditInProgress'));
@@ -1491,19 +1521,33 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     });
   };
 
-  const handleEditImage = (attachment: ImageAttachment) => {
+  const handleEditImage = (attachment: Extract<Attachment, { type: 'image' }>) => {
     if (!canDraftImagesRef.current || !getAttachments().includes(attachment)) return;
     if (imageEdit.current) {
       toast.info(t('chat.composer.imageEditInProgress'));
       return;
     }
     const image = editableImages.current.get(attachment) ?? { source: imageAttachmentSrc(attachment) };
-    void runImageEdit((signal) => editImage(image, {
-      name: attachmentName(attachment),
-      signal,
-      download: saveDownload,
-      onApply: (result) => applyImageEdit(signal, image.source, result, attachment),
-    }));
+    void runImageEdit(async (signal) => {
+      // 与任务编辑表单、保存弹窗共用 Radix 的焦点栈。
+      const mount = Promise.withResolvers<HTMLElement>();
+      const abort = () => mount.reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      setImageMount({ ready: mount.resolve });
+      try {
+        await editImage(image, {
+          mount: await mount.promise,
+          name: attachmentName(attachment),
+          signal,
+          download: saveDownload,
+          saveToLibrary: attachment.librarySource ? undefined : png => saveImage(signal, attachmentName(attachment), png),
+          onApply: (result) => applyImageEdit(signal, image.source, result, attachment),
+        });
+      } finally {
+        signal.removeEventListener('abort', abort);
+        setImageMount(current => current?.ready === mount.resolve ? undefined : current);
+      }
+    });
   };
 
   const restorePastedAttachments = async (
@@ -1619,6 +1663,22 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
 
   return (
     <footer className={initialDraft ? "relative" : "px-4 py-4 has-[>[data-composer-disclosure]]:pt-1.5 border-t border-border bg-background relative"} onKeyDown={handleFooterKeyDown}>
+      {imageMount && <EditorDialog.Root open>
+        <EditorDialog.Portal>
+          <EditorDialog.Overlay className="fixed inset-0 z-50 bg-[#1a221f80]" />
+          <EditorDialog.Content aria-describedby={undefined} className="fixed inset-0 z-50 outline-none"
+            onEscapeKeyDown={event => event.preventDefault()}
+            onOpenAutoFocus={event => {
+              event.preventDefault();
+              imageMount.ready(event.target as HTMLElement);
+            }}>
+            <EditorDialog.Title className="sr-only">{t('chat.imageEditor.editorTitle')}</EditorDialog.Title>
+          </EditorDialog.Content>
+        </EditorDialog.Portal>
+      </EditorDialog.Root>}
+      {imageSave && <LibraryUpload kind="files" initial={UPLOADS_ROOT}
+        attachment={{ source: imageSave.source, signal: imageSave.signal, description: t('chat.imageEditor.saveHint') }}
+        dismiss={imageSave.dismiss} returnToEditor={imageSave.switchedFromComposer} onClose={imageSave.close} onLatest={viewSavedItem} />}
       {!initialDraft && <ConversationWebPages key={'pages-' + (sessionId ?? 'new')} sessionId={sessionId} draft={sessionId ? '' : value} running={!!isAgentRunning} disabled={isDispatching} onPageSelected={(page, previous) => {
           if (sessionIdRef.current !== (sessionId ?? null)) return;
           const editor = editorRef.current;
@@ -1689,7 +1749,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
                   )}
                   {filteredPrompts.map((p, idx) => {
                     const selected = idx === selectedPromptIndex;
-                    const referenced = docPromptTokens.some((token) => token.name === p.name);
+                    const referenced = selectedPrompts.some(token => token.prompt.filePath === p.filePath);
                     return (
                       <button
                         type="button" key={p.fileName}
@@ -1933,13 +1993,15 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         <ComposerEditor
           ref={editorRef}
           value={value}
+          bindings={bindings}
           onUpdate={handleEditorUpdate}
           tabFailures={tabFailures}
           inlineAttachments={inlineAttachments}
+          onPreviewFile={filePreviews.open}
           onEditImage={canDraftImages && !isDispatching ? handleEditImage : undefined}
           skills={skills}
           promptNames={promptNames}
-          slashPrompts={slashPrompts}
+          selectedPrompts={selectedPrompts}
           suggestion={visibleSuggestion?.text}
           placeholder={t(initialDraft ? 'chat.taskMaterials.placeholder' : 'chat.composer.placeholder')}
           disabled={isDispatching}

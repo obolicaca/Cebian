@@ -1,3 +1,4 @@
+import { base64ToBytes } from '@/lib/utils';
 import type { EditorResult } from '@/lib/image-editor/model';
 
 export const CAPTURE_PORT = 'cebian-screenshot';
@@ -5,12 +6,60 @@ export const EDIT_CAPTURE = 'cebian-edit-screenshot';
 const HEARTBEAT_MS = 15_000;
 const EDITOR_CLOSE_MS = 5_000;
 type CaptureMode = 'region' | 'viewport' | 'fullPage';
-type OpenCaptureEditor = { kind: 'start'; source: string; url?: string; mode: CaptureMode };
+type OpenCaptureEditor = { kind: 'start'; source: string; url?: string; mode: CaptureMode; canSaveToLibrary?: boolean };
 
 type CaptureEnd = 'closed' | 'interrupted' | 'unsupported' | 'busy';
+type LibraryDismissed = { kind: 'libraryDismissed'; ok: boolean };
+type CaptureRequest =
+  | LibraryDismissed
+  | { kind: 'ping' }
+  | { kind: 'start'; windowId?: number; mode: CaptureMode; canSaveToLibrary?: boolean }
+  | { kind: 'applied'; error?: string | void };
 export type CaptureUpdate =
+  | { kind: 'cancelLibrarySave' }
+  | { kind: 'saveToLibrary'; png: string; switchedFromComposer?: boolean }
   | { kind: 'apply'; original: string; result: EditorResult }
   | { kind: 'error' | 'ready' | 'pong' | CaptureEnd };
+
+// Chromium 的扩展消息上限为 64 MiB，需计入 JSON 外壳和 Base64 膨胀。
+const PNG_PREFIX = 'data:image/png;base64,';
+const MAX_BASE64_LENGTH = 64 * 1024 * 1024 - JSON.stringify({ kind: 'saveToLibrary', png: PNG_PREFIX, switchedFromComposer: true }).length;
+
+function isScreenshotPng(png: unknown): png is string {
+  return typeof png === 'string' && png.length <= PNG_PREFIX.length + MAX_BASE64_LENGTH
+    && png.startsWith(PNG_PREFIX + 'iVBORw0KGgo');
+}
+
+async function encodeScreenshotPng(png: Blob, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (!(png instanceof Blob) || png.type !== 'image/png' || !png.size || Math.ceil(png.size / 3) * 4 > MAX_BASE64_LENGTH) {
+    throw Error('Invalid screenshot PNG');
+  }
+  const reader = new FileReader();
+  const abort = () => reader.abort();
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      reader.onload = () => isScreenshotPng(reader.result) ? resolve(reader.result) : reject(Error('Invalid screenshot PNG'));
+      reader.onerror = () => reject(reader.error);
+      reader.onabort = () => reject(signal.reason);
+      reader.readAsDataURL(png);
+    });
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+function watchSaveEscape(signal: AbortSignal, cancel: () => void) {
+  function onKey(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    cancel();
+  }
+  window.addEventListener('keydown', onKey, { capture: true, signal });
+  return () => window.removeEventListener('keydown', onKey, { capture: true });
+}
 
 function isScreenshotConnectionClosed(error: unknown) {
   return !chrome.runtime?.id ||
@@ -41,6 +90,7 @@ export async function capturePage(
   mode: CaptureMode,
   signal: AbortSignal,
   onApply: (source: string, result: EditorResult) => string | void,
+  saveToLibrary?: (png: Blob, dismiss: AbortSignal, switchedFromComposer?: boolean) => Promise<void>,
 ): Promise<CaptureEnd> {
   let windowId: number | undefined;
   try {
@@ -60,6 +110,7 @@ export async function capturePage(
   return new Promise((resolve, reject) => {
     let settled = false;
     let applied = false;
+    let libraryDismissal: AbortController | undefined;
     const interrupted = (): CaptureEnd => applied ? 'closed' : 'interrupted';
     const startup = setTimeout(() => finish(interrupted()), mode === 'fullPage' ? 90_000 : 20_000);
     let closeTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -77,6 +128,7 @@ export async function capturePage(
     function finish(outcome: CaptureEnd | Error, disconnect = true) {
       if (settled) return;
       settled = true;
+      libraryDismissal?.abort();
       clearTimeout(heartbeat);
       clearTimeout(pongTimeout);
       clearTimeout(startup);
@@ -87,10 +139,40 @@ export async function capturePage(
       else resolve(outcome);
     }
     function abort() { finish('closed'); }
-    function send(message: { kind: 'ping' } | { kind: 'start'; windowId?: number; mode: CaptureMode } | { kind: 'applied'; error?: string | void }) {
+    function send(message: CaptureRequest) {
       const delivery = postScreenshotMessage(port, message);
       if (delivery === 'disconnected') finish(interrupted());
       else if (delivery === 'failed') finish(applied ? 'closed' : new Error('Could not send the screenshot request'));
+    }
+
+    async function saveSnapshot({ png, switchedFromComposer }: Extract<CaptureUpdate, { kind: 'saveToLibrary' }>) {
+      if (libraryDismissal || applied) return;
+      const request = new AbortController();
+      libraryDismissal = request;
+      const dismiss = request.signal;
+      let ok = false;
+      try {
+        if (!saveToLibrary || !isScreenshotPng(png)) return;
+        const data = png.slice(PNG_PREFIX.length);
+        const blob = new Blob([new Uint8Array(base64ToBytes(data))], { type: 'image/png' });
+        // 独立聊天标签页此时已有焦点，弹窗挂载前也要响应取消。
+        const stop = watchSaveEscape(dismiss, () => request.abort());
+        try {
+          const bitmap = await createImageBitmap(blob);
+          bitmap.close();
+        } finally {
+          stop();
+        }
+        if (dismiss.aborted || applied) return;
+        if (switchedFromComposer === true) await saveToLibrary(blob, dismiss, true);
+        else await saveToLibrary(blob, dismiss);
+        ok = true;
+      } catch {
+        // 保存失败由编辑器提示，截图仍可继续编辑。
+      } finally {
+        libraryDismissal = undefined;
+        if (!settled) send({ kind: 'libraryDismissed', ok: ok || dismiss.aborted });
+      }
     }
 
     signal.addEventListener('abort', abort, { once: true });
@@ -108,6 +190,12 @@ export async function capturePage(
           break;
         case 'ready':
           clearTimeout(startup);
+          break;
+        case 'cancelLibrarySave':
+          libraryDismissal?.abort();
+          break;
+        case 'saveToLibrary':
+          void saveSnapshot(update);
           break;
         case 'apply': {
           if (applied) return;
@@ -136,8 +224,9 @@ export async function capturePage(
       }
     });
     schedulePing();
-    send({ kind: 'start', windowId, mode });
+    send({ kind: 'start', windowId, mode, ...(saveToLibrary && { canSaveToLibrary: true }) });
   });
 }
 
-export type { CaptureMode, OpenCaptureEditor };
+export { encodeScreenshotPng, isScreenshotPng, watchSaveEscape };
+export type { CaptureMode, LibraryDismissed, OpenCaptureEditor };

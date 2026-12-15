@@ -1,5 +1,5 @@
 import { initI18n, t } from '@/lib/i18n';
-import { EDIT_CAPTURE, disconnectScreenshotPort, postScreenshotMessage, type OpenCaptureEditor } from '@/lib/image-editor/protocol';
+import { EDIT_CAPTURE, disconnectScreenshotPort, encodeScreenshotPng, postScreenshotMessage, watchSaveEscape, type LibraryDismissed, type OpenCaptureEditor } from '@/lib/image-editor/protocol';
 import { editImage } from '@/components/image-editor/session';
 import type { EditorResult } from '@/lib/image-editor/model';
 
@@ -19,6 +19,35 @@ export default defineContentScript({
       const signal = AbortSignal.any([scope.signal, controller.signal]);
       let reply: ((error?: string) => void) | undefined;
       let started = false;
+      let libraryReply: { resolve: () => void; reject: (reason: Error) => void } | undefined;
+      async function saveToLibrary(png: Blob) {
+        signal.throwIfAborted();
+        if (libraryReply) throw Error('Screenshot save already pending');
+        const pending = Promise.withResolvers<void>();
+        libraryReply = pending;
+        const encoding = new AbortController();
+        let sent = false;
+        const stop = watchSaveEscape(signal, () => {
+          if (sent) send({ kind: 'cancelLibrarySave' });
+          else {
+            pending.resolve();
+            encoding.abort();
+          }
+        });
+        void encodeScreenshotPng(png, AbortSignal.any([signal, encoding.signal])).then(data => {
+          if (signal.aborted || encoding.signal.aborted) return;
+          sent = true;
+          const delivery = postScreenshotMessage(port, { kind: 'saveToLibrary', png: data });
+          if (delivery === 'disconnected') controller.abort();
+          else if (delivery === 'failed') pending.reject(Error('Could not send screenshot'));
+        }).catch(pending.reject);
+        try {
+          await pending.promise;
+        } finally {
+          stop();
+          libraryReply = undefined;
+        }
+      }
       let downloadReply: { resolve: (saved: boolean) => void; reject: (reason: Error) => void } | undefined;
       function send(message: unknown) {
         const delivery = postScreenshotMessage(port, message);
@@ -29,6 +58,7 @@ export default defineContentScript({
       }
       signal.addEventListener('abort', () => {
         reply?.();
+        libraryReply?.reject(new Error('Screenshot editor closed'));
         downloadReply?.reject(new Error('Screenshot editor closed'));
       }, { once: true });
       function stopEditor() {
@@ -41,7 +71,12 @@ export default defineContentScript({
         scope.signal.removeEventListener('abort', stopEditor);
         controller.abort();
       });
-      port.onMessage.addListener((message: OpenCaptureEditor | { kind: 'applied'; error?: string } | { kind: 'downloaded'; ok: boolean; cancelled?: boolean }) => {
+      port.onMessage.addListener((message: OpenCaptureEditor | LibraryDismissed | { kind: 'applied'; error?: string } | { kind: 'downloaded'; ok: boolean; cancelled?: boolean }) => {
+        if (message.kind === 'libraryDismissed') {
+          if (message.ok === true) libraryReply?.resolve();
+          else libraryReply?.reject(Error('Could not save screenshot'));
+          return;
+        }
         if (message.kind === 'applied') {
           reply?.(message.error);
           reply = undefined;
@@ -63,6 +98,7 @@ export default defineContentScript({
           name: t('chat.attachments.screenshot'),
           signal,
           onReady: () => send({ kind: 'ready' }),
+          saveToLibrary: message.canSaveToLibrary ? saveToLibrary : undefined,
           download: (png, filename) => new Promise((resolve, reject) => {
             downloadReply = { resolve, reject };
             send({ kind: 'download', png, filename });

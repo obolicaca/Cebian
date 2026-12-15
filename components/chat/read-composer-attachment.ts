@@ -5,15 +5,15 @@ import { parseOfficeDocument } from '@/lib/content/parse-office-document';
 import { isOfficeDocument } from '@/lib/content/office-formats';
 import { t } from '@/lib/i18n';
 import { toast } from 'sonner';
-/** FileReader 的 Promise 包装。文本用 `readAsText` 而不是 `file.text()`：前者会按 BOM
- *  识别 UTF-16，后者固定按 UTF-8 解码。 */
-function readFile(file: File, as: 'text' | 'dataUrl'): Promise<string> {
+import { decodeText } from '@/lib/content/decode-text';
+import { bytesToBase64 } from '@/lib/utils';
+
+function readDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
     reader.onerror = () => reject(reader.error ?? new Error('FileReader failed'));
-    if (as === 'text') reader.readAsText(file);
-    else reader.readAsDataURL(file);
+    reader.readAsDataURL(file);
   });
 }
 
@@ -27,26 +27,35 @@ export async function readFileAttachment(file: File, kind: FileIntakeKind, sourc
       await releaseFolderUploads([attachment]);
       signal.throwIfAborted();
     }
-    return attachment;
+    return { ...attachment, singleFile: true };
   }
   if (kind === 'text') {
-    return { type: 'file', content: await readFile(file, 'text'), name: file.name, mimeType: file.type || 'text/plain', size: file.size };
+    // 只读一次，避免两次读取之间源文件发生变化。
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const content = decodeText(bytes);
+    const encoded = new TextEncoder().encode(content);
+    const lossless = encoded.length === bytes.length && encoded.every((byte, i) => byte === bytes[i]);
+    return {
+      type: 'file', content, name: file.name, mimeType: file.type || 'text/plain', size: file.size,
+      ...(!lossless ? { originalBytes: bytesToBase64(bytes) } : {}),
+    };
   }
   if (kind === 'workspace-file') {
-    return readFolderAttachment(file.name, [{ path: file.name, file }], signal, false);
+    const attachment = await readFolderAttachment(file.name, [{ path: file.name, file }], signal, false);
+    return { ...attachment, singleFile: true };
   }
   if (kind === 'archive' && /\.(?:rar|7z)$/iu.test(file.name)) {
     const { readChatPackedArchive } = await import('@/lib/content/read-chat-packed-archive');
     const files = await readChatPackedArchive(file);
     signal.throwIfAborted();
-    const attachment = await stageFolderUpload(file.name, files);
+    const attachment = await stageFolderUpload(file.name, files, undefined, undefined, file.slice());
     if (signal.aborted) {
       await releaseFolderUploads([attachment]);
       signal.throwIfAborted();
     }
-    return attachment;
+    return { ...attachment, singleFile: true };
   }
-  const data = (await readFile(file, 'dataUrl')).split(',', 2)[1] ?? '';
+  const data = (await readDataUrl(file)).split(',', 2)[1] ?? '';
   if (kind === 'archive') return { type: 'folder', name: file.name, fileCount: 0, archive: data };
   return { type: 'image', source, data, mimeType: file.type || 'image/png', name: file.name || undefined };
 }
@@ -70,7 +79,7 @@ export async function readFolderAttachment(name: string, files: readonly { path:
   return taskDraft ? {
     type: 'folder', name, fileCount: files.length,
     files: await Promise.all(files.map(async ({ path, file }) => ({
-      path, data: (await readFile(file, 'dataUrl')).split(',', 2)[1],
+      path, data: (await readDataUrl(file)).split(',', 2)[1],
     }))),
   } : await stageFolderUpload(name, files, undefined, officeEntries);
 }

@@ -77,6 +77,23 @@ async function restoreCopiedFolder(folder: CopiedFolder, taskDraft: boolean, sig
   return stageFolderUpload(folder.name, files, officeText, extracted.length ? extracted : undefined);
 }
 
+async function statLibraryItem(path: string, name: string | undefined) {
+  if (!isSafeRelPath(path.slice(1)) || !/^\/(?:uploads|workspaces)\//u.test(path) || path.split('/').pop() !== name) {
+    throw Error(t('chat.composer.readFileFailed', [path]));
+  }
+  await vfs.identifyDirectory(path.slice(0, path.lastIndexOf('/')));
+  return vfs.lstat(path);
+}
+
+async function resolveLibraryOriginal(attachment: Attachment) {
+  const source = attachment.librarySource;
+  if (!source || attachment.type === 'element' || attachment.type === 'recording') return;
+  const stat = await statLibraryItem(source.path, attachment.name).catch(() => undefined);
+  if (source.kind === 'file' && stat?.isFile()) return source.path;
+  if (source.kind === 'folder' && attachment.type === 'folder' && stat?.isDirectory()) return source.path;
+  throw Error(t('chat.composer.originalUnavailable'));
+}
+
 /** No draft mutations until the whole selection has been copied and validated. */
 export async function prepareLibraryDraft(picks: readonly LibraryPick[], options: {
   slots: number; images: boolean; taskDraft?: boolean; signal: AbortSignal;
@@ -96,10 +113,7 @@ export async function prepareLibraryDraft(picks: readonly LibraryPick[], options
       const { path, name } = pick;
       item = path;
       if (attachments.length >= options.slots) throw Error(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
-      if (!isSafeRelPath(path.slice(1)) || !/^\/(?:uploads|workspaces)\//u.test(path) || path.split('/').pop() !== name) throw Error(t('chat.composer.readFileFailed', [path]));
-      const parent = path.slice(0, path.lastIndexOf('/'));
-      await vfs.identifyDirectory(parent); // reject symlink ancestors
-      const stat = await vfs.lstat(path);
+      const stat = await statLibraryItem(path, name);
       let attachment: Attachment;
       if (pick.kind === 'file') {
         if (!stat.isFile()) throw Error(t('chat.composer.readFileFailed', [path]));
@@ -118,7 +132,9 @@ export async function prepareLibraryDraft(picks: readonly LibraryPick[], options
         const files = await readWorkspaceFolder(path, maxBytes, signal);
         attachment = await readFolderAttachment(name, files, signal, taskDraft);
       }
-      attachments.push(attachment.type === 'folder' ? { ...attachment, libraryImport: true } : attachment);
+      attachment.librarySource = { kind: pick.kind, path };
+      if (attachment.type === 'folder') attachment.libraryImport = true;
+      attachments.push(attachment);
     }
     signal.throwIfAborted();
     return { attachments, tokens };
@@ -129,4 +145,4 @@ export async function prepareLibraryDraft(picks: readonly LibraryPick[], options
   }
 }
 
-export { restoreCopiedFolder };
+export { resolveLibraryOriginal, restoreCopiedFolder };

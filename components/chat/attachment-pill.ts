@@ -36,10 +36,10 @@ export function previewImageAttachment(
   showDialog('image-preview', { src: imageAttachmentSrc(att), alt, onEdit, downloadName });
 }
 
-export function attachAttachmentPreview(anchor: HTMLElement, name: string, content = '') {
+export function attachAttachmentPreview(anchor: HTMLElement, name: string, content = '', hint?: string) {
   if (content.trim() && /\.(?:md|markdown)$/i.test(name)) {
-    return attachPillPreview(anchor, content, undefined, undefined, 'full');
+    return attachPillPreview(anchor, content, hint, undefined, 'full');
   }
   const preview = compactTabText(content.slice(0, 600), 280);
-  return attachPillPreview(anchor, preview, name);
+  return attachPillPreview(anchor, preview, hint ? `${name} · ${hint}` : name);
 }

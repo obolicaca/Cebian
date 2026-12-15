@@ -19,6 +19,8 @@ export interface ImageAttachment {
 export interface TextFileAttachment {
   type: 'file';
   content: string;
+  /** 解码后无法按 UTF-8 无损还原时保留原字节，供本地预览使用。 */
+  originalBytes?: string;
   name: string;
   mimeType: string;
   size: number;          // original bytes
@@ -74,7 +76,10 @@ export interface RecordingAttachment {
   harFailed?: boolean;
 }
 
-export type Attachment = ImageAttachment | TextFileAttachment | ElementAttachment | RecordingAttachment | FolderAttachment;
+export type Attachment = (ImageAttachment | TextFileAttachment | ElementAttachment | RecordingAttachment | FolderAttachment) & {
+  /** 草稿预览使用选取时的原路径。单文件也可能暂存为 FolderAttachment。 */
+  librarySource?: { kind: 'file' | 'folder'; path: string };
+};
 
 /** MIME type for serialized recording JSON. Used for both the agent-prompt
  *  envelope and browser downloads of recording attachments. */

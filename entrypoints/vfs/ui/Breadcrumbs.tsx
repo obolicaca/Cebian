@@ -15,7 +15,9 @@ const SEGMENT_BASE =
   'inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md whitespace-nowrap min-w-0 ' +
   '[&>span]:truncate [&>svg]:shrink-0';
 
-function Segment({ segment, current }: { segment: CrumbSegment; current: boolean }) {
+type Navigate = (path: string) => void;
+
+function Segment({ segment, current, onNavigate }: { segment: CrumbSegment; current: boolean; onNavigate: Navigate }) {
   // 根锚点自带图标；文件段用与目录列表相同的类型图标，让路径末尾和列表里的同一个文件长得一样。
   const Icon = segment.icon ?? (segment.kind === 'file' ? pickFileIcon(fileExtension(segment.label)) : undefined);
   const content = (
@@ -27,6 +29,9 @@ function Segment({ segment, current }: { segment: CrumbSegment; current: boolean
 
   // 当前段是页面标题：给最大的截断宽度、加粗、不可点。会话段作为当前段时保持可聚焦，
   // 键盘用户才能唤出 UUID tooltip。
+  if (segment.kind === 'local') {
+    return <span className={`${SEGMENT_BASE} text-muted-foreground`}>{content}</span>;
+  }
   const el = current ? (
     <span
       aria-current="page"
@@ -38,7 +43,7 @@ function Segment({ segment, current }: { segment: CrumbSegment; current: boolean
   ) : (
     <button
       type="button"
-      onClick={() => navigateTo(segment.path)}
+      onClick={() => onNavigate(segment.path)}
       className={`${SEGMENT_BASE} max-w-[180px] text-muted-foreground hover:text-foreground hover:bg-accent transition-colors`}
     >
       {content}
@@ -60,7 +65,7 @@ function Segment({ segment, current }: { segment: CrumbSegment; current: boolean
   return <span title={segment.label} className="min-w-0 inline-flex">{el}</span>;
 }
 
-function CollapsedMenu({ hidden }: { hidden: CrumbSegment[] }) {
+function CollapsedMenu({ hidden, onNavigate }: { hidden: CrumbSegment[]; onNavigate: Navigate }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -76,7 +81,7 @@ function CollapsedMenu({ hidden }: { hidden: CrumbSegment[] }) {
       <OverflowMenuContent align="start">
         <DropdownMenuGroup>
           {hidden.map((seg) => (
-            <DropdownMenuItem key={seg.path} onSelect={() => navigateTo(seg.path)}>
+            <DropdownMenuItem key={seg.path} onSelect={() => onNavigate(seg.path)}>
               <Folder className="text-muted-foreground" />
               <span className="truncate max-w-[280px]">{seg.label}</span>
             </DropdownMenuItem>
@@ -90,7 +95,7 @@ function CollapsedMenu({ hidden }: { hidden: CrumbSegment[] }) {
 /** 语义面包屑的渲染层。段的内容由 `lib/breadcrumb.ts` 决定，这里只负责：
  *  正文字体（不用等宽）、截断宽度（当前段最大，父级段较小）、会话段的 UUID tooltip、
  *  「…」下拉展开被折叠的层级。最后一段是当前位置，不可点击。 */
-function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
+function Breadcrumbs({ crumbs, onNavigate = navigateTo }: { crumbs: Crumb[]; onNavigate?: Navigate }) {
   return (
     <nav aria-label={t('vfs.location')} className="flex items-center gap-0.5 min-w-0 text-[13.5px]">
       {crumbs.map((crumb, i) => {
@@ -100,9 +105,9 @@ function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
           <span key={key} className="flex items-center gap-0.5 min-w-0">
             {i > 0 && <ChevronRight size={14} className="shrink-0 text-muted-foreground/40" />}
             {crumb.kind === 'ellipsis' ? (
-              <CollapsedMenu hidden={crumb.hidden} />
+              <CollapsedMenu onNavigate={onNavigate} hidden={crumb.hidden} />
             ) : (
-              <Segment segment={crumb} current={isLast} />
+              <Segment onNavigate={onNavigate} segment={crumb} current={isLast} />
             )}
           </span>
         );

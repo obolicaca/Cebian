@@ -118,6 +118,15 @@ dialog::backdrop {
   flex-wrap: nowrap;
   overflow-x: auto;
 }
+/* 工具区可横向滚动，末组操作保持可见，键盘聚焦时为它预留空间。 */
+.tools:has(#saveToLibrary:not([hidden])) {
+  scroll-padding-inline-end: calc(4 * max(26px, 1.85em) + 14px);
+}
+.tools .tool-actions:has(#saveToLibrary:not([hidden])) {
+  position: sticky;
+  inset-inline-end: 0;
+  background: #fff;
+}
 .settings:not([hidden]) {
   border-top: 1px solid #00000014;
 }
@@ -139,7 +148,7 @@ dialog::backdrop {
   overscroll-behavior: contain;
   overflow-anchor: none;
   min-height: 80px;
-  background: #e9ebe4;
+  background: #fafaf9;
   padding: 12px;
 }
 .board canvas {

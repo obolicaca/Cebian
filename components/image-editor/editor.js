@@ -11,6 +11,7 @@ import {
   markFont,
   touchesMark,
 } from './canvas.js';
+import { pngFilename } from '@/lib/image-editor/model';
 import { createEditorViewport } from './viewport.js';
 import { setupToolbarTooltips } from '@/lib/ui/toolbar-tooltip.js';
 import { imageClosePath, imageDownloadPath } from '@/lib/ui/image-action-icons';
@@ -20,7 +21,7 @@ import styles from './editor.css?inline';
 
 export function startEditor(
   root,
-  { image, capture, applyLabel, name, state, onApply, cancel, signal, copyImage, download },
+  { image, inSidepanel, capture, applyLabel, name, state, onApply, cancel, signal, copyImage, download, saveToLibrary },
 ) {
   const style = document.createElement('style');
   style.textContent = styles;
@@ -90,6 +91,7 @@ export function startEditor(
     redo: '<path d="m15 5 5 5-5 5m5-5H9.5a4.5 4.5 0 0 0 0 9h2"/>',
     cancel: `<path d="${imageClosePath}"/>`,
     download: `<path d="${imageDownloadPath}"/>`,
+    saveToLibrary: '<path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2zM9 10h6m-3-3v6"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
     apply: '<path d="m5 12 4 4 10-8"/>',
     dashRect: '<rect x="4" y="5" width="16" height="14" rx="2.5" stroke-dasharray="3 3"/>',
@@ -602,6 +604,11 @@ export function startEditor(
     ['copy', 'copy', t('chat.imageEditor.copy')],
     ['apply', 'apply', t('chat.imageEditor.applyToComposer')],
   ];
+  const saveButton = $('saveToLibrary');
+  if (saveToLibrary) {
+    saveButton.hidden = false;
+    actions.splice(1, 0, ['saveToLibrary', 'saveToLibrary', t('vfs.library.saveAttachment')]);
+  }
   const captureCancel = $('cancelEditor');
   if (capture) {
     // The inline capture tools have no dialog header.
@@ -913,7 +920,9 @@ export function startEditor(
     gesture = null;
     resetEditorDefaults();
     labelIcon($('apply'), applyLabel ?? t('chat.imageEditor.apply'));
-    $('editor').showModal();
+    // 原生模态框会阻止侧栏中挂载在 body 的保存弹窗响应操作。
+    if (inSidepanel) $('editor').show();
+    else $('editor').showModal();
     setTool('select');
   }
   function change(before) {
@@ -1147,6 +1156,39 @@ export function startEditor(
     if (confirmPosition()) refresh();
     return composite(draft.state);
   }
+  function resultPng() {
+    return new Promise((resolve, reject) =>
+      resultCanvas().toBlob(
+        (value) => (value ? resolve(value) : reject(new Error('PNG encoding failed'))),
+        'image/png',
+      ),
+    );
+  }
+  let saving = false;
+  if (saveToLibrary) {
+    saveButton.onclick = async () => {
+      if (saving || signal.aborted) return;
+      saving = true;
+      hideTooltip();
+      const controls = capture ? $('sampleStage') : root.querySelector('.window');
+      controls.inert = true;
+      try {
+        const png = await resultPng();
+        if (signal.aborted) return;
+        await saveToLibrary(png);
+      } catch {
+        if (!signal.aborted) notify(t('vfs.library.actionFailed'));
+      } finally {
+        // 等待 Radix 的延迟焦点恢复，再聚焦原工具栏按钮。
+        setTimeout(() => requestAnimationFrame(() => {
+          if (signal.aborted || !saveButton.isConnected) return;
+          controls.inert = false;
+          saving = false;
+          saveButton.focus({ preventScroll: true });
+        }), 0);
+      }
+    };
+  }
   $('apply').onclick = async () => {
     frame.inert = true;
     try {
@@ -1166,7 +1208,7 @@ export function startEditor(
     'cancel',
     (event) => {
       event.preventDefault();
-      cancel();
+      if (!saving) cancel();
     },
     { signal },
   );
@@ -1174,10 +1216,7 @@ export function startEditor(
     const button = $('download');
     button.disabled = true;
     try {
-      const filename = draft.name
-        .replace(/\.[^.]+$/, '')
-        .replace(/[\u0000-\u001f<>:"/\\|?*]/g, '_');
-      const saved = await download(resultCanvas().toDataURL('image/png'), (filename || 'image') + '.png');
+      const saved = await download(resultCanvas().toDataURL('image/png'), pngFilename(draft.name));
       if (saved && !signal.aborted) notify(t('chat.imageEditor.downloaded'));
     } catch {
       if (!signal.aborted) notify(t('chat.imageEditor.downloadError'));
@@ -1187,13 +1226,7 @@ export function startEditor(
   };
   $('copy').onclick = async () => {
     try {
-      const blob = new Promise((resolve, reject) =>
-        resultCanvas().toBlob(
-          (value) => (value ? resolve(value) : reject(new Error('PNG encoding failed'))),
-          'image/png',
-        ),
-      );
-      await copyImage(blob);
+      await copyImage(resultPng());
       if (!signal.aborted) notify(t('chat.imageEditor.copied'));
     } catch {
       if (!signal.aborted) notify(t('chat.imageEditor.copyError'));
@@ -1202,6 +1235,7 @@ export function startEditor(
   root.addEventListener(
     'keydown',
     (event) => {
+      if (saving) return;
       const expanded = allToolGroups.find((group) => !group.menu.hidden);
       if (event.key === 'Enter' && !event.isComposing && !gesture && !regionDrag &&
           !event.target.closest?.('button, input, select, textarea') && confirmPosition()) {

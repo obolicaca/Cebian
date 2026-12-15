@@ -7,6 +7,7 @@ const result = {
 };
 
 function fakePort() {
+  vi.stubGlobal('window', new EventTarget());
   let incoming: (update: CaptureUpdate) => void = () => {};
   let disconnected: () => void = () => {};
   const port = {
@@ -190,4 +191,153 @@ describe('screenshot session transport', () => {
     browser.incoming({ kind });
     await expect(capture).resolves.toBe(kind);
   });
+});
+
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+it('waits for library dismissal without applying or closing the live editor', async () => {
+  const browser = fakePort();
+  vi.stubGlobal('createImageBitmap', async () => ({ close: vi.fn() }));
+  const dialog = Promise.withResolvers<void>();
+  const save = vi.fn((_blob: Blob) => dialog.promise);
+  const apply = vi.fn();
+  const controller = new AbortController();
+  try {
+    const capture = capturePage('viewport', controller.signal, apply, save);
+    await Promise.resolve();
+    browser.incoming({ kind: 'ready' });
+    browser.incoming({ kind: 'saveToLibrary', png });
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    const [blob] = save.mock.calls[0];
+    expect(blob.type).toBe('image/png');
+    expect(await blob.arrayBuffer()).toEqual(Uint8Array.from(atob(png.split(',')[1]), c => c.charCodeAt(0)).buffer);
+    expect(browser.port.postMessage).toHaveBeenCalledTimes(1);
+    dialog.resolve();
+    await vi.waitFor(() => expect(browser.port.postMessage).toHaveBeenLastCalledWith({ kind: 'libraryDismissed', ok: true }));
+    expect(apply).not.toHaveBeenCalled();
+    expect(browser.port.disconnect).not.toHaveBeenCalled();
+    browser.incoming({ kind: 'apply', original: result.png, result });
+    expect(apply).toHaveBeenCalledOnce();
+    browser.incoming({ kind: 'closed' });
+    await expect(capture).resolves.toBe('closed');
+  } finally {
+    controller.abort();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('rejects invalid or oversized PNGs, allows retry, and drops late dismissal after disconnect', async () => {
+  const browser = fakePort();
+  vi.stubGlobal('createImageBitmap', async () => ({ close: vi.fn() }));
+  const dialog = Promise.withResolvers<void>();
+  const save = vi.fn(() => dialog.promise);
+  const controller = new AbortController();
+  try {
+    const capture = capturePage('region', controller.signal, vi.fn(), save);
+    await Promise.resolve();
+    browser.incoming({ kind: 'ready' });
+    for (const invalid of [result.png, png.replace('image/png', 'image/jpeg'), png + '!', png + 'A'.repeat(64 * 1024 * 1024)]) {
+      browser.incoming({ kind: 'saveToLibrary', png: invalid });
+      expect(save).not.toHaveBeenCalled();
+      expect(browser.port.postMessage).toHaveBeenLastCalledWith({ kind: 'libraryDismissed', ok: false });
+    }
+    browser.incoming({ kind: 'saveToLibrary', png });
+    browser.incoming({ kind: 'saveToLibrary', png });
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    browser.disconnected();
+    await expect(capture).resolves.toBe('interrupted');
+    dialog.resolve();
+    await Promise.resolve();
+    expect(browser.port.postMessage).toHaveBeenCalledTimes(5);
+  } finally {
+    controller.abort();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('allows retry after a decode error and releases a late bitmap without opening the dialog', async () => {
+  const browser = fakePort();
+  const bitmap = Promise.withResolvers<{ close: () => void }>();
+  const decode = vi.fn(() => bitmap.promise).mockRejectedValueOnce(Error('corrupt PNG'));
+  vi.stubGlobal('createImageBitmap', decode);
+  const controller = new AbortController();
+  const save = vi.fn();
+  try {
+    const capture = capturePage('region', controller.signal, vi.fn(), save);
+    await Promise.resolve();
+    browser.incoming({ kind: 'ready' });
+    const bytes = atob(png.split(',')[1]);
+    const corrupt = 'data:image/png;base64,' + btoa(bytes.slice(0, 16) + '\0'.repeat(40) + bytes.slice(-12));
+    browser.incoming({ kind: 'saveToLibrary', png: corrupt });
+    await vi.waitFor(() => expect(browser.port.postMessage).toHaveBeenLastCalledWith({ kind: 'libraryDismissed', ok: false }));
+    browser.incoming({ kind: 'saveToLibrary', png });
+    expect(decode).toHaveBeenCalledTimes(2);
+    browser.disconnected();
+    await expect(capture).resolves.toBe('interrupted');
+    const close = vi.fn();
+    bitmap.resolve({ close });
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(save).not.toHaveBeenCalled();
+    expect(browser.port.postMessage).toHaveBeenCalledTimes(2);
+  } finally {
+    controller.abort();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('acknowledges Escape during decode as dismissal and gives the next save a fresh signal', async () => {
+  const browser = fakePort();
+  const bitmap = Promise.withResolvers<{ close: () => void }>();
+  vi.stubGlobal('createImageBitmap', () => bitmap.promise);
+  const controller = new AbortController();
+  const save = vi.fn(async (_png: Blob, _dismiss: AbortSignal, _switchedFromComposer?: boolean) => {});
+  try {
+    const capture = capturePage('region', controller.signal, vi.fn(), save);
+    await Promise.resolve();
+    browser.incoming({ kind: 'ready' });
+    browser.incoming({ kind: 'cancelLibrarySave' });
+    browser.incoming({ kind: 'saveToLibrary', png });
+    browser.incoming({ kind: 'cancelLibrarySave' });
+    const close = vi.fn();
+    bitmap.resolve({ close });
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(save).not.toHaveBeenCalled();
+    expect(browser.port.postMessage).toHaveBeenLastCalledWith({ kind: 'libraryDismissed', ok: true });
+    browser.incoming({ kind: 'saveToLibrary', png, switchedFromComposer: true });
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0][1].aborted).toBe(false);
+    expect(save.mock.calls[0][2]).toBe(true);
+    controller.abort();
+    await expect(capture).resolves.toBe('closed');
+  } finally {
+    controller.abort();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('handles Escape in the activated chat during decoding and releases the key afterward', async () => {
+  const browser = fakePort();
+  const chat = new EventTarget();
+  vi.stubGlobal('window', chat);
+  const bitmap = Promise.withResolvers<{ close: () => void }>();
+  vi.stubGlobal('createImageBitmap', () => bitmap.promise);
+  const controller = new AbortController();
+  const save = vi.fn();
+  const escape = () => chat.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }));
+  try {
+    const capture = capturePage('region', controller.signal, vi.fn(), save);
+    await Promise.resolve();
+    browser.incoming({ kind: 'ready' });
+    browser.incoming({ kind: 'saveToLibrary', png });
+    expect(escape()).toBe(false);
+    bitmap.resolve({ close: vi.fn() });
+    await vi.waitFor(() => expect(browser.port.postMessage).toHaveBeenLastCalledWith({ kind: 'libraryDismissed', ok: true }));
+    expect(save).not.toHaveBeenCalled();
+    expect(escape()).toBe(true);
+    controller.abort();
+    await expect(capture).resolves.toBe('closed');
+  } finally {
+    controller.abort();
+    vi.unstubAllGlobals();
+  }
 });

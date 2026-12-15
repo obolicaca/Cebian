@@ -26,13 +26,24 @@ export function findSkillTokens(
   text: string,
   skills: readonly SkillNameRef[],
   promptNames: readonly string[],
+  bindings: readonly SkillToken[] = [],
 ): SkillToken[] {
-  const byName = new Map(skills.map((s) => [s.name, s]));
+  const byName = new Map<string, SkillNameRef | undefined>();
+  for (const skill of skills) {
+    // 同名时必须经菜单明确选择，不能按扫描顺序猜测。
+    byName.set(skill.name, byName.has(skill.name) ? undefined : skill);
+  }
+  const byPosition = new Map(bindings.map(token => [token.from, token]));
   const prompts = new Set(promptNames);
   const tokens: SkillToken[] = [];
   const re = /(?<!\S)\/([^\s/]+)(?!\S)/g;
   for (const match of text.matchAll(re)) {
     const name = match[1];
+    const bound = byPosition.get(match.index);
+    if (bound?.name === name && bound.to === match.index + match[0].length) {
+      tokens.push(bound);
+      continue;
+    }
     const skill = byName.get(name);
     if (!skill || prompts.has(name)) continue;
     tokens.push({ name: skill.name, filePath: skill.filePath, from: match.index, to: match.index + match[0].length });

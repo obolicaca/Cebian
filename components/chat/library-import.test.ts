@@ -8,7 +8,7 @@ import { listLatestLibraryEntries, listLibraryDirectory, listLibraryTree } from 
 import { vfs } from '@/lib/persistence/vfs';
 import { findQuoteTokens } from '@/lib/agent/quote-tokens';
 import { saveFolderAttachment } from '@/entrypoints/background/chat/folder-attachments';
-import { prepareLibraryDraft, restoreCopiedFolder } from './library-import';
+import { prepareLibraryDraft, resolveLibraryOriginal, restoreCopiedFolder } from './library-import';
 import { readFolderUploadContents, releaseFolderUploads } from '@/lib/persistence/folder-uploads';
 import { collectLibraryFavorites, listLibraryFavorites, removeLibraryFavorite, restoreLibraryFavorites, saveSnippetFavorite } from '@/lib/library/favorites';
 import { validateFavorites } from '@/lib/library/favorite-backup';
@@ -169,6 +169,10 @@ it('adds a large Markdown file alongside its folder and sends both as workspace 
       expect(stripComposerDisplay(sent)).not.toContain(text);
     }
     expect(attachments).toHaveLength(2);
+    expect(await Promise.all(attachments.map(resolveLibraryOriginal))).toEqual([path, `${path}/${name}`]);
+    await vfs.rm(`${path}/${name}`);
+    await vfs.mkdir(`${path}/${name}`);
+    await expect(resolveLibraryOriginal(attachments[1])).rejects.toThrow('chat.composer.originalUnavailable');
   } finally {
     await vfs.rm(path, { recursive: true });
   }
@@ -185,6 +189,10 @@ it('copies same-named text files independently into an existing draft and sent m
     const picks = ['one', 'two'].map(dir => ({ kind: 'file' as const, path: `/uploads/${dir}/notes.txt`, name: 'notes.txt' }));
     await Promise.all(picks.map((pick, i) => vfs.writeFile(pick.path, i ? 'second snapshot' : 'first snapshot')));
     const { attachments } = await prepareLibraryDraft(picks, options);
+    expect(structuredClone(attachments).map(a => a.librarySource)).toEqual([
+      { kind: 'file', path: '/uploads/one/notes.txt' },
+      { kind: 'file', path: '/uploads/two/notes.txt' },
+    ]);
     await Promise.all(picks.map(pick => vfs.rm(pick.path)));
     expect(attachments).toMatchObject([{ type: 'file', name: 'notes.txt', content: 'first snapshot' }, { type: 'file', name: 'notes.txt', content: 'second snapshot' }]);
     const display = composerSnapshot('existing draft', [], attachments, new WeakMap());

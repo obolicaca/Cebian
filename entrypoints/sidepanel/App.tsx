@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, matchPath, useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -393,7 +394,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
           </FileIconStyleContext.Provider>
         </Suspense>}
 
-        <Toaster theme={resolveTheme(theme)} />
+        {createPortal(<Toaster theme={resolveTheme(theme)} />, document.body)}
         <DialogOutlet />
         <ConfirmOutlet />
         <UpdateNoticeOutlet />
