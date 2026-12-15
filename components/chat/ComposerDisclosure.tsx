@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { showConfirm } from '@/lib/ui/dialog';
 
-export function ComposerDisclosure({ title, detail, onExpand, children, itemKeys, dismissTitle, dismissDescription }: {
+export function ComposerDisclosure({ title, detail, marker, onExpand, children, itemKeys, dismissTitle, dismissDescription }: {
+  marker?: ReactNode;
   title: string; detail?: string; onExpand?: (expanded: boolean) => void; children: ReactNode;
   itemKeys: readonly string[]; dismissTitle: string; dismissDescription: string;
 }) {
@@ -31,6 +32,7 @@ export function ComposerDisclosure({ title, detail, onExpand, children, itemKeys
           className="min-w-0 items-center justify-start gap-2 px-2.5 py-0 text-xs text-muted-foreground hover:bg-accent hover:no-underline [&>svg]:order-first [&>svg]:size-3.5 [&>svg]:translate-y-0 [&>svg]:-rotate-90 [&[data-state=open]>svg]:rotate-0">
           <span className="min-w-0 truncate">{title}</span>
           {detail && <span className="min-w-0 flex-1 truncate text-right font-normal @max-[12.5rem]/composer-disclosure:hidden">{detail}</span>}
+          {marker && <span className="flex shrink-0 empty:hidden [[data-state=open]>&]:hidden">{marker}</span>}
         </AccordionTrigger>
         <Button type="button" variant="ghost" size="icon-xs" className="h-full w-7 shrink-0 text-muted-foreground"
           aria-label={dismissTitle} title={dismissTitle} onClick={() => void dismiss()}>

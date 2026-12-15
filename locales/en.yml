@@ -18,6 +18,15 @@ common:
   send: "Send"
   history: "History"
   regularTasks: "Regular tasks"
+  taskActivity:
+    approval: "Awaiting approval"
+    answer: "Awaiting an answer"
+    running:
+      1: "1 background task running"
+      n: "$1 background tasks running"
+    waiting:
+      1: "1 background task needs attention"
+      n: "$1 background tasks need attention"
   archivedTasks: "Archived tasks"
   historySearch:
     taskStillRunning: "Wait for this task run to finish before deleting its conversation."
@@ -612,6 +621,8 @@ settings:
       soft: "Soft background"
       underline: "Thin underline"
       outline: "Outline pill"
+    showTaskRunningDots: "Show green dots for running tasks"
+    taskRunningDotsHelp: "Show green dots beside pages the agent is using and in history. Orange dots still appear when you need to respond."
     fileIconStyle:
       label: "File icons"
       minimal: "Minimal"

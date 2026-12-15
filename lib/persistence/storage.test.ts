@@ -192,7 +192,7 @@ describe('resolvePageInteractionSettings — 工具条位置', () => {
 });
 
 describe('resolveChatAppearance', () => {
-  const DEFAULT = { fontScalePercent: 100, fontPreset: 'default', customFontName: '', linkStyle: 'underline', fileIconStyle: 'layered' };
+  const DEFAULT = { fontScalePercent: 100, fontPreset: 'default', customFontName: '', linkStyle: 'underline', fileIconStyle: 'layered', showTaskRunningDots: true };
 
   it('缺失 / 空对象 → 默认值（100%、默认字体）', () => {
     expect(resolveChatAppearance(undefined)).toEqual(DEFAULT);
@@ -203,7 +203,7 @@ describe('resolveChatAppearance', () => {
   it('合法值原样保留', () => {
     const v = {
       fontScalePercent: 120, fontPreset: 'custom' as const, customFontName: 'LXGW WenKai',
-      linkStyle: 'outline' as const, fileIconStyle: 'solid' as const,
+      linkStyle: 'outline' as const, fileIconStyle: 'solid' as const, showTaskRunningDots: false,
     };
     expect(resolveChatAppearance(v)).toEqual(v);
   });

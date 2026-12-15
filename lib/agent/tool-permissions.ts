@@ -8,6 +8,7 @@ import { t } from '@/lib/i18n';
 import { assertNever } from '@/lib/utils';
 import { parsePermission } from '@/lib/tools/permissions';
 import { TOOL_INTERACT } from '@/lib/tools/names';
+import { pageTarget } from '@/lib/tools/page-target';
 import { normalizeApprovalPolicy, requiresApproval, type ApprovalAction, type ApprovalPolicy } from './approval-policy';
 import { bindToolApproval, classifyToolCall } from '@/lib/tools/tool-approval';
 import { CHROME_API_WHITELIST } from '@/lib/tools/chrome-api-whitelist';
@@ -245,6 +246,7 @@ type RequestDecisionFn = (
   request: PermissionRequest,
   signal?: AbortSignal,
   saveGrant?: () => Promise<void>,
+  tabId?: number,
 ) => Promise<PermissionDecision>;
 
 /** 已绑定到当前轮和工具调用的审批入口，用于执行中发现的受控动作。 */
@@ -333,13 +335,16 @@ function createPermissionGate(
             if (reusableScope) await revalidateBeforeGrant?.();
             requestSignal?.throwIfAborted();
           };
+          const tabId = pageTarget(toolName, context.args);
           if (conversationGrants) {
             return requestDecision(request, requestSignal, async () => {
               await validateGrant();
               await conversationGrants.add(key);
-            });
+            }, tabId);
           }
-          const response = await requestDecision(request, requestSignal);
+          const response = tabId === undefined
+            ? await requestDecision(request, requestSignal)
+            : await requestDecision(request, requestSignal, undefined, tabId);
           requestSignal?.throwIfAborted();
           if (response === 'always') {
             await validateGrant();

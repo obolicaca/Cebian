@@ -297,6 +297,7 @@ export type SessionMeta = Omit<SessionRecord, 'messages'> & {
 export type SourceAnchorResult = { status: 'found'; entryId: string } | { status: 'missing' | 'busy' };
 
 export type ServerMessage =
+  | { type: 'task_activity'; tasks: import('@/lib/agent/task-activity').LiveTask[] }
   | ({ type: 'source_anchor_result'; sessionId: string; requestId: number } & SourceAnchorResult)
   | { type: 'message_delete_result'; sessionId: string; deleted: boolean }
   | { type: 'message_entries'; sessionId: string; entries: {

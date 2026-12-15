@@ -1,15 +1,16 @@
+import { taskActivity } from '@/lib/agent/task-activity';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { safePageUrl, type ConversationPage } from '@/lib/agent/conversation-pages';
 import { recordConversationPage } from '@/lib/persistence/db';
 import { waitForNavigation } from '@/lib/browser/tab-actions';
-import { TOOL_CHROME_API, TOOL_EXECUTE_JS, TOOL_INSPECT, TOOL_INTERACT, TOOL_PDF, TOOL_READ_PAGE, TOOL_SCREENSHOT, TOOL_TAB } from './names';
-
-const tracked = new Set<string>([TOOL_EXECUTE_JS, TOOL_INSPECT, TOOL_INTERACT, TOOL_PDF, TOOL_READ_PAGE, TOOL_SCREENSHOT, TOOL_TAB, TOOL_CHROME_API]);
+import { TOOL_CHROME_API, TOOL_EXECUTE_JS, TOOL_INTERACT, TOOL_TAB } from './names';
+import { pageTarget, tracked } from './page-target';
 
 /** Observe only the tab identified by this session's actual tool invocation. */
 export function trackPageTool(sessionId: string, tool: AgentTool<any>, targetTabId?: number): AgentTool<any> {
   if (targetTabId === undefined && !tracked.has(tool.name)) return tool;
   return { ...tool, async execute(callId, params, ...rest) {
+    const run = taskActivity.current(sessionId);
     const started = performance.timeOrigin + performance.now();
     const opening = tool.name === TOOL_TAB && params.action === 'open';
     const chromeTabs = tool.name === TOOL_CHROME_API && params.namespace === 'tabs';
@@ -24,18 +25,23 @@ export function trackPageTool(sessionId: string, tool: AgentTool<any>, targetTab
     };
     const record = (page: ConversationPage) => recordConversationPage(sessionId, page)
       .catch(() => console.warn('[conversation-pages] Could not save page activity'));
-    const target = targetTabId ?? (chromeTabs && ['update','reload','remove','duplicate'].includes(params.method) && typeof params.args?.[0] === 'number'
-      ? params.args[0] : params.tabId);
+    const target = targetTabId ?? pageTarget(tool.name, params);
     const page = opening ? undefined : await snapshot(target);
+    let finish = page && run?.open(page.tabId);
     if (page) await record(page);
     try {
       const result = await tool.execute(callId, params, ...rest);
       if (page) await record({ ...page, status: 'done' });
       const openedId = result.details?.openedTabId;
       if (typeof openedId === 'number') {
+        finish?.();
+        finish = run?.open(openedId);
+        const initial = await snapshot(openedId, opening ? params.url : undefined);
+        if (initial) await record(initial);
         // Observe the first completed navigation, including server redirects. Bound the wait on slow sites.
         await waitForNavigation(openedId, 2500).catch(() => undefined);
         const destination = await snapshot(openedId, opening ? params.url : undefined);
+        if (initial && destination?.url !== initial.url) await record({ ...initial, status: 'done' });
         if (destination) await record({ ...destination, status: 'done' });
       } else if (page && (tool.name === TOOL_INTERACT || tool.name === TOOL_EXECUTE_JS || chromeTabs)) {
         const destination = await snapshot(target);
@@ -45,6 +51,8 @@ export function trackPageTool(sessionId: string, tool: AgentTool<any>, targetTab
     } catch (error) {
       if (page) await record({ ...page, status: 'failed' });
       throw error;
+    } finally {
+      finish?.();
     }
   } };
 }

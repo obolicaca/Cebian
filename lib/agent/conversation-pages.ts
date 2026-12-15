@@ -1,3 +1,4 @@
+import type { LiveTask, TaskStatus } from './task-activity';
 import { findTabReferences, splitTabReferenceContext } from './tab-references';
 
 export interface ConversationPage {
@@ -24,6 +25,31 @@ export function rankConversationPages(pages: readonly ConversationPage[], runnin
     }
     return b.started - a.started;
   });
+}
+
+export function approvalPage(tab: Pick<chrome.tabs.Tab, 'id' | 'url' | 'pendingUrl' | 'title' | 'favIconUrl'>): ConversationPage | undefined {
+  const url = tab.pendingUrl || tab.url;
+  if (tab.id === undefined || !safePageUrl(url)) return;
+  return { tabId: tab.id, url, title: tab.title || new URL(url).hostname,
+    icon: safePageUrl(tab.favIconUrl) ? tab.favIconUrl : undefined,
+    operation: 'reference', status: 'referenced', started: 0, callId: '' };
+}
+
+/** 待处理网页优先，同一标签的多条导航记录只选排名最前的一条。 */
+export function livePageStatuses(ranked: ConversationPage[], task?: LiveTask, target?: ConversationPage) {
+  const statuses = new Map<ConversationPage, TaskStatus>();
+  if (!task) return statuses;
+  const remaining = new Set(task.tabs);
+  const waiting = ranked.find(page => (page.boundTabId ?? page.tabId) === task.waitingTab &&
+    (!target || target.url === page.url));
+  if (waiting) {
+    statuses.set(waiting, task.status);
+    remaining.delete(waiting.boundTabId ?? waiting.tabId);
+  }
+  for (const page of ranked) {
+    if (remaining.delete(page.boundTabId ?? page.tabId)) statuses.set(page, 'running');
+  }
+  return statuses;
 }
 
 export function safePageUrl(value: unknown): value is string {

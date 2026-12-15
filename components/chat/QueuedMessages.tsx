@@ -45,10 +45,10 @@ function QueuedMessages({ queue, paused, disabled, onSendNow, onEdit, onRemove }
           return (
             <li
               key={item.id}
-              className="group flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm"
+              className="group flex items-center gap-2 rounded-lg border border-border bg-card ps-[27px] pe-2.5 py-1.5 text-sm"
             >
               <StatusIcon
-                className={`size-3.5 shrink-0 ${steering ? 'text-primary' : 'text-muted-foreground'}`}
+                className={`size-4 shrink-0 ${steering ? 'text-primary' : 'text-muted-foreground'}`}
                 {...(steering ? { 'aria-hidden': true } : { 'aria-label': t('chat.composer.queue.queued') })}
               />
               <span className="min-w-0 flex-1 truncate" title={previewText(item)}>{previewText(item)}</span>

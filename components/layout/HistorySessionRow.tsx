@@ -4,6 +4,8 @@
 import { type ReactNode, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, Bookmark, BookmarkMinus, CheckSquare, Copy, Download, Ellipsis, GitFork, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { TaskStatusDot } from '@/components/common/TaskStatusDot';
+import type { TaskStatus } from '@/lib/agent/task-activity';
 import { historyMarkdownFilename, loadHistoryMarkdown } from '@/lib/agent/history-markdown';
 import { copyText } from '@/lib/ui/clipboard';
 import { Button } from '@/components/ui/button';
@@ -52,6 +54,7 @@ async function exportConversation(session: SessionMeta, action: 'copy' | 'downlo
 }
 
 interface HistorySessionRowProps {
+  status?: TaskStatus;
   session: SessionMeta;
   /** 相对时间，由父组件统一格式化（一次渲染共用同一个「现在」）。 */
   relativeTime: string;
@@ -121,6 +124,7 @@ function ForkSourceMarker({
 }
 
 export function HistorySessionRow({
+  status,
   session,
   relativeTime,
   details,
@@ -180,14 +184,7 @@ export function HistorySessionRow({
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 min-w-0">
-          {session.isRunning && (
-            <span
-              role="img"
-              aria-label={t('common.session.running')}
-              title={t('common.session.running')}
-              className="size-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0"
-            />
-          )}
+          <TaskStatusDot status={status} />
           {pinned && <Pin aria-hidden className="size-3 shrink-0 text-muted-foreground" />}
           {favorited && <Bookmark aria-label={t('chat.message.favorited')} role="img" className="size-3 shrink-0 fill-current text-muted-foreground" />}
           {session.parentSessionId && (

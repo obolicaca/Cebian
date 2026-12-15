@@ -23,7 +23,8 @@ import type { SessionSnapshot } from '@/lib/ipc/protocol';
 import { setViewing, stopViewing, isViewing, hasViewer, broadcastToViewers } from './viewers';
 import { flushStreamOps } from './stream-broadcast';
 import { registerClientHandlers, type ClientHandlerMap } from '../ipc/client-router';
-import { onPortDisconnect, post, broadcastAll } from '../ipc/port-registry';
+import { onPortConnect, onPortDisconnect, post, broadcastAll } from '../ipc/port-registry';
+import { taskActivity } from '@/lib/agent/task-activity';
 import { vfs } from '@/lib/persistence/vfs';
 import { releaseFolderUploads, retainFolderUploads } from '@/lib/persistence/folder-uploads';
 import { recordConversationPage, rebindConversationPage, setTurnBookmarked } from '@/lib/persistence/db';
@@ -107,6 +108,7 @@ function toSessionSnapshot(loaded: LoadedSession): SessionSnapshot {
 
 const chatClientHandlers: ClientHandlerMap = {
   async subscribe(port, msg) {
+    post(port, { type: 'task_activity', tasks: taskActivity.snapshot() });
     setViewing(port, msg.sessionId);
     // A new viewer arrived — cancel any pending grace timer for this
     // session so we don't kill an agent that's about to be observed again.
@@ -628,6 +630,9 @@ const chatClientHandlers: ClientHandlerMap = {
  * 在 `index.ts` 启动序列里、`setupPortRegistry()` 之前同步调用。
  */
 function setupChatClientHandlers(): void {
+  taskActivity.onChange = tasks => broadcastAll({ type: 'task_activity', tasks });
+  onPortConnect(port => post(port, { type: 'task_activity', tasks: taskActivity.snapshot() }));
+  chrome.tabs.onRemoved.addListener(tabId => taskActivity.close(tabId));
   registerClientHandlers(chatClientHandlers);
 
   onPortDisconnect((port) => {

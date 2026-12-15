@@ -16,6 +16,7 @@ import {
 
 export const ChatLinkStyleContext = createContext<ChatLinkStyle>(DEFAULT_CHAT_LINK_STYLE);
 export const FileIconStyleContext = createContext<FileIconStyle>(DEFAULT_FILE_ICON_STYLE);
+export const TaskRunningDotsContext = createContext(true);
 
 /** 衬线预设：优先系统衬线，再给中文宋体 / 思源宋体兜底，避免中文落回无衬线。 */
 const SERIF_STACK =

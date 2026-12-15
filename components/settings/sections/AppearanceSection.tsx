@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
+import { Switch } from '@/components/ui/switch';
 import { AgentMessage, AgentTextBlock, UserMessageBubble } from '@/components/chat/Message';
 import { LocalFontPicker } from '@/components/settings/appearance/LocalFontPicker';
 import { InlineRadioGroup, type RadioOption } from '@/components/settings/InlineRadioGroup';
@@ -364,6 +365,15 @@ export function AppearanceSection() {
           labelId={fileIconLabelId}
           disabled={!loaded}
         />
+      </div>
+
+      <div className="flex items-center justify-between gap-4">
+        <div className="space-y-1">
+          <Label htmlFor="task-running-dots">{t('settings.appearance.showTaskRunningDots')}</Label>
+          <p id="task-running-help" className="text-xs text-muted-foreground">{t('settings.appearance.taskRunningDotsHelp')}</p>
+        </div>
+        <Switch id="task-running-dots" aria-describedby="task-running-help" disabled={!loaded}
+          checked={current.showTaskRunningDots} onCheckedChange={showTaskRunningDots => updateAppearance({ showTaskRunningDots })} />
       </div>
 
       <div className="space-y-2">

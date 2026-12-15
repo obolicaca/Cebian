@@ -13,6 +13,7 @@ import {
   userInstructions as userInstructionsStorage,
   type ThinkingLevel,
 } from '@/lib/persistence/storage';
+import { taskActivity } from '@/lib/agent/task-activity';
 import { taskDb, withTaskBackupLock } from '@/lib/persistence/task-db';
 import { isUsableModel } from '@/lib/providers/usable-models';
 import { TASK_BACKUP_RESYNC, type Task, type TaskAction, type TaskRun } from '@/lib/tasks/types';
@@ -40,6 +41,7 @@ async function executeTask(task: Task, run: TaskRun): Promise<string> {
     origin: 'task' as const,
   };
   let sessionCreated = false;
+  const activity = taskActivity.start(sessionId);
   try {
     const [creds, providers, instructions, thinkingLevel] = await Promise.all([
       providerCredentials.getValue(), customProviders.getValue(), userInstructionsStorage.getValue(),
@@ -84,6 +86,8 @@ async function executeTask(task: Task, run: TaskRun): Promise<string> {
       else await sessionStore.createWithMessages(fields, [message]);
     }
     throw error;
+  } finally {
+    activity.end();
   }
 }
 

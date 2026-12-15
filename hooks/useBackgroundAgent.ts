@@ -33,6 +33,7 @@ import { t } from '@/lib/i18n';
 import { recorderChannel } from '@/lib/recorder/sidepanel-channel';
 import { mcpAppResourceChannel } from '@/lib/mcp/sidepanel-channel';
 import { sessionListChannel } from '@/lib/agent/session-list-channel';
+import { publishTasks } from './useLiveTasks';
 import { myInstanceId } from '@/lib/ipc/instance-id';
 
 // ─── State ───
@@ -218,6 +219,9 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       const isCurrentSession = (sessionId: string | null | undefined) =>
         sessionId != null && sessionId === sessionIdRef.current;
       switch (msg.type) {
+        case 'task_activity':
+          publishTasks(msg.tasks);
+          break;
         case 'follow_up_suggestion': {
           if (!isCurrentSession(msg.sessionId)) break;
           if (msg.suggestion && followUpRequest.current && followUpRequest.current.sourceEntryId !== msg.suggestion.sourceEntryId) resetFollowUp();
@@ -585,7 +589,9 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       // fetch `ui://` HTML for inline iframe rendering.
       mcpAppResourceChannel.setPort(port);
 
-      port.onMessage.addListener(handleMessage);
+      port.onMessage.addListener(message => {
+        if (port === portRef.current) handleMessage(message);
+      });
 
       let disconnected = false;
       const handleDisconnect = () => {
@@ -597,6 +603,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           recorderChannel.setPort(null);
           mcpAppResourceChannel.setPort(null);
           sessionListChannel.setPort(null);
+          publishTasks([]);
           // 在途分叉的回包随端口一起丢了，别让标记把后续分叉永久卡死。
           forkPendingRef.current = false;
           resetFollowUp();
@@ -649,6 +656,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       recorderChannel.setPort(null);
       mcpAppResourceChannel.setPort(null);
       sessionListChannel.setPort(null);
+      publishTasks([]);
     };
   }, [settlePromptAcks, resetFollowUp]);
 
@@ -725,6 +733,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
         recorderChannel.setPort(null);
         mcpAppResourceChannel.setPort(null);
         sessionListChannel.setPort(null);
+        publishTasks([]);
         setState(prev => ({ ...prev, connected: false }));
         scheduleRetryRef.current?.();
       }

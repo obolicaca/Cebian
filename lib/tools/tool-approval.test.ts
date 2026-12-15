@@ -114,6 +114,7 @@ describe('browser and network operations under the three approval policies', () 
     try {
       const gate = createPermissionGate([], decide, () => policy, undefined, persisted);
       expect(await gate(call('sequence-first', { action: 'sequence', steps: [{ action: 'click', selector: '#first' }] }))).toBeUndefined();
+      expect(decide.mock.calls[0][3]).toBe(7);
       url = 'https://app.example/next';
       const reopened = createPermissionGate([], decide, () => policy, undefined, persisted);
       const openArgs = { action: 'open', active: true, url: 'https://search.example/results' };

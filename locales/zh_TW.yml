@@ -16,6 +16,15 @@ common:
   send: "傳送"
   history: "歷史記錄"
   regularTasks: "普通任務"
+  taskActivity:
+    approval: "等待核准"
+    answer: "等待回答"
+    running:
+      1: "1 個背景任務執行中"
+      n: "$1 個背景任務執行中"
+    waiting:
+      1: "1 個背景任務等待處理"
+      n: "$1 個背景任務等待處理"
   archivedTasks: "封存任務"
   historySearch:
     taskStillRunning: "請等待本輪任務結束後再刪除對話。"
@@ -607,6 +616,8 @@ settings:
       soft: "正文淺底"
       underline: "細底線"
       outline: "輪廓標籤"
+    showTaskRunningDots: "顯示任務執行綠點"
+    taskRunningDotsHelp: "在 Agent 正在操作的網頁圖示前和歷史記錄中顯示綠點。關閉後仍會顯示橘色待處理提醒。"
     fileIconStyle:
       label: "檔案圖示"
       minimal: "極簡線框"

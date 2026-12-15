@@ -271,6 +271,7 @@ export interface ChatAppearance {
   customFontName: string;
   linkStyle: ChatLinkStyle;
   fileIconStyle: FileIconStyle;
+  showTaskRunningDots: boolean;
 }
 
 const DEFAULT_CHAT_APPEARANCE: ChatAppearance = {
@@ -279,6 +280,7 @@ const DEFAULT_CHAT_APPEARANCE: ChatAppearance = {
   customFontName: '',
   linkStyle: DEFAULT_CHAT_LINK_STYLE,
   fileIconStyle: DEFAULT_FILE_ICON_STYLE,
+  showTaskRunningDots: true,
 };
 export const MIN_CHAT_FONT_SCALE_PERCENT = 80;
 export const MAX_CHAT_FONT_SCALE_PERCENT = 150;
@@ -315,7 +317,8 @@ export function resolveChatAppearance(
       : DEFAULT_CHAT_APPEARANCE.customFontName;
   const linkStyle = CHAT_LINK_STYLES.find(style => style === s?.linkStyle) ?? DEFAULT_CHAT_LINK_STYLE;
   const fileIconStyle = FILE_ICON_STYLES.find(style => style === s?.fileIconStyle) ?? DEFAULT_FILE_ICON_STYLE;
-  return { fontScalePercent, fontPreset, customFontName, linkStyle, fileIconStyle };
+  return { fontScalePercent, fontPreset, customFontName, linkStyle, fileIconStyle,
+    showTaskRunningDots: s?.showTaskRunningDots !== false };
 }
 
 export const chatAppearance = storage.defineItem<ChatAppearance>(

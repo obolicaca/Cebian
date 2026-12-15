@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Settings, SquarePen, History, CirclePlay, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { TaskStatusDot } from '@/components/common/TaskStatusDot';
+import { useLiveTasks } from '@/hooks/useLiveTasks';
+import { summarizeTasks } from '@/lib/agent/task-activity';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { ResponsiveOverflowMenu } from '@/components/common/ResponsiveOverflowMenu';
 import { InlineRenameInput } from '@/components/common/InlineRenameInput';
@@ -15,6 +18,7 @@ import { t } from '@/lib/i18n';
 import { HeaderDisplayActions, type HeaderDisplayActionsProps } from './HeaderDisplayActions';
 
 interface HeaderProps {
+  currentSessionId?: string;
   title?: string;
   /** 是否处于新会话路由（/chat/new）。新会话且无标题时，标题位回落显示品牌名。 */
   isNewChat?: boolean;
@@ -29,7 +33,13 @@ interface HeaderProps {
   onRename?: (title: string) => void;
 }
 
-export function Header({ title, isNewChat, displayActions, onOpenSettings, onNewChat, onOpenHistory, onOpenLibrary, onBackFromTasks, onOpenTasks, onRename }: HeaderProps) {
+export function Header({ title, currentSessionId, isNewChat, displayActions, onOpenSettings, onNewChat, onOpenHistory, onOpenLibrary, onBackFromTasks, onOpenTasks, onRename }: HeaderProps) {
+  const { running, waiting, status } = summarizeTasks(useLiveTasks(), currentSessionId);
+  const historyLabel = [
+    t('common.history'),
+    running && t('common.taskActivity.running', running),
+    waiting && t('common.taskActivity.waiting', waiting),
+  ].filter(Boolean).join(' · ');
   const [renaming, setRenaming] = useState(false);
   const newChatRef = useRef<HTMLButtonElement>(null);
   // 编辑途中入口被收回（切到新会话 / 设置）：退出编辑态，别让输入框悬在一个不能改名的页面上。
@@ -59,11 +69,12 @@ export function Header({ title, isNewChat, displayActions, onOpenSettings, onNew
 
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon-xs" onClick={onOpenHistory} aria-label={t('common.history')}>
+                <Button variant="ghost" size="icon-xs" className="relative" onClick={onOpenHistory} aria-label={historyLabel}>
                   <History className="size-4.5" />
+                  <TaskStatusDot status={status} className="absolute end-0.5 top-0.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{t('common.history')}</TooltipContent>
+              <TooltipContent>{historyLabel}</TooltipContent>
             </Tooltip>
             {onOpenTasks && <Tooltip>
               <TooltipTrigger asChild><Button variant="ghost" size="icon-xs" className="@max-[22rem]/chat-header:hidden" onClick={onOpenTasks} aria-label={t('chat.scheduledTasks.title')}>

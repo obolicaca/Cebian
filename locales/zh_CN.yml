@@ -16,6 +16,15 @@ common:
   send: "发送"
   history: "历史记录"
   regularTasks: "普通任务"
+  taskActivity:
+    approval: "等待批准"
+    answer: "等待回答"
+    running:
+      1: "1 个后台任务运行中"
+      n: "$1 个后台任务运行中"
+    waiting:
+      1: "1 个后台任务等待处理"
+      n: "$1 个后台任务等待处理"
   archivedTasks: "归档任务"
   historySearch:
     taskStillRunning: "请等待本轮任务结束后再删除对话。"
@@ -607,6 +616,8 @@ settings:
       soft: "正文浅底"
       underline: "细下划线"
       outline: "轮廓标签"
+    showTaskRunningDots: "显示任务运行绿点"
+    taskRunningDotsHelp: "在 Agent 正在操作的网页图标前和历史记录中显示绿点。关闭后仍会显示橙色待处理提醒。"
     fileIconStyle:
       label: "文件图标"
       minimal: "极简线框"

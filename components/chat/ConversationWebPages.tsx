@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { TaskStatusDot, taskStatusLabel } from '@/components/common/TaskStatusDot';
+import { TaskRunningDotsContext } from '@/lib/ui/chat-appearance';
+import { useLiveTasks } from '@/hooks/useLiveTasks';
+import type { TaskStatus } from '@/lib/agent/task-activity';
 import { liveQuery } from 'dexie';
 import { AtSign, CornerDownRight, Copy, RotateCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { useStorageItem } from '@/hooks/useStorageItem';
-import { pageKey, rankConversationPages, referencedPages, type ConversationPage } from '@/lib/agent/conversation-pages';
+import { approvalPage, livePageStatuses, pageKey, rankConversationPages, referencedPages, type ConversationPage } from '@/lib/agent/conversation-pages';
 import { getSession } from '@/lib/persistence/db';
 import { showConversationPages } from '@/lib/persistence/storage';
 import { t } from '@/lib/i18n';
@@ -27,7 +31,8 @@ function activity(page: ConversationPage, running: boolean) {
 }
 
 type PageProps = { disabled: boolean; page: ConversationPage; sessionId?: string | null; onPageSelected?: (page: ConversationPage, reboundFrom: number) => void; running: boolean; onReference: (page: ConversationPage, continueHere: boolean) => void };
-function PageRow({ page, onPageSelected, running, onReference, disabled }: PageProps) {
+function PageRow({ page, onPageSelected, running, onReference, disabled, status }: PageProps & { status?: TaskStatus }) {
+  const showDots = useContext(TaskRunningDotsContext);
   const [tab, setTab] = useState<chrome.tabs.Tab | null>();
   const pageButtonRef = useRef<HTMLButtonElement>(null);
   const afterMenuClose = useRef<(() => void) | undefined>(undefined);
@@ -48,7 +53,8 @@ function PageRow({ page, onPageSelected, running, onReference, disabled }: PageP
   const domain = new URL(page.url).hostname;
   const title = (matches && tab.title) || page.title || domain;
   const ref = { ...page, title, tabId: id };
-  const details = [title, page.url, activity(page, running), page.operation === 'reference' ? '' : page.operation,
+  const label = status ? taskStatusLabel(status) : activity(page, running);
+  const details = [title, page.url, label, page.operation === 'reference' ? '' : page.operation,
     closed ? t('chat.composer.pages.closed') : ''].filter(Boolean).join('\n');
   const actions = [
     { label: t('chat.composer.pages.copy'), Icon: Copy, run: () => void copyText(page.url), disabled: false, focusComposer: false },
@@ -61,10 +67,13 @@ function PageRow({ page, onPageSelected, running, onReference, disabled }: PageP
       if (opened !== undefined && opened !== id) onPageSelected?.({ ...page, tabId: opened }, page.tabId);
     } catch { toast.error(t('errors.openTabFailed')); }
   }
-  return <li className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1 @max-[18rem]/composer-disclosure:gap-1 @max-[18rem]/composer-disclosure:px-2 @max-[10rem]/composer-disclosure:px-1.5">
+  return <li className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card ps-[6px] pe-2.5 py-1 @max-[18rem]/composer-disclosure:gap-1 @max-[18rem]/composer-disclosure:pe-2 @max-[10rem]/composer-disclosure:pe-1.5">
     <Tooltip><TooltipTrigger asChild>
-      <button ref={pageButtonRef} type="button" className="chat-menu-text flex min-w-0 flex-1 items-center gap-2 rounded text-left hover:bg-accent/50 @max-[10rem]/composer-disclosure:gap-1"
-        aria-label={closed ? `${t('chat.composer.pages.reopen')} · ${title}` : title} onClick={() => void jump()}>
+      <button ref={pageButtonRef} type="button" className="chat-menu-text relative flex min-w-0 flex-1 items-center gap-2 rounded text-left hover:bg-accent/50"
+        aria-label={[closed && t('chat.composer.pages.reopen'), title, status && label].filter(Boolean).join(' · ')} onClick={() => void jump()}>
+        {showDots ? <span className="grid w-[18px] shrink-0 place-items-center me-[calc(3px-0.5rem)]">
+          <TaskStatusDot status={status} />
+        </span> : <TaskStatusDot status={status} className="absolute start-[13px] top-1/2 z-10 -translate-y-[11px]" />}
         <TabIdentity title={title} domain={domain} icon={(matches && tab.favIconUrl) || page.icon}
           domainClassName="@max-[20rem]/composer-disclosure:hidden" />
         {closed && <>
@@ -99,7 +108,20 @@ function PageRow({ page, onPageSelected, running, onReference, disabled }: PageP
 
 export function ConversationWebPages({ sessionId, draft, running, onReference, onPageSelected, disabled }: Omit<PageProps, 'page'> & { draft: string }) {
   const [enabled] = useStorageItem(showConversationPages, true);
+  const live = useLiveTasks().find(task => task.sessionId === sessionId);
   const [saved, setSaved] = useState<ConversationPage[]>([]);
+  const [approval, setApproval] = useState<ConversationPage>();
+  const waitingTab = live?.waitingTab;
+  const target = approval?.tabId === waitingTab ? approval : undefined;
+  useEffect(() => {
+    setApproval(undefined);
+    if (!enabled || waitingTab === undefined) return;
+    let current = true;
+    void chrome.tabs.get(waitingTab).then(tab => {
+      if (current) setApproval(approvalPage(tab));
+    }).catch(() => undefined);
+    return () => { current = false; };
+  }, [enabled, waitingTab]);
   const [order, setOrder] = useState<string[]>([]);
   useEffect(() => {
     if (!sessionId || !enabled) return;
@@ -109,11 +131,18 @@ export function ConversationWebPages({ sessionId, draft, running, onReference, o
   const pages = useMemo(() => {
     const unique = new Map(saved.map(p => [pageKey(p), p]));
     for (const p of referencedPages(draft)) if (!unique.has(pageKey(p))) unique.set(pageKey(p), p);
+    if (target && !saved.some(page => (page.boundTabId ?? page.tabId) === target.tabId && page.url === target.url)) {
+      unique.set(pageKey(target), target);
+    }
     return Array.from(unique.values());
-  }, [draft, saved]);
+  }, [draft, saved, target]);
   const ranked = useMemo(() => rankConversationPages(pages, running), [pages, running]);
-  const current = ranked[0];
+  const statuses = livePageStatuses(ranked, live, target);
+  const current = statuses.keys().next().value ?? ranked[0];
   if (!enabled || !current) return null;
+  const status = statuses.get(current);
+  const summary = status && status !== 'running' ? taskStatusLabel(status)
+    : !running && current.status === 'done' ? t('chat.composer.pages.complete') : activity(current, running);
   // Keep visible rows under the pointer. Pages added after expansion follow in arrival order.
   const remaining = new Map(pages.map(page => [pageKey(page), page]));
   const sorted: ConversationPage[] = [];
@@ -126,9 +155,10 @@ export function ConversationWebPages({ sessionId, draft, running, onReference, o
   return <ComposerDisclosure title={t('chat.composer.pages.count', pages.length)}
     itemKeys={pages.map(pageKey)} dismissTitle={t('chat.composer.pages.hide')}
     dismissDescription={t('chat.composer.pages.hideDescription')}
-    detail={`${!running && current.status === 'done' ? t('chat.composer.pages.complete') : activity(current, running)} · ${current.title}`}
+    marker={<TaskStatusDot status={status} />}
+    detail={`${summary} · ${current.title}`}
     onExpand={open => setOrder(open ? ranked.map(pageKey) : [])}>
     <ul className="max-h-[min(10rem,18dvh)] space-y-1 overflow-y-auto overscroll-contain">{sorted.map(page =>
-      <PageRow key={pageKey(page)} {...{ page, running, onReference, onPageSelected, disabled }} />)}</ul>
+      <PageRow key={pageKey(page)} status={statuses.get(page)} {...{ page, running, onReference, onPageSelected, disabled }} />)}</ul>
   </ComposerDisclosure>;
 }

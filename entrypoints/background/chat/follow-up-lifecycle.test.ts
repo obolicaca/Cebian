@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { taskActivity } from '@/lib/agent/task-activity';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAssistantMessageEventStream, type AssistantMessage } from '@earendil-works/pi-ai';
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all';
@@ -113,18 +114,23 @@ it('scheduled task completion emits no follow-up request', async () => {
 
 it.each(['ask_user', 'run_code'] as const)('waits for %s to resolve before requesting a follow-up', async tool => {
   const { first, run } = await start(undefined, tool);
+  expect(taskActivity.snapshot()).toMatchObject([{ sessionId: id, status: 'running' }]);
   first.resolve();
   if (tool === 'ask_user') {
     await vi.waitFor(() => expect(sessionManager.getSessionState(id)?.pendingTools).toHaveLength(1));
+    expect(taskActivity.snapshot()[0].status).toBe('answer');
     expect(generateFollowUpSuggestion).not.toHaveBeenCalled();
     sessionManager.resolveTool(id, tool, { answers: { q: { selected: [], free_text: 'yes', skipped: false } } });
   } else {
     await vi.waitFor(() => expect(sessionManager.getSessionState(id)?.pendingPermissions).toHaveLength(1));
+    expect(taskActivity.snapshot()[0].status).toBe('approval');
     expect(generateFollowUpSuggestion).not.toHaveBeenCalled();
     const request = sessionManager.getSessionState(id)!.pendingPermissions[0];
     sessionManager.resolvePermission(id, request.toolCallId, 'denied', request.requestId);
   }
+  expect(taskActivity.snapshot()[0].status).toBe('running');
   await run;
+  expect(taskActivity.snapshot()).toEqual([]);
   await vi.waitFor(() => expect(generateFollowUpSuggestion).toHaveBeenCalledOnce());
 });
 

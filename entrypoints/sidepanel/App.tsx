@@ -20,7 +20,7 @@ import { useChangelogOnUpdate } from '@/hooks/useChangelogOnUpdate';
 import { useChatAppearance } from '@/hooks/useChatAppearance';
 import { useFileDropGuard } from '@/hooks/useFileDropZone';
 import { pendingSidePanelHandoff, themePreference, type HistoryTab, type SidePanelHandoff } from '@/lib/persistence/storage';
-import { ChatLinkStyleContext, FileIconStyleContext, chatAppearanceStyle } from '@/lib/ui/chat-appearance';
+import { ChatLinkStyleContext, FileIconStyleContext, TaskRunningDotsContext, chatAppearanceStyle } from '@/lib/ui/chat-appearance';
 import { sessionListChannel } from '@/lib/agent/session-list-channel';
 import { t } from '@/lib/i18n';
 import { ChatPage } from './pages/chat';
@@ -311,10 +311,12 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
 
   return (
     <TooltipProvider delayDuration={300}>
+      <TaskRunningDotsContext.Provider value={appearance.showTaskRunningDots}>
       <div className="flex flex-col h-screen overflow-hidden relative" style={chatAppearanceStyle(appearance)}>
         <div className="contents" inert={historyOpen || libraryOpen}>
           {!inSettings && (
             <Header
+              currentSessionId={currentSessionId}
               title={tasksOpen ? 'Cebian' : chatTitle || currentRun?.name}
               onRename={!tasksOpen && canRename ? handleRenameTitle : undefined}
               isNewChat={location.pathname === '/chat/new'}
@@ -399,6 +401,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
         <ConfirmOutlet />
         <UpdateNoticeOutlet />
       </div>
+      </TaskRunningDotsContext.Provider>
     </TooltipProvider>
   );
 }

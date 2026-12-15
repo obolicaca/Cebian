@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { taskActivity } from '@/lib/agent/task-activity';
 import { taskDb, activeTaskRunForSession } from '@/lib/persistence/task-db';
 import type { TaskRun } from '@/lib/tasks/types';
 import type { PermissionRequest } from '@/lib/agent/tool-permissions';
@@ -124,7 +125,10 @@ async function applyControl(runId: string, action: Control, requestId?: string, 
       }
     } finally {
       try {
-        if (effect.cancel) await sessionManager.cancel(run.sessionId!);
+        if (effect.cancel) {
+          taskActivity.current(run.sessionId!)?.end();
+          await sessionManager.cancel(run.sessionId!);
+        }
       } finally {
         if (run.permission) await clearResource(resourceId(run.id, run.permission));
       }

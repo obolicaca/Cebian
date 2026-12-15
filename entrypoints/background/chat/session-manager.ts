@@ -1,4 +1,6 @@
 import { referencedPages } from '@/lib/agent/conversation-pages';
+import { taskActivity } from '@/lib/agent/task-activity';
+import { TOOL_ASK_USER } from '@/lib/tools/names';
 import { interruptPageActivity, recordConversationPage } from '@/lib/persistence/db';
 import { normalizeApprovalPolicy, type ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { PageTarget } from '@/lib/mcp/browser-sources';
@@ -153,6 +155,8 @@ function releasePromptUploads(prompt: QueuedPrompt): void {
 }
 
 interface AgentSession {
+  activity?: ReturnType<typeof taskActivity.start>;
+  approvalTab?: number;
   agent: Agent;
   thinkingLevel: ThinkingLevel;
   sessionId: string;
@@ -567,6 +571,7 @@ class SessionManager {
     request: PermissionRequest,
     signal?: AbortSignal,
     saveGrant?: () => Promise<void>,
+    tabId?: number,
   ): Promise<PermissionDecision> {
     const agentSession = this.sessions.get(sessionId);
     // No live session (shouldn't happen — gate fires only for a live agent),
@@ -583,6 +588,7 @@ class SessionManager {
     // 这样紧接着的 broadcast 才能在 pendingPermissions 里带上本次请求。若先广播
     // 再 request，那一帧 pendingPermissions 会是空的，UI 会把刚插入的卡片误判为
     // 已失效（失效判定 = toolCallId 不在活 pending 快照里）。
+    agentSession.approvalTab = tabId;
     const decisionPromise = agentSession.permissionBridge.request(request.toolCallId, request, signal);
     // 卡片是尾部追加：syncTail 会把它映射为 permissionRequest CustomEntry 落树
     void this.syncTail(agentSession);
@@ -961,7 +967,7 @@ class SessionManager {
     const permissionBridge = createInteractiveBridge<PermissionRequest, PermissionDecision>();
     const beforeToolCall = createPermissionGate(
       [toolCtx.runSkill.gate, toolCtx.mcpSetup.gate, ...(toolCtx.runCode ? [toolCtx.runCode.gate] : [])],
-      (request, signal, saveGrant) => this.requestPermissionDecision(sessionId, request, signal, saveGrant),
+      (request, signal, saveGrant, tabId) => this.requestPermissionDecision(sessionId, request, signal, saveGrant, tabId),
       () => normalizeApprovalPolicy(this.sessions.get(sessionId)?.approvalPolicy),
       sessionId,
       selection ? undefined : {
@@ -1047,7 +1053,15 @@ class SessionManager {
     agentSession.unsubscribeAgent = agentSession.agent.subscribe(async (event: AgentEvent) => {
       await this.handleAgentEvent(agentSession, event);
     });
+    const updateWait = () => {
+      const permission = agentSession.permissionBridge.getPending();
+      const asking = agentSession.toolCtx.getPendingRequests().some(item => item.toolName === TOOL_ASK_USER);
+      agentSession.activity?.wait(permission ? 'approval' : asking ? 'answer' : undefined,
+        permission ? agentSession.approvalTab : undefined);
+    };
+    agentSession.permissionBridge.subscribe(updateWait);
     agentSession.toolCtx.subscribe((toolName, pending) => {
+      if (toolName === TOOL_ASK_USER) updateWait();
       if (pending) {
         broadcastToViewers(agentSession.sessionId, {
           type: 'tool_pending',
@@ -1100,6 +1114,7 @@ class SessionManager {
         this.changeFollowUpSource(sessionId);
         agentSession.followUpRun = { ended: false };
         agentSession.phase = 'running';
+        agentSession.activity = taskActivity.current(sessionId) ?? taskActivity.start(sessionId);
         broadcastToViewers(sessionId, { type: 'agent_start', sessionId });
         this.updateKeepAlive();
         this.pendingStarts.delete(sessionId);
@@ -1160,6 +1175,7 @@ class SessionManager {
         if (run) run.ended = true;
         dropStreamBroadcast(sessionId);
         agentSession.phase = 'idle';
+        agentSession.activity?.end();
         this.updateKeepAlive();
         // Cancel any pending interactive tools on this session
         agentSession.toolCtx.cancelAll();
@@ -2032,6 +2048,7 @@ class SessionManager {
     // 解析 apiKey 的 await 窗口里若发生 cancel，会落进 idle 分支拆掉会话，导致
     // 本方法事后往已删除的会话写入并广播（评审指出的竞态）。
     agentSession.phase = 'compacting';
+    agentSession.activity = taskActivity.current(sessionId) ?? taskActivity.start(sessionId);
     agentSession.compactionController = new AbortController();
     const signal = agentSession.compactionController.signal;
     this.updateKeepAlive();
@@ -2073,6 +2090,7 @@ class SessionManager {
       // 若仍停在 compacting（未被其他路径推进），复位回 idle。
       if (agentSession.phase === 'compacting') {
         agentSession.phase = 'idle';
+        agentSession.activity?.end();
         this.updateKeepAlive();
       }
     }
@@ -2136,6 +2154,7 @@ class SessionManager {
     // 占住可取消的忙碌态（自动保活 + 挡住新的 prompt / 重试 / 切分支），界面据 isCompacting
     // 显示压缩中。判定到这里之间没有 await。
     agentSession.phase = 'compacting';
+    agentSession.activity = taskActivity.start(sessionId);
     const controller = new AbortController();
     agentSession.compactionController = controller;
     agentSession.manualCompaction = controller;
@@ -2176,6 +2195,7 @@ class SessionManager {
         // 被 prompt 抢先时 phase 已是 running，那一轮自己的广播才是权威，这里不复位也不广播
         if (agentSession.phase === 'compacting') {
           agentSession.phase = 'idle';
+          agentSession.activity?.end();
           this.updateKeepAlive();
           // 被 destroySession / 取消清理移出表时不再广播，免得给新会话的观众发旧数据
           if (this.sessions.get(sessionId) === agentSession) {
@@ -2649,6 +2669,7 @@ class SessionManager {
           agentSession.phase !== 'idle' || agentSession.agent.state.isStreaming) return;
       // 同步把准备令牌交给 agent 的 preparing 阶段，停止请求始终有可取消的目标。
       agentSession.phase = 'preparing';
+      agentSession.activity = taskActivity.start(sessionId);
       agentSession.prepareController = new AbortController();
       if (!selection) this.pendingStarts.delete(sessionId);
       this.updateKeepAlive();
@@ -2906,6 +2927,7 @@ class SessionManager {
       // torn down, so the `AgentSession` entry is always live here.
       if (agentSession.phase === 'preparing') {
         agentSession.phase = 'idle';
+        agentSession.activity?.end();
         this.updateKeepAlive();
         if (this.resumeAfterStop.has(sessionId)) void this.drainQueue(agentSession);
       }
@@ -3044,6 +3066,7 @@ class SessionManager {
       this.resumeAfterStop.delete(sessionId);
     }
     if (!agentSession || (advancing && agentSession.phase === 'idle')) return;
+    agentSession.activity?.end();
     // 没被消费的插话退回队列。只有用户主动停止当前轮时才接续。
     const queue = this.queues.get(sessionId);
     if (queue) {
@@ -3236,6 +3259,7 @@ class SessionManager {
       agentSession.compactionController?.abort();
       agentSession.prepareController?.abort();
       agentSession.titleController?.abort();
+      agentSession.activity?.end();
       agentSession.unsubscribeAgent();
       agentSession.toolCtx.dispose();
       agentSession.permissionBridge.cancel();

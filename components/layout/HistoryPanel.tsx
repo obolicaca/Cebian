@@ -21,6 +21,9 @@ import { showConfirm } from '@/lib/ui/dialog';
 import { getDisplayLanguage, t } from '@/lib/i18n';
 import { normalizeSearchText } from '@/lib/agent/history-search';
 import { useTaskHistory } from '@/hooks/useTaskHistory';
+import { useLiveTasks } from '@/hooks/useLiveTasks';
+import { summarizeTasks } from '@/lib/agent/task-activity';
+import { TaskStatusDot } from '@/components/common/TaskStatusDot';
 import { groupLabel, RunStatusLabel } from '@/components/tasks/TaskRecords';
 import { useHistorySearch } from '@/hooks/useHistorySearch';
 
@@ -59,12 +62,19 @@ function formatRelativeTime(timestamp: number): string {
 }
 
 export function HistoryPanel({ displayActions, tab, onTabChange, open, onClose, onSelectSession, onOpenRun, onDeleteSession, onOpenLibrary }: HistoryPanelProps) {
-  // 列表 + 删除 + 置顶/归档都走 useSessionList 持有的那一条长连接端口。列表带着后台才
-  // 知道的 `isRunning`（DB 不知道哪些 agent 正在流式），所以不能直接读库。
+  // 列表和归档走原有通道，运行状态只取后台的实时快照。
   const ordinary = useSessionList(open);
   const automatic = tab === 'automatic';
   const archived = tab === 'archived';
-  const tasks = useTaskHistory(open && (automatic || archived));
+  const tasks = useTaskHistory(open);
+  const live = useLiveTasks();
+  const liveById = new Map(live.map(task => [task.sessionId, task.status]));
+  const categories = useMemo(() => {
+    const byId = new Map<string, HistoryTab>();
+    for (const row of ordinary.sessions) byId.set(row.id, row.archivedAt == null ? 'regular' : 'archived');
+    for (const row of tasks.sessions) byId.set(row.id, row.archivedAt == null ? 'automatic' : 'archived');
+    return byId;
+  }, [ordinary.sessions, tasks.sessions]);
   const loading = automatic ? tasks.loading : ordinary.loading || (archived && tasks.loading);
   const taskHistoryFailed = (automatic || archived) && tasks.failed;
   const allSessions = useMemo(() => archived
@@ -387,6 +397,9 @@ export function HistoryPanel({ displayActions, tab, onTabChange, open, onClose, 
         {(['regular', 'automatic', 'archived'] as const).map(item => (
           <button key={item} type="button" aria-pressed={tab === item} onClick={() => onTabChange(item)}>
             {t(item === 'archived' ? 'common.archivedTasks' : item === 'automatic' ? 'chat.scheduledTasks.title' : 'common.regularTasks')}
+            <TaskStatusDot className="ms-1 align-middle" status={summarizeTasks(
+              live.filter(task => categories.get(task.sessionId) === item),
+            ).status} />
           </button>
         ))}
       </nav>
@@ -464,10 +477,11 @@ export function HistoryPanel({ displayActions, tab, onTabChange, open, onClose, 
                           <HistorySessionRow
                             key={session.id}
                             session={session}
+                            status={liveById.get(session.id)}
                             details={run && <>
                               <span>{t(`chat.taskRecords.${run.trigger}`)}</span><span>·</span>
                               <time>{new Date(run.startedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</time>
-                              <RunStatusLabel status={run.status} />
+                              <RunStatusLabel status={run.status} dot={run.status !== 'running' && run.status !== 'waiting'} />
                             </>}
                             category={archived
                               ? t(run || session.origin === 'task' ? 'chat.scheduledTasks.title' : 'common.regularTasks') : undefined}
