@@ -247,6 +247,7 @@ type RequestDecisionFn = (
   signal?: AbortSignal,
   saveGrant?: () => Promise<void>,
   tabId?: number,
+  documentId?: string,
 ) => Promise<PermissionDecision>;
 
 /** 已绑定到当前轮和工具调用的审批入口，用于执行中发现的受控动作。 */
@@ -296,7 +297,7 @@ function createPermissionGate(
     if (getPolicy) {
       const policy = normalizeApprovalPolicy(getPolicy());
       const decide = async (action: ApprovalAction, scope: readonly unknown[], requestSignal?: AbortSignal,
-        revalidateBeforeGrant?: () => Promise<void>) => {
+        revalidateBeforeGrant?: () => Promise<void>, documentId?: string) => {
         requestSignal?.throwIfAborted();
         if (action.kind === 'blocked') return action.reason;
         if (!requiresApproval(action, policy)) return undefined;
@@ -340,11 +341,11 @@ function createPermissionGate(
             return requestDecision(request, requestSignal, async () => {
               await validateGrant();
               await conversationGrants.add(key);
-            }, tabId);
+            }, tabId, documentId);
           }
           const response = tabId === undefined
             ? await requestDecision(request, requestSignal)
-            : await requestDecision(request, requestSignal, undefined, tabId);
+            : await requestDecision(request, requestSignal, undefined, tabId, documentId);
           requestSignal?.throwIfAborted();
           if (response === 'always') {
             await validateGrant();
@@ -368,7 +369,7 @@ function createPermissionGate(
         const invocation = approval.action.kind === 'blocked'
           ? [signature]
           : approval.action.grantScope ?? [signature];
-        const reason = await decide(approval.action, ['tool', invocation], signal, approval.revalidate);
+        const reason = await decide(approval.action, ['tool', invocation], signal, approval.revalidate, approval.documentId);
         if (reason !== undefined) {
           gate?.discard?.(toolCallId);
           return { block: true, reason };

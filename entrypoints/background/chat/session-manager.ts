@@ -158,6 +158,7 @@ function releasePromptUploads(prompt: QueuedPrompt): void {
 interface AgentSession {
   activity?: ReturnType<typeof taskActivity.start>;
   approvalTab?: number;
+  approvalDocumentId?: string;
   agent: Agent;
   thinkingLevel: ThinkingLevel;
   sessionId: string;
@@ -573,6 +574,7 @@ class SessionManager {
     signal?: AbortSignal,
     saveGrant?: () => Promise<void>,
     tabId?: number,
+    documentId?: string,
   ): Promise<PermissionDecision> {
     const agentSession = this.sessions.get(sessionId);
     // No live session (shouldn't happen — gate fires only for a live agent),
@@ -590,6 +592,7 @@ class SessionManager {
     // 再 request，那一帧 pendingPermissions 会是空的，UI 会把刚插入的卡片误判为
     // 已失效（失效判定 = toolCallId 不在活 pending 快照里）。
     agentSession.approvalTab = tabId;
+    agentSession.approvalDocumentId = documentId;
     const decisionPromise = agentSession.permissionBridge.request(request.toolCallId, request, signal);
     // 卡片是尾部追加：syncTail 会把它映射为 permissionRequest CustomEntry 落树
     void this.syncTail(agentSession);
@@ -968,7 +971,8 @@ class SessionManager {
     const permissionBridge = createInteractiveBridge<PermissionRequest, PermissionDecision>();
     const beforeToolCall = createPermissionGate(
       [toolCtx.runSkill.gate, toolCtx.mcpSetup.gate, ...(toolCtx.runCode ? [toolCtx.runCode.gate] : [])],
-      (request, signal, saveGrant, tabId) => this.requestPermissionDecision(sessionId, request, signal, saveGrant, tabId),
+      (request, signal, saveGrant, tabId, documentId) =>
+        this.requestPermissionDecision(sessionId, request, signal, saveGrant, tabId, documentId),
       () => normalizeApprovalPolicy(this.sessions.get(sessionId)?.approvalPolicy),
       sessionId,
       selection ? undefined : {
@@ -1058,7 +1062,7 @@ class SessionManager {
       const permission = agentSession.permissionBridge.getPending();
       const asking = agentSession.toolCtx.getPendingRequests().some(item => item.toolName === TOOL_ASK_USER);
       agentSession.activity?.wait(permission ? 'approval' : asking ? 'answer' : undefined,
-        permission ? agentSession.approvalTab : undefined);
+        permission ? agentSession.approvalTab : undefined, permission ? agentSession.approvalDocumentId : undefined);
     };
     agentSession.permissionBridge.subscribe(updateWait);
     agentSession.toolCtx.subscribe((toolName, pending) => {

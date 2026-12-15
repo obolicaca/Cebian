@@ -4,7 +4,7 @@ import { TOOL_CHROME_API, TOOL_EXECUTE_JS, TOOL_INSPECT, TOOL_INTERACT, TOOL_PDF
 const tracked = new Set<string>([TOOL_EXECUTE_JS, TOOL_INSPECT, TOOL_INTERACT, TOOL_PDF, TOOL_READ_PAGE, TOOL_SCREENSHOT, TOOL_TAB, TOOL_CHROME_API]);
 
 // 网页 MCP 的目标绑定在发现时创建的工具实例上，同名工具可以来自不同会话。
-const boundTabs = new WeakMap<AgentTool<any>, number>();
+const boundPages = new WeakMap<AgentTool<any>, { tabId: number; documentId?: string }>();
 // 省略 tabId 时，审批和执行共用同一份已校验参数，切换焦点不改变目标。
 const reloadTabs = new WeakMap<object, number>();
 
@@ -12,13 +12,18 @@ function bindReloadTarget(params: object, tabId: number) {
   reloadTabs.set(params, tabId);
 }
 
-function bindPageTarget(tool: AgentTool<any>, tabId: number) {
-  boundTabs.set(tool, tabId);
+function bindPageTarget(tool: AgentTool<any>, tabId: number, documentId?: string) {
+  boundPages.set(tool, { tabId, documentId });
+}
+
+function boundPage(tool: AgentTool<any> | undefined) {
+  return tool && boundPages.get(tool);
 }
 
 function pageTarget(name: string, args: unknown, tools?: readonly AgentTool<any>[]): number | undefined {
   const tool = tools?.find(candidate => candidate.name === name);
-  if (tool && boundTabs.has(tool)) return boundTabs.get(tool);
+  const page = boundPage(tool);
+  if (page) return page.tabId;
   if (!tracked.has(name) || !args || typeof args !== 'object') return;
   const params = args as Record<string, unknown>;
   if (name === TOOL_TAB && !['reload', 'switch', 'close', 'list_frames'].includes(String(params.action))) return;
@@ -30,4 +35,4 @@ function pageTarget(name: string, args: unknown, tools?: readonly AgentTool<any>
   return typeof params.tabId === 'number' ? params.tabId : undefined;
 }
 
-export { bindPageTarget, bindReloadTarget, pageTarget, tracked };
+export { bindPageTarget, bindReloadTarget, boundPage, pageTarget, tracked };

@@ -3,6 +3,8 @@ type TaskStatus = 'running' | 'approval' | 'answer';
 class Execution {
   private status: TaskStatus = 'running';
   private waitingTab?: number;
+  // 仅供后台核对审批所属文档，不进入发给界面的快照。
+  approvalDocumentId?: string;
   private ended = false;
   private calls = new Map<number, Set<symbol>>();
   private fading = new Map<number, ReturnType<typeof setTimeout>>();
@@ -14,10 +16,11 @@ class Execution {
     this.fading.clear();
   }
 
-  wait(reason?: 'approval' | 'answer', tabId?: number) {
+  wait(reason?: 'approval' | 'answer', tabId?: number, documentId?: string) {
     if (this.ended) return;
     this.status = reason ?? 'running';
     this.waitingTab = tabId;
+    this.approvalDocumentId = reason === 'approval' ? documentId : undefined;
     if (reason) this.clearFade();
     this.notify();
   }
@@ -27,7 +30,10 @@ class Execution {
     this.calls.delete(tabId);
     clearTimeout(this.fading.get(tabId));
     this.fading.delete(tabId);
-    if (this.waitingTab === tabId) this.waitingTab = undefined;
+    if (this.waitingTab === tabId) {
+      this.waitingTab = undefined;
+      this.approvalDocumentId = undefined;
+    }
     this.notify();
   }
 

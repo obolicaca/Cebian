@@ -8,7 +8,7 @@ import { assertFileAccess } from '@/lib/browser/file-access';
 import { isInjectablePage } from '@/lib/browser/tab-actions';
 import { isValidSessionId } from '@/lib/utils';
 import { isChromeCallAllowed } from './chrome-api-whitelist';
-import { bindReloadTarget } from './page-target';
+import { bindReloadTarget, boundPage } from './page-target';
 import { grantsPageExec, parsePermission } from './permissions';
 import * as tools from './names';
 import { bindDraftBatch } from './draft-task';
@@ -253,6 +253,7 @@ async function identifyImplicitChromeTarget(namespace: string, method: string, a
   const options = first == null || typeof first === 'number' ? second : first;
   return {
     label: tab.label,
+    documentId: tab.documentId,
     scope: [id, active.windowId, tab.url, tab.documentId],
     args: [capture ? active.windowId : id, ...(options === undefined ? [] : [options])],
     recheckResult: capture,
@@ -424,7 +425,7 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
       if (args.action === 'switch' || args.action === 'close' || args.action === 'reload') {
         const tab = await identifyTab(args.tabId);
         return { action: { ...browserAction(`${args.action} ${tab.label}`, 'chrome.tabs'), grantScope: [args, tab.url],
-          ...(args.action === 'reload' ? await reloadGrant(tab, args.tabId) : {}) }, revalidate: tab.check };
+          ...(args.action === 'reload' ? await reloadGrant(tab, args.tabId) : {}) }, documentId: tab.documentId, revalidate: tab.check };
       }
       break;
     case tools.TOOL_READ_PAGE:
@@ -457,7 +458,7 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
       if (action.kind === 'manual' && args.namespace === 'tabs' && targetedTab && typeof apiArgs[0] === 'number') {
         const tab = await identifyTab(apiArgs[0]);
         return { action: { ...action, kind: 'browserNetwork', grantScope: [args, tab.url],
-          ...(args.method === 'reload' ? await reloadGrant(tab, apiArgs[0]) : {}) }, revalidate: tab.check };
+          ...(args.method === 'reload' ? await reloadGrant(tab, apiArgs[0]) : {}) }, documentId: tab.documentId, revalidate: tab.check };
       }
       const routineTab = args.namespace === 'tabs' &&
         (['duplicate', 'move', 'group', 'ungroup'].includes(String(args.method)) ||
@@ -476,6 +477,7 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
       return {
         action: { ...classified, title: `${classified.title} on ${target.label}`, grantScope: [args, target.scope] },
         revalidate: target.check,
+        documentId: target.documentId,
         chromeTarget: target,
       };
     }
@@ -505,7 +507,7 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
       const label = name.startsWith('mcp__') && tool ? tool.label : name;
       const action = manual(`Run ${approvalLabel(label)}`, ...(name.startsWith('mcp__') ? ['MCP', ...(Object.keys(args).length ? ['Tool arguments'] : [])] : []));
       const scope = tool && mcpApprovalScopes.get(tool);
-      return { action: scope ? { ...action, grantScope: [args, scope] } : action };
+      return { action: scope ? { ...action, grantScope: [args, scope] } : action, documentId: boundPage(tool)?.documentId };
     }
   }
 

@@ -52,7 +52,7 @@ async function discoverWebTools(page?: PageTarget, sessionId?: string) {
   const discovered = await Promise.all(tools.map(tool => makeTool(target.documentId, source, tool, async (args, signal) => ({
     content: [{ type: 'text', text: await callWebMcp(target, tool.token, args, signal) }],
   }))));
-  return sessionId ? discovered.map(tool => trackPageTool(sessionId, tool, target.tabId)) : discovered;
+  return sessionId ? discovered.map(tool => trackPageTool(sessionId, tool, target.tabId, target.documentId)) : discovered;
 }
 
 export async function discoverBrowserMcpTools(page?: PageTarget, sessionId?: string): Promise<AgentTool[]> {

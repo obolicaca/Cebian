@@ -7,7 +7,7 @@ import { TOOL_CHROME_API, TOOL_EXECUTE_JS, TOOL_INTERACT, TOOL_TAB } from './nam
 import { bindPageTarget, pageTarget, tracked } from './page-target';
 
 /** Observe only the tab identified by this session's actual tool invocation. */
-export function trackPageTool(sessionId: string, tool: AgentTool<any>, targetTabId?: number): AgentTool<any> {
+export function trackPageTool(sessionId: string, tool: AgentTool<any>, targetTabId?: number, documentId?: string): AgentTool<any> {
   if (targetTabId === undefined && !tracked.has(tool.name)) return tool;
   const wrapped: AgentTool<any> = { ...tool, async execute(callId, params, ...rest) {
     const run = taskActivity.current(sessionId);
@@ -57,6 +57,6 @@ export function trackPageTool(sessionId: string, tool: AgentTool<any>, targetTab
       finish?.();
     }
   } };
-  if (targetTabId !== undefined) bindPageTarget(wrapped, targetTabId);
+  if (targetTabId !== undefined) bindPageTarget(wrapped, targetTabId, documentId);
   return wrapped;
 }

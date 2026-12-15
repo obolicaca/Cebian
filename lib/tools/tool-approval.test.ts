@@ -89,20 +89,45 @@ describe('approval for opening web tabs', () => {
 });
 
 describe('browser and network operations under the three approval policies', () => {
+  it('将预检绑定的文档交给实时审批状态，不写入审批卡片', async () => {
+    const url = 'https://example.org/';
+    vi.stubGlobal('chrome', {
+      tabs: { get: async () => ({ url }), query: async () => [{ id: 7 }] },
+      webNavigation: { getFrame: async () => ({ url, documentId: 'doc-A' }) },
+    });
+    try {
+      const decide = vi.fn<RequestDecisionFn>(async () => 'denied');
+      const gate = createPermissionGate([], decide, () => 'ask');
+      for (const [name, args] of [
+        ['interact', { action: 'click', tabId: 7 }],
+        ['tab', { action: 'reload', tabId: 7 }],
+        ['chrome_api', { namespace: 'tabs', method: 'reload', args: [7] }],
+        ['chrome_api', { namespace: 'tabs', method: 'reload', args: [] }],
+      ] as const) {
+        await gate({ toolCall: { id: crypto.randomUUID(), name, arguments: args }, args, context: {} } as unknown as BeforeToolCallContext);
+      }
+      expect(decide.mock.calls.map(call => call.slice(3))).toEqual(Array(4).fill([7, 'doc-A']));
+      expect(JSON.stringify(decide.mock.calls.map(call => call[0]))).not.toContain('doc-A');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('targets the bound web MCP tab during approval without trusting an argument or a shared tool name', async () => {
     const decide = vi.fn<RequestDecisionFn>(async () => 'denied');
     const gate = createPermissionGate([], decide, () => 'ask');
     const name = 'browser_mcp__lookup_001';
     const tool = { ...readPageTool, name };
-    const first = trackPageTool('first', tool, 7);
-    const second = trackPageTool('second', tool, 8);
+    const first = trackPageTool('first', tool, 7, 'doc-A');
+    const second = trackPageTool('second', tool, 8, 'doc-B');
     for (const candidate of [first, second, tool]) {
-      const args = { tabId: 99 };
+      const args = { tabId: 99, documentId: 'untrusted' };
       await gate({
         toolCall: { id: crypto.randomUUID(), name, arguments: args }, args, context: { tools: [candidate] },
       } as unknown as BeforeToolCallContext);
     }
     expect(decide.mock.calls.map(call => call[3])).toEqual([7, 8, undefined]);
+    expect(decide.mock.calls.map(call => call[4])).toEqual(['doc-A', 'doc-B', undefined]);
   });
 
   it.each(['ask', 'assist'] as const)('reuses %s interaction approval across actions, tabs, frames and sites in one conversation', async policy => {
