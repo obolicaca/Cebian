@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 在「设置 → 外观」中可为对话里的文件和文件夹选择六种图标，默认使用分层线框。工作区链接跟随网页链接样式，长名称从中间省略，悬停可查看完整路径。
 - 点击输入框中的资料库文件、图片、文件夹、技能或提示词，可查看对应的原件。提示词预览保留模板变量。
 - 本地附件支持临时预览和逐层浏览文件夹。可选择保存位置、修改名称，将单个文件或整个文件夹保存到资料库。同名文件可确认覆盖，部分失败时可重试。
-- 图片编辑器底部新增「保存到资料库」。可将当前画面保存为 PNG，继续编辑后再用 ✓ 将另一个版本应用到对话附件。
+- 图片编辑器顶部工具栏新增「保存到资料库」。可将当前画面保存为 PNG，继续编辑后再用 ✓ 将另一个版本应用到对话附件。
 
 - Switch translation services, pick a dedicated model or add a model to a configured custom provider from the floating button. Your selection syncs with web translation settings.
 - Search and select source and target languages in the floating button or Settings. By default, Cebian detects the source language and translates into the extension language.
@@ -39,10 +39,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Choose from six file and folder icon styles in Settings → Appearance, with Layered outline selected by default. Workspace links follow the web link style, shorten long names in the middle, and show the full path on hover.
 - Click a library file, image, folder, skill or prompt in the composer to preview the original. Prompt previews show the template variables.
 - Preview local attachments and browse nested folders. Choose a destination and name to save a file or a whole folder to the library. Confirm replacements for existing files and retry partial uploads.
-- Use Save to library in the image editor’s bottom toolbar to save the current image as a PNG. Keep editing and use ✓ to apply a different version to the chat attachment.
+- Use Save to library in the image editor’s top toolbar to save the current image as a PNG. Keep editing and use ✓ to apply a different version to the chat attachment.
 
 ### 变更 / Changed
 
+- 保存附件、上传文件和上传文件夹时，目录选择框与资料库筛选框样式统一。保存时可直接采用建议名或确认覆盖同名文件。
+- 图片预览区改用与浅色聊天页一致的浅灰色背景。
 - 悬浮球将学习语言和原文比例放在同一组，缩短比例滑条，并提供选择学习模型的提示入口。
 - 悬浮球的翻译服务移至阅读模式下方，新增地球图标，与单词学习选项对齐。
 - 悬浮球与设置页同步保存阅读模式、单词学习开关、学习语言和原文比例，换页或重启浏览器后沿用上次选择。
@@ -51,6 +53,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 下拉框的选中标记与审批菜单使用同款对号，统一线条和颜色。
 - 在「页面交互」里，划词工具条和悬浮球的操作都可通过左侧手柄拖动排序，或聚焦手柄后按上下方向键调整顺序。右侧三点菜单可编辑操作、删除自定义操作。
 
+- Destination menus for saving attachments and uploading files or folders now match the library filters. When saving, choose a suggested name or confirm overwriting the existing file.
+- The image preview now uses the same light gray background as the chat in light mode.
 - The floating button groups the learning language and original text percentage together, with a shorter slider and a prompt to choose a model.
 - The floating button now shows the translation service below the reading mode selector, with a globe icon aligned with the vocabulary learning option.
 - The floating button and Settings now share the reading mode, vocabulary learning toggle, learning language and original text percentage across pages and browser restarts.

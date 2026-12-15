@@ -24,6 +24,7 @@ function useAttachmentTarget(attachment: LibraryAttachment | undefined, destinat
   const source = attachment?.source;
   const folder = source !== undefined && !(source instanceof File);
   const [name, setName] = useState(source?.name ?? '');
+  const [useSuggestion, setUseSuggestion] = useState(true);
   const [revision, setRevision] = useState(0);
   const [inspection, setInspection] = useState<{ key: string; target?: LibraryTarget }>();
   const [confirmed, setConfirmed] = useState<LibraryTarget>();
@@ -46,16 +47,20 @@ function useAttachmentTarget(attachment: LibraryAttachment | undefined, destinat
   const current = inspection?.key === key ? inspection : undefined;
   const target = current?.target;
   const overwrite = !!target && target === confirmed;
-  const conflict = target && target.suggestion !== name;
+  const conflict = !!target && target.suggestion !== name;
+  const needsDecision = conflict && !overwrite && !useSuggestion;
   return {
-    target, folder, conflict, overwrite,
-    displayName: overwrite ? name : target?.suggestion ?? name,
+    target, folder, conflict, overwrite, needsDecision,
+    displayName: target && useSuggestion && !overwrite ? target.suggestion : name,
     error: error ?? (current && !target ? t('vfs.library.actionFailed') : undefined),
     rename(value: string) {
       setConfirmed(undefined);
+      setUseSuggestion(false);
       setName(value);
       setRevision(value => value + 1);
     },
+    acceptSuggestion() { setUseSuggestion(true); },
+    cancelOverwrite() { setConfirmed(undefined); },
     confirmOverwrite() { setConfirmed(target); },
     refresh() {
       setConfirmed(undefined);

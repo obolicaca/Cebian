@@ -14,9 +14,6 @@
         <h2 class="cebian-image-title" id="editorTitle" data-message="editorTitle"></h2>
         <button class="cebian-image-header-button" id="closeEditor" type="button" data-label="cancelEdit"></button>
       </div>
-      <div class="board cebian-image-scrollport" id="board" tabindex="0" role="region" data-label="editingImage" aria-keyshortcuts="= - 0">
-        <canvas id="editCanvas" data-label="editingImage" aria-describedby="editorHint"></canvas>
-      </div>
       <div class="tools cebian-toolbar-row" id="tools" data-label="tools"></div>
       <div class="settings cebian-toolbar-row" id="settings">
         <div class="tool-variants" id="toolVariants" hidden></div>
@@ -62,6 +59,9 @@
           <div class="swatches" id="swatches"></div>
         </div>
         <span class="sr-only" id="editorHint"></span>
+      </div>
+      <div class="board cebian-image-scrollport" id="board" tabindex="0" role="region" data-label="editingImage" aria-keyshortcuts="= - 0">
+        <canvas id="editCanvas" data-label="editingImage" aria-describedby="editorHint"></canvas>
       </div>
       <div class="row dialog-foot" id="editorFoot">
         <span class="muted" id="editorStatus" role="status"></span>

@@ -148,7 +148,7 @@ dialog::backdrop {
   overscroll-behavior: contain;
   overflow-anchor: none;
   min-height: 80px;
-  background: #e9ebe4;
+  background: #fafaf9;
   padding: 12px;
 }
 .board canvas {

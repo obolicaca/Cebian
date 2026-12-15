@@ -4,17 +4,6 @@
   --library-file-icon-gap: .625rem;
 }
 
-.library-select {
-  height: 2rem;
-  border: 1px solid var(--input);
-  border-radius: .5rem;
-  background-color: var(--field-surface);
-  padding-inline: .5rem;
-  color: var(--foreground);
-  font-size: .8125rem;
-}
-
-.library-select:focus-visible,
 .library-sort-select:focus-within {
   outline: 2px solid var(--ring);
   outline-offset: 2px;

@@ -354,7 +354,8 @@ export function startEditor(
     if (toCapture)
       $('captureTools').append($('tools'), $('settings'), $('editorFoot'));
     else {
-      $('board').after($('tools'), $('settings'), $('editorFoot'));
+      $('board').before($('tools'), $('settings'));
+      $('board').after($('editorFoot'));
     }
     updateSettingsRow();
   }

@@ -1,6 +1,8 @@
 import { openExtensionTab } from '@/lib/browser/tab-actions';
 import { fileOutputHash } from '@/lib/tools/file-output';
-import { useEffect, useRef, useState } from 'react';
+import { CircleAlert, Folder, Info, PencilLine } from 'lucide-react';
+import { TaskSelect } from '@/components/tasks/TaskSelect';
+import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { BrowserFilePicker } from '@/components/common/BrowserFilePicker';
 import { Input } from '@/components/ui/input';
@@ -32,6 +34,7 @@ function LibraryUpload({ kind, initial, onClose, onLatest, attachment, dismiss, 
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState<{ input: LibraryUploadInput; result: LibraryUploadResult }>();
   const submitting = useRef(false);
+  const nameId = useId();
   const nameField = useRef<HTMLInputElement>(null);
   const target = useAttachmentTarget(attachment, destination);
   const title = attachment ? t('vfs.library.saveAttachment') : t(kind === 'files' ? 'chat.composer.uploadFile' : 'chat.composer.uploadFolder');
@@ -56,7 +59,7 @@ function LibraryUpload({ kind, initial, onClose, onLatest, attachment, dismiss, 
   }, [dismiss, onClose]);
 
   async function submit(input: LibraryUploadInput, retry?: LibraryUploadResult) {
-    if (submitting.current || attachment?.signal.aborted || (attachment && !retry && !target.target)) return;
+    if (submitting.current || attachment?.signal.aborted || (attachment && !retry && (!target.target || target.needsDecision))) return;
     submitting.current = true;
     setBusy(true);
     setError(undefined);
@@ -109,7 +112,7 @@ function LibraryUpload({ kind, initial, onClose, onLatest, attachment, dismiss, 
   const controls = ({ ready, picking, open }: { ready: boolean; picking: boolean; open: () => void }) =>
     <Button type="button" disabled={!ready || picking || busy} onClick={open}>{title}</Button>;
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto grid-cols-[minmax(0,1fr)]" showCloseButton={!busy}>
+    <DialogContent className="rounded-2xl bg-popover p-4 sm:p-6 [&>[data-slot=dialog-close]]:top-5 sm:[&>[data-slot=dialog-close]]:top-7 sm:max-w-md max-h-[90vh] overflow-y-auto grid-cols-[minmax(0,1fr)]" showCloseButton={!busy}>
       {savedPath ? <>
         <DialogHeader>
           <DialogTitle>{t('vfs.library.attachmentSaved')}</DialogTitle>
@@ -120,46 +123,70 @@ function LibraryUpload({ kind, initial, onClose, onLatest, attachment, dismiss, 
           <Button autoFocus onClick={onClose}>{t('chat.imageEditor.resume')}</Button>
         </DialogFooter>
       </> : <>
-      <DialogHeader><DialogTitle>{title}</DialogTitle>
-        <DialogDescription className={attachment ? 'break-all pr-4' : 'sr-only'}>
+      <DialogHeader className="gap-1 text-left">
+        <DialogTitle className="pr-6 leading-6">{title}</DialogTitle>
+        <DialogDescription className={attachment ? 'break-words text-[13px]' : 'sr-only'}>
           {attachment?.description ?? t('vfs.library.saveTo')}
         </DialogDescription>
       </DialogHeader>
-      <label className="grid min-w-0 gap-2 text-sm font-medium">
-        {t(attachment ? 'vfs.library.destination' : 'vfs.library.saveTo')}
-        <select className={attachment ? 'w-full min-w-0 rounded-md border border-input bg-background px-3 h-9 text-sm' : 'library-select w-full min-w-0'} value={destination} disabled={busy || !!attempt}
-          onChange={event => {
-            setDestination(event.target.value);
-            if (attachment) { target.refresh(); setError(undefined); }
-          }}>
-          <option value={UPLOADS_ROOT}>{attachment ? t('vfs.library.uploads') + ' · ' + UPLOADS_ROOT : UPLOADS_ROOT}</option>
-          {destination !== UPLOADS_ROOT && !directories.some(entry => entry.path === destination) &&
-            <option value={destination}>{destination}</option>}
-          {directories.map(entry =>
-            <option key={entry.path} value={entry.path}>{entry.sessionTitle ? entry.sessionTitle + ' · ' : ''}{entry.path}</option>)}
-        </select>
+      <label className="grid min-w-0 gap-2 text-[13px] font-semibold">
+        {t('vfs.library.destination')}
+        <span className="relative min-w-0">
+          <TaskSelect className="inline-flex! h-[38px] min-w-0 items-center py-0! pl-9! font-normal" title={destination}
+            value={destination} disabled={busy || !!attempt}
+            onChange={event => {
+              setDestination(event.target.value);
+              if (attachment) { target.refresh(); setError(undefined); }
+            }}>
+            <option value={UPLOADS_ROOT}>{t('vfs.library.uploads')} · {UPLOADS_ROOT}</option>
+            {destination !== UPLOADS_ROOT && !directories.some(entry => entry.path === destination) &&
+              <option value={destination}>{destination}</option>}
+            {directories.map(entry =>
+              <option key={entry.path} value={entry.path}>{entry.sessionTitle ? entry.sessionTitle + ' · ' : ''}{entry.path}</option>)}
+          </TaskSelect>
+          <Folder aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        </span>
       </label>
-      {attachment && <>
-        <label className="grid min-w-0 gap-2 text-sm font-medium">
+      {attachment && <div className="grid min-w-0 gap-2">
+        <label htmlFor={nameId} className="text-[13px] font-semibold">
           {t(target.folder ? 'vfs.library.folderName' : 'vfs.library.fileName')}
-          <Input ref={nameField} value={target.displayName} disabled={busy || !!attempt} autoComplete="off"
-            onChange={event => { target.rename(event.target.value); setError(undefined); }} />
         </label>
+        <div className="relative">
+          <Input id={nameId} ref={nameField} value={target.displayName} disabled={busy || !!attempt}
+            readOnly={target.overwrite} autoComplete="off" aria-invalid={!!target.error}
+            className="h-[38px] rounded-lg pr-10 shadow-none data-[conflict=true]:border-primary"
+            data-conflict={target.needsDecision}
+            onChange={event => { target.rename(event.target.value); setError(undefined); }} />
+          {!target.overwrite && !attempt && <Button variant="ghost" size="icon-sm" disabled={busy}
+            className="absolute right-1 top-1/2 -translate-y-1/2 text-muted-foreground"
+            aria-label={t('vfs.library.renameItem')} onClick={() => {
+              const input = nameField.current;
+              if (!input) return;
+              const dot = input.value.lastIndexOf('.');
+              input.focus();
+              input.setSelectionRange(0, !target.folder && dot > 0 ? dot : input.value.length);
+            }}><PencilLine className="size-3.5" /></Button>}
+        </div>
         {!attempt && target.error && <p role="alert" className="text-sm text-destructive">{target.error}</p>}
-        {!attempt && target.conflict && target.target && <div role="status" className="rounded-md bg-muted p-3 text-sm break-all">
-          {target.overwrite ? t('vfs.library.replaceWarning', [target.target.path]) : <>
-            <p>{t('vfs.library.nameTaken', [target.target.path])}</p>
-            <div className="flex gap-2 mt-2">
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => {
-                target.rename(target.displayName);
-                nameField.current?.select();
-              }}>{t('vfs.library.renameItem')}</Button>
-              {target.target.canOverwrite && <Button variant="outline" size="sm" disabled={busy}
+        {!attempt && target.conflict && target.target && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+          <span role="status" className="flex min-w-0 items-center gap-1.5 text-muted-foreground [overflow-wrap:anywhere]">
+            {target.overwrite || target.needsDecision
+              ? <CircleAlert aria-hidden className="size-4 shrink-0 text-primary" />
+              : <Info aria-hidden className="size-4 shrink-0" />}
+            {target.overwrite ? t('vfs.library.replaceWarning', [target.target.path]) : target.needsDecision
+              ? t('vfs.library.nameTaken') : t('vfs.library.nameSuggested')}
+          </span>
+          <div className="ml-auto flex flex-wrap justify-end gap-x-3">
+            {target.overwrite ? <Button variant="ghost" size="xs" className="px-0" disabled={busy}
+              onClick={target.cancelOverwrite}>{t('common.back')}</Button> : <>
+              {target.needsDecision && <Button variant="ghost" size="xs" className="px-0 text-primary" disabled={busy}
+                title={target.target.suggestion} onClick={target.acceptSuggestion}>{t('vfs.library.useSuggestion')}</Button>}
+              {target.target.canOverwrite && <Button variant="ghost" size="xs" className="px-0" disabled={busy}
                 onClick={target.confirmOverwrite}>{t('vfs.library.overwrite')}</Button>}
-            </div>
-          </>}
+            </>}
+          </div>
         </div>}
-      </>}
+      </div>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {attempt && <div className="space-y-2 text-sm" role="status">
         {attempt.result.indexError && <p className="text-destructive">{t('vfs.library.indexFailed')}</p>}
@@ -170,9 +197,9 @@ function LibraryUpload({ kind, initial, onClose, onLatest, attachment, dismiss, 
           </li>)}
         </ul>
       </div>}
-      <DialogFooter><Button variant="outline" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+      <DialogFooter className="mt-1 flex-row flex-wrap justify-end"><Button variant="outline" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
         {attempt ? <Button disabled={busy} onClick={() => void submit(attempt.input, attempt.result)}>{t('vfs.library.retryUpload')}</Button>
-          : attachment ? <Button disabled={busy || !target.target || !!target.error} variant={target.overwrite ? 'destructive' : 'default'}
+          : attachment ? <Button disabled={busy || !target.target || target.needsDecision || !!target.error} variant={target.overwrite ? 'destructive' : 'default'}
             onClick={() => void submit(attachmentInput(attachment.source, target.displayName))}>
             {busy ? t('vfs.library.saving') : target.overwrite ? t('vfs.library.confirmOverwrite') : t('common.save')}
           </Button>
