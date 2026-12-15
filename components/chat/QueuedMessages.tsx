@@ -7,7 +7,7 @@ import { ResponsiveOverflowMenu } from '@/components/common/ResponsiveOverflowMe
 import type { QueuedPromptView, QueueMove } from '@/lib/ipc/protocol';
 import { oneLine } from '@/lib/utils';
 import { t } from '@/lib/i18n';
-import { describeTabReferences } from '@/lib/agent/tab-references';
+import { composerPreview } from '@/lib/agent/composer-preview';
 
 interface QueuedMessagesProps {
   queue: QueuedPromptView[];
@@ -160,7 +160,7 @@ function QueueActions({ item, disabled, onEdit, onSendNow, onRemove }: Pick<Queu
 
 /** 一条排队消息的单行预览：没打字只挂了斜杠提示词时显示 `/名字`。 */
 function previewText(item: QueuedPromptView): string {
-  const text = oneLine(describeTabReferences(item.text));
+  const text = oneLine(composerPreview(item.text));
   const names = item.slashPromptNames ?? [];
   if (names.length === 0) return text;
   const prefix = names.map((n) => `/${n}`).join(' ');
@@ -183,6 +183,7 @@ function QueuedMessages({ queue, paused, disabled, onSendNow, onEdit, onRemove, 
         {queue.map((item, index) => {
           const steering = item.status === 'steering';
           const dragging = preview?.from === index;
+          const previewLabel = previewText(item);
           // 插话中的项旁边有文字状态，图标就不再让读屏重复读一遍
           const StatusIcon = steering ? CornerDownRight : Clock;
           return (
@@ -196,7 +197,7 @@ function QueuedMessages({ queue, paused, disabled, onSendNow, onEdit, onRemove, 
                   className={`size-4 shrink-0 ${steering ? 'text-primary' : 'text-muted-foreground'}`}
                   {...(steering ? { 'aria-hidden': true } : { 'aria-label': t('chat.composer.queue.queued') })}
                 />
-                <span className="min-w-0 flex-1 truncate" title={previewText(item)}>{previewText(item)}</span>
+                <span className="min-w-0 flex-1 truncate" title={previewLabel}>{previewLabel}</span>
                 {item.attachmentCount > 0 && (
                   <span
                     className="flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground"
