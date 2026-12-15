@@ -2,15 +2,71 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import { TaskActivity } from '@/lib/agent/task-activity';
 import { BallTaskStatus } from './ball-task-status';
 
+function navigation(getFrame: (details: { documentId: string }) => Promise<unknown>) {
+  const original = chrome.webNavigation;
+  const listeners = new Set<(event: { tabId: number; frameId: number }) => void>();
+  const onCommitted = { addListener: listeners.add.bind(listeners), removeListener: listeners.delete.bind(listeners) };
+  Object.assign(chrome, { webNavigation: { getFrame, onCommitted } });
+  onTestFinished(() => { Object.assign(chrome, { webNavigation: original }); });
+  return {
+    listeners,
+    commit(tabId: number, frameId: number) {
+      for (const listener of listeners) listener({ tabId, frameId });
+    },
+  };
+}
+
+it('仅 iframe 刷新时清除旧文档橙点，不依赖顶层重连或任务变化', async () => {
+  const getFrame = vi.fn()
+    .mockResolvedValueOnce({ documentId: 'child', documentLifecycle: 'active', parentFrameId: 0 })
+    .mockResolvedValueOnce(null);
+  const nav = navigation(getFrame);
+  const page = port();
+  const connect = vi.fn().mockReturnValue(page);
+  const tasks = new TaskActivity();
+  const ball = new BallTaskStatus(connect, tasks);
+  tasks.onChange = snapshot => ball.update(snapshot);
+  const run = tasks.start('private');
+  run.wait('approval', 7, 'child');
+  page.ready();
+  await vi.waitFor(() => expect(page.postMessage).toHaveBeenCalledWith('approval'));
+  nav.commit(8, 2);
+  nav.commit(7, 0);
+  expect(getFrame).toHaveBeenCalledOnce();
+  nav.commit(7, 2);
+  await vi.waitFor(() => expect(page.disconnect).toHaveBeenCalledOnce());
+  expect(connect).toHaveBeenCalledOnce();
+  run.end();
+  expect(nav.listeners.size).toBe(0);
+});
+
+it('iframe 连续导航时，先前的文档校验迟到不能覆盖最新绿点', async () => {
+  const child = { documentId: 'child', documentLifecycle: 'active', parentFrameId: 0 };
+  const stale = Promise.withResolvers<typeof child>();
+  const nav = navigation(vi.fn().mockResolvedValueOnce(child)
+    .mockReturnValueOnce(stale.promise).mockResolvedValueOnce(null));
+  const page = port();
+  const tasks = new TaskActivity();
+  const ball = new BallTaskStatus(vi.fn().mockReturnValue(page), tasks);
+  tasks.onChange = snapshot => ball.update(snapshot);
+  tasks.start('parallel').open(7);
+  tasks.start('private').wait('approval', 7, 'child');
+  page.ready();
+  await vi.waitFor(() => expect(page.postMessage).toHaveBeenCalledWith('approval'));
+  nav.commit(7, 2);
+  nav.commit(7, 2);
+  await vi.waitFor(() => expect(page.postMessage).toHaveBeenCalledWith('running'));
+  stale.resolve(child);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(page.postMessage.mock.calls).toEqual([['approval'], ['running']]);
+  expect(page.disconnect).not.toHaveBeenCalled();
+});
+
 it('同一标签从 A 导航到 B 不继承 A 的审批，保留 B 的并发绿点，返回 A 再恢复橙点', async () => {
   let active = 'A';
-  const original = chrome.webNavigation;
-  Object.assign(chrome, { webNavigation: {
-    getFrame: async ({ documentId }: { documentId: string }) => ({
-      documentId, parentFrameId: -1, documentLifecycle: documentId === active ? 'active' : 'cached',
-    }),
-  } });
-  onTestFinished(() => { Object.assign(chrome, { webNavigation: original }); });
+  navigation(async ({ documentId }) => ({
+    documentId, parentFrameId: -1, documentLifecycle: documentId === active ? 'active' : 'cached',
+  }));
   const a = port(), b = port(), back = port();
   const connect = vi.fn().mockReturnValueOnce(a).mockReturnValueOnce(b).mockReturnValueOnce(back);
   const tasks = new TaskActivity();
@@ -39,12 +95,10 @@ it('同一标签从 A 导航到 B 不继承 A 的审批，保留 B 的并发绿�
 });
 
 it('断连自动重试时即使新文档尚未上报，也不向它发送旧文档的审批', async () => {
-  const original = chrome.webNavigation;
   const getFrame = vi.fn()
     .mockResolvedValueOnce({ documentId: 'A', documentLifecycle: 'active', parentFrameId: -1 })
     .mockResolvedValueOnce(null);
-  Object.assign(chrome, { webNavigation: { getFrame } });
-  onTestFinished(() => { Object.assign(chrome, { webNavigation: original }); });
+  navigation(getFrame);
   const a = port(), b = port();
   const tasks = new TaskActivity();
   const ball = new BallTaskStatus(vi.fn().mockReturnValueOnce(a).mockReturnValueOnce(b), tasks);

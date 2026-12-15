@@ -8,8 +8,20 @@ type Channel = { port: chrome.runtime.Port; ready: boolean; documentId?: string;
 class BallTaskStatus {
   private states = new Map<number, TabState>();
   private ports = new Map<number, Channel>();
+  private watchingFrames = false;
 
   constructor(private connect: typeof chrome.tabs.connect, private activity = taskActivity) {}
+
+  private onCommitted = ({ tabId, frameId }: chrome.webNavigation.WebNavigationTransitionCallbackDetails) => {
+    if (frameId === 0) return;
+    const target = this.states.get(tabId);
+    const channel = this.ports.get(tabId);
+    if (!target?.approvals.size || !channel?.ready) return;
+    // 端口和任务都没变，换一份状态引用让导航前尚未完成的校验失效。
+    const current = { ...target };
+    this.states.set(tabId, current);
+    void this.send(tabId, channel, current);
+  };
 
   update(tasks: LiveTask[]) {
     const next = new Map<number, TabState>();
@@ -27,6 +39,12 @@ class BallTaskStatus {
     }
     const previous = this.states;
     this.states = next;
+    const watch = [...next.values()].some(target => target.approvals.size > 0);
+    if (watch !== this.watchingFrames) {
+      this.watchingFrames = watch;
+      if (watch) chrome.webNavigation.onCommitted.addListener(this.onCommitted);
+      else chrome.webNavigation.onCommitted.removeListener(this.onCommitted);
+    }
     for (const [id, { port }] of this.ports) {
       if (next.has(id)) continue;
       this.ports.delete(id);
