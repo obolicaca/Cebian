@@ -145,18 +145,13 @@ function deleteCustomSearchEngine(config: SearchEnginesConfig, id: string): Sear
   };
 }
 
-/**
- * 把一个引擎在回退顺序里前移 / 后移一格。落库的是**完整顺序**而不是相对位置，
- * 故此后新增引擎照旧补在末尾，不会因「部分顺序」产生歧义。已在两端时原样返回。
- */
-function moveSearchEngine(config: SearchEnginesConfig, id: string, delta: -1 | 1): SearchEnginesConfig {
-  const ids = listSearchEngineIds(config);
-  const from = ids.indexOf(id);
-  if (from < 0) return config;
-  const to = from + delta;
-  if (to < 0 || to >= ids.length) return config;
-  const order = [...ids];
-  [order[from], order[to]] = [order[to], order[from]];
+/** 键盘移动一格，拖动则落到目标引擎原来的位置。完整顺序包含停用项。 */
+function moveSearchEngine(config: SearchEnginesConfig, id: string, target: string | -1 | 1): SearchEnginesConfig {
+  const order = listSearchEngineIds(config);
+  const from = order.indexOf(id);
+  const to = typeof target === 'string' ? order.indexOf(target) : from + target;
+  if (from < 0 || to < 0 || to >= order.length || from === to) return config;
+  order.splice(to, 0, order.splice(from, 1)[0]);
   return { ...config, order };
 }
 

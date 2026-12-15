@@ -9,6 +9,7 @@ import {
   setSearchEngineEnabled,
 } from '@/lib/search/edit-config';
 import { getBuiltinSearchEngine } from '@/lib/search/defaults';
+import { enabledSearchEngines, preferSearchEngine } from '@/lib/search/engines';
 import { EXTRACT_SCRIPT_TEMPLATE } from '@/lib/search/extract';
 import type { CustomSearchEngine, SearchEngineDraft, SearchEnginesConfig } from '@/lib/search/types';
 
@@ -168,6 +169,20 @@ describe('deleteCustomSearchEngine', () => {
 });
 
 describe('moveSearchEngine', () => {
+  it('跨多行移动停用引擎，启用后按新顺序首选和回退，场景点名只改变本次首选', () => {
+    const custom = customEngine({ enabled: false });
+    const before = config({ custom: [custom], builtin: { brave: { enabled: false } } });
+    const moved = moveSearchEngine(before, custom.id, 'bing');
+    expect(moved.order).toEqual([custom.id, 'bing', 'brave', 'google', 'duckduckgo', 'baidu']);
+    expect(enabledSearchEngines(moved).map(e => e.id)).toEqual(['bing', 'google', 'duckduckgo', 'baidu']);
+    const active = enabledSearchEngines(setSearchEngineEnabled(moved, custom.id, true));
+    expect(preferSearchEngine(active, 'baidu').map(e => e.id)).toEqual(['baidu', custom.id, 'bing', 'google', 'duckduckgo']);
+    expect(active.map(e => e.id)).toEqual([custom.id, 'bing', 'google', 'duckduckgo', 'baidu']);
+    expect(moveSearchEngine(moved, custom.id, 'baidu').order).toEqual(['bing', 'brave', 'google', 'duckduckgo', 'baidu', custom.id]);
+    expect(moveSearchEngine(moved, custom.id, 'deleted')).toBe(moved);
+    expect(moveSearchEngine(moved, custom.id, custom.id)).toBe(moved);
+  });
+
   it('落库的是完整顺序：上移 google 后 order 含全部 id', () => {
     const next = moveSearchEngine(config({ custom: [customEngine()] }), 'google', -1);
     expect(next.order).toEqual(['bing', 'google', 'brave', 'duckduckgo', 'baidu', 'custom-aaaaaaaaaaaa']);

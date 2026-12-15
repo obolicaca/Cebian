@@ -38,6 +38,7 @@ import {
   setSearchEngineEnabled,
 } from '@/lib/search/edit-config';
 import { findSearchEngine, listSearchEngines } from '@/lib/search/engines';
+import { updateSearchEngines } from '@/lib/search/update-config';
 import type { SearchEngineDraft, SearchEnginesConfig } from '@/lib/search/types';
 import { t } from '@/lib/i18n';
 
@@ -53,10 +54,11 @@ function SearchEnginesPanel({ onEditEngine }: { onEditEngine: (id: string) => vo
   // 直接写 storage、让 watch 把成功落盘的值推回界面，而不是走 useStorageItem 的乐观 setter：
   // 乐观更新在写失败时会让开关停在假状态，而「读回旧值再写一次」的回滚又可能覆盖掉
   // 中间已成功的另一次修改。少几毫秒的即时感，换界面永远只显示真实持久化状态。
-  const write = (next: SearchEnginesConfig) => {
-    void searchEnginesConfig.setValue(next).catch((err) => {
+  const write = (edit: (current: SearchEnginesConfig) => SearchEnginesConfig) => {
+    return updateSearchEngines(edit).catch((err) => {
       console.warn('[search] update engines failed:', err);
       toast.error(t('errors.searchEngineSaveFailed'));
+      return false;
     });
   };
 
@@ -69,10 +71,10 @@ function SearchEnginesPanel({ onEditEngine }: { onEditEngine: (id: string) => vo
       {config && (
         <SearchEngineList
           engines={listSearchEngines(config)}
-          onToggle={(id, enabled) => write(setSearchEngineEnabled(config, id, enabled))}
-          onMove={(id, delta) => write(moveSearchEngine(config, id, delta))}
-          onReset={(id) => write(resetBuiltinSearchEngine(config, id))}
-          onDelete={(id) => write(deleteCustomSearchEngine(config, id))}
+          onToggle={(id, enabled) => write(current => setSearchEngineEnabled(current, id, enabled))}
+          onMove={(id, target) => write(current => moveSearchEngine(current, id, target))}
+          onReset={(id) => write(current => resetBuiltinSearchEngine(current, id))}
+          onDelete={(id) => write(current => deleteCustomSearchEngine(current, id))}
           onEdit={onEditEngine}
           onCreate={() => onEditEngine(NEW_ENGINE_SEGMENT)}
         />
@@ -370,7 +372,7 @@ function draftFor(config: SearchEnginesConfig, engineId: string): SearchEngineDr
  * 空值覆盖。故 `undefined` 期间什么都不做，加载完只初始化一次。
  */
 function EngineEditorRoute({ engineId, onBack }: { engineId: string; onBack: () => void }) {
-  const [stored, setStored] = useStorageItem(searchEnginesConfig, undefined);
+  const [stored] = useStorageItem(searchEnginesConfig, undefined);
   const [initial, setInitial] = useState<SearchEngineDraft | null>(null);
   const [gone, setGone] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -403,17 +405,17 @@ function EngineEditorRoute({ engineId, onBack }: { engineId: string; onBack: () 
   if (!initial) return null;
 
   const handleSave = async (draft: SearchEngineDraft) => {
-    const config = resolveSearchEnginesConfig(stored);
-    // 编辑期间这个自定义引擎被别处删掉了：upsert 会把它静默复活，宁可告知并回列表。
-    if (draft.kind === 'custom' && engineId !== NEW_ENGINE_SEGMENT && !config.custom.some((e) => e.id === draft.id)) {
-      toast.error(t('errors.searchEngineGone'));
-      onBack();
-      return;
-    }
     setSaving(true);
     try {
-      await setStored(saveSearchEngineDraft(config, draft));
-      if (mountedRef.current) onBack();
+      const saved = await updateSearchEngines(current => {
+        // 在锁内确认自定义引擎仍存在，避免覆盖并发排序或复活已删除的引擎。
+        if (draft.kind === 'custom' && engineId !== NEW_ENGINE_SEGMENT &&
+          !current.custom.some(e => e.id === draft.id)) return current;
+        return saveSearchEngineDraft(current, draft);
+      });
+      if (!mountedRef.current) return;
+      if (!saved) toast.error(t('errors.searchEngineGone'));
+      onBack();
     } catch (err) {
       // 写入失败就留在编辑页，别把用户刚填的内容随卸载一起丢掉。
       console.warn('[search] save engine failed:', err);

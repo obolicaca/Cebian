@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { AlertTriangle, ChevronRight, ChevronUp, ChevronDown, Ellipsis, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { AlertTriangle, ChevronRight, GripVertical, Ellipsis, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -28,7 +28,7 @@ interface SearchEngineListProps {
   /** 全部引擎（含停用的），已按回退顺序。 */
   engines: ResolvedSearchEngine[];
   onToggle: (id: string, enabled: boolean) => void;
-  onMove: (id: string, delta: -1 | 1) => void;
+  onMove: (id: string, target: string | -1 | 1) => Promise<boolean>;
   onReset: (id: string) => void;
   onDelete: (id: string) => void;
   onEdit: (id: string) => void;
@@ -51,14 +51,93 @@ function Tag({ children, accent = false }: { children: string; accent?: boolean 
   );
 }
 
-/**
- * 搜索引擎列表：序号即回退顺序，第一个开着的标「首选」。默认态突出名称、域名与启用状态，
- * 编辑入口占据主要点击区域；低频的调序 / 恢复默认 / 删除收进更多菜单，避免窄侧栏里出现
- * 密集的小按钮（与划词工具条动作列表同一布局）。
- */
+interface EngineDrag {
+  list: HTMLUListElement;
+  pointerId: number;
+  from: number;
+  offset: number;
+  x: number;
+  y: number;
+}
+
+// 外层行留在原位，滚动时重新测量。预览和松手共用受列表边界约束的行中心。
+function position({ list, from, offset, x, y }: EngineDrag) {
+  const bounds = list.getBoundingClientRect();
+  const source = list.children[from].getBoundingClientRect();
+  const shift = Math.max(bounds.top - source.top, Math.min(y - offset - source.top, bounds.bottom - source.bottom));
+  const center = source.top + shift + source.height / 2;
+  // 指针捕获后事件目标始终是手柄，必须排除滚动裁剪和导航遮挡的部分。
+  const inside = x >= bounds.left && x < bounds.right && y >= bounds.top && y < bounds.bottom &&
+    list.contains(document.elementFromPoint(x, y));
+  const to = inside ? Array.from(list.children).findIndex(row => {
+    const rect = row.getBoundingClientRect();
+    return center >= rect.top && center < rect.bottom;
+  }) : -1;
+  return { from, to, shift };
+}
+
+/** 序号包含停用项，首选标记只跟随已保存顺序里的第一个启用项。 */
 export function SearchEngineList({ engines, onToggle, onMove, onReset, onDelete, onEdit, onCreate }: SearchEngineListProps) {
   const [pendingDelete, setPendingDelete] = useState<ResolvedSearchEngine | null>(null);
   const preferredId = engines.find((e) => e.enabled)?.id;
+  const order = engines.map(engine => engine.id).join(',');
+  const focus = useRef<{ button: HTMLButtonElement } | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const drag = useRef<EngineDrag | null>(null);
+  const [preview, setPreview] = useState<ReturnType<typeof position>>();
+
+  function cancel() {
+    drag.current = null;
+    setPreview(undefined);
+  }
+
+  function start(event: PointerEvent<HTMLButtonElement>, from: number) {
+    if (!event.isPrimary || event.button !== 0 || drag.current || !list.current) return;
+    const offset = event.clientY - list.current.children[from].getBoundingClientRect().top;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { list: list.current, from, offset, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    setPreview(position(drag.current));
+  }
+
+  function update(event: PointerEvent<HTMLButtonElement>) {
+    const current = drag.current;
+    if (!current || event.pointerId !== current.pointerId) return;
+    current.x = event.clientX;
+    current.y = event.clientY;
+    return position(current);
+  }
+
+  const dragging = !!preview;
+  useLayoutEffect(() => {
+    if (!dragging) return;
+    const refresh = () => {
+      if (drag.current) setPreview(position(drag.current));
+    };
+    window.addEventListener('scroll', refresh, true);
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('scroll', refresh, true);
+      window.removeEventListener('blur', cancel);
+    };
+  }, [dragging]);
+
+  function move(button: HTMLButtonElement, id: string, target: string | -1 | 1) {
+    const pending = { button };
+    focus.current = pending;
+    void onMove(id, target).then(saved => {
+      if (!saved && focus.current === pending) focus.current = null;
+    });
+  }
+
+  useLayoutEffect(() => {
+    cancel();
+    const button = focus.current?.button;
+    focus.current = null;
+    if (button?.isConnected && (document.activeElement === button || document.activeElement === document.body)) {
+      button.focus({ preventScroll: true });
+      button.scrollIntoView({ block: 'nearest' });
+    }
+  }, [order]);
 
   return (
     <div className="flex flex-col gap-2">
@@ -69,83 +148,112 @@ export function SearchEngineList({ engines, onToggle, onMove, onReset, onDelete,
         </div>
       )}
 
-      <ul className="divide-y overflow-hidden rounded-md border border-border">
+      <ul ref={list} className="divide-y overflow-hidden rounded-md border border-border">
         {engines.map((engine, index) => {
           const host = searchEngineHost(engine.urlTemplate) ?? engine.urlTemplate;
+          const hint = t('settings.chat.search.reorder', [engine.name]);
+          const lifted = preview?.from === index;
           return (
-            <li key={engine.id} className="flex min-h-12 items-center gap-1 px-1">
-              <button
-                type="button"
-                className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-2 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                onClick={() => onEdit(engine.id)}
-                aria-label={t('settings.chat.search.edit', [engine.name])}
-              >
-                <span className="w-4 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{index + 1}</span>
-                <span className={engine.enabled ? 'min-w-0 flex-1' : 'min-w-0 flex-1 opacity-50'}>
-                  <span className="flex items-center gap-1.5">
-                    <span className="truncate text-sm font-medium">{engine.name}</span>
-                    {engine.id === preferredId && <Tag accent>{t('settings.chat.search.preferred')}</Tag>}
-                    {engine.kind === 'custom' && <Tag>{t('settings.chat.search.custom')}</Tag>}
-                    {engine.modified && <Tag>{t('settings.chat.search.modified')}</Tag>}
+            <li key={engine.id} className="relative">
+              {preview?.to === index && !lifted && <span aria-hidden
+                className={`pointer-events-none absolute inset-x-0 z-20 h-0.5 bg-[#ef600e] ${index < preview.from ? 'top-0' : 'bottom-0'}`} />}
+              <div style={lifted ? { transform: `translateY(${preview.shift}px)` } : undefined}
+                className={`flex min-h-12 items-center gap-1 px-1 ${lifted ? 'pointer-events-none relative z-10 rounded-md bg-card shadow-lg opacity-95' : ''}`}>
+                <button type="button" title={hint} aria-label={hint} disabled={engines.length < 2}
+                  className="grid h-8 w-5 shrink-0 touch-none select-none place-items-center rounded-sm text-muted-foreground enabled:cursor-grab enabled:hover:bg-muted enabled:active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-ring"
+                  onPointerDown={event => start(event, index)}
+                  onPointerMove={event => {
+                    const next = update(event);
+                    if (next) setPreview(next);
+                  }}
+                  onPointerUp={event => {
+                    const next = update(event);
+                    if (!next) return;
+                    cancel();
+                    if (next.to >= 0 && next.to !== next.from) move(event.currentTarget, engine.id, engines[next.to].id);
+                  }}
+                  onPointerCancel={cancel}
+                  onLostPointerCapture={cancel}
+                  onKeyDown={event => {
+                    if (drag.current && event.key === 'Escape') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      cancel();
+                      return;
+                    }
+                    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                    event.preventDefault();
+                    if (drag.current) return;
+                    const delta = event.key === 'ArrowUp' ? -1 : 1;
+                    if (engines[index + delta]) move(event.currentTarget, engine.id, delta);
+                  }}>
+                  <GripVertical size={16} aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1 py-2 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  onClick={() => onEdit(engine.id)}
+                  aria-label={t('settings.chat.search.edit', [engine.name])}
+                >
+                  <span className="w-4 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{index + 1}</span>
+                  <span className={engine.enabled ? 'min-w-0 flex-1' : 'min-w-0 flex-1 opacity-50'}>
+                    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <span className="truncate text-sm font-medium">{engine.name}</span>
+                      {engine.id === preferredId && <Tag accent>{t('settings.chat.search.preferred')}</Tag>}
+                      {engine.kind === 'custom' && <Tag>{t('settings.chat.search.custom')}</Tag>}
+                      {engine.modified && <Tag>{t('settings.chat.search.modified')}</Tag>}
+                    </span>
+                    <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                      {host}
+                      {engine.when ? ` · ${engine.when}` : ''}
+                    </span>
                   </span>
-                  <span className="block truncate font-mono text-[11px] text-muted-foreground">
-                    {host}
-                    {engine.when ? ` · ${engine.when}` : ''}
-                  </span>
-                </span>
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              </button>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                </button>
 
-              <Switch
-                checked={engine.enabled}
-                onCheckedChange={(v) => onToggle(engine.id, v)}
-                className="shrink-0"
-                aria-label={engine.name}
-              />
+                <Switch
+                  checked={engine.enabled}
+                  onCheckedChange={(v) => onToggle(engine.id, v)}
+                  className="shrink-0"
+                  aria-label={engine.name}
+                />
 
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-8 shrink-0 text-muted-foreground"
-                    aria-label={t('settings.chat.search.more', [engine.name])}
-                  >
-                    <Ellipsis />
-                  </Button>
-                </DropdownMenuTrigger>
-                <OverflowMenuContent align="end">
-                  <DropdownMenuGroup>
-                    <DropdownMenuItem onSelect={() => onEdit(engine.id)}>
-                      <Pencil />
-                      <span className="min-w-0 break-words">{t('settings.chat.search.edit', [engine.name])}</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem disabled={index === 0} onSelect={() => onMove(engine.id, -1)}>
-                      <ChevronUp />
-                      <span className="min-w-0 break-words">{t('settings.chat.search.moveUp', [engine.name])}</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem disabled={index === engines.length - 1} onSelect={() => onMove(engine.id, 1)}>
-                      <ChevronDown />
-                      <span className="min-w-0 break-words">{t('settings.chat.search.moveDown', [engine.name])}</span>
-                    </DropdownMenuItem>
-                  </DropdownMenuGroup>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuGroup>
-                    {engine.kind === 'builtin' ? (
-                      <DropdownMenuItem disabled={!engine.modified} onSelect={() => onReset(engine.id)}>
-                        <RotateCcw />
-                        <span className="min-w-0 break-words">{t('settings.chat.search.resetDefault', [engine.name])}</span>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 shrink-0 text-muted-foreground"
+                      aria-label={t('settings.chat.search.more', [engine.name])}
+                    >
+                      <Ellipsis />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <OverflowMenuContent align="end">
+                    <DropdownMenuGroup>
+                      <DropdownMenuItem onSelect={() => onEdit(engine.id)}>
+                        <Pencil />
+                        <span className="min-w-0 break-words">{t('settings.chat.search.edit', [engine.name])}</span>
                       </DropdownMenuItem>
-                    ) : (
-                      <DropdownMenuItem variant="destructive" onSelect={() => setPendingDelete(engine)}>
-                        <Trash2 />
-                        <span className="min-w-0 break-words">{t('settings.chat.search.delete', [engine.name])}</span>
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenuGroup>
-                </OverflowMenuContent>
-              </DropdownMenu>
+                    </DropdownMenuGroup>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      {engine.kind === 'builtin' ? (
+                        <DropdownMenuItem disabled={!engine.modified} onSelect={() => onReset(engine.id)}>
+                          <RotateCcw />
+                          <span className="min-w-0 break-words">{t('settings.chat.search.resetDefault', [engine.name])}</span>
+                        </DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem variant="destructive" onSelect={() => setPendingDelete(engine)}>
+                          <Trash2 />
+                          <span className="min-w-0 break-words">{t('settings.chat.search.delete', [engine.name])}</span>
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuGroup>
+                  </OverflowMenuContent>
+                </DropdownMenu>
+              </div>
             </li>
           );
         })}

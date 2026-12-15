@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - 对话网页和历史记录用绿点标记正在操作的网页和运行中的任务，用橙点提示等待批准或回答。Agent 刷新网页时会等待加载完成。悬停历史记录入口可查看后台任务数量。「设置 → 外观」可关闭运行绿点。
 - 拖动排队消息左侧的六点手柄，或聚焦手柄后按上下方向键，可调整发送顺序。新顺序同步到同一对话的其他窗口，已插入当前任务的消息保持原位。
+- 在「设置 → 对话 → 联网搜索」中，拖动引擎左侧的六点手柄或聚焦后按上下方向键，即可调整尝试顺序。停用的引擎也能移动，首选始终是排在最前的已启用引擎。
 - 网页翻译和划词翻译列表显示翻译方式和模型或服务名称。「工具条操作 → 搜索」可选择 AI 搜索或直接打开搜索引擎。
 - 在「工具条操作 → 翻译」中为划词翻译选择 AI 模型或翻译服务，设置翻译方向，或在结果框中仅为本次选文切换来源。划词工具条设有独立的网站规则区，关闭工具条后所有相关设置置灰，重新开启时保留原配置。
 - 悬浮球的翻译面板支持切换翻译服务、选择独立模型，也可为已配置的自定义提供商添加模型。选择会同步到网页翻译设置。
@@ -38,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Green dots mark pages the agent is using and running tasks in history. Orange dots indicate a pending approval or question. When the agent reloads a page, it waits for the page to finish loading. Hover over History to see background task counts. Hide green dots in Settings → Appearance.
 - Drag the six-dot handle beside a queued message or focus it and press the up or down arrow key to change the sending order. The new order syncs across windows showing the same conversation. Messages already steering the current task stay in place.
+- In Settings → Chat → Web search, drag an engine’s six-dot handle or focus it and use the up and down arrow keys to change the search order. You can move disabled engines too. The first enabled engine is preferred.
 - Page and selection translation rows show the translation method and model or service. Choose AI search or open a search engine directly under Toolbar actions → Search.
 - Choose an AI model or translation service and direction under Toolbar actions → Translate, or switch sources for just the current selection in the result card. The selection toolbar has a dedicated website rules section. Turning the toolbar off disables its settings and preserves your preferences.
 - Switch translation services, pick a dedicated model or add a model to a configured custom provider from the floating button. Your selection syncs with web translation settings.

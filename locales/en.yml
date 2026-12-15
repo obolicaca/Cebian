@@ -684,9 +684,7 @@ settings:
       # $1 = engine name
       edit: "Edit \"$1\""
       # $1 = engine name
-      moveUp: "Move \"$1\" up"
-      # $1 = engine name
-      moveDown: "Move \"$1\" down"
+      reorder: "Drag “$1” to reorder or use the up and down arrow keys"
       # $1 = engine name
       resetDefault: "Restore defaults for \"$1\""
       # $1 = engine name
