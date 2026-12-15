@@ -4,8 +4,10 @@ import { createBackup } from './collect';
 import { inspectBackup, restoreBackup } from './restore';
 import type { RestorePlan } from './types';
 import { packArchive, unpackArchive } from './archive';
+import { PAYLOAD_FILES } from './payload-format';
 import {
   listLibraryFavorites, removeLibraryFavorite, saveFileFavorite, saveMessageFavorite,
+  listWebFavorites, saveWebFavorite,
 } from '@/lib/library/favorites';
 import { vfs } from '@/lib/persistence/vfs';
 
@@ -14,6 +16,32 @@ const replace: RestorePlan = { strategy: 'replace', categories: ['library'] };
 
 beforeEach(() => {
   vi.spyOn(chrome.runtime, 'getManifest').mockReturnValue({ version: '1.11.0' } as chrome.runtime.Manifest);
+});
+
+test('网页书签可独立恢复，合并按网址保留本地数据，危险备份不能覆盖现有收藏', async () => {
+  const saved = await saveWebFavorite({ url: 'https://example.org/path?q=1#part', title: 'Page', sessionId: 'gone' });
+  const backup = await createBackup({ ...options, categories: ['library'] });
+  await removeLibraryFavorite(saved.id);
+  const local = await saveWebFavorite({ url: 'https://EXAMPLE.org:443/path?q=1#part', title: 'Local' });
+  await restoreBackup(backup, undefined, { ...replace, strategy: 'merge' });
+  expect(await listWebFavorites()).toEqual([local]);
+  const damaged = await unpackArchive(backup);
+  const data = JSON.parse(new TextDecoder().decode(damaged.files[PAYLOAD_FILES.library]));
+  for (const patch of [
+    { url: 'javascript:alert(1)' }, { url: 'https://me:secret@example.org' }, { url: 42 },
+    { sessionId: '../escape' }, { path: '/uploads/private' }, { messages: [] }, { files: {} },
+  ]) {
+    data.favorites[0].favorite = { ...saved, ...patch };
+    damaged.files[PAYLOAD_FILES.library] = new TextEncoder().encode(JSON.stringify(data));
+    await expect(restoreBackup(await packArchive(damaged), undefined, replace)).rejects.toMatchObject({ code: 'corruptBackup' });
+  }
+  data.favorites[0] = { favorite: saved, assets: { '/workspaces/gone/archive': 'directory' } };
+  damaged.files[PAYLOAD_FILES.library] = new TextEncoder().encode(JSON.stringify(data));
+  await expect(restoreBackup(await packArchive(damaged), undefined, replace)).rejects.toMatchObject({ code: 'corruptBackup' });
+  expect(await listWebFavorites()).toEqual([local]);
+  await restoreBackup(backup, undefined, replace);
+  expect(await listWebFavorites()).toEqual([saved]);
+  await removeLibraryFavorite(saved.id);
 });
 
 test('library-only backup restores uploads, workspace files and favorites', async () => {

@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { sessionTreeDb } from '@/lib/persistence/db';
 import { DexieSessionRepo } from '@/lib/persistence/session-tree';
@@ -7,8 +7,74 @@ import { buildTextPrefix } from '@/lib/agent/attachments';
 import { taskDb } from '@/lib/persistence/task-db';
 import { vfs } from '@/lib/persistence/vfs';
 import {
+  listWebFavorites, restoreLibraryFavorites, restoreWebFavorite, saveSnippetFavorite, saveWebFavorite, webFavoriteUrl,
   listLibraryFavorites, removeLibraryFavorite, saveConversationFavorite, saveFileFavorite, saveMessageFavorite, subscribeLibraryFavorites,
 } from './favorites';
+
+test('网页书签只接受不含凭据的 HTTP(S)，规范化后保留查询串和锚点', () => {
+  expect(webFavoriteUrl(' HTTPS://Example.ORG:443/x/../a?q=a%20b&k=2#part ')).toBe('https://example.org/a?q=a%20b&k=2#part');
+  expect(webFavoriteUrl('http://EXAMPLE.org:80')).toBe('http://example.org/');
+  for (const url of ['javascript:alert(1)', 'file:///etc/passwd', 'data:text/plain,x', 'chrome://settings',
+    'https://user@example.org', 'http://:password@example.org', '//example.org', 'invalid']) {
+    expect(webFavoriteUrl(url)).toBeUndefined();
+  }
+});
+
+test('网页书签无需来源会话，按完整网址并发去重、独立列出，删除后可重新保存', async () => {
+  const url = 'https://example.org/a?q=1#x';
+  const input = { url, title: 'Page', sessionId: 'deleted-session' };
+  const snippet = await saveSnippetFavorite({ text: 'selection', source: { kind: 'web', url, title: 'Page' } });
+  const changed = vi.fn();
+  const unsubscribe = subscribeLibraryFavorites(changed);
+  try {
+    await expect(saveWebFavorite({ ...input, url: 'https://me:secret@example.org' })).rejects.toThrow();
+    await expect(saveWebFavorite({ ...input, sessionId: '../bad' })).rejects.toThrow();
+    const [first, same] = await Promise.all([
+      saveWebFavorite({ ...input, url: 'https://EXAMPLE.org:443/a?q=1#x' }),
+      saveWebFavorite({ url, title: 'Different' }),
+    ]);
+    expect(first).toEqual({ ...input, kind: 'web', id: expect.any(String), savedAt: expect.any(Number) });
+    expect(same).toEqual(first);
+    expect(changed).toHaveBeenCalled();
+    expect(await listWebFavorites()).toEqual([first]);
+    expect(await listLibraryFavorites()).toContainEqual(first);
+    changed.mockClear();
+    await removeLibraryFavorite(first.id);
+    expect(changed).toHaveBeenCalled();
+    expect(await listWebFavorites()).toEqual([]);
+    changed.mockClear();
+    const undo = await restoreWebFavorite(first);
+    expect(undo).toEqual(first);
+    expect(await listWebFavorites()).toEqual([first]);
+    expect(changed).toHaveBeenCalled();
+    await saveWebFavorite({ url: url.replace('#x', '#y'), title: 'Another anchor' });
+    await saveWebFavorite({ url: url.replace('q=1', 'q=2'), title: 'Another query' });
+    expect(await listWebFavorites()).toHaveLength(3);
+    await removeLibraryFavorite(first.id);
+    const replacement = await saveWebFavorite({ url, title: 'New bookmark' });
+    expect(await restoreWebFavorite(first)).toEqual(replacement);
+    expect(await listWebFavorites()).toHaveLength(3);
+  } finally {
+    unsubscribe();
+    for (const item of await listWebFavorites()) await removeLibraryFavorite(item.id);
+    await removeLibraryFavorite(snippet.id);
+  }
+});
+
+test('直接恢复网页书签也校验来源并规范网址，拒绝异常记录时不清空本地数据', async () => {
+  const saved = await saveWebFavorite({ url: 'https://example.org/', title: 'Page' });
+  try {
+    const favorite = { ...saved, url: 'https://EXAMPLE.org:443' };
+    await restoreLibraryFavorites([{ favorite, assets: {} }], {}, 'replace');
+    expect(await listWebFavorites()).toEqual([saved]);
+    await expect(restoreLibraryFavorites([
+      { favorite: { ...favorite, sessionId: '../bad' }, assets: {} },
+    ], {}, 'replace')).rejects.toThrow();
+    expect(await listWebFavorites()).toEqual([saved]);
+  } finally {
+    await removeLibraryFavorite(saved.id);
+  }
+});
 
 test('file favorites deduplicate, follow directory renames, and retain missing references', async () => {
   const original = '/uploads/favorites-test/notes.txt';

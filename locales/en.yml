@@ -1558,8 +1558,6 @@ chat:
       reopen: "Reopen"
       copy: "Copy link"
       quote: "Reference"
-      continue: "Continue with this page"
-      continuePrompt: "Continue using this page"
       complete: "Completed"
     queue:
       count:
@@ -2018,6 +2016,10 @@ vfs:
     workspaces: "Conversation workspaces"
     noExtension: "No extension"
     message: "Message"
+    webpage: "Webpage"
+    bookmarkPage: "Save to library"
+    removed: "Removed from favorites"
+    undo: "Undo"
     snippet: "Snippet"
     folder: "Folder"
     savedAt: "Saved time"

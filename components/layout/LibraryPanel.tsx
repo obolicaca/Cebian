@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Bookmark, ChevronRight, Copy, Download, Ellipsis,
-  ExternalLink, Folder, History, Search, Upload, X,
+  ExternalLink, Folder, Globe, History, Search, Upload, X,
 } from 'lucide-react';
 import { browser } from 'wxt/browser';
 import { toast } from 'sonner';
@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuItem, DropdownMenuTrigger, OverflowMenuContent } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { t } from '@/lib/i18n';
+import { unbookmarkPage } from '@/lib/ui/web-favorites';
 import { copyText } from '@/lib/ui/clipboard';
 import { formatBytes } from '@/lib/utils';
 import { vfs } from '@/lib/persistence/vfs';
@@ -26,7 +27,7 @@ import { zipDirectory, zipNameFor } from '@/lib/persistence/vfs-download';
 import { fileExtension, parentOf, pickFileIcon } from '@/lib/ui/vfs-file-display';
 import { LIBRARY_ROOTS, listLibraryDirectory, listLatestLibraryEntries, listLibraryTree, type LibraryFileEntry } from '@/lib/library/files';
 import {
-  listLibraryFavorites, removeLibraryFavorite, saveFileFavorite, subscribeLibraryFavorites, type LibraryFavorite,
+  listLibraryFavorites, removeLibraryFavorite, saveFileFavorite, subscribeLibraryFavorites, webFavoriteUrl, type LibraryFavorite,
 } from '@/lib/library/favorites';
 import { locateLibraryFile, resolveLibraryFileSource } from '@/lib/library/source';
 import { snippetSourceLabel } from '@/lib/library/snippet';
@@ -57,6 +58,7 @@ interface LibraryRow {
 
 const noExtension = ':none';
 const messageType = ':message';
+const webType = ':web';
 const snippetType = ':snippet';
 const folderType = ':folder';
 
@@ -82,6 +84,7 @@ function displayName(path: string, fallback: string): string {
 function formatType(type: string): string {
   if (type === noExtension) return t('vfs.library.noExtension');
   if (type === messageType) return t('vfs.library.message');
+  if (type === webType) return t('vfs.library.webpage');
   if (type === snippetType) return t('vfs.library.snippet');
   if (type === folderType) return t('vfs.library.folder');
   return type;
@@ -113,6 +116,10 @@ function toFileRow(file: LibraryFileEntry, favorite?: LibraryFavorite, inFavorit
 function toFavoriteRow(favorite: LibraryFavorite, files: Map<string, LibraryFileEntry>, titles: Map<string, string>): LibraryRow {
   const file = favorite.path ? files.get(favorite.path) : undefined;
   if (file) return toFileRow(file, favorite, true);
+  if (favorite.kind === 'web') return {
+    id: favorite.id, name: favorite.title, favorite, time: favorite.savedAt, type: webType,
+    source: favorite.sessionId ? titles.get(favorite.sessionId) || t('vfs.library.viewSource') : new URL(favorite.url).hostname,
+  };
   if (favorite.kind === 'snippet') return {
     id: favorite.id, name: favorite.title, favorite, time: favorite.savedAt, type: snippetType,
     source: (favorite.sessionId && titles.get(favorite.sessionId)) || snippetSourceLabel(favorite.source),
@@ -149,6 +156,7 @@ function rowMatches(row: LibraryRow, view: LibraryView): boolean {
   const query = view.query.trim().toLocaleLowerCase();
   if (!query) return true;
   if ([row.name, row.source, row.file?.path ?? ''].some(value => value.toLocaleLowerCase().includes(query))) return true;
+  if (row.favorite?.kind === 'web') return row.favorite.url.toLocaleLowerCase().includes(query);
   if (row.favorite?.kind === 'snippet') {
     const { text, source } = row.favorite;
     return [text, source.title, source.kind === 'web' ? source.url : ''].some(value => value.toLocaleLowerCase().includes(query));
@@ -230,7 +238,7 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
   const viewRef = useRef(view);
   viewRef.current = view;
   const enteredRoot = useRef('');
-  const selected = favorites.find(item => item.id === view.selected && item.kind !== 'file');
+  const selected = favorites.find(item => item.id === view.selected && item.kind !== 'file' && item.kind !== 'web');
 
   useEffect(() => () => { sourceRequest.current++; }, []);
 
@@ -325,13 +333,19 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
     setLocateRevision(revision => revision + 1);
   }
 
+  async function openWebPage(link: string) {
+    const url = webFavoriteUrl(link);
+    if (!url) return toast.error(t('errors.openTabFailed'));
+    try { await createWebTab({ url, active: true }); }
+    catch { toast.error(t('errors.openTabFailed')); }
+  }
+
   async function jump(row: LibraryRow, preferDirectory = false) {
     const source = librarySource(row);
     if (!source) return;
     const request = ++sourceRequest.current;
     if (source.kind === 'web') {
-      try { await createWebTab({ url: source.url, active: true }); }
-      catch { toast.error(t('errors.openTabFailed')); }
+      await openWebPage(source.url);
       return;
     }
     if (source.kind === 'file') {
@@ -362,7 +376,8 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
   async function toggleFavorite(row: LibraryRow) {
     try {
       if (row.favorite) {
-        await removeLibraryFavorite(row.favorite.id);
+        if (row.favorite.kind === 'web') await unbookmarkPage(row.favorite);
+        else await removeLibraryFavorite(row.favorite.id);
         if (selected?.id === row.favorite.id) change({ ...view, selected: undefined }, true);
         return;
       }
@@ -377,7 +392,8 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
   }
 
   function openRow(row: LibraryRow) {
-    if (row.file?.isDirectory) openDirectory(row.file.path);
+    if (row.favorite?.kind === 'web') void openWebPage(row.favorite.url);
+    else if (row.file?.isDirectory) openDirectory(row.file.path);
     else if (row.file) {
       onView({ ...view, selected: row.id, scroll: scroll.current?.scrollTop ?? view.scroll });
       void preview(row.file.path);
@@ -393,18 +409,25 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
   function rowMenu(row: LibraryRow): ReactNode {
     const source = librarySource(row);
     const web = source?.kind === 'web';
+    const bookmark = row.favorite?.kind === 'web' ? row.favorite : undefined;
     const directory = source?.kind === 'file' && source.localUpload;
     return <DropdownMenu>
       <DropdownMenuTrigger asChild><Button size="icon-xs" variant="ghost"
         className="text-muted-foreground"
         aria-label={t('vfs.library.rowMore', [row.name])}><Ellipsis /></Button></DropdownMenuTrigger>
       <OverflowMenuContent align="end">
+        {bookmark && <DropdownMenuItem onSelect={() => void openWebPage(bookmark.url)}>
+          <ExternalLink />{t('vfs.library.viewWebSource')}
+        </DropdownMenuItem>}
         {source && <DropdownMenuItem onSelect={() => void jump(row)}>
           {web ? <ExternalLink /> : directory ? <Folder /> : <History />}
           {t(web ? 'vfs.library.viewWebSource' : directory ? 'vfs.library.locate' : 'vfs.library.viewSource')}
         </DropdownMenuItem>}
         {(row.favorite || (row.file && !LIBRARY_ROOTS.some(root => root === row.file?.path))) && <DropdownMenuItem onSelect={() => void toggleFavorite(row)}>
           <Bookmark />{t(row.favorite ? 'vfs.library.removeFavorite' : 'vfs.library.favorite')}
+        </DropdownMenuItem>}
+        {bookmark && <DropdownMenuItem onSelect={() => void copyText(bookmark.url)}>
+          <Copy />{t('chat.composer.pages.copy')}
         </DropdownMenuItem>}
         {row.file && <>
           {row.file.path !== WORKSPACES_ROOT && <DropdownMenuItem onSelect={() => void download(row.file!.path, row.file!.name, row.file!.isDirectory)}>
@@ -524,7 +547,7 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
                 {group.name && group.name !== t('common.historyGroup.today') && <h2 className="border-t border-border py-2 text-xs font-medium text-muted-foreground">{group.name}</h2>}
                 {group.rows.map(row => {
                   const snippet = row.favorite?.kind === 'snippet' ? row.favorite : undefined;
-                  const Glyph = row.file?.isDirectory ? Folder : row.type === messageType || snippet ? Bookmark : pickFileIcon(fileExtension(row.name));
+                  const Glyph = row.type === webType ? Globe : row.file?.isDirectory ? Folder : row.type === messageType || snippet ? Bookmark : pickFileIcon(fileExtension(row.name));
                   const path = row.file?.path;
                   const source = row.source || (view.query.trim() && path ? parentOf(path) : '');
                   const destination = librarySource(row);
@@ -538,7 +561,7 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
                     : [formatType(row.type), destination ? '' : source, row.time === undefined ? '' : dateLabel(row.time)].filter(Boolean).join(' · ');
                   return <div key={row.id} data-library-row={row.id} className={`library-grid library-row group border-border hover:bg-accent/40 ${view.selected === row.id ? 'bg-accent/50' : ''}`}>
                     <div className="min-w-0 py-2.5">
-                      <button type="button" title={view.query.trim() && path ? path : row.name}
+                      <button type="button" title={row.favorite?.kind === 'web' ? row.favorite.url : view.query.trim() && path ? path : row.name}
                         className="library-name w-full min-w-0 rounded-md focus-visible:outline-2 focus-visible:outline-ring" onClick={() => openRow(row)}>
                         <Glyph className={`size-[18px] shrink-0 ${row.file?.isDirectory ? 'text-primary/80' : 'text-muted-foreground'}`} strokeWidth={1.5} />
                         <span className="truncate text-sm font-medium">{row.name}</span>

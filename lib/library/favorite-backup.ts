@@ -6,6 +6,7 @@ import type { LibraryFavorite } from './favorites';
 import { isSnippetSource } from './snippet';
 
 type BackupFavorite = { favorite: LibraryFavorite; assets: Assets };
+const webIdentityPrefix = 'web:';
 
 function assetKey(id: string, source: string): string {
   return `library-assets/${id}${source}`;
@@ -20,7 +21,22 @@ function isLibraryFilePath(path: string): boolean {
     (path.startsWith(UPLOADS_ROOT + '/') || path.startsWith(WORKSPACES_ROOT + '/'));
 }
 
+function webFavoriteUrl(url: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && !parsed.username && !parsed.password)
+      return parsed.href;
+  } catch {
+    return undefined;
+  }
+}
+
 function favoriteIdentity(favorite: LibraryFavorite): string {
+  if (favorite.kind === 'web') {
+    const url = webFavoriteUrl(favorite.url);
+    if (!url) throw new Error('Invalid web favorite URL');
+    return webIdentityPrefix + url;
+  }
   if (favorite.kind === 'file') return favorite.path;
   if (favorite.kind === 'conversation') return JSON.stringify(['conversation', favorite.sessionId]);
   if (favorite.kind === 'snippet') {
@@ -43,6 +59,11 @@ function isFavorite(value: unknown): value is LibraryFavorite {
     return typeof value.path === 'string' && isLibraryFilePath(value.path) &&
       (value.sessionId === undefined || isSessionId(value.sessionId)) &&
       value.messages === undefined && value.anchors === undefined;
+  }
+  if (value.kind === 'web') {
+    return typeof value.url === 'string' && !!webFavoriteUrl(value.url) &&
+      (value.sessionId === undefined || isSessionId(value.sessionId)) &&
+      Object.keys(value).every(key => ['kind', 'id', 'title', 'savedAt', 'url', 'sessionId', 'runId'].includes(key));
   }
   if (value.kind === 'snippet') {
     return isSnippetSource(value.source) && typeof value.text === 'string' && !!value.text.trim()
@@ -69,7 +90,7 @@ function validateFavorites(value: unknown, files: Record<string, Uint8Array>): v
     ids.add(favorite.id);
     identities.add(identity);
     for (const [path, kind] of Object.entries(assets)) {
-      if (favorite.kind === 'file' || favorite.kind === 'snippet' || !isSnapshotSource(path, favorite.sessionId) ||
+      if (favorite.kind === 'file' || favorite.kind === 'snippet' || favorite.kind === 'web' || !isSnapshotSource(path, favorite.sessionId) ||
           (kind !== 'file' && kind !== 'directory') ||
           (kind === 'file' && !Object.hasOwn(files, assetKey(favorite.id, path)))) return false;
       for (let separator = path.lastIndexOf('/'); separator > 0; separator = path.lastIndexOf('/', separator - 1)) {
@@ -81,4 +102,4 @@ function validateFavorites(value: unknown, files: Record<string, Uint8Array>): v
 }
 
 export type { BackupFavorite };
-export { assetKey, favoriteIdentity, isLibraryFilePath, isSessionId, validateFavorites };
+export { assetKey, favoriteIdentity, isLibraryFilePath, isSessionId, validateFavorites, webFavoriteUrl, webIdentityPrefix };

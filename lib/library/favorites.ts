@@ -7,7 +7,10 @@ import { getSession, sessionTreeDb } from '@/lib/persistence/db';
 import { taskDb, taskHistoryMeta } from '@/lib/persistence/task-db';
 import { archiveAssets, archivePath, removeArchive, type Assets } from './favorite-assets';
 import { normalizePath, vfs } from '@/lib/persistence/vfs';
-import { assetKey, favoriteIdentity, isLibraryFilePath, isSessionId, type BackupFavorite } from './favorite-backup';
+import {
+  assetKey, favoriteIdentity, isLibraryFilePath, isSessionId, validateFavorites,
+  webFavoriteUrl, webIdentityPrefix, type BackupFavorite,
+} from './favorite-backup';
 import { isSnippetSource, type SnippetSource } from './snippet';
 import { compactTabText } from '@/lib/agent/tab-references';
 import { UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
@@ -38,16 +41,21 @@ type SnapshotFavorite = FavoriteBase & {
   files?: Record<string, string>;
 };
 
-type SnippetFavorite = FavoriteBase & {
-  kind: 'snippet';
-  text: string;
-  markdown?: string;
-  source: SnippetSource;
+type TextFavorite = FavoriteBase & {
   path?: never;
   messages?: never;
   anchors?: never;
   files?: never;
 };
+
+type SnippetFavorite = TextFavorite & {
+  kind: 'snippet';
+  text: string;
+  markdown?: string;
+  source: SnippetSource;
+};
+
+type WebFavorite = TextFavorite & { kind: 'web'; url: string };
 
 type MessageFavoriteInput = Pick<SnapshotFavorite, 'sessionId' | 'messages' | 'anchors'> & { title?: string };
 
@@ -140,10 +148,20 @@ vfs.onChange(event => {
   }
 });
 
+function newestFirst(a: LibraryFavorite, b: LibraryFavorite) {
+  return b.savedAt - a.savedAt || a.id.localeCompare(b.id);
+}
+
 async function listLibraryFavorites(): Promise<LibraryFavorite[]> {
   return serialize(async () => (await db.favorites.toArray())
     .map(publicFavorite)
-    .sort((a, b) => b.savedAt - a.savedAt || a.id.localeCompare(b.id)));
+    .sort(newestFirst));
+}
+
+async function listWebFavorites(): Promise<WebFavorite[]> {
+  return serialize(async () => (await db.favorites.where('identity').startsWith(webIdentityPrefix).toArray())
+    .flatMap(({ favorite }) => favorite.kind === 'web' ? [favorite] : [])
+    .sort(newestFirst));
 }
 
 async function saveFileFavorite(rawPath: string): Promise<LibraryFavorite> {
@@ -177,7 +195,7 @@ function subscribeLibraryFavorites(listener: () => void): () => void {
 }
 
 function publicFavorite({ favorite, archive }: FavoriteRow): LibraryFavorite {
-  if (favorite.kind === 'file' || favorite.kind === 'snippet' || !archive) return favorite;
+  if (!archive || !favorite.messages) return favorite;
   const files = Object.fromEntries(Object.keys(archive.assets)
     .map(source => [source, archivePath(archive.id, source)]));
   return { ...favorite, files };
@@ -237,11 +255,32 @@ async function saveSnippetFavorite(input: Pick<SnippetFavorite, 'text' | 'markdo
     text, source, ...(markdown?.trim() && { markdown }),
     ...(source.kind === 'chat' && { sessionId: source.sessionId }),
   };
+  return saveTextFavorite(favorite);
+}
+
+async function saveWebFavorite(input: Pick<WebFavorite, 'url' | 'title' | 'sessionId'>): Promise<WebFavorite> {
+  const url = webFavoriteUrl(input.url);
+  const { sessionId } = input;
+  if (!url || (sessionId !== undefined && !isSessionId(sessionId))) throw new Error('Invalid web favorite');
+  return saveTextFavorite({
+    kind: 'web', id: crypto.randomUUID(), savedAt: Date.now(), url, title: input.title.trim() || url,
+    ...(sessionId && { sessionId }),
+  });
+}
+
+async function restoreWebFavorite(favorite: WebFavorite): Promise<WebFavorite> {
+  if (!validateFavorites([{ favorite, assets: {} }], {})) throw new Error('Invalid web favorite');
+  return saveTextFavorite(favorite);
+}
+
+function saveTextFavorite(favorite: SnippetFavorite): Promise<SnippetFavorite>;
+function saveTextFavorite(favorite: WebFavorite): Promise<WebFavorite>;
+async function saveTextFavorite(favorite: SnippetFavorite | WebFavorite) {
   const identity = favoriteIdentity(favorite);
   return serialize(async () => {
     const saved = await db.transaction('rw', db.favorites, async () => {
       const existing = await db.favorites.where('identity').equals(identity).first();
-      if (existing?.favorite.kind === 'snippet') return existing.favorite;
+      if (existing?.favorite.kind === favorite.kind) return existing.favorite;
       await db.favorites.add({ id: favorite.id, identity, favorite });
       return favorite;
     });
@@ -295,6 +334,8 @@ async function restoreLibraryFavorites(
   strategy: 'merge' | 'replace',
 ): Promise<void> {
   await serialize(async () => {
+    const bookmarks = records.filter(({ favorite }) => favorite.kind === 'web');
+    if (!validateFavorites(bookmarks, files)) throw new Error('Invalid web favorites in backup');
     const previous = await db.favorites.toArray();
     const ids = new Set(previous.map(row => row.id));
     const identities = new Set(previous.map(row => row.identity));
@@ -304,6 +345,10 @@ async function restoreLibraryFavorites(
         const { id } = favorite;
         const identity = favoriteIdentity(favorite);
         if (strategy === 'merge' && (ids.has(id) || identities.has(identity))) continue;
+        if (favorite.kind === 'web') {
+          staged.push({ id, identity, favorite: { ...favorite, url: webFavoriteUrl(favorite.url)! } });
+          continue;
+        }
         const archive = Object.keys(assets).length ? { id: crypto.randomUUID(), assets } : undefined;
         staged.push({ id, identity, favorite, archive });
         if (!archive) continue;
@@ -329,9 +374,10 @@ async function restoreLibraryFavorites(
   });
 }
 
-type LibraryFavorite = FileFavorite | SnapshotFavorite | SnippetFavorite;
+type LibraryFavorite = FileFavorite | SnapshotFavorite | SnippetFavorite | WebFavorite;
 
-export type { LibraryFavorite };
+export type { LibraryFavorite, WebFavorite };
+export { listWebFavorites, restoreWebFavorite, saveWebFavorite, webFavoriteUrl };
 export { listLibraryFavorites, removeLibraryFavorite, saveConversationFavorite, saveFileFavorite, saveMessageFavorite, saveSnippetFavorite, subscribeLibraryFavorites };
 
 export { collectLibraryFavorites, restoreLibraryFavorites };

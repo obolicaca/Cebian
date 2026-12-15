@@ -107,6 +107,7 @@ interface ChatInputProps {
   /** 手动压缩上下文（issue #85）。 */
   onCompact?: () => void;
   /** 发送进行中（上锁到派发完成）的起止通知。聊天页据此决定拖放区此刻能不能接收文件。 */
+  onOpenLibrary?: (favoriteId: string) => void;
   onPageSelected?: (page: { url: string; title: string; tabId: number }, reboundFrom?: number) => void;
   onDispatchingChange?: (dispatching: boolean) => void;
   /** 后台保管的排队 / 插话消息（issue #96），显示在输入框上方。 */
@@ -156,7 +157,7 @@ type TaskEditorProps = Pick<ChatInputProps, 'model' | 'onOpenSettings'> & {
 } & { [K in Exclude<keyof ChatInputProps, 'model' | 'onOpenSettings'>]?: never };
 
 export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDraft?: never; readDraft?: never; onDraftChange?: never }) | TaskEditorProps>(function ChatInput(
-  { taskDraft, readDraft, onDraftChange, followUpSuggestion, onConsumeFollowUp, onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel = 'off', onModelChange, onThinkingChange, approvalPolicy = 'ask', onApprovalPolicyChange, approvalPolicyDisabled, contextUsage = null, agentBusy, onCompact, onDispatchingChange, queue = [], queuePaused = false, onPageSelected, onRemoveQueued, onMoveQueued, onTakeQueued, onSendQueuedNow },
+  { taskDraft, readDraft, onDraftChange, followUpSuggestion, onConsumeFollowUp, onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel = 'off', onModelChange, onThinkingChange, approvalPolicy = 'ask', onApprovalPolicyChange, approvalPolicyDisabled, contextUsage = null, agentBusy, onCompact, onDispatchingChange, queue = [], queuePaused = false, onOpenLibrary, onPageSelected, onRemoveQueued, onMoveQueued, onTakeQueued, onSendQueuedNow },
   ref,
 ) {
   const [initialDraft] = useState(taskDraft);
@@ -1680,7 +1681,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       {imageSave && <LibraryUpload kind="files" initial={UPLOADS_ROOT}
         attachment={{ source: imageSave.source, signal: imageSave.signal, description: t('chat.imageEditor.saveHint') }}
         dismiss={imageSave.dismiss} returnToEditor={imageSave.switchedFromComposer} onClose={imageSave.close} onLatest={viewSavedItem} />}
-      {!initialDraft && <ConversationWebPages key={'pages-' + (sessionId ?? 'new')} sessionId={sessionId} draft={sessionId ? '' : value} running={!!isAgentRunning} disabled={isDispatching} onPageSelected={(page, previous) => {
+      {!initialDraft && <ConversationWebPages onOpenLibrary={onOpenLibrary} key={'pages-' + (sessionId ?? 'new')} sessionId={sessionId} draft={sessionId ? '' : value} running={!!isAgentRunning} disabled={isDispatching} onPageSelected={(page, previous) => {
           if (sessionIdRef.current !== (sessionId ?? null)) return;
           const editor = editorRef.current;
           if (editor && previous !== undefined && !isDispatchingRef.current) {
@@ -1690,13 +1691,12 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
           }
           onPageSelected?.(page, previous);
         }}
-        onReference={(page, continueHere) => {
+        onReference={page => {
           const editor = editorRef.current;
           if (!editor || isDispatchingRef.current) return;
           const { start, end } = editor.getSelection();
           const token = tabReferenceToken({ id: crypto.randomUUID(), tabId: page.tabId, title: page.title, url: page.url });
-          const prefix = continueHere ? t('chat.composer.pages.continuePrompt') + ' ' : '';
-          editor.replaceRange(start, end, prefix + token + ' ');
+          editor.replaceRange(start, end, token + ' ');
         }} />}
       {queue.length > 0 && <QueuedMessages
         key={sessionId}

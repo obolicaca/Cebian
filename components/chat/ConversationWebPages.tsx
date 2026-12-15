@@ -4,13 +4,15 @@ import { TaskRunningDotsContext } from '@/lib/ui/chat-appearance';
 import { useLiveTasks } from '@/hooks/useLiveTasks';
 import type { TaskStatus } from '@/lib/agent/task-activity';
 import { liveQuery } from 'dexie';
-import { AtSign, CornerDownRight, Copy, RotateCw } from 'lucide-react';
+import { AtSign, Bookmark, Copy, RotateCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { approvalPage, livePageStatuses, pageKey, rankConversationPages, referencedPages, type ConversationPage } from '@/lib/agent/conversation-pages';
 import { getSession } from '@/lib/persistence/db';
 import { showConversationPages } from '@/lib/persistence/storage';
 import { t } from '@/lib/i18n';
+import { listWebFavorites, subscribeLibraryFavorites, webFavoriteUrl, type WebFavorite } from '@/lib/library/favorites';
+import { bookmarkPage, unbookmarkPage } from '@/lib/ui/web-favorites';
 import { copyText } from '@/lib/ui/clipboard';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
@@ -30,8 +32,43 @@ function activity(page: ConversationPage, running: boolean) {
   }
 }
 
-type PageProps = { disabled: boolean; page: ConversationPage; sessionId?: string | null; onPageSelected?: (page: ConversationPage, reboundFrom: number) => void; running: boolean; onReference: (page: ConversationPage, continueHere: boolean) => void };
-function PageRow({ page, onPageSelected, running, onReference, disabled, status }: PageProps & { status?: TaskStatus }) {
+type PageProps = {
+  disabled: boolean;
+  page: ConversationPage;
+  sessionId?: string | null;
+  onOpenLibrary?: (id: string) => void;
+  onPageSelected?: (page: ConversationPage, reboundFrom: number) => void;
+  running: boolean;
+  onReference: (page: ConversationPage) => void;
+};
+
+function usePageBookmarks(enabled: boolean) {
+  const [bookmarks, setBookmarks] = useState<Map<string, WebFavorite>>();
+  useEffect(() => {
+    if (!enabled) return;
+    let revision = 0;
+    function refresh() {
+      const request = ++revision;
+      void listWebFavorites().then(items => {
+        if (revision === request) setBookmarks(new Map(items.map(item => [item.url, item])));
+      }).catch(() => {
+        if (revision === request) setBookmarks(undefined);
+      });
+    }
+    const unsubscribe = subscribeLibraryFavorites(refresh);
+    refresh();
+    return () => { revision++; unsubscribe(); };
+  }, [enabled]);
+  return bookmarks;
+}
+
+function PageRow({ page, sessionId, bookmarks, onOpenLibrary, onPageSelected, running, onReference, disabled, status }: PageProps & {
+  status?: TaskStatus;
+  bookmarks?: Map<string, WebFavorite>;
+}) {
+  const [saving, setSaving] = useState(false);
+  const url = webFavoriteUrl(page.url);
+  const favorite = url && bookmarks?.get(url);
   const showDots = useContext(TaskRunningDotsContext);
   const [tab, setTab] = useState<chrome.tabs.Tab | null>();
   const pageButtonRef = useRef<HTMLButtonElement>(null);
@@ -56,10 +93,22 @@ function PageRow({ page, onPageSelected, running, onReference, disabled, status 
   const label = status ? taskStatusLabel(status) : activity(page, running);
   const details = [title, page.url, label, page.operation === 'reference' ? '' : page.operation,
     closed ? t('chat.composer.pages.closed') : ''].filter(Boolean).join('\n');
+  async function toggleBookmark() {
+    if (!url || saving) return;
+    setSaving(true);
+    try {
+      if (favorite) await unbookmarkPage(favorite);
+      else await bookmarkPage({ url, title, sessionId: sessionId ?? undefined }, onOpenLibrary);
+    } finally {
+      setSaving(false);
+    }
+  }
   const actions = [
     { label: t('chat.composer.pages.copy'), Icon: Copy, run: () => void copyText(page.url), disabled: false, focusComposer: false },
-    { label: t('chat.composer.pages.quote'), Icon: AtSign, run: () => onReference(ref, false), disabled, focusComposer: true },
-    { label: t('chat.composer.pages.continue'), Icon: CornerDownRight, run: () => onReference(ref, true), disabled, focusComposer: true },
+    { label: t('chat.composer.pages.quote'), Icon: AtSign, run: () => onReference(ref), disabled, focusComposer: true },
+    { label: t(favorite ? 'vfs.library.removeFavorite' : 'vfs.library.bookmarkPage'), Icon: Bookmark,
+      run: () => void toggleBookmark(), disabled: saving || !url || !bookmarks, focusComposer: false,
+      pressed: !!favorite },
   ];
   async function jump() {
     try {
@@ -83,8 +132,8 @@ function PageRow({ page, onPageSelected, running, onReference, disabled, status 
       </button>
     </TooltipTrigger><TooltipContent className="max-w-72 break-all whitespace-pre-line">{details}</TooltipContent></Tooltip>
     <div className="flex shrink-0 gap-2 @max-[18rem]/composer-disclosure:hidden">
-      {actions.map(({ label, Icon, run, disabled }) => <Button key={label} type="button" variant="ghost" size="icon-xs"
-        disabled={disabled} title={label} aria-label={label} onClick={run}><Icon className="size-3.5" /></Button>)}
+      {actions.map(({ label, Icon, run, pressed, disabled }) => <Button key={Icon.displayName ?? label} type="button" variant="ghost" size="icon-xs"
+        aria-pressed={pressed} disabled={disabled} title={label} aria-label={label} onClick={run}><Icon className={pressed ? 'size-3.5 fill-primary text-primary' : 'size-3.5'} /></Button>)}
     </div>
     <ResponsiveOverflowMenu label={`${t('common.moreActions')} · ${title}`} fallbackRef={pageButtonRef}
       triggerClassName="hidden @max-[18rem]/composer-disclosure:inline-flex"
@@ -95,18 +144,18 @@ function PageRow({ page, onPageSelected, running, onReference, disabled, status 
         event.preventDefault();
         action();
       }}>
-      {actions.map(({ label, Icon, run, disabled, focusComposer }) => <DropdownMenuItem key={label} disabled={disabled}
+      {actions.map(({ label, Icon, run, pressed, disabled, focusComposer }) => <DropdownMenuItem key={Icon.displayName ?? label} disabled={disabled}
         onSelect={() => {
           if (focusComposer) afterMenuClose.current = run;
           else run();
         }}>
-        <Icon />{label}
+        <Icon className={pressed ? 'fill-primary text-primary' : undefined} />{label}
       </DropdownMenuItem>)}
     </ResponsiveOverflowMenu>
   </li>;
 }
 
-export function ConversationWebPages({ sessionId, draft, running, onReference, onPageSelected, disabled }: Omit<PageProps, 'page'> & { draft: string }) {
+export function ConversationWebPages({ sessionId, onOpenLibrary, draft, running, onReference, onPageSelected, disabled }: Omit<PageProps, 'page'> & { draft: string }) {
   const [enabled] = useStorageItem(showConversationPages, true);
   const live = useLiveTasks().find(task => task.sessionId === sessionId);
   const [saved, setSaved] = useState<ConversationPage[]>([]);
@@ -137,6 +186,7 @@ export function ConversationWebPages({ sessionId, draft, running, onReference, o
     return Array.from(unique.values());
   }, [draft, saved, target]);
   const ranked = useMemo(() => rankConversationPages(pages, running), [pages, running]);
+  const bookmarks = usePageBookmarks(enabled && pages.length > 0);
   const statuses = livePageStatuses(ranked, live, target);
   const current = statuses.keys().next().value ?? ranked[0];
   if (!enabled || !current) return null;
@@ -161,6 +211,6 @@ export function ConversationWebPages({ sessionId, draft, running, onReference, o
     defaultExpanded={order.length > 0}
     onExpand={open => setOrder(open ? ranked.map(pageKey) : [])}>
     <ul className="max-h-[min(10rem,18dvh)] space-y-1 overflow-y-auto overscroll-contain">{sorted.map(page =>
-      <PageRow key={pageKey(page)} status={statuses.get(page)} {...{ page, running, onReference, onPageSelected, disabled }} />)}</ul>
+      <PageRow key={pageKey(page)} status={statuses.get(page)} {...{ page, sessionId, bookmarks, onOpenLibrary, running, onReference, onPageSelected, disabled }} />)}</ul>
   </ComposerDisclosure>;
 }
