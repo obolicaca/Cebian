@@ -5,6 +5,7 @@
 // 队列不挂在 AgentSession 上：停止任务会拆掉 AgentSession，而停止后队列要保留。
 
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
+import { copiedAttachmentLabel, stripAttachmentTokens } from '@/lib/agent/attachment-tokens';
 import type { QueuedPrompt, QueuedPromptView, QueueMove } from '@/lib/ipc/protocol';
 
 /** 插话项额外记住的东西：交给 `agent.steer()` 的那条消息（按引用匹配消费），以及组装它时
@@ -18,6 +19,14 @@ interface QueueEntry {
   prompt: QueuedPrompt;
   /** 有值 = 已插入当前任务、等下一个工具边界；无值 = 排队等这一轮结束。 */
   steering?: Steering;
+}
+
+function previewText(prompt: QueuedPrompt): string {
+  const text = prompt.composerDisplay?.text || prompt.text;
+  if (!prompt.attachments.length || stripAttachmentTokens(text).trim()) return text;
+  return prompt.attachments.map((item, index) =>
+    prompt.composerDisplay?.attachments?.[index]?.name || copiedAttachmentLabel(item),
+  ).filter(Boolean).join(', ');
 }
 
 class PromptQueue {
@@ -126,7 +135,7 @@ class PromptQueue {
   view(): QueuedPromptView[] {
     return this.entries.map(({ prompt, steering }) => ({
       id: prompt.id,
-      text: prompt.composerDisplay?.text || prompt.text,
+      text: previewText(prompt),
       ...(prompt.slashPrompts?.length ? { slashPromptNames: prompt.slashPrompts.map((p) => p.name) } : {}),
       attachmentCount: prompt.attachments.length,
       status: steering ? 'steering' : 'queued',

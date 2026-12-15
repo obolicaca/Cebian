@@ -33,6 +33,19 @@ async function openQueue(queue: QueuedPromptView[]) {
   return { list: document.querySelector('ul')!, onMove };
 }
 
+it('纯附件行的标题和正文显示文件名，无名称时显示附件数量，均保留计数', async () => {
+  const { list } = await openQueue([
+    { id: 'a', text: 'notes.txt', status: 'queued', attachmentCount: 1 },
+    { id: 'b', text: '', status: 'queued', attachmentCount: 1 },
+  ]);
+  const count = 'chat.composer.queue.attachmentCount 1';
+  for (const [index, title] of ['notes.txt', count].entries()) {
+    const row = list.children[index];
+    expect(row.querySelector(`[title="${title}"]`)?.textContent).toBe(title);
+    expect(row.textContent).toBe(title + '1');
+  }
+});
+
 it('队列正文和标题展示引用并隐藏附件标记，保留附件数量与原始输入', async () => {
   const tab = tabReferenceToken({ id: 'page', tabId: 7, url: 'https://example.org/', title: 'Notes' });
   const text = ['Review', tab, quoteToken('draft'), attachmentToken(crypto.randomUUID())].join(' ');

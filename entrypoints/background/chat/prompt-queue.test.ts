@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { PromptQueue } from './prompt-queue';
+import { attachmentToken } from '@/lib/agent/attachment-tokens';
 import type { QueuedPrompt } from '@/lib/ipc/protocol';
 
 const prompt = (id: string, overrides: Partial<QueuedPrompt> = {}): QueuedPrompt => ({
@@ -154,6 +155,36 @@ describe('PromptQueue', () => {
     const taken = queue.takeNext()!;
     queue.restore(taken);
     expect(queue.takeNext()?.id).toBe('a');
+  });
+
+  it('纯附件预览只传文件名和数量，出队仍保留原始标记和附件正文', () => {
+    const queue = new PromptQueue();
+    const id = crypto.randomUUID();
+    const original = prompt('a', {
+      text: '',
+      attachments: [{ type: 'file', name: 'notes.txt', content: 'private', size: 7, mimeType: 'text/plain' }],
+      composerDisplay: { text: attachmentToken(id), references: [], attachments: [{ id, type: 'file', name: 'notes.txt' }] },
+    });
+    const saved = structuredClone(original);
+    queue.enqueue(original);
+    expect(queue.view()).toEqual([
+      { id: 'a', text: 'notes.txt', attachmentCount: 1, status: 'queued' },
+    ]);
+    expect(queue.takeNext()).toEqual(saved);
+  });
+
+  it('没有编辑器快照时按原顺序回退到多个附件的文件名', () => {
+    const queue = new PromptQueue();
+    queue.enqueue(prompt('b', {
+      text: '',
+      attachments: [
+        { type: 'file', name: 'one.txt', content: 'private', size: 7, mimeType: 'text/plain' },
+        { type: 'image', name: 'two.png', source: 'upload', data: 'AAAA', mimeType: 'image/png' },
+      ],
+    }));
+    expect(queue.view()).toEqual([
+      { id: 'b', text: 'one.txt, two.png', attachmentCount: 2, status: 'queued' },
+    ]);
   });
 
   it('展示快照不带附件正文，只给数量与斜杠提示词名', () => {

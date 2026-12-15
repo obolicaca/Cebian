@@ -162,7 +162,7 @@ function QueueActions({ item, disabled, onEdit, onSendNow, onRemove }: Pick<Queu
 function previewText(item: QueuedPromptView): string {
   const text = oneLine(composerPreview(item.text));
   const names = item.slashPromptNames ?? [];
-  if (names.length === 0) return text;
+  if (names.length === 0) return text || (item.attachmentCount ? t('chat.composer.queue.attachmentCount', item.attachmentCount) : '');
   const prefix = names.map((n) => `/${n}`).join(' ');
   return text ? `${prefix} ${text}` : prefix;
 }
