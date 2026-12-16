@@ -350,6 +350,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
                       onPageQuote={revealChat}
                       onLearningDraft={revealLearningDraft}
                       onOpenSettings={(section) => navigate(section ? `/settings/${section}` : '/settings')}
+                      onNewChat={() => handleNewChat()}
                       onNavigateChat={handleChatNavigation}
                       onTitleChange={setChatTitle}
                       onOpenLibrary={openLibrary}

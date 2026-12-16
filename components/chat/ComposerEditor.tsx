@@ -29,6 +29,17 @@ import { defaultKeymap, history, historyKeymap, isolateHistory, insertNewline } 
 import { findPromptTokens, findSkillTokens, type SkillNameRef, type SkillToken } from '@/lib/ai-config/skill-tokens';
 import { SKILL_PILL_CLASS, SKILL_PILL_ICON_SVG } from '@/components/chat/SkillPill';
 import { PROMPT_PILL_CLASS, PROMPT_PILL_ICON_SVG } from '@/components/chat/PromptPill';
+import { SYSTEM_COMMAND_PILL_ICON_SVG, type SystemCommandName } from '@/components/chat/system-commands';
+import {
+  activeCommandBindings,
+  bindCommands,
+  commandBindings,
+  commandEnabled,
+  commandHistory,
+  commandInsertion,
+  setCommandEnabled,
+  type SystemCommandBinding,
+} from './command-bindings';
 import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
 import { t } from '@/lib/i18n';
 import { bindSkills, skillBindings, skillHistory, skillIndex, updateSkillIndex } from './skill-bindings';
@@ -128,6 +139,42 @@ class SlashPillWidget extends WidgetType {
     this.cancelGesture?.();
     this.detach?.();
   }
+  override ignoreEvent(event: Event) { return event.target instanceof Element && !!event.target.closest('button'); }
+}
+
+/** 句首内置指令的内联绿色胶囊，样式与提示词一致；悬停图标可一键移除。 */
+class SystemCommandPillWidget extends WidgetType {
+  private detach?: () => void;
+  constructor(readonly name: SystemCommandName, readonly description: string) { super(); }
+  override eq(other: SystemCommandPillWidget) {
+    return other.name === this.name && other.description === this.description;
+  }
+  override toDOM(view: EditorView) {
+    const span = document.createElement('span');
+    span.dataset.commandPill = this.name;
+    span.className = PROMPT_PILL_CLASS + ' group';
+    span.setAttribute('aria-label', this.name);
+    const icon = document.createElement('span');
+    icon.className = 'relative size-3.5 shrink-0';
+    const visual = document.createElement('span');
+    visual.className = 'absolute inset-0 group-hover:invisible group-focus-within:invisible';
+    visual.innerHTML = SYSTEM_COMMAND_PILL_ICON_SVG[this.name];
+    const remove = pillRemoveButton(t('chat.composer.removeCommandReference', [this.name]), () => {
+      const from = view.posAtDOM(span);
+      const to = from + this.name.length + 1;
+      if (view.state.sliceDoc(from, to).toLowerCase() === '/' + this.name) removePillRange(view, from, to);
+    });
+    const label = document.createElement('span');
+    label.className = 'min-w-0 truncate';
+    label.textContent = this.name;
+    icon.append(visual, remove);
+    span.append(icon, label);
+    if (this.description) {
+      this.detach = attachPillPreview(span, this.description, undefined, undefined, 'full');
+    }
+    return span;
+  }
+  override destroy() { this.detach?.(); }
   override ignoreEvent(event: Event) { return event.target instanceof Element && !!event.target.closest('button'); }
 }
 
@@ -345,28 +392,46 @@ interface PillConfig {
   tabFailures?: Readonly<Record<string, string>>;
   skills: readonly ComposerSkill[];
   promptNames: readonly string[];
+  enableSystemCommands?: boolean;
+  systemCommandDescriptions?: Readonly<Record<SystemCommandName, string>>;
   version: number;
 }
 
 function buildDecorations(state: EditorState, cfg: PillConfig): { decorations: DecorationSet; atomic: DecorationSet } {
   const text = state.doc.toString();
   const prompts = activePromptBindings(text, state.field(promptBindings));
+  const commands = cfg.enableSystemCommands
+    ? activeCommandBindings(text, state.field(commandBindings))
+        .filter(cmd => !prompts.some(prompt => prompt.from < cmd.to && prompt.to > cmd.from))
+    : [];
   const tokens = findSkillTokens(text, cfg.skills, cfg.promptNames, state.field(skillBindings))
-    .filter(skill => !prompts.some(prompt => prompt.from < skill.to && prompt.to > skill.from));
+    .filter(skill =>
+      !prompts.some(prompt => prompt.from < skill.to && prompt.to > skill.from)
+      && !commands.some(cmd => cmd.from < skill.to && cmd.to > skill.from));
+  const attachmentTokens = findAttachmentTokens(text);
+  const tabTokens = findTabReferences(text);
+  const quoteTokens = findQuoteTokens(text);
   const pills = tokens.map((token) =>
     Decoration.replace({
       widget: new SlashPillWidget('skill', token.name, token.filePath, cfg.skills.find((skill) => skill.filePath === token.filePath)?.description),
       inclusiveStart: false,
       inclusiveEnd: false,
     }).range(token.from, token.to));
-  for (const token of findTabReferences(state.doc.toString())) {
+  for (const cmd of commands) {
+    pills.push(Decoration.replace({
+      widget: new SystemCommandPillWidget(cmd.name, cfg.systemCommandDescriptions?.[cmd.name] ?? ''),
+      inclusiveStart: false,
+      inclusiveEnd: false,
+    }).range(cmd.from, cmd.to));
+  }
+  for (const token of tabTokens) {
     pills.push(Decoration.replace({ widget: new TabPillWidget(token.ref, cfg.tabFailures?.[token.ref.id]) }).range(token.from, token.to));
   }
-  for (const token of findAttachmentTokens(state.doc.toString())) {
+  for (const token of attachmentTokens) {
     const widget = new AttachmentPillWidget(token.id, cfg.inlineAttachments.get(token.id), cfg.onEditImage, cfg.onPreviewFile);
     pills.push(Decoration.replace({ widget }).range(token.from, token.to));
   }
-  for (const token of findQuoteTokens(state.doc.toString())) {
+  for (const token of quoteTokens) {
     pills.push(Decoration.replace({ widget: new QuotePillWidget(token.quote, token.title) }).range(token.from, token.to));
   }
   for (const { from, to, name, prompt } of prompts) {
@@ -391,7 +456,11 @@ class PillPlugin implements PluginValue {
   }
   update(update: ViewUpdate) {
     const cfg = this.cfg();
-    if (update.docChanged || cfg.version !== this.version) {
+    const fieldsChanged =
+      update.state.field(promptBindings) !== update.startState.field(promptBindings)
+      || update.state.field(skillBindings) !== update.startState.field(skillBindings)
+      || update.state.field(commandBindings) !== update.startState.field(commandBindings);
+    if (update.docChanged || fieldsChanged || cfg.version !== this.version) {
       this.version = cfg.version;
       ({ decorations: this.decorations, atomic: this.atomic } = buildDecorations(update.state, cfg));
     }
@@ -408,7 +477,8 @@ export interface ComposerEditorHandle {
   setSelectionRange(start: number, end: number): void;
   deleteRanges(ranges: { from: number; to: number }[]): void;
   insertPrompt(original: string, range: { from: number; to: number }, prompt: SlashPrompt): void;
-  replaceRange(from: number, to: number, insert: string, bindings?: readonly SkillToken[]): void;
+  insertCommand(range: { from: number; to: number }, name: SystemCommandName): void;
+  replaceRange(from: number, to: number, insert: string, bindings?: readonly SkillToken[], isolate?: boolean): void;
   getScrollTop(): number;
   setScrollTop(top: number): void;
 }
@@ -427,9 +497,12 @@ interface ComposerEditorProps {
   /** doc / caret updates; `userTyped` false for programmatic whole-doc writes. */
   bindings: readonly SkillToken[];
   selectedPrompts: readonly PromptBinding[];
-  onUpdate: (text: string, caret: number, userTyped: boolean, bindings: readonly SkillToken[], prompts: readonly PromptBinding[], historyAction?: 'undo' | 'redo') => void;
+  selectedCommands: readonly SystemCommandBinding[];
+  onUpdate: (text: string, caret: number, userTyped: boolean, bindings: readonly SkillToken[], prompts: readonly PromptBinding[], commands: readonly SystemCommandBinding[], historyAction?: 'undo' | 'redo') => void;
   skills: readonly ComposerSkill[];
   promptNames: readonly string[];
+  enableSystemCommands?: boolean;
+  systemCommandDescriptions?: Readonly<Record<SystemCommandName, string>>;
   placeholder: string;
   suggestion?: string;
   disabled?: boolean;
@@ -447,7 +520,7 @@ interface ComposerEditorProps {
 }
 
 export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorProps>(function ComposerEditor(
-  { value, bindings, selectedPrompts, onUpdate, inlineAttachments, onPreviewFile, onEditImage, skills, promptNames, placeholder, suggestion, disabled, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, className, tabFailures },
+  { value, bindings, selectedPrompts, selectedCommands, onUpdate, inlineAttachments, onPreviewFile, onEditImage, skills, promptNames, enableSystemCommands, systemCommandDescriptions, placeholder, suggestion, disabled, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, className, tabFailures },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -457,7 +530,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
   propsRef.current = { onUpdate, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, onEditImage };
   const editImage = useCallback((attachment: ImageAttachment) => propsRef.current.onEditImage?.(attachment), []);
   const previewEdit = onEditImage ? editImage : undefined;
-  const cfgRef = useRef<PillConfig>({ inlineAttachments, onPreviewFile, onEditImage: previewEdit, skills, promptNames, tabFailures, version: 0 });
+  const cfgRef = useRef<PillConfig>({ inlineAttachments, onPreviewFile, onEditImage: previewEdit, skills, promptNames, tabFailures, enableSystemCommands, systemCommandDescriptions, version: 0 });
   const placeholderComp = useRef(new Compartment()).current;
   const editableComp = useRef(new Compartment()).current;
 
@@ -478,6 +551,9 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       skillIndex,
       skillBindings.init(() => bindings),
       skillHistory,
+      commandEnabled.init(() => Boolean(enableSystemCommands)),
+      commandBindings.init(() => selectedCommands),
+      commandHistory,
       keymap.of([
         ...defaultKeymap.filter(({ key }) => key !== 'Enter'),
         ...historyKeymap,
@@ -591,7 +667,11 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
             }
           }
         }
-        if (!update.docChanged && !update.selectionSet && update.state.field(skillBindings) === update.startState.field(skillBindings)) return;
+        const bindingsChanged =
+          update.state.field(skillBindings) !== update.startState.field(skillBindings)
+          || update.state.field(promptBindings) !== update.startState.field(promptBindings)
+          || update.state.field(commandBindings) !== update.startState.field(commandBindings);
+        if (!update.docChanged && !update.selectionSet && !bindingsChanged) return;
         const external = update.transactions.some((tr) => tr.annotation(externalSync) === true);
         const historyAction = update.transactions.some((tr) => tr.isUserEvent('undo')) ? 'undo'
           : update.transactions.some((tr) => tr.isUserEvent('redo')) ? 'redo' : undefined;
@@ -601,6 +681,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
           update.docChanged && !external,
           update.state.field(skillBindings),
           update.state.field(promptBindings),
+          update.state.field(commandBindings),
           historyAction,
         );
       }),
@@ -627,20 +708,30 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();
-    if (current === value && view.state.field(skillBindings) === bindings && view.state.field(promptBindings) === selectedPrompts) return;
+    if (
+      current === value
+      && view.state.field(skillBindings) === bindings
+      && view.state.field(promptBindings) === selectedPrompts
+      && view.state.field(commandBindings) === selectedCommands
+    ) return;
     view.dispatch({
       changes: { from: 0, to: current.length, insert: value },
       selection: { anchor: value.length },
-      effects: [bindSkills.of(bindings), bindPrompts.of(selectedPrompts)],
+      effects: [bindSkills.of(bindings), bindPrompts.of(selectedPrompts), bindCommands.of(selectedCommands)],
       annotations: [externalSync.of(true), isolateHistory.of('full')],
     });
-  }, [value, bindings, selectedPrompts]);
+  }, [value, bindings, selectedPrompts, selectedCommands]);
 
   // Pill config changes (installed index loaded, prompt picked, …).
   useEffect(() => {
-    cfgRef.current = { inlineAttachments, onPreviewFile, onEditImage: previewEdit, skills, promptNames, tabFailures, version: cfgRef.current.version + 1 };
-    viewRef.current?.dispatch({ effects: updateSkillIndex.of({ skills, promptNames }) });
-  }, [inlineAttachments, onPreviewFile, skills, promptNames, tabFailures, previewEdit]);
+    cfgRef.current = { inlineAttachments, onPreviewFile, onEditImage: previewEdit, skills, promptNames, tabFailures, enableSystemCommands, systemCommandDescriptions, version: cfgRef.current.version + 1 };
+    viewRef.current?.dispatch({
+      effects: [
+        updateSkillIndex.of({ skills, promptNames }),
+        setCommandEnabled.of(Boolean(enableSystemCommands)),
+      ],
+    });
+  }, [inlineAttachments, onPreviewFile, skills, promptNames, tabFailures, previewEdit, enableSystemCommands, systemCommandDescriptions]);
 
   const placedAttachments = useRef(new Set<string>());
   useEffect(() => {
@@ -724,13 +815,19 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       view.dispatch(promptInsertion(view.state, original, range, prompt));
       view.focus();
     },
-    replaceRange: (from, to, insert, bindings) => {
+    insertCommand: (range, name) => {
+      const view = viewRef.current;
+      if (!view) return;
+      view.dispatch(commandInsertion(view.state, range, name));
+      view.focus();
+    },
+    replaceRange: (from, to, insert, bindings, isolate) => {
       const view = viewRef.current;
       if (!view) return;
       view.dispatch({
         changes: { from, to, insert },
         effects: bindings && bindSkills.of(bindings),
-        annotations: bindings && isolateHistory.of('full'),
+        annotations: (bindings || isolate) ? isolateHistory.of('full') : undefined,
         selection: { anchor: from + insert.length },
       });
       view.focus();

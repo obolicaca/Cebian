@@ -155,24 +155,48 @@ export const compactionModel = storage.defineItem<ModelIdentity | null>(
   { fallback: null },
 );
 
+/** 上下文压缩触发模式：`ask` 到达阈值时主动提醒用户确认，`auto` 到达阈值时静默自动压缩。 */
+export type CompactionMode = 'ask' | 'auto';
+
 /**
  * 上下文压缩的触发设置。压缩「用哪个模型」是另一个存储项（`compactionModel`，见上）——
  * 两者没有合并，因为 `local:compactionModel` 已是既有的持久化 key，改名会静默丢掉用户配置。
  *
  * - `enabled`：压缩总开关。关掉后对话超长会直接撞 provider 的上下文上限。
- * - `thresholdPercent`：上下文估算占模型窗口的百分比，超过即触发压缩。此前写死为
- *   「窗口 − 16384 token」，换算成百分比会随窗口漂移（128k 窗口 87%、1M 窗口 98.4%），
- *   大窗口模型几乎压不到就已经撑爆；改成百分比后各档窗口的触发点一致。
+ * - `thresholdPercent`：上下文估算占模型窗口的百分比，超过即提醒（`ask`）或自动触发（`auto`）。
+ * - `mode`：触发方式，默认 `'ask'`（80% 提醒用户确认，避免黑盒静默打断）。
+ * - `hardLimitPercent`：强制安全兜底阈值（默认 92%），`ask` 模式下逼近上限时自动兜底防 400。
+ * - `microCompaction`：是否开启 Layer 1 零成本水线微压缩（自动折叠过期工具输出与截图），默认 `true`。
  */
 export interface CompactionSettings {
   enabled: boolean;
   /** 1–99 的整数，由 {@link resolveCompactionSettings} 保证。 */
   thresholdPercent: number;
+  mode?: CompactionMode;
+  hardLimitPercent?: number;
+  microCompaction?: boolean;
 }
 
-const DEFAULT_COMPACTION: CompactionSettings = { enabled: true, thresholdPercent: 80 };
+/** 经 {@link resolveCompactionSettings} 归一化后的完整压缩设置（所有字段必有合法值）。 */
+interface ResolvedCompactionSettings {
+  enabled: boolean;
+  thresholdPercent: number;
+  mode: CompactionMode;
+  hardLimitPercent: number;
+  microCompaction: boolean;
+}
+
+const DEFAULT_COMPACTION: ResolvedCompactionSettings = {
+  enabled: true,
+  thresholdPercent: 80,
+  mode: 'ask',
+  hardLimitPercent: 92,
+  microCompaction: true,
+};
 const MIN_THRESHOLD_PERCENT = 1;
 const MAX_THRESHOLD_PERCENT = 99;
+const MIN_HARD_LIMIT_GAP = 5;
+const MAX_HARD_LIMIT_PERCENT = 98;
 
 /**
  * 把任意来源的阈值收成 1–99 的整数；数字与「数字字符串」之外的一律退回默认。
@@ -180,20 +204,31 @@ const MAX_THRESHOLD_PERCENT = 99;
  * 不能直接 `Number(x)` 后判 `isFinite`：`Number(null)` / `Number('')` / `Number([])` 都是 0，
  * 会被当成合法输入夹到 1，于是「字段坏掉」静默变成「每轮都压缩」。
  */
-function clampThresholdPercent(raw: unknown): number {
+function clampThresholdPercent(raw: unknown, fallback = DEFAULT_COMPACTION.thresholdPercent): number {
   const numeric =
     typeof raw === 'number'
       ? raw
       : typeof raw === 'string' && raw.trim() !== ''
         ? Number(raw)
         : Number.NaN;
-  if (!Number.isFinite(numeric)) return DEFAULT_COMPACTION.thresholdPercent;
+  if (!Number.isFinite(numeric)) return fallback;
   return Math.min(MAX_THRESHOLD_PERCENT, Math.max(MIN_THRESHOLD_PERCENT, Math.round(numeric)));
 }
 
 /**
+ * 把强制兜底阈值收成合法整数：始终高于 `thresholdPercent` 至少 5 个百分点（高阈值时贴顶 99），
+ * 防止手改配置让兜底线反超或低于提醒线。
+ */
+function clampHardLimitPercent(raw: unknown, thresholdPercent: number): number {
+  const parsed = clampThresholdPercent(raw, DEFAULT_COMPACTION.hardLimitPercent);
+  const minHard = Math.min(MAX_THRESHOLD_PERCENT, thresholdPercent + MIN_HARD_LIMIT_GAP);
+  const maxHard = Math.max(MAX_HARD_LIMIT_PERCENT, minHard);
+  return Math.min(maxHard, Math.max(minHard, parsed));
+}
+
+/**
  * 取规范的压缩设置：旧值缺字段时补默认（WXT fallback 只在 key 整体缺失时生效，同
- * `resolveAutoTitleSettings` 的理由），并把阈值夹回 1–99 的整数。
+ * `resolveAutoTitleSettings` 的理由），并把阈值夹回合法区间。
  *
  * 这里必须真的校验值域而不只是补缺，因为这个存储项参与备份恢复：恢复流程会把备份文件
  * 里的 JSON 原样写回，一个手改出来的 `120` 会让触发点超过窗口、压缩永不触发，直接退回
@@ -202,10 +237,15 @@ function clampThresholdPercent(raw: unknown): number {
  */
 export function resolveCompactionSettings(
   s: Partial<CompactionSettings> | null | undefined,
-): CompactionSettings {
+): ResolvedCompactionSettings {
+  const thresholdPercent = clampThresholdPercent(s?.thresholdPercent);
   return {
     enabled: typeof s?.enabled === 'boolean' ? s.enabled : DEFAULT_COMPACTION.enabled,
-    thresholdPercent: clampThresholdPercent(s?.thresholdPercent),
+    thresholdPercent,
+    mode: s?.mode === 'auto' || s?.mode === 'ask' ? s.mode : DEFAULT_COMPACTION.mode,
+    hardLimitPercent: clampHardLimitPercent(s?.hardLimitPercent, thresholdPercent),
+    microCompaction:
+      typeof s?.microCompaction === 'boolean' ? s.microCompaction : DEFAULT_COMPACTION.microCompaction,
   };
 }
 

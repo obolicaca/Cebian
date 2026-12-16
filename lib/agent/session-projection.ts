@@ -47,16 +47,21 @@ interface ProjectedBranch {
 }
 
 /**
- * compaction entry 的 `details`（pi 给每条目留的结构化侧信道）。Cebian 只用它记一件事：
- * 这条 entry 是「早期历史被直接丢弃」的兜底标记，而不是一段真摘要。
- *
- * 必须单独有个字段、且必须跟着 entry 落库：`summary` 不能兼任——丢弃标记可能带着上一段
- * 仍然有效的摘要（见 `createDroppedHistoryMessage`），空与非空都不足以区分它和普通摘要。
- * 冷加载时这个标志一旦丢失，没带旧摘要的那种标记就会被当成正常摘要发给模型
- * （`<summary></summary>`，等于骗它说早期上下文已经交代过），UI 分隔条也会说错话。
+ * compaction entry 的 `details`（pi 给每条目留的结构化侧信道），持久化压缩的补充元数据：
+ * - `dropped`：是否属于「早期历史被直接丢弃」的兜底标记（必须落库，避免冷加载把空摘要
+ *   误发成 `<summary></summary>`）；
+ * - `strategy` / `tokensAfter` / `durationMs` / `archivedCount` / `prunedCount` / `focus` /
+ *   `archivePaths`：轻量微压缩与摘要压缩的可观测统计和归档回溯索引。
  */
 interface CompactionEntryDetails {
   dropped?: true;
+  strategy?: 'full' | 'light';
+  tokensAfter?: number;
+  durationMs?: number;
+  archivedCount?: number;
+  prunedCount?: number;
+  focus?: string;
+  archivePaths?: string[];
 }
 
 /** 一条消息在树上的 entry 形态（不含 id / seq / parentId / timestamp 的 body）。 */
@@ -74,12 +79,24 @@ type EntryBody =
 /** 消息 → entry body（投影的逆映射，归一化 compactionSummary 的脏字段）。 */
 function messageToEntryBody(msg: AgentMessage): EntryBody {
   if (isCompactionSummary(msg)) {
+    const details: CompactionEntryDetails = {};
+    if (msg.dropped) details.dropped = true;
+    if (msg.strategy === 'full' || msg.strategy === 'light') details.strategy = msg.strategy;
+    if (typeof msg.tokensAfter === 'number' && Number.isFinite(msg.tokensAfter)) details.tokensAfter = msg.tokensAfter;
+    if (typeof msg.durationMs === 'number' && Number.isFinite(msg.durationMs)) details.durationMs = msg.durationMs;
+    if (typeof msg.archivedCount === 'number' && Number.isFinite(msg.archivedCount)) details.archivedCount = msg.archivedCount;
+    if (typeof msg.prunedCount === 'number' && Number.isFinite(msg.prunedCount)) details.prunedCount = msg.prunedCount;
+    if (typeof msg.focus === 'string' && msg.focus.trim()) details.focus = msg.focus;
+    if (Array.isArray(msg.archivePaths) && msg.archivePaths.length > 0) {
+      const validPaths = msg.archivePaths.filter((p): p is string => typeof p === 'string' && p.length > 0);
+      if (validPaths.length > 0) details.archivePaths = validPaths;
+    }
     return {
       type: 'compaction',
       summary: typeof msg.summary === 'string' ? msg.summary : '',
       retainedTail: getRetainedTail(msg),
       tokensBefore: Number.isFinite(msg.tokensBefore) ? msg.tokensBefore : 0,
-      ...(msg.dropped ? { details: { dropped: true } as const } : {}),
+      ...(Object.keys(details).length > 0 ? { details } : {}),
     };
   }
   if (isPermissionRequest(msg)) {
@@ -108,7 +125,11 @@ function projectEntries(entries: readonly Entry[]): ProjectedBranch {
         entryIds.push(entry.id);
         break;
       case 'compaction': {
-        const dropped = (entry.details as CompactionEntryDetails | undefined)?.dropped === true;
+        const details = entry.details as CompactionEntryDetails | undefined;
+        const dropped = details?.dropped === true;
+        const archivePaths = Array.isArray(details?.archivePaths)
+          ? details.archivePaths.filter((p): p is string => typeof p === 'string' && p.length > 0)
+          : [];
         const summary: CompactionSummaryMessage = {
           role: 'compactionSummary',
           summary: entry.summary,
@@ -116,6 +137,25 @@ function projectEntries(entries: readonly Entry[]): ProjectedBranch {
           timestamp: entry.timestamp,
           ...(entry.retainedTail.length > 0 ? { retainedTail: entry.retainedTail } : {}),
           ...(dropped ? ({ dropped: true } as const) : {}),
+          ...(details?.strategy === 'full' || details?.strategy === 'light'
+            ? { strategy: details.strategy }
+            : {}),
+          ...(typeof details?.tokensAfter === 'number' && Number.isFinite(details.tokensAfter)
+            ? { tokensAfter: details.tokensAfter }
+            : {}),
+          ...(typeof details?.durationMs === 'number' && Number.isFinite(details.durationMs)
+            ? { durationMs: details.durationMs }
+            : {}),
+          ...(typeof details?.archivedCount === 'number' && Number.isFinite(details.archivedCount)
+            ? { archivedCount: details.archivedCount }
+            : {}),
+          ...(typeof details?.prunedCount === 'number' && Number.isFinite(details.prunedCount)
+            ? { prunedCount: details.prunedCount }
+            : {}),
+          ...(typeof details?.focus === 'string' && details.focus.trim()
+            ? { focus: details.focus }
+            : {}),
+          ...(archivePaths.length > 0 ? { archivePaths } : {}),
         };
         messages.push(summary);
         entryIds.push(entry.id);

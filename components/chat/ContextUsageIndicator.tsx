@@ -9,7 +9,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import type { ContextUsage } from '@/lib/ipc/protocol';
+import type { CompactionStrategy, ContextUsage } from '@/lib/ipc/protocol';
 import { formatCompactCount } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 
@@ -39,7 +39,7 @@ const RING_CLASS: Record<Tone, string> = {
 
 interface ContextUsageIndicatorProps {
   usage: ContextUsage | null;
-  onCompact?: () => void;
+  onCompact?: (options?: { strategy?: CompactionStrategy; focus?: string; explicit?: boolean }) => void;
   /** 会话正在回复 / 压缩，此时「立即压缩」置灰。 */
   busy?: boolean;
 }
@@ -59,14 +59,24 @@ function UsagePopover({
   const percent = Math.round(rawRatio * 100);
   const tone = toneOf(usage.tokens, usage.triggerTokens);
   const label = t('chat.contextUsage.label', [String(percent)]);
+  const toolPercent = usage.tokens > 0 ? Math.min(100, Math.round((usage.toolTokens / usage.tokens) * 100)) : 0;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
-            <Button variant="ghost" size="icon-xs" aria-label={label} className="size-7">
-              <svg viewBox="0 0 18 18" className={`size-4 -rotate-90 ${RING_CLASS[tone]}`} aria-hidden="true">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={label}
+              className={`size-7 ${usage.promptRecommended ? 'bg-amber-500/10 hover:bg-amber-500/15' : ''}`}
+            >
+              <svg
+                viewBox="0 0 18 18"
+                className={`size-4 -rotate-90 ${RING_CLASS[tone]} ${usage.promptRecommended ? 'animate-pulse' : ''}`}
+                aria-hidden="true"
+              >
                 <circle cx="9" cy="9" r={RADIUS} fill="none" stroke="currentColor" strokeWidth="2" className="opacity-20" />
                 <circle
                   cx="9"
@@ -101,29 +111,64 @@ function UsagePopover({
             formatCompactCount(usage.contextWindow),
           ])}
         </PopoverDescription>
+        {usage.toolTokens > 0 && (
+          <PopoverDescription className="text-xs tabular-nums text-muted-foreground">
+            {t('chat.contextUsage.toolBreakdown', [
+              formatCompactCount(usage.toolTokens),
+              String(toolPercent),
+            ])}
+          </PopoverDescription>
+        )}
         <PopoverDescription className="text-xs">
           {usage.triggerTokens === null
             ? t('chat.contextUsage.compactionOff')
-            : t('chat.contextUsage.threshold', [
-                String(Math.round((usage.triggerTokens / usage.contextWindow) * 100)),
-              ])}
+            : usage.mode === 'ask'
+              ? t('chat.contextUsage.thresholdAsk', [
+                  String(Math.round((usage.triggerTokens / usage.contextWindow) * 100)),
+                  String(
+                    Math.round(
+                      ((usage.hardLimitTokens ?? usage.triggerTokens) / usage.contextWindow) * 100,
+                    ),
+                  ),
+                ])
+              : t('chat.contextUsage.threshold', [
+                  String(Math.round((usage.triggerTokens / usage.contextWindow) * 100)),
+                ])}
         </PopoverDescription>
         <PopoverDescription className="text-[0.7rem] text-muted-foreground/70">
           {t('chat.contextUsage.estimateNote')}
         </PopoverDescription>
-        {usage.compactable && onCompact && (
-          <Button
-            variant="outline"
-            size="xs"
-            className="w-full"
-            disabled={busy}
-            onClick={() => {
-              setOpen(false);
-              onCompact();
-            }}
-          >
-            {t('chat.contextUsage.compactNow')}
-          </Button>
+        {onCompact && (usage.compactable || usage.reclaimableToolTokens > 0) && (
+          <div className="space-y-1.5 pt-0.5">
+            {usage.compactable && (
+              <Button
+                variant="outline"
+                size="xs"
+                className="w-full"
+                disabled={busy}
+                onClick={() => {
+                  setOpen(false);
+                  onCompact({ strategy: 'full', explicit: true });
+                }}
+              >
+                {t('chat.contextUsage.compactNow')}
+              </Button>
+            )}
+            {usage.reclaimableToolTokens > 0 && (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="w-full text-muted-foreground hover:text-foreground"
+                disabled={busy}
+                onClick={() => {
+                  setOpen(false);
+                  onCompact({ strategy: 'light', explicit: true });
+                }}
+              >
+                {t('chat.compactionPrompt.pruneOnly', [formatCompactCount(usage.reclaimableToolTokens)])}
+              </Button>
+            )}
+          </div>
         )}
       </PopoverContent>
     </Popover>

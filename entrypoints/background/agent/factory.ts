@@ -230,9 +230,10 @@ function createCebianAgent(options: CreateAgentOptions): Agent {
           continue;
         }
         if (isCompactionSummary(m)) {
-          // 摘要 / 丢弃标记的文本形态统一由 renderSummaryForLlm 决定（纯函数，有单测守着
-          // 「空摘要不能发成 <summary></summary>」这条静默不变式）。
-          out.push({ role: 'user', content: renderSummaryForLlm(m), timestamp: m.timestamp });
+          // 摘要 / 丢弃标记 / 轻量微压缩的文本形态统一由 renderSummaryForLlm 决定；
+          // 仅轻量微压缩且无前序摘要或丢弃标记时返回空串，跳过插入合成 user 消息以保自然序列与 Prompt Cache。
+          const rendered = renderSummaryForLlm(m);
+          if (rendered) out.push({ role: 'user', content: rendered, timestamp: m.timestamp });
           continue;
         }
         if (['system', 'user', 'assistant', 'toolResult'].includes((m as Message).role)) {

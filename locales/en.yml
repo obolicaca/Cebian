@@ -652,11 +652,21 @@ settings:
       auto:
         label: "Auto-compact long chats"
         hint: "Summarize earlier history when the context approaches the model's limit, so a long chat keeps going instead of failing."
+      mode:
+        label: "When threshold is reached"
+        ask: "Ask before compacting (recommended)"
+        auto: "Compact automatically"
+        # $1 = hard safety limit percentage
+        askHint: "Show a quick confirmation card above the composer at the threshold, and auto-compact at $1% as a safety net."
+        autoHint: "Automatically summarize earlier history in the background without asking."
       threshold:
         label: "Compaction threshold"
-        hint: "Compact once the estimated context reaches this share of the model's context window."
+        hint: "Prompt or compact once the estimated context reaches this share of the model's context window."
         # $1 = threshold percentage
         value: "$1%"
+      micro:
+        label: "Micro-compact old tool outputs"
+        hint: "Automatically fold large webpage reads, DOM trees, and older screenshots before summarizing to save tokens and keep prompt caches warm."
       model:
         label: "Compaction model"
         hint: "The model used to summarize earlier history. Defaults to the conversation model."
@@ -1511,8 +1521,9 @@ chat:
     # $1 = Skill name
     selectReferences: "Reference tabs and chat history"
     tabListTitle: "Tabs"
-    selectPromptsAndSkills: "Select Prompts and Skills"
-    searchPromptsAndSkills: "Search Prompts and Skills"
+    skillsSection: "Skills"
+    selectPromptsAndSkills: "Select commands and skills"
+    searchPromptsAndSkills: "Search commands and skills"
     searchReferences: "Search tabs and chat history"
     noTabs: "No matching tabs"
     tabUnavailable: "Unavailable"
@@ -1524,6 +1535,8 @@ chat:
     tabReferenced: "Already referenced"
     removeSkillReference: "Remove Skill: $1"
     removePromptReference: "Remove prompt: $1"
+    # $1 = Command name
+    removeCommandReference: "Remove command: $1"
     removeTabReference: "Remove page reference: $1"
     copyTabLink: "Copy link"
     copyFullText: "Copy full text"
@@ -1778,17 +1791,67 @@ chat:
     title: "Context used"
     # $1 = estimated tokens used, $2 = the model's context window (both already abbreviated, e.g. 42.3K)
     amount: "$1 of $2 tokens"
+    # $1 = estimated tokens from tool outputs, $2 = share of active context in percent
+    toolBreakdown: "Tools & webpages: $1 ($2%)"
     # $1 = the configured compaction threshold, as a percentage
     threshold: "Earlier history is compacted automatically at $1%."
+    # $1 = reminder threshold percentage, $2 = hard safety limit percentage
+    thresholdAsk: "Prompts to compact at $1%; auto-compacts at $2% to prevent overflow."
     compactionOff: "Automatic compaction is turned off."
     estimateNote: "Estimated — the exact count depends on the provider's tokenizer."
     # Button that compacts earlier history right away (issue #85)
     compactNow: "Compact now"
+  compactionPrompt:
+    label: "Context compaction suggestion"
+    # $1 = percent used, $2 = estimated tokens used, $3 = model context window
+    title: "Context is at $1% ($2 / $3). Compact earlier history?"
+    hint: "Summarizes earlier turns while keeping recent messages and key facts."
+    # $1 = hard safety limit percentage
+    hintWithHardLimit: "You can compact now or defer until the $1% safety limit."
+    # $1 = estimated reclaimable tokens from old tool outputs
+    pruneOnly: "Light prune (~$1)"
+    addFocus: "Add focus"
+    focusLabel: "Compaction focus"
+    focusPlaceholder: "Optional focus, e.g. keep error traces and final decisions…"
+    later: "Not now"
+    dismiss: "Dismiss compaction reminder"
+  commands:
+    sectionTitle: "Commands"
+    # $1 = Command name
+    extraContentUnsupported: "Command $1 must be sent alone — clear extra content or remove the command pill."
+    new:
+      description: "Start a new chat"
+    clear:
+      description: "Clear current conversation context"
+      empty: "Conversation is already empty."
+    compact:
+      description: "Compact conversation context (optional focus)"
+    prune:
+      description: "Lightly prune old tool outputs"
+    exit:
+      description: "Close sidepanel"
   compaction:
     # Label on the divider marking where earlier context was folded into a summary.
     divider: "Earlier context compacted"
+    # Label when lightweight pruning folded older tool outputs without calling an LLM.
+    lightDivider: "Older tool outputs pruned"
     # Same divider, but for when summarizing failed and the earlier context was dropped outright.
     droppedDivider: "Earlier context dropped (could not be summarized)"
+    # $1 = saved percentage integer (e.g. "93")
+    savedPercent: "-$1%"
+    # $1 = user-specified focus instruction
+    focus: "Focus: $1"
+    # $1 = number of pruned tool outputs
+    prunedItems:
+      1: "1 tool output pruned"
+      n: "$1 tool outputs pruned"
+    # $1 = number of archived files saved for recall
+    archivedFiles: "$1 archived for recall"
+    summaryHeading: "Structured summary"
+    emptySummary: "No summary text was generated for this step; original messages remain above."
+    archiveHeading: "Archived originals"
+    recompact: "Re-compact with focus"
+    recompactSubmit: "Re-compact"
     # Bottom status bar shown while the compaction LLM call is in flight.
     status: "Compacting context…"
   session:
@@ -2204,6 +2267,10 @@ errors:
   # Manual context compaction failed (issue #85)
   compactionUnavailable: "Could not compact the context: the model has no usable credentials. Check your provider settings."
   compactionFailed: "Could not compact the context. The conversation is unchanged. Try again later."
+  compactionNothingToCompact: "Not enough earlier conversation history to compact yet."
+  compactionBusy: "Wait for the current response or compaction to finish first."
+  pruneNothingToPrune: "No older tool outputs are available to prune right now."
+  cannotClearWhileBusy: "Stop the running response before clearing the conversation."
   pageActionGone: "This action no longer exists."
   pageActionSaveFailed: "Could not save the action."
   compactionSettingsSaveFailed: "Could not save the compaction settings. Try again."

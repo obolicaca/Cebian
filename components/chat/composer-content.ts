@@ -107,24 +107,32 @@ export function restoreSkillBindings(text: string, skills: readonly SkillNameRef
     if (ref.kind === 'skill' && !byName.has(ref.name)) byName.set(ref.name, []);
   }
   for (const [name, matches] of byName) {
-    const positions = findPromptTokens(text, [name]);
     const refs = display?.references.filter(ref => ref.name === name).sort((a, b) => a.from - b.from);
     if (!refs?.length) {
       // 旧版无显示快照，调用方把所选技能按顺序补在正文末尾。
+      const positions = findPromptTokens(text, [name]);
       positions.slice(-matches.length).forEach((position, index) => {
-        bindings.push({ ...position, filePath: matches[index].filePath });
+        bindings.push({ ...position, filePath: matches[index].filePath, explicit: true });
       });
       continue;
     }
-    const original = display && display.text !== text ? findPromptTokens(display.text, [name]) : positions;
+    // 带显示快照时按原文精确字面位置恢复，兼容紧贴中文或标点的显式 Skill 胶囊。
+    const positions = promptPositions(text, name);
+    const original = display && display.text !== text ? promptPositions(display.text, name) : positions;
     let occurrence = 0;
     refs.forEach(ref => {
       if (ref.kind !== 'skill') return;
-      const index = original.findIndex(token => token.from === ref.from && token.to === ref.to);
-      if (!positions[index]) return;
+      const from = positions[original.indexOf(ref.from)];
+      if (from === undefined || ref.to !== ref.from + name.length + 1) return;
       const skill = ref.skillIndex === undefined ? matches[occurrence++] ?? matches[0] : skills[ref.skillIndex];
       // 空路径保留失效引用，让预览和发送均提示重新选择，禁止退回当前同名项。
-      bindings.push({ ...positions[index], filePath: skill?.name === name ? skill.filePath : '' });
+      bindings.push({
+        from,
+        to: from + name.length + 1,
+        name,
+        filePath: skill?.name === name ? skill.filePath : '',
+        explicit: true,
+      });
     });
   }
   return bindings;

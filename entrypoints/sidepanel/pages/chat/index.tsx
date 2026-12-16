@@ -43,12 +43,13 @@ import { showConfirm } from '@/lib/ui/dialog';
 
 // ─── ChatPage ───
 
-export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusRequest, onOpenSettings, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote, onLearningDraft, onOpenLibrary, sourceAnchor }: {
+export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusRequest, onOpenSettings, onNewChat, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote, onLearningDraft, onOpenLibrary, sourceAnchor }: {
   visible: boolean;
   taskTranscript?: boolean;
   transcriptRun?: TaskRun;
   newChatFocusRequest: { id: number; text?: string };
   onOpenSettings?: (section?: string) => void;
+  onNewChat?: () => void;
   onNavigateChat: (path: string, replace?: boolean) => void;
   onTitleChange?: (title: string) => void;
   pageQuoteTabId?: number;
@@ -249,6 +250,8 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
     revealSource,
     deleteMessage,
     compact,
+    clearSession,
+    dismissCompactionPrompt,
     forkSession,
     subscribe: portSubscribe,
     unsubscribe: portUnsubscribe,
@@ -591,6 +594,10 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
         contextUsage={contextUsage}
         agentBusy={isAgentRunning}
         onCompact={compact}
+        onClearSession={clearSession}
+        onDismissCompactionPrompt={dismissCompactionPrompt}
+        onNewChat={onNewChat}
+        onExitSidePanel={() => window.close()}
         onDispatchingChange={setComposerDispatching}
         queue={composerSessionId && composerSessionId === activeSessionId ? queue : []}
         queuePaused={queuePaused}
@@ -626,6 +633,12 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
             live={{
               branchInfo, effectiveRunning, isAgentRunning, isCompacting, pendingPermissions, pendingTools,
               quoteMessage, messageActions, handleEdit, handleRetry, handleFork, handleSwitchBranch, resolvePermission, resolveTool,
+              handleRecompact: (entryId, focusText) => compact({
+                strategy: 'full',
+                focus: focusText || undefined,
+                explicit: true,
+                recompactEntryId: entryId,
+              }),
             }} />}
 
           {transcriptRun?.result && !sessionLoading && !messages.some(message => message.role === 'assistant'

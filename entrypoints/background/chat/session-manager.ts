@@ -35,15 +35,30 @@ import { addConversationApprovalGrant, hasConversationApprovalGrant, type Sessio
 import {
   measureContextUsage,
   planCompaction,
+  planLightPrune,
   planManualCompaction,
+  planRecompaction,
+  rescueOversizedRetainedTail,
   runCompaction,
   type CompactionDecision,
   type CompactionPlan,
+  type CompactionStrategy,
+  type LightPrunePlan,
 } from '@/lib/agent/compaction';
+import { pruneOldToolResults } from '@/lib/agent/context-pruning';
+import {
+  archiveCompactedHistory,
+  archiveToolOutput,
+  clearContextArchive,
+} from '@/lib/agent/context-archive';
+import { serializeForArchive } from '@/lib/agent/compaction-serializer';
+import { estimateContextTokens } from '@/lib/agent/context-tokens';
 import { usableModelTarget, type ModelTarget } from '@/lib/providers/model-target';
 import {
   createCompactionSummaryMessage,
   createDroppedHistoryMessage,
+  createLightPruneMessage,
+  MAX_ARCHIVE_PATHS,
   type CompactionSummaryMessage,
 } from '@/lib/agent/compaction-summary';
 import { appendSessionMessage, sessionStore } from './session-store';
@@ -228,6 +243,8 @@ interface AgentSession {
   unsubscribeAgent: () => void;
   /** 占用刷新是否已在途。用于合并同一会话的连发刷新，见 `pushContextUsage`。 */
   contextUsagePending?: boolean;
+  /** 在途期间又有新的刷新请求（如设置变更 / 点暂不压缩），收尾后再补跑一轮。 */
+  contextUsageDirty?: boolean;
   /**
    * 轮内压缩是否正在进行。轮首压缩靠 `phase === 'compacting'` 表达，但轮内压缩发生在
    * run 中途、phase 必须保持 `running`，所以单独用这个标志点亮界面的「正在压缩」。
@@ -308,6 +325,8 @@ class SessionManager {
    */
   private pendingStarts = new Map<string, PendingStart>();
   private resumeAfterStop = new Set<string>();
+  /** 本会话用户点「暂不压缩」时记录的估算 token；清除或完成压缩后移除。 */
+  private dismissedCompactionPrompt = new Map<string, number>();
   /** True iff we're currently holding a SW keep-alive token. Tracked so
    *  acquire/release stay balanced even across error paths. */
   private keepAliveHeld = false;
@@ -316,6 +335,8 @@ class SessionManager {
   private browserMcpUnsubscribe?: () => void;
   /** 搜索引擎配置的 storage watch；变更后重建各会话的 `web_search`（描述里列的引擎会变）。 */
   private searchEnginesUnwatch?: () => void;
+  /** 压缩配置的 storage watch；变更后即时刷新活跃会话的占用指示与 80% 提醒状态。 */
+  private compactionSettingsUnwatch?: () => void;
 
   /**
    * 订阅会影响工具集的配置变更（MCP 服务端、搜索引擎），把刷新后的工具集推给所有活跃
@@ -338,6 +359,19 @@ class SessionManager {
     if (!this.searchEnginesUnwatch) {
       this.searchEnginesUnwatch = searchEnginesConfig.watch(() => {
         void this.refreshAllSessionTools();
+      });
+    }
+    if (!this.compactionSettingsUnwatch) {
+      this.compactionSettingsUnwatch = compactionSettings.watch(() => {
+        for (const sessionId of viewedSessionIds()) {
+          if (this.sessions.has(sessionId)) {
+            this.pushContextUsage(sessionId);
+          } else {
+            void sessionStore.load(sessionId).then((record) => {
+              if (record) this.pushStoredContextUsage(sessionId, record);
+            }).catch(() => undefined);
+          }
+        }
       });
     }
   }
@@ -550,6 +584,64 @@ class SessionManager {
       await this.publishTranscriptEdit(sessionId, tree, live);
       return true;
     }) ?? false;
+  }
+
+  /**
+   * 清空当前会话的全部消息与模型上下文（`/clear` 系统命令）。
+   *
+   * 保留会话记录与当前模型 / 思考档位 / 审批策略设置；会话正在运行、压缩或准备中时
+   * 安全拒绝，避免破坏在途状态。清空后同步清除提醒暂缓记录并广播空消息快照与归零用量。
+   */
+  async clearSession(sessionId: string): Promise<boolean> {
+    if (this.isBusy(sessionId)) throw new Error(t('errors.cannotClearWhileBusy'));
+    return await this.withTranscriptEdit(sessionId, async (tree, live) => {
+      if (this.isBusy(sessionId)) throw new Error(t('errors.cannotClearWhileBusy'));
+      const all = await tree.findEntries({ order: 'oldestFirst' });
+      this.dismissedCompactionPrompt.delete(sessionId);
+      this.resumeAfterStop.delete(sessionId);
+      const queued = this.queues.get(sessionId);
+      if (queued) {
+        queued.allPrompts().forEach(releasePromptUploads);
+        this.queues.delete(sessionId);
+        this.broadcastQueue(sessionId);
+      }
+      if (all.length === 0) {
+        await clearContextArchive(sessionId);
+        await this.publishTranscriptEdit(sessionId, tree, live, all);
+        return false;
+      }
+      this.changeFollowUpSource(sessionId);
+      const entryIds = all.map(entry => entry.id);
+      await sessionStore.deleteEntries(sessionId, entryIds, undefined);
+      await clearContextArchive(sessionId);
+      await this.publishTranscriptEdit(sessionId, tree, live);
+      return true;
+    }) ?? false;
+  }
+
+  /**
+   * 记录用户点击「暂不压缩」：按当前估算 token 暂缓本会话的 80% 主动提醒，
+   * 并立刻重推占用帧以隐藏提醒卡片。
+   */
+  async dismissCompactionPrompt(sessionId: string): Promise<void> {
+    const live = this.sessions.get(sessionId);
+    if (live) {
+      const usage = await this.currentContextUsage(live);
+      if (this.sessions.get(sessionId) !== live) return;
+      this.dismissedCompactionPrompt.set(sessionId, usage.tokens);
+      this.pushContextUsage(sessionId);
+      return;
+    }
+    const record = await sessionStore.load(sessionId);
+    if (!record) return;
+    const usage = await this.measureStoredContextUsage(sessionId, record);
+    if (!usage) return;
+    this.dismissedCompactionPrompt.set(sessionId, usage.tokens);
+    if (this.sessions.has(sessionId)) {
+      this.pushContextUsage(sessionId);
+    } else {
+      this.pushStoredContextUsage(sessionId, record);
+    }
   }
 
   /**
@@ -2041,22 +2133,19 @@ class SessionManager {
     acknowledge: () => void,
   ): Promise<boolean> {
     const { sessionId } = agentSession;
-    const decision = this.currentCompactionDecision(agentSession, settings);
-    // stuck：上下文已超阈值，而压缩救不了场（没有可切的切点，或切完保留区自己仍塞不进
-    // 窗口）。此时裸发必然 400，
-    // 而且用户每发一条新消息就再 400 一次——会话看起来还能输入，实则彻底卡住。
-    // 把用户这条消息连同一条说明一起提交进转录，然后放弃本轮：至少输入不会凭空消失，
-    // 界面也讲清楚了为什么发不出去、下一步该怎么办。
-    if (decision.kind === 'stuck') {
+    const lightPlan = this.currentLightPrunePlan(agentSession, settings, 'auto');
+    const initialDecision = this.currentCompactionDecision(agentSession, settings);
+    // 无须轻量瘦身、且未到完整压缩阈值 → 直接跳过（常态热路径，零 await）。
+    if (!lightPlan && initialDecision.kind === 'skip') return false;
+    // stuck 且无旧工具可先瘦身：直接停轮说明，避免重复 400。
+    if (!lightPlan && initialDecision.kind === 'stuck') {
       return await this.commitContextLimitPause(agentSession, pendingUserMessage);
     }
-    if (decision.kind !== 'compact') return false;
-    const plan = decision.plan;
-    const messages = plan.messages;
+    const messages = lightPlan ? lightPlan.messages : initialDecision.kind === 'compact' ? initialDecision.plan.messages : agentSession.agent.state.messages;
 
     // 进入 compacting 阶段：占用非 idle 状态（自动保活 + 阻止并发 prompt）。
     // 这一步在「任何 await 之前」同步完成，把可取消的忙碌态原子地占住——否则在
-    // 解析 apiKey 的 await 窗口里若发生 cancel，会落进 idle 分支拆掉会话，导致
+    // 解析 apiKey 或写归档的 await 窗口里若发生 cancel，会落进 idle 分支拆掉会话，导致
     // 本方法事后往已删除的会话写入并广播（评审指出的竞态）。
     agentSession.phase = 'compacting';
     agentSession.activity = taskActivity.current(sessionId) ?? taskActivity.start(sessionId);
@@ -2076,13 +2165,43 @@ class SessionManager {
     acknowledge();
 
     try {
+      // 零成本水线微压缩：先折叠过期网页正文/DOM/旧截图，若已回落安全线则彻底省掉 LLM 摘要。
+      if (lightPlan) {
+        const lightMarker = await this.executeLightPrune(agentSession, lightPlan, signal);
+        if (signal.aborted) return await this.commitCompactionCancel(agentSession, pendingUserMessage);
+        if (this.sessions.get(sessionId) !== agentSession) return true;
+        if (lightMarker) {
+          const prunedMessages = await this.applyCompaction(agentSession, lightPlan.messages, lightMarker);
+          if (this.sessions.get(sessionId) !== agentSession) return true;
+          if (signal.aborted) return await this.commitCompactionCancel(agentSession, pendingUserMessage);
+          this.pushContextUsage(sessionId);
+          broadcastToViewers(sessionId, {
+            type: 'session_state',
+            sessionId,
+            messages: this.annotate(agentSession, [...prunedMessages, pendingUserMessage]),
+            isRunning: true,
+            isCompacting: true,
+            pendingTools: [],
+          });
+        }
+      }
+
+      // 轻量微压缩跑完后重新评估是否仍需要完整摘要。
+      const decision = lightPlan ? this.currentCompactionDecision(agentSession, settings) : initialDecision;
+      if (decision.kind === 'skip') return false;
+      if (decision.kind === 'stuck') {
+        return await this.commitContextLimitPause(agentSession, pendingUserMessage);
+      }
+      const plan = decision.plan;
+
       const marker = await this.summarizeForPlan(agentSession, plan, signal);
       // 取消：丢弃这次压缩，不插摘要，并通知调用方放弃本轮发送。
       if (signal.aborted) return await this.commitCompactionCancel(agentSession, pendingUserMessage);
+      if (this.sessions.get(sessionId) !== agentSession) return true;
       // 无凭证：摘要请求发不出去，本轮裸发（详见 summarizeForPlan 的注释）。
       if (!marker) return false;
 
-      const updated = await this.applyCompaction(agentSession, plan, marker);
+      const updated = await this.applyCompaction(agentSession, plan.messages, marker);
       if (this.sessions.get(sessionId) !== agentSession) return true;
       if (signal.aborted) return await this.commitCompactionCancel(agentSession, pendingUserMessage);
       broadcastToViewers(sessionId, {
@@ -2127,36 +2246,89 @@ class SessionManager {
    * - 失去会话（被中止 / 抢先 / 出表 / 消息被改）时一律静默退出，连摘要请求抛错也不上报——
    *   此时报错会把正在运行的另一轮在界面上误标成已停止。
    */
-  async compact(sessionId: string): Promise<void> {
-    // 会话行不存在（另一窗口已删除，这是过期的点击）：别为它建一个占位 agent——之后同 id 的
-    // prompt 会复用它而跳过建行。判据同 prompt()。
-    if (!this.sessions.has(sessionId) && !(await sessionStore.load(sessionId))) return;
+  async compact(
+    sessionId: string,
+    options?: { strategy?: CompactionStrategy; focus?: string; explicit?: boolean; recompactEntryId?: string },
+  ): Promise<void> {
+    const recompactEntryId = options?.recompactEntryId?.trim() || undefined;
+    const strategy: CompactionStrategy = recompactEntryId ? 'full' : (options?.strategy ?? 'full');
+    const focus = options?.focus?.trim() || undefined;
+    const explicit = options?.explicit ?? Boolean(recompactEntryId || focus || strategy === 'light');
+    // 会话行不存在（另一窗口已删除，或空白新会话误触发）：显式触发给友好提示，过期点击静默跳过。
+    if (!this.sessions.has(sessionId) && !(await sessionStore.load(sessionId))) {
+      if (explicit) {
+        throw new Error(t(strategy === 'light' ? 'errors.pruneNothingToPrune' : 'errors.compactionNothingToCompact'));
+      }
+      return;
+    }
     const agentSession = await this.getOrCreateAgent(sessionId);
-    if (!agentSession.sessionCreated) return;
+    if (!agentSession.sessionCreated) {
+      if (explicit) {
+        throw new Error(t(strategy === 'light' ? 'errors.pruneNothingToPrune' : 'errors.compactionNothingToCompact'));
+      }
+      return;
+    }
     // 会话挂着顶上来的兜底模型时，摘要会悄悄用另一个模型发出——与 prompt 一样拒绝（issue #62）。
-    if (agentSession.modelFallback) throw new Error(t('errors.modelUnavailable'));
+    if (strategy === 'full' && agentSession.modelFallback) throw new Error(t('errors.modelUnavailable'));
     const settings = resolveCompactionSettings(await compactionSettings.getValue());
-    // 等已受理的树操作落定（如 switchBranch 不占 phase，判完 idle 后在链上重投影）：否则它会在
-    // 压缩之后整体替换消息，把刚落的摘要冲掉。之后才入链的切分支会在链内复检 phase 而放弃。
+    // 等已受理的树操作与在途转录编辑（如 switchBranch / clearSession / deleteMessage）落定：
+    // 否则它们会在压缩期间并发修改或清空消息，导致压缩落盘旧快照或复活已清空的归档。
     await this.flushTree(agentSession);
-    // 等待期间会话可能已被销毁 / 同 id 重建
+    const pendingEdit = this.transcriptEdits.get(sessionId);
+    if (pendingEdit) await pendingEdit.catch(() => undefined);
+    // 等待期间会话可能已被销毁 / 同 id 重建，或又启动了新的转录编辑
     if (this.sessions.get(sessionId) !== agentSession) return;
-    if (agentSession.phase !== 'idle') {
+    if (agentSession.phase !== 'idle' || this.transcriptEdits.has(sessionId)) {
       console.debug('[session-manager] compact: phase not idle, ignored', sessionId, agentSession.phase);
+      if (explicit) throw new Error(t('errors.compactionBusy'));
       return;
     }
     const state = agentSession.agent.state;
-    const decision = planManualCompaction({
-      messages: state.messages,
-      settings,
-      contextWindow: state.model.contextWindow,
-      ...requestPreamble(agentSession.preamble, state.model),
-    });
-    if (decision.kind !== 'compact') {
-      this.pushContextUsage(sessionId);
-      return;
+    const preamble = requestPreamble(agentSession.preamble, state.model);
+    let fullPlan: CompactionPlan | null = null;
+    let lightPlan: LightPrunePlan | null = null;
+    if (recompactEntryId) {
+      const targetIdx = agentSession.entryIds.indexOf(recompactEntryId);
+      const decision = targetIdx >= 0
+        ? planRecompaction({
+            messages: state.messages,
+            settings,
+            contextWindow: state.model.contextWindow,
+            ...preamble,
+          }, targetIdx)
+        : { kind: 'skip' as const };
+      if (decision.kind !== 'compact') {
+        this.pushContextUsage(sessionId);
+        throw new Error(t('errors.compactionNothingToCompact'));
+      }
+      fullPlan = decision.plan;
+    } else if (strategy === 'light') {
+      lightPlan = planLightPrune({
+        messages: state.messages,
+        settings,
+        contextWindow: state.model.contextWindow,
+        ...preamble,
+        promptDismissedAtTokens: this.dismissedCompactionPrompt.get(sessionId),
+      }, 'manual');
+      if (!lightPlan) {
+        this.pushContextUsage(sessionId);
+        if (explicit) throw new Error(t('errors.pruneNothingToPrune'));
+        return;
+      }
+    } else {
+      const decision = planManualCompaction({
+        messages: state.messages,
+        settings,
+        contextWindow: state.model.contextWindow,
+        ...preamble,
+      }, { explicit });
+      if (decision.kind !== 'compact') {
+        this.pushContextUsage(sessionId);
+        if (explicit) throw new Error(t('errors.compactionNothingToCompact'));
+        return;
+      }
+      fullPlan = decision.plan;
     }
-    const { plan } = decision;
     // 计划所依据的消息序列。state.messages 的 setter 会换成新数组、message_end 原地 push，
     // 所以「同一引用 + 同一长度」就说明摘要期间没人动过它。
     const source = state.messages;
@@ -2186,9 +2358,17 @@ class SessionManager {
       source.length === sourceLength;
 
     try {
+      if (lightPlan) {
+        const marker = await this.executeLightPrune(agentSession, lightPlan, signal);
+        if (!ownsSession()) return;
+        if (!marker) throw new Error(t('errors.pruneNothingToPrune'));
+        await this.applyCompaction(agentSession, lightPlan.messages, marker);
+        return;
+      }
+      if (!fullPlan) return;
       let marker: CompactionSummaryMessage | null;
       try {
-        marker = await this.summarizeForPlan(agentSession, plan, signal);
+        marker = await this.summarizeForPlan(agentSession, fullPlan, signal, focus);
       } catch (err) {
         if (!ownsSession()) return;
         throw err;
@@ -2198,7 +2378,7 @@ class SessionManager {
       // 无凭证：摘要请求发不出去
       if (!marker) throw new Error(t('errors.compactionUnavailable'));
       if (marker.dropped) throw new Error(t('errors.compactionFailed'));
-      await this.applyCompaction(agentSession, plan, marker);
+      await this.applyCompaction(agentSession, fullPlan.messages, marker);
     } finally {
       // 只在仍持有 controller 时收尾：迟到的旧压缩不能动后来者的 controller 与 phase
       if (agentSession.compactionController === controller) {
@@ -2238,6 +2418,7 @@ class SessionManager {
       contextWindow: state.model.contextWindow,
       // 按本模型实际发出的提示词与工具估算（关掉工具调用的模型不声明工具、多一段说明）
       ...requestPreamble(agentSession.preamble, state.model),
+      promptDismissedAtTokens: this.dismissedCompactionPrompt.get(agentSession.sessionId),
     });
   }
 
@@ -2264,11 +2445,14 @@ class SessionManager {
     // 没人看就不算：侧边栏关着、agent 在后台继续跑是支持的场景，这时每条 message_end
     // 都去读一次设置 + 全扫一遍消息、再广播给零个端口，纯浪费。
     if (!hasViewer(sessionId)) return;
-    // 在途就跳过：工具密集的一轮里 message_end 会连发上百次，而指示器只需人眼粒度。
-    // 跳过的那些帧不会丢信息——最后一次刷新拿到的永远是最新状态（`agent_end` 也一定
-    // 会再推一次收尾）。
-    if (agentSession.contextUsagePending) return;
+    // 在途就记 dirty 并在收尾后补跑一轮：合并工具密集轮的连发刷新，同时保证
+    // 「点暂不压缩」或「设置变更」绝不被在途旧刷新吞掉。
+    if (agentSession.contextUsagePending) {
+      agentSession.contextUsageDirty = true;
+      return;
+    }
     agentSession.contextUsagePending = true;
+    agentSession.contextUsageDirty = false;
     void (async () => {
       try {
         const contextUsage = await this.currentContextUsage(agentSession);
@@ -2279,8 +2463,35 @@ class SessionManager {
         console.warn('[context-usage] broadcast failed:', err);
       } finally {
         agentSession.contextUsagePending = false;
+        if (
+          agentSession.contextUsageDirty &&
+          this.sessions.get(sessionId) === agentSession &&
+          hasViewer(sessionId)
+        ) {
+          agentSession.contextUsageDirty = false;
+          this.pushContextUsage(sessionId);
+        }
       }
     })();
+  }
+
+  /** 按持久化记录算一次上下文占用（`pushStoredContextUsage` 与 `dismissCompactionPrompt` 共用）。 */
+  private async measureStoredContextUsage(
+    sessionId: string,
+    record: SessionRecord,
+  ): Promise<ContextUsage | null> {
+    const settings = resolveCompactionSettings(await compactionSettings.getValue());
+    const identity = record.provider && record.model
+      ? { provider: record.provider, modelId: record.model }
+      : undefined;
+    const resolved = await this.resolveSessionModel(identity);
+    if (!resolved) return null;
+    return measureContextUsage({
+      messages: record.messages as AgentMessage[],
+      settings,
+      contextWindow: resolved.model.contextWindow,
+      promptDismissedAtTokens: this.dismissedCompactionPrompt.get(sessionId),
+    });
   }
 
   /**
@@ -2298,19 +2509,9 @@ class SessionManager {
     if (!hasViewer(sessionId)) return;
     void (async () => {
       try {
-        const settings = resolveCompactionSettings(await compactionSettings.getValue());
+        const contextUsage = await this.measureStoredContextUsage(sessionId, record);
         // 期间会话可能已经被拉起（用户紧接着发了消息）：那条路更准，让给它。
-        if (this.sessions.has(sessionId) || !hasViewer(sessionId)) return;
-        const identity = record.provider && record.model
-          ? { provider: record.provider, modelId: record.model }
-          : undefined;
-        const resolved = await this.resolveSessionModel(identity);
-        if (!resolved || this.sessions.has(sessionId)) return;
-        const contextUsage = measureContextUsage({
-          messages: record.messages as AgentMessage[],
-          settings,
-          contextWindow: resolved.model.contextWindow,
-        });
+        if (!contextUsage || this.sessions.has(sessionId) || !hasViewer(sessionId)) return;
         broadcastToViewers(sessionId, { type: 'context_usage', sessionId, contextUsage });
       } catch (err) {
         console.warn('[context-usage] stored broadcast failed:', err);
@@ -2333,6 +2534,67 @@ class SessionManager {
     });
   }
 
+  /** 按当前 agent 状态算一次零成本轻量微压缩计划。 */
+  private currentLightPrunePlan(
+    agentSession: AgentSession,
+    settings: CompactionSettings,
+    mode: 'manual' | 'auto',
+  ): LightPrunePlan | null {
+    const state = agentSession.agent.state;
+    return planLightPrune({
+      messages: state.messages,
+      settings,
+      contextWindow: state.model.contextWindow,
+      ...requestPreamble(agentSession.preamble, state.model),
+    }, mode);
+  }
+
+  /**
+   * 执行零成本轻量微压缩：把旧大工具输出落盘到 `.context-archive/` 并构造水线折叠标记。
+   * 写盘前与循环中全程校验 `signal` 与会话归属，防止中止或销毁后复活已删除的工作区目录。
+   */
+  private async executeLightPrune(
+    agentSession: AgentSession,
+    plan: LightPrunePlan,
+    signal: AbortSignal | undefined,
+  ): Promise<CompactionSummaryMessage | null> {
+    if (signal?.aborted || this.sessions.get(agentSession.sessionId) !== agentSession) return null;
+    const startedAt = Date.now();
+    const result = await pruneOldToolResults(plan.sinceLast, {
+      signal,
+      archiveWriter: async (entry) => {
+        if (signal?.aborted || this.sessions.get(agentSession.sessionId) !== agentSession) return null;
+        return archiveToolOutput(agentSession.sessionId, entry);
+      },
+    });
+    if (signal?.aborted || this.sessions.get(agentSession.sessionId) !== agentSession || result.prunedCount === 0) {
+      return null;
+    }
+
+    const mergedArchives = [
+      ...(plan.lastSummary?.archivePaths ?? []),
+      ...result.archivedPaths,
+    ];
+    const uniqueArchives = [...new Set(mergedArchives)].slice(-MAX_ARCHIVE_PATHS);
+    const marker = createLightPruneMessage({
+      tokensBefore: plan.tokensBefore,
+      tokensAfter: 0,
+      durationMs: Math.max(1, Date.now() - startedAt),
+      prunedCount: result.prunedCount,
+      retainedTail: result.messages,
+      carriedSummary: plan.lastSummary?.summary ?? '',
+      carriedDropped: plan.lastSummary?.dropped,
+      archivedCount: result.archivedPaths.length,
+      archivePaths: uniqueArchives,
+    });
+    const preamble = requestPreamble(agentSession.preamble, agentSession.agent.state.model);
+    marker.tokensAfter = estimateContextTokens({
+      messages: [marker, ...result.messages],
+      ...preamble,
+    }).tokens;
+    return marker;
+  }
+
   /**
    * 按计划生成摘要，返回待追加的标记消息。
    *
@@ -2350,32 +2612,94 @@ class SessionManager {
     agentSession: AgentSession,
     plan: CompactionPlan,
     signal: AbortSignal | undefined,
+    focus?: string,
   ): Promise<CompactionSummaryMessage | null> {
     // 解析压缩模型：配置了专用小模型且凭证可用就用它，否则回退主模型（静默）。
     const { model: compactModel, apiKey } =
       await this.resolveCompactionModel(agentSession.agent.state.model);
-    if (signal?.aborted || !apiKey) return null;
+    if (signal?.aborted || !apiKey || this.sessions.get(agentSession.sessionId) !== agentSession) return null;
 
-    // 旧摘要文本作为 previousSummary 喂给 generateSummary 做 UPDATE 合并。
+    const startedAt = Date.now();
+    const { sessionId } = agentSession;
+    const isStillValid = () =>
+      !signal?.aborted && this.sessions.get(sessionId) === agentSession;
+
+    // 1. 若保留区存在单条超大工具输出，先头尾裁剪并将原件落盘归档（消灭 stuck 死局）
+    const rescued = plan.needsTailRescue
+      ? await rescueOversizedRetainedTail(plan.retainedTail, {
+          contextWindow: agentSession.agent.state.model.contextWindow,
+          signal,
+          archiveWriter: async (entry) => (isStillValid() ? archiveToolOutput(sessionId, entry) : null),
+        })
+      : { messages: plan.retainedTail, rescuedCount: 0, archivedPaths: [] as string[] };
+    if (!isStillValid()) return null;
+    const finalRetainedTail = rescued.messages;
+
+    // 2. 把本次待摘要的原始对话转录归档到 `.context-archive/`，支持后续按需 100% 原文回查
+    const carriedArchivePaths = plan.preservedArchivePaths ?? plan.lastSummary?.archivePaths ?? [];
+    const priorCompactionCount = plan.messages.filter((m) => m.role === 'compactionSummary').length;
+    const historyTranscript = serializeForArchive(plan.messagesToSummarize);
+    const historyArchivePath = isStillValid() && historyTranscript
+      ? await archiveCompactedHistory(sessionId, {
+          seq: priorCompactionCount + 1,
+          text: historyTranscript,
+          existingPaths: carriedArchivePaths,
+        })
+      : null;
+    if (!isStillValid()) return null;
+
+    const newlyArchivedPaths = [
+      ...rescued.archivedPaths,
+      ...(historyArchivePath && !carriedArchivePaths.includes(historyArchivePath) ? [historyArchivePath] : []),
+    ];
+    const uniqueArchivePaths = [
+      ...new Set([...carriedArchivePaths, ...rescued.archivedPaths, ...(historyArchivePath ? [historyArchivePath] : [])]),
+    ].slice(-MAX_ARCHIVE_PATHS);
+
+    // 3. 摘要调用固定关闭深度思考（thinkingLevel = 'off'），不继承主对话高思考档位，提速 3–5×
     const previousSummary = plan.lastSummary?.summary;
-    const thinkingLevel = agentSession.thinkingLevel === 'ultra'
-      ? clampChatThinkingLevel(compactModel, 'ultra') : agentSession.thinkingLevel;
     const summary = await runCompaction({
       messagesToSummarize: plan.messagesToSummarize,
-      model: thinkingLevel === 'ultra' ? ultraRequestModel(compactModel) : compactModel,
+      model: compactModel,
       apiKey,
       previousSummary,
+      focus,
+      archiveHints: uniqueArchivePaths,
       signal,
-      thinkingLevel: sdkThinkingLevel(thinkingLevel),
+      thinkingLevel: 'off',
     });
-    if (signal?.aborted) return null;
+    if (!isStillValid()) return null;
 
-    return summary
-      ? createCompactionSummaryMessage(summary, plan.tokensBefore, plan.retainedTail)
-      // 带上 previousSummary：这一轮失败的是「旧摘要 + 新内容 → 新摘要」的合并，旧摘要
-      // 本身仍然有效。不带的话 transformContext 只认最后一条摘要，那段早已压好的历史
-      // 会跟着一起被扔掉。
-      : createDroppedHistoryMessage(plan.tokensBefore, plan.retainedTail, previousSummary ?? '');
+    const durationMs = Math.max(1, Date.now() - startedAt);
+    const preamble = requestPreamble(agentSession.preamble, agentSession.agent.state.model);
+    if (summary) {
+      const marker = createCompactionSummaryMessage(summary, plan.tokensBefore, finalRetainedTail, {
+        durationMs,
+        ...(newlyArchivedPaths.length > 0 ? { archivedCount: newlyArchivedPaths.length } : {}),
+        ...(focus ? { focus } : {}),
+        ...(uniqueArchivePaths.length > 0 ? { archivePaths: uniqueArchivePaths } : {}),
+      });
+      marker.tokensAfter = estimateContextTokens({
+        messages: [marker, ...finalRetainedTail],
+        ...preamble,
+      }).tokens;
+      return marker;
+    }
+
+    // 合并失败兜底：延续旧摘要与累计归档索引，不让先前压好的历史与归档指针一并丢失
+    const dropped = createDroppedHistoryMessage(
+      plan.tokensBefore,
+      finalRetainedTail,
+      previousSummary ?? '',
+      uniqueArchivePaths,
+    );
+    dropped.durationMs = durationMs;
+    if (newlyArchivedPaths.length > 0) dropped.archivedCount = newlyArchivedPaths.length;
+    dropped.tokensAfter = estimateContextTokens({
+      messages: [dropped, ...finalRetainedTail],
+      ...preamble,
+    }).tokens;
+    return dropped;
   }
 
   /**
@@ -2387,11 +2711,12 @@ class SessionManager {
    */
   private async applyCompaction(
     agentSession: AgentSession,
-    plan: CompactionPlan,
+    baseMessages: AgentMessage[],
     marker: CompactionSummaryMessage,
   ): Promise<AgentMessage[]> {
-    const updated = [...plan.messages, marker];
+    const updated = [...baseMessages, marker];
     agentSession.agent.state.messages = updated;
+    this.dismissedCompactionPrompt.delete(agentSession.sessionId);
     // 等落树（旧「persist + flush」语义）：SW 在广播后立刻被杀也不丢摘要。
     // 失败已在链上记录，吞掉——压缩是增益路径，不因落库失败中断本轮发送。
     await this.syncTail(agentSession).catch(() => undefined);
@@ -2423,8 +2748,34 @@ class SessionManager {
     if (!agentSession) return undefined;
     const settings = resolveCompactionSettings(await compactionSettings.getValue());
     if (signal?.aborted || this.sessions.get(sessionId) !== agentSession) return undefined;
+
+    let nextContext = context;
+    let changed = false;
+
+    // 轮内优先执行零成本水线微压缩：多步抓网页/DOM 场景下通常可直接把上下文
+    // 压回安全线，避免频繁打断自动任务去调摘要模型。
+    const lightPlan = this.currentLightPrunePlan(agentSession, settings, 'auto');
+    if (lightPlan) {
+      try {
+        const lightMarker = await this.executeLightPrune(agentSession, lightPlan, signal);
+        if (lightMarker && !signal?.aborted && this.sessions.get(sessionId) === agentSession) {
+          await this.applyCompaction(agentSession, lightPlan.messages, lightMarker);
+          if (this.sessions.get(sessionId) !== agentSession || signal?.aborted) return undefined;
+          nextContext = { ...nextContext, messages: [...nextContext.messages, lightMarker] };
+          changed = true;
+          this.broadcastCompactingState(agentSession, agentSession.agent.state.messages, false);
+          this.pushContextUsage(sessionId);
+        }
+      } catch (err) {
+        console.warn('[compaction] mid-turn light prune failed:', err);
+      }
+    }
+    if (signal?.aborted || this.sessions.get(sessionId) !== agentSession) return undefined;
+
     const decision = this.currentCompactionDecision(agentSession, settings);
-    if (decision.kind !== 'compact') return undefined;
+    if (decision.kind !== 'compact') {
+      return changed ? { context: nextContext } : undefined;
+    }
 
     try {
       // phase 仍是 running（run 还在进行中），只额外点亮「正在压缩」的界面状态。
@@ -2432,18 +2783,18 @@ class SessionManager {
       agentSession.compactingInTurn = true;
       this.broadcastCompactingState(agentSession, agentSession.agent.state.messages, true);
       const marker = await this.summarizeForPlan(agentSession, decision.plan, signal);
-      if (!marker || signal?.aborted) return undefined;
+      if (!marker || signal?.aborted) return changed ? { context: nextContext } : undefined;
       // 会话在摘要期间被拆除：别再往已删除的会话写入、也别广播。
       if (this.sessions.get(sessionId) !== agentSession) return undefined;
 
-      const updated = await this.applyCompaction(agentSession, decision.plan, marker);
+      await this.applyCompaction(agentSession, decision.plan.messages, marker);
       // 落库也要等，等完再查一次：这期间同样可能被 destroySession 摘掉会话。
       if (this.sessions.get(sessionId) !== agentSession) return undefined;
-      return { context: { ...context, messages: [...context.messages, marker] } };
+      return { context: { ...nextContext, messages: [...nextContext.messages, marker] } };
     } catch (err) {
       // 契约要求本钩子不得抛：抛出去会打断 loop 的事件序列。压缩是增益路径，失败就跳过。
       console.warn('[compaction] mid-turn compaction failed:', err);
-      return undefined;
+      return changed ? { context: nextContext } : undefined;
     } finally {
       agentSession.compactingInTurn = false;
       // 必须显式广播「压缩结束」。轮首压缩靠随后的 agent_start 顺带把前端的
@@ -2452,6 +2803,7 @@ class SessionManager {
       // 期间真实输出还会被前端当成非流式。成功、无凭证、取消、抛异常都要走到这里。
       if (this.sessions.get(sessionId) === agentSession) {
         this.broadcastCompactingState(agentSession, agentSession.agent.state.messages, false);
+        this.pushContextUsage(sessionId);
       }
     }
   }
@@ -2472,6 +2824,8 @@ class SessionManager {
       const settings = resolveCompactionSettings(await compactionSettings.getValue());
       // 读设置期间用户点了停止：本次收尾归取消路径，别把它显示成「上下文到顶」。
       if (signal?.aborted || this.sessions.get(sessionId) !== agentSession) return false;
+      // 存在可执行的轻量水线瘦身时先交给 compactMidTurn 尝试回收，不提前误判停轮。
+      if (this.currentLightPrunePlan(agentSession, settings, 'auto')) return false;
       if (this.currentCompactionDecision(agentSession, settings).kind !== 'stuck') return false;
 
       const notice = this.buildContextLimitNotice(agentSession);
@@ -3254,6 +3608,7 @@ class SessionManager {
   destroySession(sessionId: string): void {
     this.changeFollowUpSource(sessionId);
     this.resumeAfterStop.delete(sessionId);
+    this.dismissedCompactionPrompt.delete(sessionId);
     const start = this.pendingStarts.get(sessionId);
     if (start) start.stopped = 'deleted';
     // 会话被删除：队列一并丢弃（插话写下的 HAR 随工作目录删掉，不用单独清）

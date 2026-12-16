@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 对话输入框 `/` 菜单整理为「指令」与「技能」两栏，内置系统指令（`new`、`clear`、`compact [保留重点]`、`prune`、`exit`）与自定义提示词同归「指令」下并采用绿色内联胶囊样式，支持在输入框中悬停图标一键移除或回车 / 发送执行。
+- 上下文压缩新增 80% 主动提醒卡片与可展开的压缩结果卡片：达到阈值时可选择「立即压缩（可填保留重点）」「仅轻量瘦身」或「暂不压缩」，接近 92% 硬安全线自动兜底；结果卡片展示前后 Token 对比、节省比例、耗时、结构化摘要与归档索引，并支持「补充重点重新压缩」。
 - 悬浮球与图标随 Cebian 浅色 / 暗色 / 跟随系统主题自动切换，暗色主题下使用专属暗底暖橙图标与深色胶囊样式。
 - 悬浮球翻译面板在未翻译时支持先切换阅读模式，并通过底部的「开始翻译」「暂停翻译」「继续翻译」和「显示原文」控制整页翻译流程。
 - 对话网页的「用此页继续」改为书签按钮。在资料库「收藏」中按「网页」筛选，点击名称打开网页，点击来源返回原对话。
@@ -41,6 +43,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 本地附件支持临时预览和逐层浏览文件夹。可选择保存位置、修改名称，将单个文件或整个文件夹保存到资料库。同名文件可确认覆盖，部分失败时可重试。
 - 图片编辑器顶部工具栏新增「保存到资料库」。可将当前画面保存为 PNG，继续编辑后再用 ✓ 将另一个版本应用到对话附件。
 
+- Reorganized the chat `/` menu into Commands and Skills sections, placing built-in system commands (`new`, `clear`, `compact [focus]`, `prune`, `exit`) alongside custom prompts under Commands and rendering selected commands as removable inline green pills in the composer before executing on Enter or Send.
+- Added an interactive 80% compaction prompt bar and expandable compaction report cards: choose Compact now (with optional focus), Light prune, or Not now at the threshold with an automatic 92% safety net, and expand any compaction card to inspect before/after tokens, savings percentage, duration, structured summary, archived originals, or re-compact with a new focus.
 - The floating button and its icon now follow Cebian’s light, dark, and system theme preference, using a dedicated dark capsule and icon in dark mode.
 - The floating button’s translation panel lets you pick a reading mode before translating and control page translation with Start, Pause, Resume, and Show original buttons at the bottom.
 - Bookmark a page from the conversation with the button that replaces “Continue with this page”. Filter favorites by Webpage in the library, click the title to open the page, or click its source to return to the chat.
@@ -63,6 +67,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 变更 / Changed
 
+- 上下文压缩升级为水线微压缩前置、高保真头尾序列化、8 段结构化账本与关闭冗余深度思考的并发分块归约，并将被折叠的大工具输出与压缩前历史自动归档至会话工作区以支持后续按需回查；「设置 → 对话 → 上下文压缩」新增触发方式（提醒我确认 / 静默自动压缩）与自动微压缩开关。
 - 新对话欢迎页的「整理我的标签页」改为直接按悬浮球的标签页分类设置分组当前窗口标签页并支持撤销；悬浮球的「总结当前页面」与「提取页面要点」改为向侧边栏 Agent 发送标准提示词，完整启用读页等工具能力。
 - 保存附件、上传文件和上传文件夹时，目录选择框与资料库筛选框样式统一。保存时可直接采用建议名或确认覆盖同名文件。
 - 图片预览区改用与浅色聊天页一致的浅灰色背景。
@@ -74,6 +79,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 下拉框的选中标记与审批菜单使用同款对号，统一线条和颜色。
 - 在「页面交互」里，划词工具条和悬浮球的操作都可通过左侧手柄拖动排序，或聚焦手柄后按上下方向键调整顺序。右侧三点菜单可编辑操作、删除自定义操作。
 
+- Upgraded context compaction with zero-cost watermark micro-compaction, head/tail serialization, an 8-section structured ledger, parallel chunk reduction with thinking disabled, and automatic session-workspace archiving for on-demand recall; added trigger mode (Ask before compacting / Compact automatically) and auto micro-compaction controls in Settings → Chat → Context compaction.
 - “Organize my tabs” on the new-chat welcome screen now directly groups tabs in the current window using the floating button’s tab-grouping settings with undo support; “Summarize this page” and “Extract key points” on the floating button now send standard prompts to the sidebar agent with full tool access.
 - Destination menus for saving attachments and uploading files or folders now match the library filters. When saving, choose a suggested name or confirm overwriting the existing file.
 - The image preview now uses the same light gray background as the chat in light mode.

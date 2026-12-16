@@ -647,11 +647,21 @@ settings:
       auto:
         label: "自动压缩超长对话"
         hint: "上下文接近模型上限时，把较早的历史压成摘要，让长对话能继续，而不是直接报错中断。"
+      mode:
+        label: "达到阈值时"
+        ask: "提醒我确认（推荐）"
+        auto: "静默自动压缩"
+        # $1 = 强制安全兜底阈值百分比
+        askHint: "达到阈值时在输入框上方提醒确认，继续增长至 $1% 时自动兜底压缩防止超窗。"
+        autoHint: "达到阈值时自动在后台摘要较早历史，不再弹出确认。"
       threshold:
         label: "压缩阈值"
-        hint: "上下文估算占模型上下文窗口达到该比例时触发压缩。"
+        hint: "上下文估算占模型上下文窗口达到该比例时提醒或触发压缩。"
         # $1 = 阈值百分比
         value: "$1%"
+      micro:
+        label: "自动微压缩旧工具输出"
+        hint: "调用摘要模型前优先折叠过期的网页正文、DOM 树和旧截图，零成本省流并保护提示词缓存。"
       model:
         label: "压缩模型"
         hint: "用来把较早历史压成摘要的模型，默认与对话模型相同。"
@@ -1506,8 +1516,9 @@ chat:
     # $1 = Skill 名
     selectReferences: "引用标签页和历史对话"
     tabListTitle: "标签页"
-    selectPromptsAndSkills: "选择Prompt和Skill"
-    searchPromptsAndSkills: "搜索 Prompt 和 Skill"
+    skillsSection: "技能"
+    selectPromptsAndSkills: "选择指令和技能"
+    searchPromptsAndSkills: "搜索指令和技能"
     searchReferences: "搜索标签页和历史对话"
     noTabs: "没有匹配的标签页"
     tabUnavailable: "不可用"
@@ -1519,6 +1530,8 @@ chat:
     tabReferenced: "已引用"
     removeSkillReference: "移除 Skill：$1"
     removePromptReference: "移除 Prompt：$1"
+    # $1 = 指令名称
+    removeCommandReference: "移除指令：$1"
     removeTabReference: "移除网页引用：$1"
     copyTabLink: "复制链接"
     copyFullText: "复制全文"
@@ -1769,17 +1782,67 @@ chat:
     title: "上下文用量"
     # $1 = 已用 token（已缩写，如 42.3K），$2 = 模型上下文窗口
     amount: "$1 / $2 Token"
+    # $1 = 工具与网页输出估算 token，$2 = 占当前上下文百分比
+    toolBreakdown: "工具与网页输出：$1（$2%）"
     # $1 = 设置里的压缩阈值百分比
     threshold: "达到 $1% 时自动压缩较早的历史。"
+    # $1 = 提醒阈值百分比，$2 = 强制安全兜底阈值百分比
+    thresholdAsk: "达到 $1% 时提醒压缩；达到 $2% 时自动兜底防超窗。"
     compactionOff: "未开启自动压缩。"
     estimateNote: "为估算值，实际计数取决于模型自己的分词器。"
     # 立即压缩较早历史的按钮（issue #85）
     compactNow: "立即压缩"
+  compactionPrompt:
+    label: "上下文压缩提醒"
+    # $1 = 已用百分比，$2 = 已用 token，$3 = 模型上下文窗口
+    title: "上下文已使用 $1%（$2 / $3），要不要压缩较早历史？"
+    hint: "把较早对话整理成结构化摘要，保留近期对话与关键事实。"
+    # $1 = 强制安全兜底阈值百分比
+    hintWithHardLimit: "可立即压缩，或暂缓至 $1% 安全线时再自动保护。"
+    # $1 = 预计可回收的旧工具输出 token
+    pruneOnly: "仅轻量瘦身（约省 $1）"
+    addFocus: "指定重点"
+    focusLabel: "保留重点"
+    focusPlaceholder: "保留重点（可选），例如：保留报错日志和最终结论…"
+    later: "暂不压缩"
+    dismiss: "关闭压缩提醒"
+  commands:
+    sectionTitle: "指令"
+    # $1 = 指令名称
+    extraContentUnsupported: "指令 $1 需单独发送，请先清除多余内容或移除该指令胶囊。"
+    new:
+      description: "开启新对话"
+    clear:
+      description: "清空当前上下文对话"
+      empty: "当前对话已经是空的。"
+    compact:
+      description: "压缩对话上下文（可附带保留重点）"
+    prune:
+      description: "轻量瘦身旧工具输出"
+    exit:
+      description: "关闭侧边栏"
   compaction:
     # 历史压缩分割条上的标签
     divider: "此前上下文已压缩"
+    # 轻量微压缩折叠旧工具输出时的分隔条标签
+    lightDivider: "已精简旧工具输出"
     # 摘要没生成出来、此前上下文被直接丢弃时的同款分隔条
     droppedDivider: "此前上下文摘要失败，已丢弃"
+    # $1 = 节省百分比整数（例如 "93"）
+    savedPercent: "省 $1%"
+    # $1 = 用户指定的保留重点
+    focus: "保留重点：$1"
+    # $1 = 被精简的旧工具输出条数
+    prunedItems:
+      1: "已精简 1 条旧工具输出"
+      n: "已精简 $1 条旧工具输出"
+    # $1 = 写入归档目录可供回查的原件份数
+    archivedFiles: "已归档 $1 份原件可供回查"
+    summaryHeading: "结构化摘要"
+    emptySummary: "本次操作未生成摘要文本，原始消息仍完整保留在上方。"
+    archiveHeading: "归档原件索引"
+    recompact: "补充重点重新压缩"
+    recompactSubmit: "重新压缩"
     # 压缩 LLM 调用进行中的底部状态条
     status: "正在压缩上下文…"
   session:
@@ -2190,6 +2253,10 @@ errors:
   # 手动压缩上下文失败（issue #85）
   compactionUnavailable: "无法压缩上下文：所用模型没有可用的凭证，请检查提供商设置。"
   compactionFailed: "上下文压缩失败，对话保持不变，请稍后重试。"
+  compactionNothingToCompact: "当前还没有足够可压缩的较早对话历史。"
+  compactionBusy: "请等待当前回复或压缩完成后再试。"
+  pruneNothingToPrune: "当前没有可轻量清理的旧工具输出。"
+  cannotClearWhileBusy: "请先停止正在进行的回复，再清空当前对话。"
   pageActionGone: "找不到该操作。"
   pageActionSaveFailed: "保存失败，请重试。"
   compactionSettingsSaveFailed: "保存上下文压缩设置失败，请重试。"

@@ -33,3 +33,18 @@ export const SKILL_ENTRY_FILE = 'SKILL.md';
 export function workspaceRootForSession(sessionId: string): string {
   return `${WORKSPACES_ROOT}/${sessionId}`;
 }
+
+/** 会话上下文归档子目录名（点号开头，与普通产出物隔离，随会话删除/分叉自动清理或继承）。 */
+export const CONTEXT_ARCHIVE_DIR = '.context-archive';
+
+/** 某个会话的上下文无损归档目录（`/workspaces/{sessionId}/.context-archive`）。 */
+export function contextArchiveDirForSession(sessionId: string): string {
+  return `${workspaceRootForSession(sessionId)}/${CONTEXT_ARCHIVE_DIR}`;
+}
+
+/** 判断规范化后的 VFS 路径是否落在任意会话的上下文归档目录内（资料库据此过滤内部归档）。 */
+export function isContextArchivePath(path: string): boolean {
+  if (!path.startsWith(`${WORKSPACES_ROOT}/`)) return false;
+  const parts = path.split('/');
+  return parts[3] === CONTEXT_ARCHIVE_DIR;
+}

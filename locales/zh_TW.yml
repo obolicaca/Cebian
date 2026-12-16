@@ -647,11 +647,21 @@ settings:
       auto:
         label: "自動壓縮超長對話"
         hint: "上下文接近模型上限時，把較早的歷史壓成摘要，讓長對話能繼續，而不是直接報錯中斷。"
+      mode:
+        label: "達到閾值時"
+        ask: "提醒我確認（推薦）"
+        auto: "靜默自動壓縮"
+        # $1 = 強制安全上限百分比
+        askHint: "達到閾值時在輸入框上方提醒確認，繼續成長至 $1% 時自動壓縮以防超出上限。"
+        autoHint: "達到閾值時自動在背景摘要較早歷史，不再彈出確認。"
       threshold:
         label: "壓縮閾值"
-        hint: "上下文估算佔模型上下文視窗達到該比例時觸發壓縮。"
+        hint: "上下文估算佔模型上下文視窗達到該比例時提醒或觸發壓縮。"
         # $1 = 閾值百分比
         value: "$1%"
+      micro:
+        label: "自動微壓縮舊工具輸出"
+        hint: "呼叫摘要模型前優先摺疊過期的網頁內文、DOM 樹與舊截圖，零成本節省 Token 並保護提示詞快取。"
       model:
         label: "壓縮模型"
         hint: "用來把較早歷史壓成摘要的模型，預設與對話模型相同。"
@@ -1506,8 +1516,9 @@ chat:
     # $1 = Skill 名
     selectReferences: "引用分頁和歷史對話"
     tabListTitle: "分頁"
-    selectPromptsAndSkills: "選擇Prompt和Skill"
-    searchPromptsAndSkills: "搜尋 Prompt 和 Skill"
+    skillsSection: "技能"
+    selectPromptsAndSkills: "選擇指令和技能"
+    searchPromptsAndSkills: "搜尋指令和技能"
     searchReferences: "搜尋分頁和歷史對話"
     noTabs: "沒有符合的分頁"
     tabUnavailable: "無法使用"
@@ -1519,6 +1530,8 @@ chat:
     tabReferenced: "已引用"
     removeSkillReference: "移除 Skill：$1"
     removePromptReference: "移除 Prompt：$1"
+    # $1 = 指令名稱
+    removeCommandReference: "移除指令：$1"
     removeTabReference: "移除網頁引用：$1"
     copyTabLink: "複製連結"
     copyFullText: "複製全文"
@@ -1769,17 +1782,67 @@ chat:
     title: "上下文用量"
     # $1 = 已用 token（已縮寫，如 42.3K），$2 = 模型上下文視窗
     amount: "$1 / $2 Token"
+    # $1 = 工具與網頁輸出估算 token，$2 = 佔目前上下文百分比
+    toolBreakdown: "工具與網頁輸出：$1（$2%）"
     # $1 = 設定裡的壓縮閾值百分比
     threshold: "達到 $1% 時自動壓縮較早的歷史。"
+    # $1 = 提醒閾值百分比，$2 = 強制安全上限百分比
+    thresholdAsk: "達到 $1% 時提醒壓縮；達到 $2% 時自動壓縮以防超出上限。"
     compactionOff: "未開啟自動壓縮。"
     estimateNote: "為估算值，實際計數取決於模型自己的分詞器。"
     # 立即壓縮較早歷史的按鈕（issue #85）
     compactNow: "立即壓縮"
+  compactionPrompt:
+    label: "上下文壓縮提醒"
+    # $1 = 已用百分比，$2 = 已用 token，$3 = 模型上下文視窗
+    title: "上下文已使用 $1%（$2 / $3），要不要壓縮較早歷史？"
+    hint: "把較早對話整理成結構化摘要，保留近期對話與關鍵事實。"
+    # $1 = 強制安全上限百分比
+    hintWithHardLimit: "可立即壓縮，或暫緩至 $1% 安全線時再自動保護。"
+    # $1 = 預計可回收的舊工具輸出 token
+    pruneOnly: "僅輕量瘦身（約省 $1）"
+    addFocus: "指定重點"
+    focusLabel: "保留重點"
+    focusPlaceholder: "保留重點（選填），例如：保留錯誤堆疊與最終結論…"
+    later: "暫不壓縮"
+    dismiss: "關閉壓縮提醒"
+  commands:
+    sectionTitle: "指令"
+    # $1 = 指令名稱
+    extraContentUnsupported: "指令 $1 需單獨傳送，請先清除多餘內容或移除該指令膠囊。"
+    new:
+      description: "開啟新對話"
+    clear:
+      description: "清空目前上下文對話"
+      empty: "目前對話已經是空的。"
+    compact:
+      description: "壓縮對話上下文（可附帶保留重點）"
+    prune:
+      description: "輕量瘦身舊工具輸出"
+    exit:
+      description: "關閉側邊欄"
   compaction:
     # 歷史壓縮分割條上的標籤
     divider: "先前上下文已壓縮"
+    # 輕量微壓縮摺疊舊工具輸出時的分隔條標籤
+    lightDivider: "已精簡舊工具輸出"
     # 摘要沒產生出來、先前上下文被直接丟棄時的同款分隔條
     droppedDivider: "先前上下文摘要失敗，已丟棄"
+    # $1 = 節省百分比整數（例如 "93"）
+    savedPercent: "省 $1%"
+    # $1 = 使用者指定的保留重點
+    focus: "保留重點：$1"
+    # $1 = 被精簡的舊工具輸出筆數
+    prunedItems:
+      1: "已精簡 1 筆舊工具輸出"
+      n: "已精簡 $1 筆舊工具輸出"
+    # $1 = 寫入封存目錄可供回查的原件份數
+    archivedFiles: "已封存 $1 份原件可供回查"
+    summaryHeading: "結構化摘要"
+    emptySummary: "此次操作未產生摘要文字，原始訊息仍完整保留於上方。"
+    archiveHeading: "封存原件索引"
+    recompact: "補充重點重新壓縮"
+    recompactSubmit: "重新壓縮"
     # 壓縮 LLM 調用進行中的底部狀態條
     status: "正在壓縮上下文…"
   session:
@@ -2189,6 +2252,10 @@ errors:
   # 手動壓縮上下文失敗（issue #85）
   compactionUnavailable: "無法壓縮上下文：所用模型沒有可用的憑證，請檢查供應商設定。"
   compactionFailed: "上下文壓縮失敗，對話維持不變，請稍後再試。"
+  compactionNothingToCompact: "目前還沒有足夠可壓縮的較早對話歷史。"
+  compactionBusy: "請等待目前回覆或壓縮完成後再試。"
+  pruneNothingToPrune: "目前沒有可輕量清理的舊工具輸出。"
+  cannotClearWhileBusy: "請先停止正在進行的回覆，再清空目前對話。"
   pageActionGone: "找不到該操作。"
   pageActionSaveFailed: "儲存失敗，請重試。"
   compactionSettingsSaveFailed: "儲存上下文壓縮設定失敗，請重試。"

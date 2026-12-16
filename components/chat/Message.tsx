@@ -1,6 +1,6 @@
 import { attachmentToken, describeCopiedChatText, findAttachmentTokens, type CopiedFolder, type CopyableAttachment, type InlineAttachment } from '@/lib/agent/attachment-tokens';
 import { ATTACHMENT_LABEL_CLASS, attachmentName, attachmentPillClass, attachAttachmentPreview, imageAttachmentSrc, previewImageAttachment } from './attachment-pill';
-import { Bot, Globe, ChevronLeft, ChevronRight, Clock, Lightbulb, Crosshair, FileText, Film, FoldVertical, Network, Pencil, Quote, Scissors, ShieldAlert } from 'lucide-react';
+import { Bot, Globe, ChevronLeft, ChevronRight, Clock, Lightbulb, Crosshair, FileText, Film, Network, Pencil, Quote, ShieldAlert } from 'lucide-react';
 import { memo, useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -453,28 +453,6 @@ export function UserMessageBubble({
           {branch && <BranchSwitcher {...branch} />}
         </div>
       )}
-    </div>
-  );
-}
-
-/* ─── Compaction Divider ─── */
-/** 历史压缩分割条：标记此处之前的上下文已被折叠成摘要——发送给模型时只保留
- *  摘要，但原始消息仍完整留在消息流里供用户向上翻阅。静态、不可折叠。
- *
- *  `dropped`：摘要没能生成、早期历史被直接丢弃的兜底（见 createDroppedHistoryMessage）。
- *  这跟压缩不是一回事——模型那边什么都没留下——所以文案与图标都要区分开，否则用户会
- *  以为早期内容还在摘要里。 */
-export function CompactionDivider({ dropped }: { dropped?: boolean }) {
-  return (
-    <div className="flex items-center gap-2 my-1 select-none" role="separator">
-      <div className="h-px flex-1 bg-border" />
-      <span className="flex items-center gap-1.5 text-[0.7rem] text-muted-foreground/70 font-medium whitespace-nowrap">
-        {dropped
-          ? <Scissors className="size-3 shrink-0" />
-          : <FoldVertical className="size-3 shrink-0" />}
-        {t(dropped ? 'chat.compaction.droppedDivider' : 'chat.compaction.divider')}
-      </span>
-      <div className="h-px flex-1 bg-border" />
     </div>
   );
 }

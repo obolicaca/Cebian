@@ -336,14 +336,25 @@ const chatClientHandlers: ClientHandlerMap = {
   },
 
   compact(port, msg) {
-    // 手动压缩（issue #85）。错误经 `error` ServerMessage 冒泡，与 retry / switch_branch 一致。
+    // 手动压缩（issue #85 + `/compact` + 80% 提醒卡片 + 报告卡片重压共用同一入口）。
     setViewing(port, msg.sessionId);
-    sessionManager.compact(msg.sessionId).catch((err) => {
-      post(port, {
-        type: 'error',
-        sessionId: msg.sessionId,
-        error: err.message ?? String(err),
-      });
+    sessionManager.compact(msg.sessionId, {
+      strategy: msg.strategy,
+      focus: msg.focus,
+      explicit: msg.explicit,
+      recompactEntryId: msg.recompactEntryId,
+    }).catch((err) => postPromptError(port, msg.sessionId, err));
+  },
+
+  clear_session(port, msg) {
+    setViewing(port, msg.sessionId);
+    sessionManager.clearSession(msg.sessionId).catch((err) => postPromptError(port, msg.sessionId, err));
+  },
+
+  dismiss_compaction_prompt(port, msg) {
+    setViewing(port, msg.sessionId);
+    sessionManager.dismissCompactionPrompt(msg.sessionId).catch((err) => {
+      console.warn('[compaction] dismiss prompt failed:', err);
     });
   },
 

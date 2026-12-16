@@ -23,6 +23,7 @@ import {
   providerCredentials,
   resolveAutoTitleSettings,
   resolveCompactionSettings,
+  type CompactionMode,
   type CompactionSettings,
   customProviders as customProvidersStorage,
   userInstructions as userInstructionsStorage,
@@ -149,7 +150,14 @@ function CompactionThresholdRow({
  * 而不是 `useStorageItem` 的乐观 setter——乐观更新在写失败时会让开关/滑杆停在假值，后台
  * 却还在用旧配置，且用户看不到任何提示。
  */
+const COMPACTION_MODE_OPTIONS: RadioOption<CompactionMode>[] = [
+  { value: 'ask', getLabel: () => t('settings.chat.compaction.mode.ask') },
+  { value: 'auto', getLabel: () => t('settings.chat.compaction.mode.auto') },
+];
+
 function CompactionPanel() {
+  const modeLabelId = useId();
+  const modeHintId = useId();
   // undefined = storage 还没读出来。这一帧不能让开关可操作：拿默认值整对象回写会把用户
   // 已存的阈值抹掉（同 SearchEnginesPanel 的守卫）。归一化交给 resolveCompactionSettings。
   const [stored] = useStorageItem(compactionSettings, undefined);
@@ -159,7 +167,16 @@ function CompactionPanel() {
   const [providers] = useStorageItem(providerCredentials, {});
   const [customProviderList] = useStorageItem(customProvidersStorage, []);
 
-  const write = (next: CompactionSettings) => {
+  const write = (patch: Partial<CompactionSettings>) => {
+    // 只回写本面板可控字段；不把 resolveCompactionSettings 向上钳位后的合成 hardLimitPercent
+    // 落盘，避免阈值曾调高到 95% 再调回 80% 时把默认 92% 硬安全线永久锁死在 98%。
+    const next: CompactionSettings = {
+      enabled: patch.enabled ?? settings.enabled,
+      thresholdPercent: patch.thresholdPercent ?? settings.thresholdPercent,
+      mode: patch.mode ?? settings.mode,
+      microCompaction: patch.microCompaction ?? settings.microCompaction,
+      ...(stored?.hardLimitPercent !== undefined ? { hardLimitPercent: stored.hardLimitPercent } : {}),
+    };
     void compactionSettings.setValue(next).catch((err) => {
       console.warn('[compaction] update settings failed:', err);
       toast.error(t('errors.compactionSettingsSaveFailed'));
@@ -185,10 +202,43 @@ function CompactionPanel() {
       </div>
       {loaded && settings.enabled && (
         <>
+          <div className="space-y-2">
+            <Label id={modeLabelId} className="text-xs text-muted-foreground">
+              {t('settings.chat.compaction.mode.label')}
+            </Label>
+            <InlineRadioGroup
+              value={settings.mode}
+              options={COMPACTION_MODE_OPTIONS}
+              onChange={(mode) => write({ ...settings, mode })}
+              labelId={modeLabelId}
+              describedBy={modeHintId}
+            />
+            <p id={modeHintId} className="text-xs text-muted-foreground">
+              {settings.mode === 'ask'
+                ? t('settings.chat.compaction.mode.askHint', [String(settings.hardLimitPercent)])
+                : t('settings.chat.compaction.mode.autoHint')}
+            </p>
+          </div>
           <CompactionThresholdRow
             percent={settings.thresholdPercent}
             onCommit={(thresholdPercent) => write({ ...settings, thresholdPercent })}
           />
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0 space-y-1">
+              <Label htmlFor="compaction-micro" className="text-xs text-muted-foreground">
+                {t('settings.chat.compaction.micro.label')}
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                {t('settings.chat.compaction.micro.hint')}
+              </p>
+            </div>
+            <Switch
+              id="compaction-micro"
+              checked={settings.microCompaction}
+              onCheckedChange={(microCompaction) => write({ ...settings, microCompaction })}
+              className="shrink-0"
+            />
+          </div>
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0 space-y-1">
               <Label className="text-xs text-muted-foreground">{t('settings.chat.compaction.model.label')}</Label>

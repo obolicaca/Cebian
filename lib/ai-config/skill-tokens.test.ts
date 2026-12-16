@@ -26,6 +26,12 @@ describe('findSkillTokens', () => {
     ]);
     expect(findSkillTokens('/alpha-skill', skills, ['alpha-skill'])).toEqual([]);
   });
+
+  it('keeps explicit skill bindings even when adjacent to CJK text or punctuation', () => {
+    const text = '请用/alpha-skill，谢谢';
+    const bound = [{ ...skills[0], from: 2, to: 14, explicit: true }];
+    expect(findSkillTokens(text, skills, [], bound)).toEqual(bound);
+  });
 });
 
 describe('tokensToSkills', () => {
@@ -53,6 +59,12 @@ describe('stripSkillTokens', () => {
 
   it('leaves token-free text untouched', () => {
     expect(stripSkillTokens('plain text', [])).toBe('plain text');
+  });
+
+  it('strips non-space-separated bound tokens without eating adjacent CJK or punctuation', () => {
+    expect(stripSkillTokens('/clear你快快快', [{ from: 0, to: 6 }])).toBe('你快快快');
+    expect(stripSkillTokens('/compact保留重点', [{ from: 0, to: 8 }])).toBe('保留重点');
+    expect(stripSkillTokens('请用/alpha-skill，谢谢', [{ from: 2, to: 14 }])).toBe('请用，谢谢');
   });
 });
 
@@ -95,6 +107,9 @@ describe('findSlashToken', () => {
     const tokens = findSkillTokens(text, skills, []);
     expect(tokens).toHaveLength(1);
     expect(findSlashToken(text, 14, tokens)).toEqual({ from: 13, to: 14, filter: '' });
+    // 紧贴胶囊后的新 `/` 仍可打开菜单，但紧贴胶囊后输入中文/标点绝不回扫原胶囊的 `/`
+    expect(findSlashToken('/alpha-skill/', 13, [{ from: 0, to: 12 }])).toEqual({ from: 12, to: 13, filter: '' });
+    expect(findSlashToken('/alpha-skill你好', 14, [{ from: 0, to: 12 }])).toBeNull();
   });
 
   it('still triggers on partial names that are not pills yet', () => {
