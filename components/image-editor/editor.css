@@ -107,6 +107,9 @@ dialog::backdrop {
   flex-direction: column;
   max-height: calc(100dvh - 18px);
 }
+.window .cebian-image-header {
+  font-size: inherit;
+}
 .dialog-foot {
   display: flex;
   justify-content: space-between;
@@ -167,6 +170,7 @@ dialog::backdrop {
 .board[data-dragging] canvas {
   cursor: grabbing !important;
 }
+.board,
 .dialog-foot {
   border-top: 1px solid #e2e2d7;
 }
