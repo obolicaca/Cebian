@@ -1108,7 +1108,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     approvalWriteRef.current = null;
     const policy = newChatApprovalPolicy();
     confirmedApprovalPolicy.current = policy;
-    setState({
+    setState(prev => ({
       messages: [],
       branchInfo: {},
       isAgentRunning: false,
@@ -1117,12 +1117,12 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       sessionTitle: '',
       approvalPolicy: policy,
       approvalPolicySaving: false,
-      connected: true,
+      connected: prev.connected,
       lastError: null,
       contextUsage: null,
       queue: [],
       queuePaused: false,
-    });
+    }));
     setPendingTools(new Map());
     setPendingPermissions(new Map());
     postMessage({ type: 'unsubscribe' });

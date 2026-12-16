@@ -50,7 +50,10 @@ export class Reader {
   private selection = '';
   private appearance = '';
   private resetFailure() {
-    if (this.error) this.paused = false;
+    if (this.error) {
+      this.paused = false;
+      this.queue?.pause(false);
+    }
     this.error = undefined;
     this.records.forEach((b) => {
       b.failed = false;
@@ -170,11 +173,15 @@ export class Reader {
       this.pump();
     });
   }
-  show(mode: Reading) {
+  show(mode: Reading, paused = false) {
     const changed = this.mode !== mode;
     this.mode = mode;
     if (!this.active) {
       this.active = true;
+      if (paused) {
+        this.paused = true;
+        this.queue?.pause(true);
+      }
       this.scan();
       return;
     }
@@ -268,7 +275,8 @@ export class Reader {
         marks.push({ candidate: c, gloss: count === 0 && opts.repeat === 'first' });
       }
       if (
-        marks.length === (p.marks?.length ?? 0) &&
+        p.marks &&
+        marks.length === p.marks.length &&
         marks.every((m, i) => m.candidate === p.marks![i].candidate && m.gloss === p.marks![i].gloss)
       )
         continue;
@@ -395,6 +403,7 @@ export class Reader {
     this.pump();
   }
   pause(value: boolean) {
+    if (!value && this.error) this.resetFailure();
     this.paused = value;
     this.queue?.pause(value);
     this.pump();
@@ -480,7 +489,7 @@ export class Reader {
         throw error;
       }
     };
-    const extra = Math.min(maxConcurrent - this.running, batches.length - 1);
+    const extra = Math.max(0, Math.min(maxConcurrent - this.running, batches.length - 1));
     this.running += extra;
     try {
       const results = await Promise.allSettled(Array.from({ length: extra + 1 }, worker));

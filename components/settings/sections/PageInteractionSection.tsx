@@ -16,6 +16,7 @@ import { ToolbarActionList } from '@/components/settings/page-interaction/Toolba
 import { ToolbarActionEditor } from '@/components/settings/page-interaction/ToolbarActionEditor';
 import type { SettingsOutletContext } from '@/components/settings/SettingsLayout';
 import { useStorageItem } from '@/hooks/useStorageItem';
+import { useIsDark } from '@/hooks/useIsDark';
 import {
   lastSelectedModel,
   pageActionsConfig,
@@ -429,9 +430,14 @@ function BallAppearance({ settings, disabled, onChange, update }: {
   onChange: (change: Partial<Pick<PageInteractionSettings, 'ballSize' | 'ballOpacity'>>) => void;
 }) {
   const sizeId = useId();
+  const isDark = useIsDark();
   const [draft, setDraft] = useState<number>();
   const dragging = useRef(false);
+  const committed = useRef(false);
   const { ballSize, ballOpacity } = settings;
+  useEffect(() => {
+    setDraft(undefined);
+  }, [ballOpacity]);
   const opacity = draft ?? ballOpacity;
 
   return (
@@ -455,10 +461,18 @@ function BallAppearance({ settings, disabled, onChange, update }: {
         <div className="flex h-12 items-center gap-3 text-xs tabular-nums text-muted-foreground">
           {ballSize}px
           <span
-            className="grid place-items-center rounded-l-full bg-white shadow-md"
-            style={{ width: ballSize, height: ballSize, opacity: opacity / 100 }}
+            className="grid place-items-center rounded-l-full"
+            style={{
+              width: ballSize,
+              height: ballSize,
+              opacity: opacity / 100,
+              background: isDark ? '#292524' : '#ffffff',
+              boxShadow: isDark
+                ? '0 3px 14px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.08)'
+                : '0 2px 10px rgba(0, 0, 0, 0.18)',
+            }}
           >
-            <img className="size-3/5" src="/icon/128.png" alt="" draggable={false} />
+            <img className="size-3/5" src={isDark ? '/icon/ball-dark.png' : '/icon/128.png'} alt="" draggable={false} />
           </span>
         </div>
       </div>
@@ -466,15 +480,21 @@ function BallAppearance({ settings, disabled, onChange, update }: {
         title={t('settings.pageInteraction.ball.opacity')}
         display={`${opacity}%`}
         min={20} max={100} step={1} value={[opacity]} disabled={disabled}
-        onPointerDownCapture={() => { dragging.current = true; }}
+        onPointerDownCapture={() => {
+          dragging.current = true;
+          committed.current = false;
+        }}
         onLostPointerCapture={() => {
           dragging.current = false;
-          setDraft(undefined);
+          requestAnimationFrame(() => {
+            if (!committed.current) setDraft(undefined);
+          });
         }}
         onValueChange={([v]) => { if (dragging.current) setDraft(v); }}
         onValueCommit={([v]) => {
           dragging.current = false;
-          setDraft(undefined);
+          committed.current = true;
+          setDraft(v);
           onChange({ ballOpacity: v });
         }}
       />

@@ -85,6 +85,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Dropdowns now use the same checkmark shape and color as the approval menu.
 - Reorder selection toolbar and floating button actions by dragging the handle or focusing it and pressing the arrow keys. Use the three-dot menu to edit actions or delete custom ones.
 
+### 修复 / Fixed
+
+- 修复 Firefox 环境下缺少 `chrome.sidePanel` 导致后台启动报错及悬浮球切换异常的问题。
+- 修复划词工具条右键拖拽手柄卡死、可被拖出视口以及在 RTL 或竖排网页中页面注入控件布局错乱的问题。
+- 修复划词「在侧边栏继续」时历史记录遮罩未自动关闭，以及侧边栏断开重连期间新建对话误报已连接的问题。
+
+- Fixed background startup and floating-button toggle errors on Firefox where `chrome.sidePanel` is unavailable.
+- Fixed the selection toolbar getting stuck on right-click drag, being dragged off-screen, and injected page UI breaking on RTL or vertical-writing pages.
+- Fixed the History overlay staying open after handing off a selection to the sidebar, and fixed new chats falsely reporting a connected state while disconnected.
+
 ## 1.12.1 - 2026-12-12
 
 ### 新增 / Added

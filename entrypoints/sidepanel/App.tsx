@@ -111,11 +111,9 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
         setTasksPage(taskPage);
       }
       const history = restoredTab !== undefined ? restoredTab
-        : historyAutomatic == null ? historyAutomatic : historyAutomatic ? 'automatic' : 'regular';
-      if (history !== undefined) {
-        setHistoryOpen(history !== null);
-        if (history) setHistoryTab(history);
-      }
+        : historyAutomatic == null ? null : historyAutomatic ? 'automatic' : 'regular';
+      setHistoryOpen(history !== null);
+      if (history) setHistoryTab(history);
       navigate(`/chat/${sessionId}`);
     },
     [navigate],
@@ -290,6 +288,13 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
     navigate(lastChatPath, { replace: true });
   }, [navigate]);
 
+  const revealChat = useCallback(() => {
+    setHistoryOpen(false);
+    setTasksOpen(false);
+    setLibraryOpen(false);
+    if (inSettings) handleExitSettings();
+  }, [inSettings, handleExitSettings]);
+
   const revealLearningDraft = useCallback((leaveTranscript: boolean) => {
     setHistoryOpen(false);
     setTasksOpen(false);
@@ -342,7 +347,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
                       transcriptRun={currentRun}
                       newChatFocusRequest={newChatFocusRequest}
                       pageQuoteTabId={standaloneTab?.id}
-                      onPageQuote={inSettings ? handleExitSettings : undefined}
+                      onPageQuote={revealChat}
                       onLearningDraft={revealLearningDraft}
                       onOpenSettings={(section) => navigate(section ? `/settings/${section}` : '/settings')}
                       onNavigateChat={handleChatNavigation}

@@ -522,6 +522,7 @@ settings:
       offline: "Group locally without AI."
       protect: "Only ungrouped, unpinned tabs in this window. No tabs are closed."
       undo: "Undo"
+      undone: "Undone"
       done: "Grouped"
       none: "No eligible tabs"
       partial: "Changed tabs were skipped"

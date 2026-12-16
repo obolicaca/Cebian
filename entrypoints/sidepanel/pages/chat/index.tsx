@@ -81,6 +81,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
   // storage，以免一个窗口切模型影响另一个。
   const [turnModel, setTurnModel] = useState<ModelIdentity | null>(null);
   const [turnThinking, setTurnThinking] = useState<ThinkingLevel>('medium');
+  const newChatSeeded = useRef(false);
 
   // 是否存在至少一个可选模型（= 用户至少配好一个 provider）。驱动欢迎页空状态文案：
   // 有 → 显示示例（引导去底部选模型）；无 → 引导去设置。响应式订阅 provider 凭据 /
@@ -95,12 +96,17 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
   // 空跑 + 双切闪烁竞态。代价：另一个窗口在新对话里切模型不会实时同步到本窗口的未
   // 动过新对话（WYSIWYG，反而更可预期），种子仍正确写入不丢。
   useEffect(() => {
-    if (!isNewChat) return;
+    if (!isNewChat) {
+      newChatSeeded.current = false;
+      return;
+    }
+    newChatSeeded.current = false;
     let mounted = true;
     Promise.all([lastSelectedModel.getValue(), thinkingLevelStorage.getValue()]).then(([m, l]) => {
       if (!mounted) return;
       setTurnModel(m);
       setTurnThinking(l ?? 'medium');
+      newChatSeeded.current = true;
     });
     return () => { mounted = false; };
   }, [isNewChat]);
@@ -482,7 +488,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
     if (organizingTabsRef.current) return;
     organizingTabsRef.current = true;
     setOrganizingTabs(true);
-    const toastId = toast.loading(ballLabel('group') + '…');
+    const toastId = toast.loading(ballLabel(undo ? 'undo' : 'group') + '…');
     try {
       const windowId = targetWindowId ?? ballWindow.current ?? (await chrome.windows.getCurrent()).id;
       if (windowId === undefined) {
@@ -498,7 +504,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
         toast.info(ballLabel('none'), { id: toastId });
         return;
       }
-      toast.success(ballLabel(res.status), {
+      toast.success(ballLabel(undo && res.status === 'done' ? 'undone' : res.status), {
         id: toastId,
         duration: res.undo ? 60_000 : 5_000,
         action: res.undo
@@ -516,25 +522,31 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
     if (pageQuoteTabId === undefined) void chrome.windows.getCurrent().then(w => { ballWindow.current = w.id; });
   }, [pageQuoteTabId]);
   useEffect(() => {
-    if (pageQuoteTabId !== undefined || taskTranscript) return;
-    type Delivery = { kind: string; windowId: number; expected?: string; model?: ModelIdentity; title?: string; text: string };
+    if (pageQuoteTabId !== undefined) return;
+    type Delivery = { kind: string; windowId: number; expected?: string | null; model?: ModelIdentity; title?: string; text: string };
     const deliver = (m: Delivery, sender: chrome.runtime.MessageSender, reply: (result: boolean | string | null) => void) => {
       if (!m || ballWindow.current === undefined || ballWindow.current !== m.windowId || sender.tab || sender.id !== chrome.runtime.id) return;
       if (m.kind === 'ball-destination') {
-        reply(isNewChat ? activeSessionId : routeSessionId ?? null);
+        reply(taskTranscript ? null : isNewChat ? activeSessionId : routeSessionId ?? null);
         return;
       }
       if (m.kind === 'ball-ready') {
-        reply(!sessionLoading && state.connected);
+        // 查看只读任务记录时先切回新对话，让后台轮询在 /chat/new 与全局种子就绪后再投递。
+        if (taskTranscript) {
+          onLearningDraft(true);
+          reply(false);
+          return;
+        }
+        reply(!sessionLoading && (!isNewChat || newChatSeeded.current) && state.connected);
         return;
       }
-      if (m.kind !== 'ball-deliver' || sessionLoading || !state.connected) return;
+      if (m.kind !== 'ball-deliver' || taskTranscript || sessionLoading || (isNewChat && !newChatSeeded.current) || !state.connected) return;
       if (m.expected && m.expected !== activeSessionId) {
         reply(false);
         return;
       }
       onPageQuote?.();
-      void send(m.text, undefined, m.expected ?? undefined, {
+      void send(m.text, undefined, m.expected ?? null, {
         model: turnModel ?? undefined, actionModel: m.model, thinkingLevel: turnThinking, approvalPolicy,
       }, undefined, 'queue', undefined, m.title ? { text: m.title, references: [] } : undefined, true)
         .then(r => reply(r.status === 'dispatched'), () => reply(false));
@@ -542,7 +554,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
     };
     chrome.runtime.onMessage.addListener(deliver);
     return () => chrome.runtime.onMessage.removeListener(deliver);
-  }, [pageQuoteTabId, taskTranscript, sessionLoading, state.connected, onPageQuote, send, turnModel,
+  }, [pageQuoteTabId, taskTranscript, sessionLoading, state.connected, onPageQuote, onLearningDraft, send, turnModel,
     turnThinking, approvalPolicy, activeSessionId, isNewChat, routeSessionId]);
 
   // 查看任务对话时保留原编辑器和模型，避免切换任务模型时清掉草稿图片。
@@ -643,7 +655,11 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
             <WelcomeScreen
               hasModel={canStartChat}
               onPickExample={(prompt) => inputRef.current?.fill(prompt)}
-              onOrganizeTabs={() => void handleOrganizeTabs()}
+              onOrganizeTabs={
+                typeof chrome.tabs?.group === 'function' && typeof chrome.tabGroups !== 'undefined'
+                  ? () => void handleOrganizeTabs()
+                  : () => inputRef.current?.fill(t('chat.session.exampleTabsPrompt'))
+              }
               organizingTabs={organizingTabs}
               onOpenSettings={() => onOpenSettings?.()}
             />

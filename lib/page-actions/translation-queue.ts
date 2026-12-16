@@ -107,7 +107,7 @@ export class TranslationQueue {
       const values = await this.send(batch.map(item => item.text), this.controller.signal, cached => {
         if (this.controller.signal.aborted || cached.length !== batch.length) return;
         cached.forEach((value, i) => {
-          if (typeof value === 'string' && value.trim()) batch[i].resolve(value.trim());
+          if (typeof value === 'string' && value.trim()) batch[i].resolve(value.replace(/[\r\n]+/g, ' ').trim());
         });
       });
       this.controller.signal.throwIfAborted();

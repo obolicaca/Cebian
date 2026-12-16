@@ -84,12 +84,13 @@ export function translationCache(b: BallOptions, privatePage: boolean, documentI
   }
   return {
     async ordinary(text: string, target: string, model?: ModelIdentity | null) {
-      const slot = await address<string>([text, b.sourceLanguage, target, b.service, model, b.region]);
+      const slot = await address<string>([text, b.sourceLanguage, target, model ? 'model' : b.service, model, b.region]);
       return { ...slot, read: () => pending.get(slot.ticket) ?? slot.read() };
     },
     async batch(texts: string[], target: string, model?: ModelIdentity | null) {
+      const serviceKey = model ? 'model' : b.service;
       const keys = store ? await Promise.all(texts.map(async text =>
-        (await address<string>([text, b.sourceLanguage, target, b.service, model, b.region])).key)) : [];
+        (await address<string>([text, b.sourceLanguage, target, serviceKey, model, b.region])).key)) : [];
       const hits = store ? await store.get(keys) : {};
       if (generation !== start) throw Error('failed');
       const values = texts.map((_, index) => {
@@ -148,7 +149,9 @@ async function translateWithModel(model: ModelIdentity, input: string[], target:
   const values = input.map((): string | null => null);
   const seen = new Set<number>();
   for (const row of raw.trim().split(/\r?\n/)) {
-    const match = row.trim().match(/^\[(\d+)\]\s*(.+)$/);
+    const line = row.trim();
+    if (!line) continue;
+    const match = line.match(/^\[(\d+)\]\s*(.+)$/);
     if (!match) throw Error('failed');
     const id = Number(match[1]);
     if (id >= input.length) throw Error('failed');

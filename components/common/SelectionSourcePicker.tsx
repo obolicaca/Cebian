@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { ChevronDown, Globe, Sparkles, X } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import { label } from '@/lib/page-actions/ball-labels';
@@ -31,9 +31,35 @@ export function SelectionSourcePicker({ value, web, ai, temporary, onChange }: {
   onChange: (source: SelectionSource) => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const wasOpen = useRef(false);
   const title = t('pageActions.translation.source');
   const current = value === 'ai' ? ai || t('pageActions.translation.ai') : value === 'follow'
     ? temporary ? web : `${t('pageActions.translation.followService')} · ${web}` : label(value);
+  function place() {
+    const menu = panel.current;
+    const button = trigger.current;
+    if (!menu || !button || !menu.matches(':popover-open')) return;
+    const rect = button.getBoundingClientRect();
+    const card = button.closest('.cebian-selection-chat')?.getBoundingClientRect();
+    if (card && Math.max(card.left, innerWidth - card.right) >= menu.offsetWidth + 16) {
+      const left = card.right + menu.offsetWidth + 16 <= innerWidth ? card.right + 8 : card.left - menu.offsetWidth - 8;
+      menu.style.left = `${left}px`;
+      menu.style.top = `${Math.max(8, Math.min(card.top, innerHeight - menu.offsetHeight - 8))}px`;
+      return;
+    }
+    menu.style.left = `${Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, rect.right - menu.offsetWidth))}px`;
+    const top = rect.bottom + 6 + menu.offsetHeight < innerHeight ? rect.bottom + 6 : rect.top - menu.offsetHeight - 6;
+    menu.style.top = `${Math.max(8, top)}px`;
+  }
+  useEffect(() => {
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, []);
   function choose(source: SelectionSource) {
     panel.current?.hidePopover();
     if (value !== source) onChange(source);
@@ -42,20 +68,23 @@ export function SelectionSourcePicker({ value, web, ai, temporary, onChange }: {
     <style>{pickerStyle}</style>
     <button type="button" className={`cb-selection-picker${temporary ? ' temporary' : ''}`}
       aria-haspopup="dialog" title={current} aria-label={`${title} · ${current}`}
-      onPointerDown={event => event.stopPropagation()} onClick={event => {
-        const menu = panel.current!;
-        const rect = event.currentTarget.getBoundingClientRect();
-        menu.showPopover();
-        const card = event.currentTarget.closest('.cebian-selection-chat')?.getBoundingClientRect();
-        if (card && Math.max(card.left, innerWidth - card.right) >= menu.offsetWidth + 16) {
-          const left = card.right + menu.offsetWidth + 16 <= innerWidth ? card.right + 8 : card.left - menu.offsetWidth - 8;
-          menu.style.left = `${left}px`;
-          menu.style.top = `${Math.max(8, Math.min(card.top, innerHeight - menu.offsetHeight - 8))}px`;
+      onPointerDown={event => {
+        event.stopPropagation();
+        wasOpen.current = !!panel.current?.matches(':popover-open');
+      }}
+      onClick={event => {
+        const openBefore = event.detail !== 0 && wasOpen.current;
+        wasOpen.current = false;
+        if (openBefore) return;
+        const menu = panel.current;
+        if (!menu) return;
+        if (menu.matches(':popover-open')) {
+          menu.hidePopover();
           return;
         }
-        menu.style.left = `${Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, rect.right - menu.offsetWidth))}px`;
-        const top = rect.bottom + 6 + menu.offsetHeight < innerHeight ? rect.bottom + 6 : rect.top - menu.offsetHeight - 6;
-        menu.style.top = `${Math.max(8, top)}px`;
+        trigger.current = event.currentTarget;
+        menu.showPopover();
+        place();
       }}><span>{current}</span><ChevronDown size={15}/></button>
     <div ref={panel} popover="auto" role="dialog" aria-label={title} className="cb-source-panel"
       onClickCapture={event => { if (temporary && !event.nativeEvent.isTrusted) event.stopPropagation(); }}

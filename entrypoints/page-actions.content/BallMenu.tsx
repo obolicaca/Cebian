@@ -5,6 +5,7 @@ import { supportsDirection } from '@/lib/page-actions/ball';
 import { BallIcon } from '@/components/common/BallIcon';
 import { isCustom, visibleActions, shortcutKey, type BallOptions, type Reading, type Shortcut } from '@/lib/page-actions/ball';
 import { actionTitle, label as l } from '@/lib/page-actions/ball-labels';
+import { validatePagePattern } from '@/lib/page-actions/match';
 import { pageInteractionSettings, resolvePageInteractionSettings } from '@/lib/persistence/storage';
 import { snapshot } from './snapshot';
 import { call, useReading } from './useReading';
@@ -77,6 +78,10 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
     [result, setResult] = useState('');
   const port = useRef<chrome.runtime.Port | null>(null);
   const timer = useRef(0);
+  const hovering = useRef(false);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const hasPopover = (el: HTMLElement | null = toolsRef.current) =>
+    !!el?.querySelector('.cb-picker:popover-open,.cb-language-popup:popover-open');
   const suppressed = hidden || (b.fullscreen && full);
   function close() {
     clearTimeout(timer.current);
@@ -84,6 +89,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
     setOpen(false);
   }
   function enter() {
+    hovering.current = true;
     clearTimeout(timer.current);
     setHeight(viewportHeight());
     if (!drag && !open) setTimer(() => setOpen(true), b.hover ? b.delay : 0);
@@ -95,10 +101,15 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
   function dismiss() {
     const active = port.current;
     port.current = null;
-    active?.disconnect();
+    try {
+      active?.disconnect();
+    } catch {
+      // 扩展重载时旧端口可能已失效。
+    }
     setPopup('');
     setResult('');
     setMessage('');
+    setUndo('');
   }
   useEffect(() => {
     const resize = () => setHeight(viewportHeight()),
@@ -111,7 +122,11 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
       window.visualViewport?.removeEventListener('resize', resize);
       document.removeEventListener('fullscreenchange', fullscreen);
       clearTimeout(timer.current);
-      port.current?.disconnect();
+      try {
+        port.current?.disconnect();
+      } catch {
+        // 忽略上下文失效时的断开异常。
+      }
     };
   }, []);
   useEffect(() => {
@@ -119,14 +134,20 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
     dismiss();
   }, [url]);
   useEffect(() => {
-    if (suppressed || drag || !b.hover) close();
+    if (suppressed || drag || !b.hover) {
+      hovering.current = false;
+      close();
+    }
   }, [suppressed, drag, b.hover]);
   useEffect(() => {
     if (p?.error) setMessage(l(p.error === 'quota' ? 'quota' : 'unsupported'));
   }, [p?.error]);
   useEffect(() => {
     if (!message) return;
-    const timeout = setTimeout(() => setMessage(''), undo ? 60000 : 6500);
+    const timeout = setTimeout(() => {
+      setMessage('');
+      setUndo('');
+    }, undo ? 60000 : 6500);
     return () => clearTimeout(timeout);
   }, [message, undo]);
   async function run(a: Shortcut, token?: string) {
@@ -137,10 +158,10 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
         return;
       }
       if (a.id === 'tabs') {
-        setMessage(l('group') + '…');
+        setMessage(l(token ? 'undo' : 'group') + '…');
         setUndo('');
         const r = await call({ id: a.id, op: 'tabs', undo: token });
-        setMessage(l(r.error ?? r.status));
+        setMessage(l(r.error ?? (token && r.status === 'done' ? 'undone' : r.status)));
         setUndo(r.undo ?? '');
         return;
       }
@@ -194,6 +215,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
       });
       channel.postMessage({ id: a.id, text });
     } catch {
+      dismiss();
       setMessage(l('failed'));
     }
   }
@@ -230,6 +252,8 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
+  const siteRule = location.hostname ? '*://' + location.hostname + '/*' : '';
+  const canHideSite = !!siteRule && validatePagePattern(siteRule) === null;
   async function hideBall(scope: string) {
     close();
     if (mode) show(null);
@@ -238,12 +262,13 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
       return;
     }
     const s = resolvePageInteractionSettings(await pageInteractionSettings.getValue());
-    if (scope === 'site')
+    if (scope === 'site') {
+      if (!canHideSite) return;
       s.ballPages = {
         ...s.ballPages,
-        exclude: [...new Set([...s.ballPages.exclude, '*://' + location.hostname + '/*'])],
+        exclude: [...new Set([...s.ballPages.exclude, siteRule])],
       };
-    else s.showFloatingBall = false;
+    } else s.showFloatingBall = false;
     await pageInteractionSettings.setValue(s);
   }
   if (suppressed) return null;
@@ -287,6 +312,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
         <LearningCards key={JSON.stringify([target, learning, url])} learning={learning} target={target} dark={dark} />
       )}
       <div
+        ref={toolsRef}
         onClickCapture={(e) => {
           if (!e.isTrusted) e.stopPropagation();
         }}
@@ -294,7 +320,8 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
         data-theme={dark ? 'dark' : 'light'}
         onPointerEnter={enter}
         onPointerLeave={(e) => {
-          if (!e.currentTarget.querySelector('.cb-picker:popover-open,.cb-language-popup:popover-open')) setTimer(close, 300);
+          hovering.current = false;
+          if (!hasPopover(e.currentTarget)) setTimer(close, 300);
         }}
         onFocus={() => {
           clearTimeout(timer.current);
@@ -302,10 +329,11 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
           setOpen(true);
         }}
         onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setTimer(close, 300);
+          if (!e.currentTarget.contains(e.relatedTarget) && !hovering.current && !hasPopover(e.currentTarget))
+            setTimer(close, 300);
         }}
       >
-        <div onPointerDown={close} onPointerEnter={() => setPanel('')}>
+        <div onPointerDown={close} onPointerEnter={() => { if (!hasPopover()) setPanel(''); }}>
           {isValidElement<{ title?: string; children?: ReactNode }>(children) && (progress || ballRing)
             ? cloneElement(
                 children,
@@ -337,7 +365,9 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
               actions.slice(0, count).map((a, i) => {
                 const trans = a.id === 'translate',
                   name = trans && mode ? l('source') : actionTitle(a);
-                const focus = () => setPanel(trans ? 'translate' : '');
+                const focus = () => {
+                  if (!hasPopover()) setPanel(trans ? 'translate' : '');
+                };
                 return (
                   <div
                     className="cb-item"
@@ -379,7 +409,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
             </button>
             {panel === 'close' && (
               <section style={sheet(center - 50, 160)}>
-                {(['visit', 'site', 'off'] as const).map((k) => (
+                {(['visit', ...(canHideSite ? (['site'] as const) : []), 'off'] as const).map((k) => (
                   <button key={k} onClick={() => void hideBall(k)}>
                     {l(k)}
                   </button>
@@ -397,7 +427,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
               </button>
             )}
             {panel === 'more' && (
-              <section style={{ ...sheet(center, 260), [side]: size + 54 }}>
+              <section style={{ ...sheet(center, 260), [side]: size + 54, maxWidth: `calc(100vw - ${size + 62}px)` }}>
                 {actions.slice(count).map((a) => (
                   <button
                     key={a.id}
@@ -546,14 +576,12 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
               </button>
             </header>
             {popup && <p>{result || '…'}</p>}
-            {message && undo && (
+            {message && undo && actions.some((a) => a.id === 'tabs') && (
               <button
-                onClick={() =>
-                  void run(
-                    actions.find((a) => a.id === 'tabs')!,
-                    undo,
-                  )
-                }
+                onClick={() => {
+                  const tabsAction = actions.find((a) => a.id === 'tabs');
+                  if (tabsAction) void run(tabsAction, undo);
+                }}
               >
                 {l('undo')}
               </button>

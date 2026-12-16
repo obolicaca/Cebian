@@ -109,6 +109,7 @@
 
 /* Dark theme — design-first dark mode (cool-neutral, layered) */
 [data-theme='dark'] {
+  color-scheme: dark;
   /* Cool-neutral surfaces (HSL ~220°, low saturation, layered elevation) */
   --background: #0b0d10;
   --foreground: #e8e8ec;

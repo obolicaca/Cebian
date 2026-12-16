@@ -27,6 +27,7 @@ export function TranslationChoice({ ball, side, choose, modelPicker }: {
   const [saving, setSaving] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
+  const wasOpen = useRef<View | undefined>(undefined);
   const model = ball.translationModel;
   const active = catalog?.groups.find(group => group.provider === model?.provider)
     ?.models.find(item => item.id === model?.modelId);
@@ -45,10 +46,11 @@ export function TranslationChoice({ ball, side, choose, modelPicker }: {
     const refresh = (changes: Record<string, unknown>) => {
       if ('customProviders' in changes || 'providerCredentials' in changes) load();
     };
+    if (!chrome.runtime?.id) return () => { current = false; };
     chrome.storage.onChanged.addListener(refresh);
     return () => {
       current = false;
-      chrome.storage.onChanged.removeListener(refresh);
+      if (chrome.runtime?.id) chrome.storage.onChanged.removeListener(refresh);
     };
   }, [ball.service, view]);
 
@@ -111,7 +113,13 @@ export function TranslationChoice({ ball, side, choose, modelPicker }: {
         <span>{label(key)}</span>
         <button type="button" aria-expanded={view === key} aria-haspopup="dialog"
           aria-label={`${label(key)} · ${name}`} title={name}
+          onPointerDown={() => {
+            wasOpen.current = menu.current?.matches(':popover-open') ? view : undefined;
+          }}
           onClick={event => {
+            const prev = event.detail !== 0 ? wasOpen.current : undefined;
+            wasOpen.current = undefined;
+            if (prev === key) return;
             trigger.current = event.currentTarget;
             if (view === key) close();
             else open(key);

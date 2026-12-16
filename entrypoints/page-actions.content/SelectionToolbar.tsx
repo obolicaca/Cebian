@@ -376,29 +376,53 @@ export function SelectionToolbar() {
 
   const startDrag = useCallback(
     (e: ReactPointerEvent) => {
+      if (e.button !== 0) return;
       e.preventDefault();
+      dragCleanupRef.current?.();
       const base = dragPos ?? computed;
       if (!base) return;
+      const pointerId = e.pointerId;
       const startX = e.clientX;
       const startY = e.clientY;
       const el = e.currentTarget as HTMLElement;
       try {
-        el.setPointerCapture(e.pointerId);
+        el.setPointerCapture(pointerId);
       } catch {
         // 某些环境下 setPointerCapture 可能抛（指针已释放），不影响 window 级拖拽监听
       }
       const onMove = (ev: PointerEvent) => {
-        setDragPos({ left: base.left + (ev.clientX - startX), top: base.top + (ev.clientY - startY) });
+        if (ev.pointerId !== pointerId) return;
+        const bar = barRef.current;
+        const maxLeft = Math.max(GAP, window.innerWidth - (bar?.offsetWidth ?? 0) - GAP);
+        const maxTop = Math.max(GAP, window.innerHeight - (bar?.offsetHeight ?? 0) - GAP);
+        setDragPos({
+          left: Math.min(maxLeft, Math.max(GAP, base.left + (ev.clientX - startX))),
+          top: Math.min(maxTop, Math.max(GAP, base.top + (ev.clientY - startY))),
+        });
       };
       const cleanup = () => {
         window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', cleanup);
-        window.removeEventListener('pointercancel', cleanup);
+        window.removeEventListener('pointerup', onEnd);
+        window.removeEventListener('pointercancel', onEnd);
+        window.removeEventListener('blur', cleanup);
+        el.removeEventListener('lostpointercapture', onLostCapture);
         dragCleanupRef.current = null;
       };
+      const onEnd = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        cleanup();
+      };
+      const onLostCapture = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        queueMicrotask(() => {
+          if (dragCleanupRef.current === cleanup) cleanup();
+        });
+      };
       window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', cleanup);
-      window.addEventListener('pointercancel', cleanup);
+      window.addEventListener('pointerup', onEnd);
+      window.addEventListener('pointercancel', onEnd);
+      window.addEventListener('blur', cleanup);
+      el.addEventListener('lostpointercapture', onLostCapture);
       dragCleanupRef.current = cleanup;
     },
     [dragPos, computed],

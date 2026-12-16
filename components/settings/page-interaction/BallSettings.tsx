@@ -650,6 +650,7 @@ function Translation({ ball: b, update: u }: Props) {
               void chrome.runtime
                 .sendMessage({ kind: 'ball-purge' })
                 .then((ok) => (ok ? toast.success(l('cached')) : toast.error(l('failed'))))
+                .catch(() => toast.error(l('failed')))
             }
           >
             {l('purge')}

@@ -5,6 +5,15 @@
   z-index: 1;
   pointer-events: none;
 }
+button[data-side='left'] #cb-task-status {
+  left: 1px;
+  right: auto;
+}
+button[data-dragging] #cb-task-status {
+  right: 5px;
+  top: 5px;
+  left: auto;
+}
 #cb-task-status > span {
   position: absolute;
   width: 1px;
@@ -723,4 +732,11 @@
   --cb-hover: #483027;
   --cb-accent: #ff9049;
   --cb-ring-track: #44403c;
+}
+.cb-tools[data-theme='dark'] > :is(button, section),
+.cb-tools[data-theme='dark'] .cb-item > :is(button, section) {
+  box-shadow:
+    0 3px 18px #0006,
+    0 1px 3px #0004,
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { Reader, wordData } from './reader';
+import { TranslationQueue } from './translation-queue';
 import { resolveLearning, type Learned } from './learning';
 
 afterEach(() => {
@@ -432,5 +433,154 @@ it('does not repeat identical text in bilingual mode', async () => {
   await Promise.resolve();
   await Promise.resolve();
   expect(() => reader.show('both')).not.toThrow();
+  reader.stop();
+});
+
+it('sorts out-of-order native-page word candidates so markWords never duplicates text', async () => {
+  const { reader, words, visible } = paragraph(
+    async () => 'unused',
+    ['甲乙丙丁戊己庚辛'],
+    false,
+    (r) =>
+      r.configure('plain', { ...learning, density: 80, form: 'direct' }, async () => ({
+        parts: ['甲乙丙丁戊己庚辛'],
+        candidates: [
+          { part: 0, text: '己庚', word: 'later', lemma: 'later', meaning: '后', sense: '后', type: 'word', start: 5, end: 7 },
+          { part: 0, text: '甲乙', word: 'first', lemma: 'first', meaning: '前', sense: '前', type: 'word', start: 0, end: 2 },
+        ],
+        total: 8,
+      })),
+  );
+  await vi.waitFor(() => expect(words.length).toBe(2));
+  expect(visible()[0]).toBe('first（甲乙）丙丁戊later（己庚）辛');
+  reader.stop();
+});
+
+it('recovers cleanly without negative extra concurrency when running exceeds maxConcurrent', async () => {
+  vi.stubGlobal('NodeFilter', { SHOW_TEXT: 4 });
+  vi.stubGlobal('innerHeight', 800);
+  vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} });
+  const blocks = Array.from({ length: 12 }, (_, i) => `p${i}`);
+  const roots = blocks.map(() => {
+    const r: Record<string, unknown> = {
+      getBoundingClientRect: () => ({ top: 10, bottom: 30 }),
+      isConnected: true,
+      contains: () => true,
+    };
+    r.closest = (s: string) => (s.startsWith('p,') ? r : null);
+    return r;
+  });
+  const textNodes = blocks.flatMap((b, i) => [
+    { data: `${b}-1`, parentElement: roots[i], after() {} },
+    { data: `${b}-2`, parentElement: roots[i], after() {} },
+  ]);
+  let idx = 0;
+  vi.stubGlobal('document', {
+    body: {},
+    createTreeWalker: () => ({ nextNode: () => textNodes[idx++] ?? null }),
+    createElement: () => ({ style: {}, dataset: {}, append() {}, remove() {} }),
+  });
+  let mergedOnce = false;
+  const q2 = new TranslationQueue('google', async (texts) => texts.map((t) => t.toUpperCase()));
+  const r2 = new Reader(
+    'zh-CN',
+    true,
+    async (text, valid) => {
+      if (text === 'p0-1\np0-2' && !mergedOnce) {
+        mergedOnce = true;
+        return 'merged';
+      }
+      return q2.translate(text, valid);
+    },
+    () => {},
+    q2,
+  );
+  r2.show('only');
+  await vi.waitFor(() => expect(textNodes[0].data).toBe('P0-1'));
+  await vi.waitFor(() => expect(textNodes[1].data).toBe('P0-2'));
+  r2.stop();
+});
+
+it('unblocks TranslationQueue when resetFailure runs and clears error on resume', async () => {
+  vi.stubGlobal('NodeFilter', { SHOW_TEXT: 4 });
+  vi.stubGlobal('innerHeight', 800);
+  let failOnce = true;
+  const q = new TranslationQueue('microsoft', async (texts) => {
+    if (failOnce) {
+      failOnce = false;
+      throw Error('quota');
+    }
+    return texts.map((t) => '译' + t);
+  });
+  const reports: Array<{ paused: boolean; error?: string; done: number }> = [];
+  const root: Record<string, unknown> = {
+    getBoundingClientRect: () => ({ top: 10, bottom: 30 }),
+    isConnected: true,
+    contains: () => true,
+  };
+  root.closest = (s: string) => (s.startsWith('p,') ? root : null);
+  const node = { data: 'Hello world', parentElement: root, after() {} };
+  let returned = false;
+  vi.stubGlobal('document', {
+    body: {},
+    createTreeWalker: () => ({ nextNode: () => (returned ? null : ((returned = true), node)) }),
+    createElement: () => ({ style: {}, dataset: {}, append() {}, remove() {} }),
+  });
+  vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} });
+  const r = new Reader('zh-CN', true, (text, valid) => q.translate(text, valid), (p) => reports.push(p), q);
+  r.show('only');
+  await vi.waitFor(() => expect(reports.at(-1)?.error).toBe('quota'));
+  expect(reports.at(-1)?.paused).toBe(true);
+  r.pause(false);
+  await vi.waitFor(() => expect(node.data).toBe('译Hello world'));
+  expect(reports.at(-1)?.error).toBeUndefined();
+  expect(reports.at(-1)?.paused).toBe(false);
+  r.stop();
+});
+
+it('dispatches zero requests when started initially paused', async () => {
+  vi.stubGlobal('NodeFilter', { SHOW_TEXT: 4 });
+  vi.stubGlobal('innerHeight', 800);
+  const request = vi.fn(async () => '译文');
+  const root: Record<string, unknown> = {
+    getBoundingClientRect: () => ({ top: 10, bottom: 30 }),
+    isConnected: true,
+    contains: () => true,
+  };
+  root.closest = (s: string) => (s.startsWith('p,') ? root : null);
+  const node = { data: 'Hello paused', parentElement: root, after() {} };
+  let returned = false;
+  vi.stubGlobal('document', {
+    body: {},
+    createTreeWalker: () => ({ nextNode: () => (returned ? null : ((returned = true), node)) }),
+    createElement: () => ({ style: {}, dataset: {}, append() {}, remove() {} }),
+  });
+  vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} });
+  const reports: Array<{ paused: boolean }> = [];
+  const r = new Reader('zh-CN', true, request, (p) => reports.push(p));
+  r.show('only', true);
+  await Promise.resolve();
+  expect(request).not.toHaveBeenCalled();
+  expect(reports.at(-1)?.paused).toBe(true);
+  r.stop();
+});
+
+it('applies mixed learning text on first reconcile even when repeat once suppresses all markers in later paragraph', async () => {
+  const { reader, visible } = paragraph(
+    async () => 'unused',
+    ['Read details carefully', 'Check details again'],
+    true,
+    (r) =>
+      r.configure('plain', { ...learning, density: 80, repeat: 'once' }, async (sources) => ({
+        parts: sources.map((s) => (s.startsWith('Read') ? '仔细阅读细节' : '再次检查细节')),
+        candidates: [{ part: 0, text: '细节', word: 'details', lemma: 'detail', meaning: '细节', sense: '细节', type: 'word', start: 4, end: 6 }],
+        total: 3,
+      })),
+  );
+  await vi.waitFor(() => expect(visible()[1]).toContain('Check'));
+  expect(visible()[1]).not.toBe('再次检查细节');
   reader.stop();
 });

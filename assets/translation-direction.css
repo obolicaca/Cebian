@@ -1,7 +1,7 @@
 .cb-direction {
   --direction-border: var(--border, #dedbd8);
-  --direction-soft: var(--cb-soft, var(--muted, #f5f5f4));
-  --direction-bg: var(--cb-bg, var(--background, white));
+  --direction-soft: var(--cb-soft, var(--accent, #f5f5f4));
+  --direction-bg: var(--cb-bg, var(--popover, white));
   --direction-text: var(--cb-icon, var(--muted-foreground, #736e6a));
   --direction-active: var(--cb-accent, var(--primary, #e95c0c));
   display: flex;

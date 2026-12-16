@@ -38,3 +38,11 @@ it('groups 96 different paragraphs into three concurrent requests and shares rep
   complete.reverse().forEach(finish => finish());
   expect(await all).toEqual([...paragraphs.map(t => '译' + t), '译source 95\n译source 1']);
 });
+
+it('strips embedded newlines from partial cache hits so multi-segment line counts stay aligned', async () => {
+  const queue = new TranslationQueue('chat', async (_items, _signal, ready) => {
+    ready(['第一行\n第二行', null]);
+    return ['第一行\n第二行', '第三行'];
+  });
+  await expect(queue.translate('a\nb')).resolves.toBe('第一行 第二行\n第三行');
+});

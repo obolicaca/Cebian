@@ -18,7 +18,11 @@ function BallTaskDot() {
     const clear = () => {
       const previous = current;
       current = undefined;
-      previous?.disconnect();
+      try {
+        previous?.disconnect();
+      } catch {
+        // 扩展上下文失效时端口可能已销毁。
+      }
       setStatus(undefined);
     };
     const connect = (port: chrome.runtime.Port) => {
@@ -52,6 +56,7 @@ function BallTaskDot() {
       hidden = false;
       void announce();
     };
+    if (!chrome.runtime?.id) return;
     chrome.runtime.onConnect.addListener(connect);
     window.addEventListener('pagehide', hide);
     window.addEventListener('pageshow', show);

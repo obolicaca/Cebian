@@ -67,6 +67,7 @@ type BallKey =
   | 'offline'
   | 'protect'
   | 'undo'
+  | 'undone'
   | 'done'
   | 'none'
   | 'partial'

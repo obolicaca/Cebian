@@ -26,6 +26,7 @@ export async function organize(windowId: number, b: BallOptions, undo?: string, 
         }
         restore.push(...g.members);
       }
+      let restored = 0;
       for (const t of restore.sort((a, b) => a.original - b.original)) {
         try {
           const now = await chrome.tabs.get(t.id);
@@ -37,12 +38,14 @@ export async function organize(windowId: number, b: BallOptions, undo?: string, 
             continue;
           }
           await chrome.tabs.ungroup(t.id);
+          restored++;
           await chrome.tabs.move(t.id, { index: t.original });
         } catch {
           partial = true;
         }
       }
       await chrome.storage.session.remove(key);
+      if (restored === 0) return { error: 'partial' };
       return { status: partial ? 'partial' : 'done' };
     }
     const eligible = (t: chrome.tabs.Tab) =>

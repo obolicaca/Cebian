@@ -8,6 +8,8 @@ import { setupBall } from './ball';
 const mocks = vi.hoisted(() => ({
   openReadySidePanel: vi.fn(),
   organize: vi.fn(),
+  initI18n: vi.fn().mockResolvedValue(undefined),
+  purge: vi.fn().mockResolvedValue(true),
 }));
 
 vi.mock('@/lib/page-actions/manager', () => ({
@@ -18,8 +20,15 @@ vi.mock('./group', () => ({
   organize: mocks.organize,
 }));
 
+vi.mock('./translate', () => ({
+  purge: mocks.purge,
+  translate: vi.fn(),
+  translateBatch: vi.fn(),
+}));
+
 vi.mock('@/lib/i18n', () => ({
   t: (key: string) => key,
+  initI18n: mocks.initI18n,
 }));
 
 type MessageListener = (
@@ -239,5 +248,55 @@ describe('setupBall panel delivery', () => {
 
     expect(response).toEqual({ status: 'done', undo: 'undo-2' });
     expect(mocks.organize).toHaveBeenCalledWith(99, expect.any(Object), 'undo-prev');
+  });
+
+  it('ball-purge 允许从 sidepanel.html 与 settings.html 调用，但拒绝网页内容脚本', async () => {
+    mocks.purge.mockClear();
+    mocks.purge.mockResolvedValue(true);
+    const { dispatch } = mountBallListener();
+
+    const fromSidepanel = await dispatch(
+      { kind: 'ball-purge' },
+      { id: chrome.runtime.id, url: chrome.runtime.getURL('/sidepanel.html#/settings/page-interaction') },
+    );
+    expect(fromSidepanel).toBe(true);
+
+    const fromSettings = await dispatch(
+      { kind: 'ball-purge' },
+      { id: chrome.runtime.id, url: chrome.runtime.getURL('/settings.html#/page-interaction') },
+    );
+    expect(fromSettings).toBe(true);
+
+    const fromWeb = await dispatch(
+      { kind: 'ball-purge' },
+      { id: chrome.runtime.id, frameId: 0, url: 'https://example.com', tab: { id: 1, windowId: 1 } as chrome.tabs.Tab },
+    );
+    expect(fromWeb).toBeUndefined();
+    expect(mocks.purge).toHaveBeenCalledTimes(2);
+  });
+
+  it('内置总结走 panel 投递前会先等待 initI18n 完成', async () => {
+    await pageInteractionSettings.setValue(resolvePageInteractionSettings({ showFloatingBall: true }));
+    mocks.openReadySidePanel.mockResolvedValue(true);
+    mocks.initI18n.mockClear();
+    let resolveI18n!: () => void;
+    mocks.initI18n.mockReturnValueOnce(new Promise<void>((r) => { resolveI18n = r; }));
+    const { dispatch, sendMessage } = mountBallListener();
+    sendMessage.mockImplementation(async (m: { kind?: string }) => {
+      if (m.kind === 'ball-destination') return null;
+      if (m.kind === 'ball-ready') return true;
+      if (m.kind === 'ball-deliver') return true;
+      return undefined;
+    });
+
+    const pending = dispatch(
+      { kind: 'ball', id: 'summary', op: 'panel', request: 'req-i18n-1' },
+      { id: chrome.runtime.id, frameId: 0, url: 'https://example.com', tab: { id: 1, windowId: 10 } as chrome.tabs.Tab },
+    );
+    await vi.waitFor(() => expect(mocks.initI18n).toHaveBeenCalledTimes(1));
+    expect(sendMessage).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'ball-deliver' }));
+    resolveI18n();
+    expect(await pending).toEqual({});
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'ball-deliver', text: defaultPrompt('summary') }));
   });
 });

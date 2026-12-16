@@ -517,6 +517,7 @@ settings:
       offline: "依網域在本機分組，無需呼叫 AI。"
       protect: "僅整理目前視窗，略過固定分頁和現有群組，不關閉分頁。"
       undo: "復原"
+      undone: "已復原"
       done: "已整理"
       none: "沒有可分組的分頁"
       partial: "部分分頁已變更，已略過"

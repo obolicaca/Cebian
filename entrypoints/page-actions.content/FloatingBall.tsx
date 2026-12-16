@@ -62,7 +62,14 @@ function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:B
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
 
-  useEffect(() => () => dragCleanupRef.current?.(), []);
+  useEffect(() => {
+    const resetHover = () => setHovered(false);
+    window.addEventListener('blur', resetHover);
+    return () => {
+      window.removeEventListener('blur', resetHover);
+      dragCleanupRef.current?.();
+    };
+  }, []);
 
   const onPointerDown = (e: ReactPointerEvent) => {
     // 仅主键（左键 / 主触点）
@@ -94,6 +101,8 @@ function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:B
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', onBlurCancel);
+      el.removeEventListener('lostpointercapture', onLostCapture);
       dragCleanupRef.current = null;
     };
     const onUp = (ev: PointerEvent) => {
@@ -121,9 +130,26 @@ function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:B
       cleanup();
       setDrag(null);
     };
+    const onBlurCancel = () => {
+      cleanup();
+      setDrag(null);
+      setHovered(false);
+    };
+    const onLostCapture = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      // 正常释放时会先走 pointerup；仅在窗口失焦/右键菜单中断拖拽时兜底复位。
+      queueMicrotask(() => {
+        if (dragCleanupRef.current === cleanup) {
+          cleanup();
+          setDrag(null);
+        }
+      });
+    };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', onBlurCancel);
+    el.addEventListener('lostpointercapture', onLostCapture);
     dragCleanupRef.current = cleanup;
   };
 
@@ -156,6 +182,8 @@ function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:B
     <BallMenu side={pos.side} ratio={pos.topRatio} size={size} b={b} drag={!!drag} url={url} dark={isDark}>
     <button
       type="button"
+      data-side={pos.side}
+      data-dragging={drag ? '' : undefined}
       style={style}
       title={tooltip}
       aria-label={tooltip}

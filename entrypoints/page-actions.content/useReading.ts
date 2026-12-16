@@ -10,7 +10,7 @@ import type { ModelIdentity } from '@/lib/persistence/storage';
 function destinationKey(service: Service, model?: ModelIdentity) {
   return JSON.stringify([service, service === 'model' && model?.provider, service === 'model' && model?.modelId]);
 }
-export const call = (data: Record<string, unknown>) =>
+export const call = async (data: Record<string, unknown>) =>
   chrome.runtime.sendMessage({ kind: 'ball', id: 'translate', ...data });
 type TranslatorAPI = {
   create: (opts: {
@@ -19,8 +19,32 @@ type TranslatorAPI = {
   }) => Promise<{ translate: (text: string) => Promise<string>; destroy: () => void }>;
 };
 function startChat() {
-  const session: Promise<string | undefined> = call({ op: 'pinChat' }).then(r => r?.id).catch(() => undefined);
-  return { session };
+  let pending: Promise<string | undefined> | null = null;
+  let pinned = false;
+  const get = (): Promise<string | undefined> => {
+    if (pending) return pending;
+    const req = call({ op: 'pinChat' })
+      .then((r) => {
+        const id = typeof r?.id === 'string' && r.id ? r.id : undefined;
+        if (id) pinned = true;
+        else if (pending === req) pending = null;
+        return id;
+      })
+      .catch(() => {
+        if (pending === req) pending = null;
+        return undefined;
+      });
+    pending = req;
+    return req;
+  };
+  return {
+    get session() {
+      return get();
+    },
+    get pinned() {
+      return pinned;
+    },
+  };
 }
 
 function requestBatch(service: string, sourceLanguage: string, target: string, texts: string[], signal: AbortSignal, cached: Cached, session?: string) {
@@ -60,26 +84,39 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
   useEffect(() => {
     if (!enabled || !on || b.sourceLanguage) return;
     let revision = 0;
+    let attempts = 0;
     let timer: number;
-    const observer = new MutationObserver(() => {
+    const isTranslationOnly = (nodes: NodeList) =>
+      nodes.length > 0 && [...nodes].every((n) => n instanceof Element && n.hasAttribute('data-cebian-translation'));
+    const observer = new MutationObserver((changes) => {
+      if (changes.every((c) => c.type === 'childList' && !c.removedNodes.length && isTranslationOnly(c.addedNodes)))
+        return;
       clearTimeout(timer);
       timer = window.setTimeout(detect, 300);
     });
     async function detect() {
       observer.disconnect();
       const token = ++revision;
-      const sample = () => (document.querySelector<HTMLElement>('article, main') ?? document.body)?.innerText.trim().slice(0, 8192) ?? '';
+      const sample = () => {
+        const main = document.querySelector<HTMLElement>('main')?.innerText.trim().slice(0, 8192) ?? '';
+        if (main.length >= 80) return main;
+        return document.body?.innerText.trim().slice(0, 8192) ?? main;
+      };
       const text = reader.current ? reader.current.withoutTranslations(sample) : sample();
       // An SPA can mount its article after the content script has started.
-      if (text.length < 80) observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+      if (text.length < 80 && ++attempts < 6) {
+        observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+      }
       const declared = document.documentElement.lang;
-      const result = await chrome.i18n.detectLanguage(text).catch(() => undefined);
+      const result = await Promise.resolve()
+        .then(() => (chrome.runtime?.id ? chrome.i18n.detectLanguage(text) : undefined))
+        .catch(() => undefined);
       if (token !== revision) return;
       const best = result?.languages[0]?.language;
       const code = best && best !== 'und' && (result?.isReliable || !declared) ? best : declared;
       const base = code.toLowerCase().split(/[-_]/)[0];
       const lang = translationLanguages.some(value => value.split('-')[0] === base) ? base : '';
-      setDetected({ path, lang });
+      setDetected((prev) => (prev?.path === path && prev.lang === lang ? prev : { path, lang }));
     }
     void detect();
     return () => {
@@ -155,19 +192,27 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
       if (b.service === 'local') {
         if (b.cache !== 'page') {
           const cached = await call(data);
+          if (!valid()) throw Error('cancelled');
           if (cached?.value?.trim()) return String(cached.value);
         }
         const api = (window as Window & { Translator?: TranslatorAPI }).Translator;
         if (!api) throw Error('unsupported');
         try {
+          if (!valid()) throw Error('cancelled');
           const sourceLanguage =
             b.sourceLanguage || document.documentElement.lang || (/[\u4e00-\u9fff]/.test(text) ? 'zh' : 'en');
           local.current ??= api.create({ sourceLanguage, targetLanguage: target });
-          const localValue = await (await local.current).translate(text);
+          const instance = await local.current;
+          if (!valid()) throw Error('cancelled');
+          const localValue = await instance.translate(text);
+          if (!valid()) throw Error('cancelled');
           if (localValue.trim() && b.cache !== 'page') void call({ ...data, localValue }).catch(() => {});
           return localValue;
-        } catch {
+        } catch (err) {
+          if (err instanceof Error && err.message === 'cancelled') throw err;
+          const prev = local.current;
           local.current = null;
+          void prev?.then((t) => t.destroy(), () => {});
           throw Error('unsupported');
         }
       }
@@ -266,7 +311,7 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
   useEffect(() => {
     if (reader.current) configure(reader.current);
   }, [configKey]);
-  function show(next: Reading | null, persist = true) {
+  function show(next: Reading | null, persist = true, paused = false) {
     pending.current = null;
     seq.current++;
     if (!next) stop();
@@ -285,7 +330,7 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
       }
       configure(reader.current);
       setMode(next);
-      reader.current.show(next);
+      reader.current.show(next, paused);
     }
     if (persist) void call({ op: 'mode', mode: next }).catch(() => {});
   }
@@ -296,14 +341,17 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
   const restore = useEffectEvent(() => show(b.reading, false));
   const auto = b.auto && matchesAnyPagePattern(url, b.sites);
   const destination = destinationKey(b.service, b.translationModel);
-  const direction = JSON.stringify([b.sourceLanguage, target]);
-  const previous = useRef({ destination, path, direction });
+  const previous = useRef({ destination, path });
   useEffect(() => {
     const token = ++seq.current;
     // A remembered reading mode must never forward the current document to a new service.
-    const changedService = previous.current.path === path && previous.current.destination !== destination;
-    const changedDirection = previous.current.path === path && previous.current.direction !== direction;
-    previous.current = { destination, path, direction };
+    const changedPath = previous.current.path !== path;
+    const changedService = !changedPath && previous.current.destination !== destination;
+    previous.current = { destination, path };
+    if (changedPath) {
+      cache.current = new Map();
+      learned.current.clear();
+    }
     const intent = pending.current;
     pending.current = null;
     if (enabled && changedService) {
@@ -311,9 +359,8 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
       if (intent?.url === url && intent.destination === destination) show(intent.mode);
       else void call({ op: 'mode', mode: null }).catch(() => {});
     } else if (enabled) {
-      if (changedDirection && mode) {
-        show(b.reading, false);
-        if (progress?.paused) reader.current?.pause(true);
+      if (!changedPath && mode) {
+        show(b.reading, false, !!(progress?.paused && !progress?.error));
       } else if (auto) show(b.reading, false);
       else
         void call({ op: 'read' })
@@ -329,8 +376,9 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
     };
   }, [enabled, path, signature, auto, b.remember]);
   useEffect(() => {
+    if (!chrome.runtime?.id) return;
     const clear = (changes: Record<string, unknown>) => {
-      if ('activeModel' in changes && chat.current && !('ball-cleared' in changes)) return;
+      if ('activeModel' in changes && chat.current?.pinned && !('ball-cleared' in changes)) return;
       if ('activeModel' in changes) setRevision((n) => n + 1);
       if ('ball-cleared' in changes || 'activeModel' in changes) {
         cache.current = new Map();
@@ -338,7 +386,9 @@ export function useReading(b: BallOptions, url: string, enabled: boolean) {
       }
     };
     chrome.storage.onChanged.addListener(clear);
-    return () => chrome.storage.onChanged.removeListener(clear);
+    return () => {
+      if (chrome.runtime?.id) chrome.storage.onChanged.removeListener(clear);
+    };
   }, []);
   return { mode, progress, show, choose, reader, on, options, blocked, target, learning };
 }

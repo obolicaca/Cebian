@@ -517,6 +517,7 @@ settings:
       offline: "按域名在本地分组，无需调用 AI。"
       protect: "仅整理当前窗口，跳过固定页和已有组，不关闭标签页。"
       undo: "撤销"
+      undone: "已撤销"
       done: "已整理"
       none: "没有可分组的标签页"
       partial: "部分标签已变化，已跳过"

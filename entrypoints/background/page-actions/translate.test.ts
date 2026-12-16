@@ -60,3 +60,37 @@ it('separates cached translations by source and forwards explicit languages', as
   expect(await run('')).toEqual(['cadeau']);
   expect(requests).toEqual(['auto', 'de']);
 });
+
+it('ignores blank separator lines in numbered AI batch output', async () => {
+  const model = { provider: 'custom:local', modelId: 'test' };
+  const options = resolveBall({ service: 'model', translationModel: model, cache: 'page' });
+  vi.mocked(ask).mockResolvedValueOnce('[0] 你好\n\n[1] 世界\n');
+  const out = await translateBatch(options, ['hello', 'world'], 'zh-CN', false, 'doc', new AbortController().signal);
+  expect(out).toEqual(['你好', '世界']);
+});
+
+it('shares cache entries between chat and model services when using the same model identity', async () => {
+  const model = { provider: 'custom:local', modelId: 'shared' };
+  vi.mocked(ask).mockReset().mockResolvedValueOnce('你好');
+  const fromChat = await translateBatch(
+    resolveBall({ service: 'chat', cache: 'session' }),
+    ['hello'],
+    'zh-CN',
+    false,
+    'doc',
+    new AbortController().signal,
+    undefined,
+    model,
+  );
+  const fromModel = await translateBatch(
+    resolveBall({ service: 'model', translationModel: model, cache: 'session' }),
+    ['hello'],
+    'zh-CN',
+    false,
+    'doc',
+    new AbortController().signal,
+  );
+  expect(fromChat).toEqual(['你好']);
+  expect(fromModel).toEqual(['你好']);
+  expect(ask).toHaveBeenCalledTimes(1);
+});
