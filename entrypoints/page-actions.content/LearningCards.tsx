@@ -4,6 +4,7 @@ import { getUiLanguage, t } from '@/lib/i18n';
 import { quotePageSelection } from '@/lib/page-actions/channel';
 import { wordData } from '@/lib/page-actions/reader';
 import type { Learning } from '@/lib/page-actions/learning';
+import type { ThemePreset } from '@/lib/persistence/storage';
 import { call } from './useReading';
 
 type Props = { learning: Learning; target: string };
@@ -58,7 +59,7 @@ function positionCard(el: HTMLElement, left: number, top: number) {
   el.style.top = Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, top)) + 'px';
 }
 
-export function LearningCards({ learning, target, dark }: Props & { dark: boolean }) {
+export function LearningCards({ learning, target, dark, preset }: Props & { dark: boolean; preset: ThemePreset }) {
   const [anchor, setAnchor] = useState<HTMLElement>();
   const [showingMeaning, setShowingMeaning] = useState(false);
   const [pinned, setPinned] = useState(false);
@@ -283,7 +284,7 @@ export function LearningCards({ learning, target, dark }: Props & { dark: boolea
   const item = anchor && wordData.get(anchor);
   if (!item || !anchor) return null;
   return (
-    <div className="cb-tools" data-theme={dark ? 'dark' : 'light'}>
+    <div className="cb-tools" data-theme={dark ? 'dark' : 'light'} data-theme-preset={preset}>
       <section
         ref={card}
         className="cb-word-card"

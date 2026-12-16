@@ -597,6 +597,17 @@ settings:
       system: "跟随系统"
       light: "浅色"
       dark: "深色"
+    preset:
+      label: "主题风格"
+      classic: "经典默认"
+      apple: "苹果黑白灰"
+      parchment: "护眼羊皮纸"
+      frosted: "磨砂玻璃"
+      slate: "雾感石板蓝"
+      sage: "鼠尾草灰绿"
+    groups:
+      languageAndStatus: "语言与交互状态"
+      typographyAndIcons: "对话排版与图标"
     fontScale:
       label: "对话字号"
       hint: "调整对话消息、输入框、网页划词工具栏和截图编辑器中的文字大小。"

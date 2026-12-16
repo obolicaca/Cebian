@@ -330,6 +330,7 @@ export function HistoryPanel({ displayActions, tab, onTabChange, open, onClose, 
     // 且 historyOpen 状态不变、无法复位（#91）。
     <div
       inert={!open}
+      data-panel-overlay=""
       className={`absolute inset-0 bg-background z-50 flex flex-col transition-transform duration-300 ease-out ${
         open ? 'translate-x-0' : 'translate-x-full'
       }`}

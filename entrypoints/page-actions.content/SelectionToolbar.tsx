@@ -15,12 +15,13 @@ import { useChatAppearance } from '@/hooks/useChatAppearance';
 import { chatAppearanceStyle } from '@/lib/ui/chat-appearance';
 import { setupToolbarTooltips } from '@/lib/ui/toolbar-tooltip.js';
 import { useStorageItem } from '@/hooks/useStorageItem';
+import { useIsDark } from '@/hooks/useIsDark';
+import { useThemePreset } from '@/hooks/useThemePreset';
 import {
   pageActionsConfig,
   pageInteractionSettings,
   resolvePageActionsConfig,
   resolvePageInteractionSettings,
-  themePreference,
 } from '@/lib/persistence/storage';
 import { visibleToolbarActions } from '@/lib/page-actions/actions';
 import type { PageActionId } from '@/lib/page-actions/types';
@@ -220,7 +221,7 @@ const gripStyle: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   paddingInline: 2,
-  color: '#9aa0aa',
+  color: 'var(--st-muted, #9aa0aa)',
   cursor: 'grab',
   touchAction: 'none',
 };
@@ -266,7 +267,8 @@ function actionIcon(id: string) {
 export function SelectionToolbar() {
   const [stored] = useStorageItem(pageInteractionSettings, undefined);
   const [storedActions] = useStorageItem(pageActionsConfig, undefined);
-  const [theme] = useStorageItem(themePreference, 'system');
+  const isDark = useIsDark();
+  const preset = useThemePreset();
   const settings = resolvePageInteractionSettings(stored);
   const url = useCurrentUrl();
   const appearance = useChatAppearance();
@@ -536,7 +538,8 @@ export function SelectionToolbar() {
       role="toolbar"
       aria-label={t('chat.selectionActions')}
       className="cebian-selection-toolbar"
-      data-theme={theme}
+      data-theme={isDark ? 'dark' : 'light'}
+      data-theme-preset={preset}
       lang={getDisplayLanguage()}
       style={style}
       // 按下工具条不清空页面选区（保住已选文本给解释 / 翻译用）。

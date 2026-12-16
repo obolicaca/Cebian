@@ -450,7 +450,7 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
     row?.scrollIntoView({ block: 'nearest' });
   }, [pending, rows.length, view.selected, view.tab, locateRevision]);
 
-  return <section aria-label={t('vfs.library.title')} className="absolute inset-0 z-40 flex flex-col bg-background text-foreground library-panel">
+  return <section aria-label={t('vfs.library.title')} data-panel-overlay="" className="absolute inset-0 z-40 flex flex-col bg-background text-foreground library-panel">
     <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-border px-5 py-4">
       <Button size="icon-xs" variant="ghost" aria-label={t('common.back')} onClick={selected ? closeDetail : onClose}>
         <ArrowLeft className="size-5" />

@@ -597,6 +597,17 @@ settings:
       system: "跟隨系統"
       light: "淺色"
       dark: "深色"
+    preset:
+      label: "主題風格"
+      classic: "經典預設"
+      apple: "蘋果黑白灰"
+      parchment: "護眼羊皮紙"
+      frosted: "霧面玻璃"
+      slate: "霧感石板藍"
+      sage: "鼠尾草灰綠"
+    groups:
+      languageAndStatus: "語言與互動狀態"
+      typographyAndIcons: "對話排版與圖示"
     fontScale:
       label: "對話字型大小"
       hint: "調整對話訊息、輸入框、網頁選字工具列與截圖編輯器中的文字大小。"

@@ -15,11 +15,11 @@ import { taskDb } from '@/lib/persistence/task-db';
 import { OnceTasksPanel } from '@/components/tasks/OnceTasksPanel';
 import { Header } from '@/components/layout/Header';
 import { HistoryPanel } from '@/components/layout/HistoryPanel';
-import { useStorageItem } from '@/hooks/useStorageItem';
+import { useDocumentTheme } from '@/hooks/useDocumentTheme';
 import { useChangelogOnUpdate } from '@/hooks/useChangelogOnUpdate';
 import { useChatAppearance } from '@/hooks/useChatAppearance';
 import { useFileDropGuard } from '@/hooks/useFileDropZone';
-import { pendingSidePanelHandoff, themePreference, type HistoryTab, type SidePanelHandoff } from '@/lib/persistence/storage';
+import { pendingSidePanelHandoff, type HistoryTab, type SidePanelHandoff } from '@/lib/persistence/storage';
 import { ChatLinkStyleContext, FileIconStyleContext, TaskRunningDotsContext, chatAppearanceStyle } from '@/lib/ui/chat-appearance';
 import { sessionListChannel } from '@/lib/agent/session-list-channel';
 import { t } from '@/lib/i18n';
@@ -40,16 +40,6 @@ const LibraryPanel = lazy(() =>
   import('@/components/layout/LibraryPanel').then(m => ({ default: m.LibraryPanel })),
 );
 
-/** Resolve 'system' to the actual theme based on OS preference (defaults to 'light'). */
-function resolveTheme(pref: 'dark' | 'light' | 'system'): 'dark' | 'light' {
-  if (pref !== 'system') return pref;
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-function applyTheme(resolved: 'dark' | 'light') {
-  document.documentElement.setAttribute('data-theme', resolved);
-}
-
 /**
  * 最近访问过的聊天路由，退出设置时回到这里；缺省 /chat/new 兜底首次进设置的情况。
  * 放在模块级而非 useRef：在设置里切换界面语言会让 App 整体 remount（见 LocaleRoot），
@@ -58,8 +48,7 @@ function applyTheme(resolved: 'dark' | 'light') {
 let lastChatPath = '/chat/new';
 
 function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | 'windowId' | 'openerTabId'> }) {
-  const [theme, setTheme] = useStorageItem(themePreference, 'system');
-  const [themeReady, setThemeReady] = useState(false);
+  const { theme, setTheme, resolved: resolvedTheme, ready: themeReady } = useDocumentTheme();
   // 对话区字号 / 字体：与主题一样先读出再渲染，避免首帧按默认字号画完再跳变
   const appearance = useChatAppearance();
   const [initialTaskPage] = useState<TaskPage | undefined>(() => {
@@ -132,29 +121,6 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
 
   // 文件拖放兜底：拖放区以外松开文件不让浏览器打开它；同时给内部拖动打标记（见 hook）。
   useFileDropGuard();
-
-  // Load theme from storage before first render
-  useEffect(() => {
-    themePreference.getValue().then((val) => {
-      applyTheme(resolveTheme(val ?? 'system'));
-      setThemeReady(true);
-    });
-  }, []);
-
-  // Sync theme changes after initial load
-  useEffect(() => {
-    if (!themeReady) return;
-    applyTheme(resolveTheme(theme));
-  }, [theme, themeReady]);
-
-  // Listen for OS theme changes when in 'system' mode
-  useEffect(() => {
-    if (theme !== 'system') return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const handler = (e: MediaQueryListEvent) => applyTheme(e.matches ? 'dark' : 'light');
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
-  }, [theme]);
 
   const toggleTheme = () => {
     const next = theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system';
@@ -392,7 +358,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
           onDeleteSession={handleDeleteSession}
           onOpenLibrary={openLibrary}
         />
-        {libraryOpen && <Suspense fallback={<div className="absolute inset-0 z-40 grid place-items-center bg-background text-sm text-muted-foreground"
+        {libraryOpen && <Suspense fallback={<div data-panel-overlay="" className="absolute inset-0 z-40 grid place-items-center bg-background text-sm text-muted-foreground"
           role="status">{t('common.loading')}</div>}>
           <FileIconStyleContext.Provider value={appearance.fileIconStyle}>
             <ChatLinkStyleContext.Provider value={appearance.linkStyle}>
@@ -402,7 +368,7 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
           </FileIconStyleContext.Provider>
         </Suspense>}
 
-        {createPortal(<Toaster theme={resolveTheme(theme)} />, document.body)}
+        {createPortal(<Toaster theme={resolvedTheme} />, document.body)}
         <DialogOutlet />
         <ConfirmOutlet />
         <UpdateNoticeOutlet />

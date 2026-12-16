@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
+import { TaskSelect } from '@/components/tasks/TaskSelect';
 import { Accordion, AccordionItem, AccordionContent, AccordionTrigger } from '@/components/ui/accordion';
 import type { CustomProviderConfig, CustomModelDef } from '@/lib/persistence/storage';
 import type { RemoteModelEntry } from '@/lib/providers/model-capabilities';
@@ -89,10 +90,9 @@ function ProviderFormBody({
 
         <div className="space-y-2">
           <Label htmlFor={protocolId} className="text-xs">{t(fields.magpieProtocol ? 'provider.form.magpieProtocol' : 'provider.form.protocolType')}</Label>
-          <select
+          <TaskSelect
             id={protocolId}
             name={fields.magpieProtocol ? 'magpie-protocol' : 'provider-protocol'}
-            className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
             value={fields.magpieProtocol ?? fields.protocol ?? DEFAULT_MAGPIE_PROTOCOL}
             onChange={event => {
               const protocol = magpieProtocol(event.target.value);
@@ -103,7 +103,7 @@ function ProviderFormBody({
             }}
           >
             {Object.entries(MAGPIE_PROTOCOLS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          </TaskSelect>
         </div>
 
       <div className="space-y-2">

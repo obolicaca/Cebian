@@ -12,9 +12,11 @@
 @plugin "@tailwindcss/typography";
 
 /*
- * Theme is set explicitly via `data-theme="light"` or `data-theme="dark"` on
- * the document element (see entrypoints App.tsx files). Light is the `:root`
- * default; dark overrides via `[data-theme='dark']`.
+ * Theme mode (`data-theme="light" | "dark"`) and theme preset
+ * (`data-theme-preset="classic" | "apple" | "parchment" | "frosted" | "slate" | "sage"`)
+ * are applied on `document.documentElement` by `lib/ui/theme.ts`.
+ * Classic Light is `:root`; Classic Dark is `[data-theme='dark']`; other presets
+ * layer light (`[data-theme-preset='...']`) and dark (`[data-theme='dark'][data-theme-preset='...']`).
  */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
@@ -105,6 +107,10 @@
   --sidebar-accent-foreground: #1c1917;
   --sidebar-border: #d6d3d1;
   --sidebar-ring: #ea580c;
+  --file-accent: #f36b23;
+  --scrollbar-thumb: rgba(120, 113, 108, 0.32);
+  --glass-rim: transparent;
+  --surface-blur: 0px;
 }
 
 /* Dark theme — design-first dark mode (cool-neutral, layered) */
@@ -156,6 +162,565 @@
   --sidebar-accent-foreground: #e8e8ec;
   --sidebar-border: #1a1d23;
   --sidebar-ring: #fdba74;
+  --file-accent: #f97316;
+  --scrollbar-thumb: #3a414e;
+  --glass-rim: transparent;
+  --surface-blur: 0px;
+}
+
+/* ─── Apple Monochrome (苹果黑白灰) ─── */
+[data-theme-preset='apple'] {
+  --background: #f5f5f7;
+  --foreground: #1d1d1f;
+  --card: #ffffff;
+  --card-foreground: #1d1d1f;
+  --popover: #ffffff;
+  --popover-foreground: #1d1d1f;
+  --primary: #1d1d1f;
+  --primary-foreground: #ffffff;
+  --secondary: #ededf0;
+  --secondary-foreground: #1d1d1f;
+  --muted: #f0f0f3;
+  --muted-foreground: #6e6e73;
+  --accent: #e8e8ed;
+  --accent-foreground: #1d1d1f;
+  --destructive: #d12c2c;
+  --destructive-foreground: #ffffff;
+  --border: #d2d2d7;
+  --input: #d2d2d7;
+  --field-surface: transparent;
+  --ring: #1d1d1f;
+  --success: #167950;
+  --info: #2b599c;
+  --chart-1: #1d1d1f;
+  --chart-2: #52525b;
+  --chart-3: #167950;
+  --chart-4: #2b599c;
+  --chart-5: #71717a;
+  --sidebar: #fbfbfd;
+  --sidebar-foreground: #1d1d1f;
+  --sidebar-primary: #1d1d1f;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e8e8ed;
+  --sidebar-accent-foreground: #1d1d1f;
+  --sidebar-border: #e5e5ea;
+  --sidebar-ring: #1d1d1f;
+  --file-accent: #1d1d1f;
+  --scrollbar-thumb: rgba(110, 110, 115, 0.30);
+}
+
+[data-theme='dark'][data-theme-preset='apple'] {
+  --background: #0c0c0e;
+  --foreground: #f5f5f7;
+  --card: #161618;
+  --card-foreground: #f5f5f7;
+  --popover: #1e1e21;
+  --popover-foreground: #f5f5f7;
+  --primary: #f5f5f7;
+  --primary-foreground: #0c0c0e;
+  --secondary: #222226;
+  --secondary-foreground: #f5f5f7;
+  --muted: #121215;
+  --muted-foreground: #98989d;
+  --accent: #27272b;
+  --accent-foreground: #f5f5f7;
+  --destructive: #f06a6a;
+  --destructive-foreground: #1a0606;
+  --border: #323236;
+  --input: #323236;
+  --field-surface: color-mix(in oklab, var(--input) 30%, transparent);
+  --ring: #d1d1d6;
+  --success: #5ec796;
+  --info: #7eb0e8;
+  --chart-1: #e4e4e7;
+  --chart-2: #a1a1aa;
+  --chart-3: #5ec796;
+  --chart-4: #7eb0e8;
+  --chart-5: #71717a;
+  --sidebar: #09090b;
+  --sidebar-foreground: #f5f5f7;
+  --sidebar-primary: #f5f5f7;
+  --sidebar-primary-foreground: #0c0c0e;
+  --sidebar-accent: #27272b;
+  --sidebar-accent-foreground: #f5f5f7;
+  --sidebar-border: #1e1e22;
+  --sidebar-ring: #d1d1d6;
+  --file-accent: #d1d1d6;
+  --scrollbar-thumb: #3a3a40;
+}
+
+/* ─── Warm Parchment (护眼羊皮纸) ─── */
+[data-theme-preset='parchment'] {
+  --background: #f4eee1;
+  --foreground: #2f261d;
+  --card: #fbf8f0;
+  --card-foreground: #2f261d;
+  --popover: #fdfbf5;
+  --popover-foreground: #2f261d;
+  --primary: #8a5630;
+  --primary-foreground: #fdfaf4;
+  --secondary: #ece3d2;
+  --secondary-foreground: #2f261d;
+  --muted: #eee7d7;
+  --muted-foreground: #756757;
+  --accent: #e5dac5;
+  --accent-foreground: #2f261d;
+  --destructive: #b83c32;
+  --destructive-foreground: #fdfaf4;
+  --border: #d8ccb7;
+  --input: #d8ccb7;
+  --field-surface: transparent;
+  --ring: #8a5630;
+  --success: #2d6f4b;
+  --info: #336194;
+  --chart-1: #8a5630;
+  --chart-2: #336194;
+  --chart-3: #2d6f4b;
+  --chart-4: #8c5a78;
+  --chart-5: #a87b2d;
+  --sidebar: #ede5d4;
+  --sidebar-foreground: #2f261d;
+  --sidebar-primary: #8a5630;
+  --sidebar-primary-foreground: #fdfaf4;
+  --sidebar-accent: #e5dac5;
+  --sidebar-accent-foreground: #2f261d;
+  --sidebar-border: #dfd4be;
+  --sidebar-ring: #8a5630;
+  --file-accent: #9a6035;
+  --scrollbar-thumb: rgba(117, 103, 87, 0.34);
+}
+
+[data-theme='dark'][data-theme-preset='parchment'] {
+  --background: #17130f;
+  --foreground: #e9dfd1;
+  --card: #211b16;
+  --card-foreground: #e9dfd1;
+  --popover: #2a231c;
+  --popover-foreground: #e9dfd1;
+  --primary: #c99460;
+  --primary-foreground: #1b130c;
+  --secondary: #2a221b;
+  --secondary-foreground: #e9dfd1;
+  --muted: #1b1612;
+  --muted-foreground: #a39483;
+  --accent: #332a22;
+  --accent-foreground: #e9dfd1;
+  --destructive: #e57b70;
+  --destructive-foreground: #1c0b09;
+  --border: #3d332a;
+  --input: #3d332a;
+  --field-surface: color-mix(in oklab, var(--input) 30%, transparent);
+  --ring: #c99460;
+  --success: #82be98;
+  --info: #8eb5d8;
+  --chart-1: #c99460;
+  --chart-2: #8eb5d8;
+  --chart-3: #82be98;
+  --chart-4: #c69ab8;
+  --chart-5: #d9b56c;
+  --sidebar: #130f0c;
+  --sidebar-foreground: #e9dfd1;
+  --sidebar-primary: #c99460;
+  --sidebar-primary-foreground: #1b130c;
+  --sidebar-accent: #332a22;
+  --sidebar-accent-foreground: #e9dfd1;
+  --sidebar-border: #261f18;
+  --sidebar-ring: #c99460;
+  --file-accent: #c99460;
+  --scrollbar-thumb: #4a3f34;
+}
+
+/* ─── Frosted Glass (磨砂玻璃 / macOS Vibrancy) ─── */
+[data-theme-preset='frosted'] {
+  --background: rgba(248, 250, 254, 0.72);
+  --foreground: #121824;
+  --card: rgba(255, 255, 255, 0.74);
+  --card-foreground: #121824;
+  --popover: rgba(255, 255, 255, 0.90);
+  --popover-foreground: #121824;
+  --primary: #2b4a6e;
+  --primary-foreground: #ffffff;
+  --secondary: rgba(230, 236, 245, 0.72);
+  --secondary-foreground: #121824;
+  --muted: rgba(235, 240, 248, 0.66);
+  --muted-foreground: #4b5769;
+  --accent: rgba(220, 229, 242, 0.74);
+  --accent-foreground: #121824;
+  --destructive: #cc3232;
+  --destructive-foreground: #ffffff;
+  --border: rgba(100, 118, 144, 0.28);
+  --input: rgba(100, 118, 144, 0.30);
+  --field-surface: rgba(255, 255, 255, 0.62);
+  --ring: #2b4a6e;
+  --success: #0b754f;
+  --info: #1e52b5;
+  --chart-1: #2b4a6e;
+  --chart-2: #1e52b5;
+  --chart-3: #0b754f;
+  --chart-4: #6d4c94;
+  --chart-5: #9a742b;
+  --sidebar: rgba(240, 244, 250, 0.62);
+  --sidebar-foreground: #121824;
+  --sidebar-primary: #2b4a6e;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: rgba(220, 229, 242, 0.78);
+  --sidebar-accent-foreground: #121824;
+  --sidebar-border: rgba(100, 118, 144, 0.20);
+  --sidebar-ring: #2b4a6e;
+  --file-accent: #355a84;
+  --scrollbar-thumb: rgba(75, 87, 105, 0.32);
+  --glass-rim: rgba(255, 255, 255, 0.86);
+  --surface-blur: 22px;
+  --picker-blur: blur(22px) saturate(165%);
+  --frosted-overlay: rgba(244, 247, 253, 0.96);
+}
+
+[data-theme='dark'][data-theme-preset='frosted'] {
+  --background: rgba(18, 23, 33, 0.70);
+  --foreground: #f0f4f9;
+  --card: rgba(29, 36, 49, 0.66);
+  --card-foreground: #f0f4f9;
+  --popover: rgba(30, 38, 52, 0.90);
+  --popover-foreground: #f0f4f9;
+  --primary: #a2c0e3;
+  --primary-foreground: #0c1420;
+  --secondary: rgba(40, 50, 66, 0.70);
+  --secondary-foreground: #f0f4f9;
+  --muted: rgba(23, 29, 40, 0.64);
+  --muted-foreground: #a4b1c4;
+  --accent: rgba(62, 76, 98, 0.66);
+  --accent-foreground: #f0f4f9;
+  --destructive: #f57676;
+  --destructive-foreground: #1a0606;
+  --border: rgba(255, 255, 255, 0.17);
+  --input: rgba(255, 255, 255, 0.18);
+  --field-surface: rgba(255, 255, 255, 0.06);
+  --ring: #a2c0e3;
+  --success: #72dba9;
+  --info: #8ec0f8;
+  --chart-1: #a2c0e3;
+  --chart-2: #8ec0f8;
+  --chart-3: #72dba9;
+  --chart-4: #bba0e8;
+  --chart-5: #e2c574;
+  --sidebar: rgba(13, 17, 26, 0.64);
+  --sidebar-foreground: #f0f4f9;
+  --sidebar-primary: #a2c0e3;
+  --sidebar-primary-foreground: #0c1420;
+  --sidebar-accent: rgba(62, 76, 98, 0.66);
+  --sidebar-accent-foreground: #f0f4f9;
+  --sidebar-border: rgba(255, 255, 255, 0.10);
+  --sidebar-ring: #a2c0e3;
+  --file-accent: #a2c0e3;
+  --scrollbar-thumb: rgba(164, 177, 196, 0.34);
+  --glass-rim: rgba(255, 255, 255, 0.14);
+  --surface-blur: 24px;
+  --picker-blur: blur(24px) saturate(165%);
+  --frosted-overlay: rgba(15, 20, 30, 0.96);
+}
+
+/* ─── Mist Slate (雾感石板蓝) ─── */
+[data-theme-preset='slate'] {
+  --background: #f2f5f8;
+  --foreground: #1b2633;
+  --card: #fbfdff;
+  --card-foreground: #1b2633;
+  --popover: #ffffff;
+  --popover-foreground: #1b2633;
+  --primary: #3b5875;
+  --primary-foreground: #ffffff;
+  --secondary: #e5edf5;
+  --secondary-foreground: #1b2633;
+  --muted: #eaf0f6;
+  --muted-foreground: #5e6f82;
+  --accent: #dde6f0;
+  --accent-foreground: #1b2633;
+  --destructive: #c63b42;
+  --destructive-foreground: #ffffff;
+  --border: #cdd9e5;
+  --input: #cdd9e5;
+  --field-surface: transparent;
+  --ring: #3b5875;
+  --success: #1b785e;
+  --info: #2b5a96;
+  --chart-1: #3b5875;
+  --chart-2: #2b5a96;
+  --chart-3: #1b785e;
+  --chart-4: #6a5b8c;
+  --chart-5: #99793a;
+  --sidebar: #e9eff5;
+  --sidebar-foreground: #1b2633;
+  --sidebar-primary: #3b5875;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #dde6f0;
+  --sidebar-accent-foreground: #1b2633;
+  --sidebar-border: #d5e0eb;
+  --sidebar-ring: #3b5875;
+  --file-accent: #46698c;
+  --scrollbar-thumb: rgba(94, 111, 130, 0.34);
+}
+
+[data-theme='dark'][data-theme-preset='slate'] {
+  --background: #0e1319;
+  --foreground: #e4ebf2;
+  --card: #151c24;
+  --card-foreground: #e4ebf2;
+  --popover: #1c2530;
+  --popover-foreground: #e4ebf2;
+  --primary: #89a9c9;
+  --primary-foreground: #0d141d;
+  --secondary: #1d2733;
+  --secondary-foreground: #e4ebf2;
+  --muted: #11171f;
+  --muted-foreground: #8798ab;
+  --accent: #24303f;
+  --accent-foreground: #e4ebf2;
+  --destructive: #e6787e;
+  --destructive-foreground: #1c0809;
+  --border: #2b3849;
+  --input: #2b3849;
+  --field-surface: color-mix(in oklab, var(--input) 30%, transparent);
+  --ring: #89a9c9;
+  --success: #6ec7a5;
+  --info: #85b5e8;
+  --chart-1: #89a9c9;
+  --chart-2: #85b5e8;
+  --chart-3: #6ec7a5;
+  --chart-4: #a998cf;
+  --chart-5: #d4b775;
+  --sidebar: #0a0e13;
+  --sidebar-foreground: #e4ebf2;
+  --sidebar-primary: #89a9c9;
+  --sidebar-primary-foreground: #0d141d;
+  --sidebar-accent: #24303f;
+  --sidebar-accent-foreground: #e4ebf2;
+  --sidebar-border: #1a232e;
+  --sidebar-ring: #89a9c9;
+  --file-accent: #89a9c9;
+  --scrollbar-thumb: #36475a;
+}
+
+/* ─── Sage Botanical (鼠尾草灰绿) ─── */
+[data-theme-preset='sage'] {
+  --background: #f2f5f2;
+  --foreground: #1d2721;
+  --card: #fafcfa;
+  --card-foreground: #1d2721;
+  --popover: #ffffff;
+  --popover-foreground: #1d2721;
+  --primary: #416654;
+  --primary-foreground: #ffffff;
+  --secondary: #e5ede6;
+  --secondary-foreground: #1d2721;
+  --muted: #eaf0eb;
+  --muted-foreground: #607065;
+  --accent: #dde6df;
+  --accent-foreground: #1d2721;
+  --destructive: #bd3e3e;
+  --destructive-foreground: #ffffff;
+  --border: #cddad0;
+  --input: #cddad0;
+  --field-surface: transparent;
+  --ring: #416654;
+  --success: #2a7150;
+  --info: #30608e;
+  --chart-1: #416654;
+  --chart-2: #30608e;
+  --chart-3: #2a7150;
+  --chart-4: #70608a;
+  --chart-5: #997d3b;
+  --sidebar: #e9efe9;
+  --sidebar-foreground: #1d2721;
+  --sidebar-primary: #416654;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #dde6df;
+  --sidebar-accent-foreground: #1d2721;
+  --sidebar-border: #d4e0d7;
+  --sidebar-ring: #416654;
+  --file-accent: #4a725e;
+  --scrollbar-thumb: rgba(96, 112, 101, 0.34);
+}
+
+[data-theme='dark'][data-theme-preset='sage'] {
+  --background: #0f1411;
+  --foreground: #e4ece6;
+  --card: #161d19;
+  --card-foreground: #e4ece6;
+  --popover: #1e2722;
+  --popover-foreground: #e4ece6;
+  --primary: #8cb59f;
+  --primary-foreground: #0d1611;
+  --secondary: #1e2822;
+  --secondary-foreground: #e4ece6;
+  --muted: #121814;
+  --muted-foreground: #889a8f;
+  --accent: #243029;
+  --accent-foreground: #e4ece6;
+  --destructive: #df7a76;
+  --destructive-foreground: #1b0807;
+  --border: #2c3a32;
+  --input: #2c3a32;
+  --field-surface: color-mix(in oklab, var(--input) 30%, transparent);
+  --ring: #8cb59f;
+  --success: #76c49c;
+  --info: #84b3de;
+  --chart-1: #8cb59f;
+  --chart-2: #84b3de;
+  --chart-3: #76c49c;
+  --chart-4: #ad9bc9;
+  --chart-5: #cfb774;
+  --sidebar: #0b0f0d;
+  --sidebar-foreground: #e4ece6;
+  --sidebar-primary: #8cb59f;
+  --sidebar-primary-foreground: #0d1611;
+  --sidebar-accent: #243029;
+  --sidebar-accent-foreground: #e4ece6;
+  --sidebar-border: #1b241f;
+  --sidebar-ring: #8cb59f;
+  --file-accent: #8cb59f;
+  --scrollbar-thumb: #394a40;
+}
+
+/* ─── Frosted Glass vibrancy layers & reduced-transparency fallback ─── */
+[data-theme-preset='frosted'] body {
+  background-color: #dce5f2;
+  background-image:
+    radial-gradient(circle at 12% 14%, #eef4fd 0%, transparent 48%),
+    radial-gradient(circle at 86% 20%, #e1ebf8 0%, transparent 46%),
+    radial-gradient(circle at 52% 90%, #e8eff9 0%, transparent 52%),
+    linear-gradient(155deg, #d7e2f2 0%, #e4ebf6 52%, #d9e4f1 100%);
+  background-attachment: fixed;
+}
+
+[data-theme='dark'][data-theme-preset='frosted'] body {
+  background-color: #090d16;
+  background-image:
+    radial-gradient(circle at 14% 16%, #18253d 0%, transparent 48%),
+    radial-gradient(circle at 84% 22%, #142336 0%, transparent 46%),
+    radial-gradient(circle at 54% 88%, #131e30 0%, transparent 52%),
+    linear-gradient(155deg, #090d16 0%, #0f1624 52%, #0a101b 100%);
+  background-attachment: fixed;
+}
+
+[data-theme-preset='frosted'] :is(
+  .bg-card,
+  .bg-sidebar,
+  .bg-popover,
+  .action-menu-surface,
+  [data-slot='popover-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='context-menu-content'],
+  [data-slot='context-menu-sub-content'],
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-sonner-toast]
+),
+[data-theme-preset='frosted'] ::picker(select) {
+  backdrop-filter: blur(var(--surface-blur)) saturate(165%);
+  -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(165%);
+}
+
+[data-theme-preset='frosted'] :is(
+  .action-menu-surface,
+  [data-slot='popover-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='context-menu-content'],
+  [data-slot='context-menu-sub-content'],
+  [data-sonner-toast]
+),
+[data-theme-preset='frosted'] ::picker(select) {
+  box-shadow: inset 0 1px 0 var(--glass-rim), 0 10px 28px rgb(15 23 42 / 14%);
+}
+
+/* Full-screen panel overlays & sticky gutters use high-opacity frosted surfaces so underlying text never bleeds through. */
+[data-theme-preset='frosted'] [data-panel-overlay] {
+  background-color: var(--frosted-overlay);
+  backdrop-filter: blur(var(--surface-blur)) saturate(165%);
+  -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(165%);
+}
+[data-theme-preset='frosted'] [data-sticky-gutter] {
+  background-color: var(--frosted-overlay);
+}
+
+[data-theme-preset='frosted'] :is([data-slot='dialog-content'], [data-slot='alert-dialog-content']) {
+  background-color: var(--popover);
+  box-shadow: inset 0 1px 0 var(--glass-rim), 0 18px 44px rgb(15 23 42 / 20%);
+}
+
+/* Keep interactive thumbs, tooltips & inverted foreground buttons opaque in Frosted mode. */
+[data-theme-preset='frosted'] [data-slot='slider-thumb'],
+[data-theme-preset='frosted'] [data-slot='switch-thumb'] {
+  background-color: #ffffff;
+}
+[data-theme='dark'][data-theme-preset='frosted'] [data-slot='slider-thumb'] {
+  background-color: #161d29;
+}
+[data-theme='dark'][data-theme-preset='frosted'] [data-slot='switch-thumb'][data-state='checked'] {
+  background-color: var(--primary-foreground);
+}
+[data-theme='dark'][data-theme-preset='frosted'] [data-slot='switch-thumb'][data-state='unchecked'] {
+  background-color: var(--foreground);
+}
+[data-theme-preset='frosted'] :is([data-slot='tooltip-content'], [data-composer-send], .automatic-task-create) {
+  color: #f8fafc;
+}
+[data-theme='dark'][data-theme-preset='frosted'] :is([data-slot='tooltip-content'], [data-composer-send], .automatic-task-create) {
+  color: #0c1420;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-theme-preset='frosted'] {
+    --background: #eef2f8;
+    --card: #f8fafd;
+    --popover: #ffffff;
+    --muted: #e5ebf4;
+    --secondary: #e0e7f2;
+    --accent: #d7e1ef;
+    --sidebar: #e8eef6;
+    --frosted-overlay: #eef2f8;
+    --surface-blur: 0px;
+    --picker-blur: none;
+    --glass-rim: transparent;
+  }
+  [data-theme='dark'][data-theme-preset='frosted'] {
+    --background: #121721;
+    --card: #1b2230;
+    --popover: #222b3b;
+    --muted: #161c28;
+    --secondary: #263042;
+    --accent: #313e54;
+    --sidebar: #0e121b;
+    --frosted-overlay: #121721;
+    --surface-blur: 0px;
+    --picker-blur: none;
+    --glass-rim: transparent;
+  }
+  [data-theme-preset='frosted'] body,
+  [data-theme='dark'][data-theme-preset='frosted'] body {
+    background-image: none;
+    background-color: var(--background);
+  }
+  [data-theme-preset='frosted'] :is(
+    .bg-card,
+    .bg-sidebar,
+    .bg-popover,
+    .action-menu-surface,
+    [data-slot='popover-content'],
+    [data-slot='dropdown-menu-content'],
+    [data-slot='dropdown-menu-sub-content'],
+    [data-slot='context-menu-content'],
+    [data-slot='context-menu-sub-content'],
+    [data-slot='dialog-content'],
+    [data-slot='alert-dialog-content'],
+    [data-sonner-toast],
+    [data-panel-overlay]
+  ),
+  [data-theme-preset='frosted'] ::picker(select) {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 @layer base {
@@ -262,7 +827,7 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #3a414e;
+  background: var(--scrollbar-thumb);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {

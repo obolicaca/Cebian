@@ -404,6 +404,23 @@ export const themePreference = storage.defineItem<ThemePreference>(
   { fallback: 'system' },
 );
 
+/** 内置主题配色预设：经典默认、苹果黑白灰、护眼羊皮纸、磨砂玻璃、雾感石板蓝、鼠尾草灰绿。 */
+export const THEME_PRESETS = ['classic', 'apple', 'parchment', 'frosted', 'slate', 'sage'] as const;
+export type ThemePreset = typeof THEME_PRESETS[number];
+export const DEFAULT_THEME_PRESET: ThemePreset = 'classic';
+
+/** 校验并兜底已存储 / 导入的主题预设值，无效值统一回落经典默认。 */
+export function resolveThemePreset(value: unknown): ThemePreset {
+  return typeof value === 'string' && (THEME_PRESETS as readonly string[]).includes(value)
+    ? (value as ThemePreset)
+    : DEFAULT_THEME_PRESET;
+}
+
+export const themePresetPreference = storage.defineItem<ThemePreset>(
+  'local:themePreset',
+  { fallback: DEFAULT_THEME_PRESET },
+);
+
 /** 界面语言偏好：`system` = 跟随浏览器。语言清单归属 i18n 概念（lib/i18n/locales）。 */
 export const languagePreference = storage.defineItem<LanguagePreference>(
   'local:language',

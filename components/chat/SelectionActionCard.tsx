@@ -19,6 +19,8 @@ import { visit, SKIP } from 'unist-util-visit';
 import remarkGfm from 'remark-gfm';
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
 import { useSelectionDictation } from '@/hooks/useSelectionDictation';
+import { useIsDark } from '@/hooks/useIsDark';
+import { useThemePreset } from '@/hooks/useThemePreset';
 import { runPageAction, continueSelectionChat, continueInSidePanel, openSearchEngine, quotePageSelection } from '@/lib/page-actions/channel';
 import { searchResultMarkdown } from '@/lib/page-actions/search-markdown';
 import { NO_PAGE_ACTION_MODEL, PAGE_ACTION_MODEL_ACCESS_DENIED, SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS, type PageActionId, type PageSearchSource } from '@/lib/page-actions/types';
@@ -59,11 +61,11 @@ const cardStyle: CSSProperties = {
   maxHeight: 'calc(100vh - 16px)',
   display: 'flex',
   flexDirection: 'column',
-  background: '#ffffff',
-  border: '1px solid rgba(0, 0, 0, 0.08)',
+  background: 'var(--surface, #ffffff)',
+  border: '1px solid var(--line, rgba(0, 0, 0, 0.08))',
   borderRadius: 12,
   boxShadow: '0 8px 28px rgba(0, 0, 0, 0.2)',
-  color: '#1c1d25',
+  color: 'var(--ink, #1c1d25)',
   font: "13px/1.55 system-ui, -apple-system, 'Segoe UI', sans-serif",
   overflow: 'hidden',
 };
@@ -73,10 +75,10 @@ const headerStyle: CSSProperties = {
   alignItems: 'center',
   gap: 6,
   padding: '8px 10px',
-  borderBottom: '1px solid rgba(0, 0, 0, 0.06)',
+  borderBottom: '1px solid var(--line, rgba(0, 0, 0, 0.06))',
   fontSize: 12,
   fontWeight: 600,
-  color: '#3a3d47',
+  color: 'var(--ink, #3a3d47)',
   cursor: 'move',
   userSelect: 'none',
   touchAction: 'none',
@@ -100,8 +102,8 @@ const fadeInStyle: CSSProperties = {
 const transformErrorStyle: CSSProperties = {
   marginTop: 8,
   paddingTop: 6,
-  borderTop: '1px solid rgba(0, 0, 0, 0.06)',
-  color: '#8a8d9b',
+  borderTop: '1px solid var(--line, rgba(0, 0, 0, 0.06))',
+  color: 'var(--chat-muted, #8a8d9b)',
   fontSize: 11,
 };
 
@@ -110,7 +112,7 @@ const footerStyle: CSSProperties = {
   alignItems: 'center',
   gap: 4,
   padding: 6,
-  borderTop: '1px solid rgba(0, 0, 0, 0.06)',
+  borderTop: '1px solid var(--line, rgba(0, 0, 0, 0.06))',
 };
 
 const iconBtnStyle: CSSProperties = {
@@ -145,10 +147,46 @@ export interface SelectionLines {
 
 const CHAT_WIDTH = 480;
 const selectionChatCss = `
-  .cebian-selection-chat { --surface: #fff; --ink: #202127; --line: #e4e5ea; --subtle: #f5f5f7;
-    --chat-muted: #626571; --accent: #ae491c; color-scheme: light; }
+  .cebian-selection-chat { --surface: #fff; --ink: #1c1917; --line: #d6d3d1; --subtle: #f5f5f4;
+    --chat-muted: #78716c; --accent: #ea580c; --accent-fg: #fff; --send-bg: #1c1917; --send-fg: #fff;
+    --link-color: #2563eb; --err-color: #dc2626; color-scheme: light; }
+  .cebian-selection-chat[data-theme='dark'] { --surface: #1d2129; --ink: #e8e8ec; --line: #363c4a; --subtle: #232831;
+    --chat-muted: #8a92a0; --accent: #f97316; --accent-fg: #1a0a00; --send-bg: #e8e8ec; --send-fg: #0b0d10;
+    --link-color: #60a5fa; --err-color: #f87171; color-scheme: dark; }
+  .cebian-selection-chat[data-theme-preset='apple'] { --surface: #fff; --ink: #1d1d1f; --line: #d2d2d7; --subtle: #f0f0f3;
+    --chat-muted: #6e6e73; --accent: #1d1d1f; --accent-fg: #fff; --send-bg: #1d1d1f; --send-fg: #fff; --link-color: #2b599c; }
+  .cebian-selection-chat[data-theme='dark'][data-theme-preset='apple'] { --surface: #1e1e21; --ink: #f5f5f7; --line: #323236; --subtle: #222226;
+    --chat-muted: #98989d; --accent: #f5f5f7; --accent-fg: #0c0c0e; --send-bg: #f5f5f7; --send-fg: #0c0c0e; --link-color: #7eb0e8; }
+  .cebian-selection-chat[data-theme-preset='parchment'] { --surface: #fdfbf5; --ink: #2f261d; --line: #d8ccb7; --subtle: #eee7d7;
+    --chat-muted: #756757; --accent: #8a5630; --accent-fg: #fdfaf4; --send-bg: #2f261d; --send-fg: #fdfaf4; --link-color: #336194; }
+  .cebian-selection-chat[data-theme='dark'][data-theme-preset='parchment'] { --surface: #2a231c; --ink: #e9dfd1; --line: #3d332a; --subtle: #211b16;
+    --chat-muted: #a39483; --accent: #c99460; --accent-fg: #1b130c; --send-bg: #c99460; --send-fg: #1b130c; --link-color: #8eb5d8; }
+  .cebian-selection-chat[data-theme-preset='frosted'] { --surface: rgba(255,255,255,.9); --ink: #121824; --line: rgba(100,118,144,.28); --subtle: rgba(230,236,245,.72);
+    --chat-muted: #4b5769; --accent: #2b4a6e; --accent-fg: #fff; --send-bg: #2b4a6e; --send-fg: #fff; --link-color: #1e52b5; --picker-blur: blur(22px) saturate(165%);
+    backdrop-filter: blur(22px) saturate(165%); -webkit-backdrop-filter: blur(22px) saturate(165%); }
+  .cebian-selection-chat[data-theme='dark'][data-theme-preset='frosted'] { --surface: rgba(30,38,52,.9); --ink: #f0f4f9; --line: rgba(255,255,255,.17); --subtle: rgba(40,50,66,.7);
+    --chat-muted: #a4b1c4; --accent: #a2c0e3; --accent-fg: #0c1420; --send-bg: #a2c0e3; --send-fg: #0c1420; --link-color: #8ec0f8; }
+  .cebian-selection-chat[data-theme-preset='slate'] { --surface: #fbfdff; --ink: #1b2633; --line: #cdd9e5; --subtle: #eaf0f6;
+    --chat-muted: #5e6f82; --accent: #3b5875; --accent-fg: #fff; --send-bg: #3b5875; --send-fg: #fff; --link-color: #2b5a96; }
+  .cebian-selection-chat[data-theme='dark'][data-theme-preset='slate'] { --surface: #1c2530; --ink: #e4ebf2; --line: #2b3849; --subtle: #151c24;
+    --chat-muted: #8798ab; --accent: #89a9c9; --accent-fg: #0d141d; --send-bg: #89a9c9; --send-fg: #0d141d; --link-color: #85b5e8; }
+  .cebian-selection-chat[data-theme-preset='sage'] { --surface: #fafcfa; --ink: #1d2721; --line: #cddad0; --subtle: #eaf0eb;
+    --chat-muted: #607065; --accent: #416654; --accent-fg: #fff; --send-bg: #416654; --send-fg: #fff; --link-color: #30608e; }
+  .cebian-selection-chat[data-theme='dark'][data-theme-preset='sage'] { --surface: #1e2722; --ink: #e4ece6; --line: #2c3a32; --subtle: #161d19;
+    --chat-muted: #889a8f; --accent: #8cb59f; --accent-fg: #0d1611; --send-bg: #8cb59f; --send-fg: #0d1611; --link-color: #84b3de; }
   .cebian-selection-chat.sidebar { --surface: var(--popover); --ink: var(--popover-foreground);
-    --line: var(--border); --subtle: var(--muted); --chat-muted: var(--muted-foreground); --accent: var(--primary); color-scheme: inherit; }
+    --line: var(--border); --subtle: var(--muted); --chat-muted: var(--muted-foreground);
+    --accent: var(--primary); --accent-fg: var(--primary-foreground);
+    --send-bg: var(--primary); --send-fg: var(--primary-foreground);
+    --link-color: var(--info); --err-color: var(--destructive); color-scheme: inherit; }
+  [data-theme-preset='frosted'] .cebian-selection-chat.sidebar { --picker-blur: blur(var(--surface-blur)) saturate(165%);
+    backdrop-filter: blur(var(--surface-blur)) saturate(165%); -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(165%); }
+  @media (prefers-reduced-transparency: reduce) {
+    .cebian-selection-chat[data-theme-preset='frosted'],
+    [data-theme-preset='frosted'] .cebian-selection-chat.sidebar { --picker-blur: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .cebian-selection-chat[data-theme-preset='frosted'] { --surface: #ffffff; }
+    .cebian-selection-chat[data-theme='dark'][data-theme-preset='frosted'] { --surface: #1e2636; }
+  }
   .cebian-selection-chat :is(button,a) { cursor: pointer; }
   .cebian-selection-chat :is(blockquote,[data-selection-chat-reply],textarea) { cursor: text; }
   .cebian-selection-chat .selection-chat-icon { position: relative; display: inline-grid; place-items: center;
@@ -156,8 +194,8 @@ const selectionChatCss = `
     color: var(--chat-muted); cursor: pointer; }
   .cebian-selection-chat .selection-chat-icon:hover { background: var(--subtle); color: var(--ink); }
   .cebian-selection-chat .selection-chat-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .cebian-selection-chat .selection-chat-send { background: var(--ink); color: var(--surface); }
-  .cebian-selection-chat .selection-chat-send:not(:disabled):hover { background: var(--accent); color: var(--surface); }
+  .cebian-selection-chat .selection-chat-send { background: var(--send-bg); color: var(--send-fg); }
+  .cebian-selection-chat .selection-chat-send:not(:disabled):hover { background: var(--accent); color: var(--accent-fg); }
   .cebian-selection-chat .selection-chat-icon:disabled { opacity: .35; cursor: default; }
   .cebian-selection-chat .selection-chat-tooltip { padding: 5px 9px; border-radius: 6px; white-space: nowrap;
     pointer-events: none; background: #1c1c1c; color: #fff; font: 12px/1.4 system-ui, sans-serif; }
@@ -226,6 +264,8 @@ function SelectionActionIcon({ tooltip, container, ...button }: ComponentPropsWi
 export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, model }: Pick<
   ResultCardProps, 'text' | 'lines' | 'onClose' | 'copyText' | 'inSidebar'
 > & { model?: ModelIdentity | null }) {
+  const isDark = useIsDark();
+  const preset = useThemePreset();
   const [sessionId] = useState(() => Array.from(crypto.getRandomValues(new Uint8Array(16)),
     (byte, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + byte.toString(16).padStart(2, '0')).join(''));
   const [draft, setDraft] = useState('');
@@ -293,6 +333,8 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
     <TooltipPrimitive.Provider delayDuration={0} disableHoverableContent>
     <section role="dialog" aria-label={title}
       className={`cebian-selection-chat${inSidebar ? ' sidebar' : ''}`}
+      data-theme={inSidebar ? undefined : isDark ? 'dark' : 'light'}
+      data-theme-preset={inSidebar ? undefined : preset}
       style={{ ...cardStyle, width: CHAT_WIDTH, left, top, maxHeight: `min(660px, calc(100dvh - ${top + GAP}px))`,
         background: 'var(--surface)', color: 'var(--ink)', borderColor: 'var(--line)', borderRadius: 16, cursor: 'move',
         overflow: 'visible' }}
@@ -429,6 +471,8 @@ interface ResultCardProps {
  * 历史查不到；只有点「在侧边栏继续」才把本次交互固化成会话。
  */
 export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines, onClose, copyText, inSidebar }: ResultCardProps) {
+  const isDark = useIsDark();
+  const preset = useThemePreset();
   const [override, setOverride] = useState<SelectionSource>();
   const [translation, setTranslation] = useState<Awaited<ReturnType<typeof selectionSource>>>();
   const [content, setContent] = useState('');
@@ -647,7 +691,13 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
 
   return (
     <TooltipPrimitive.Provider delayDuration={0} disableHoverableContent>
-    <div ref={cardRef} style={style} className={`cebian-selection-chat${inSidebar ? ' sidebar' : ''}`}>
+    <div
+      ref={cardRef}
+      style={style}
+      className={`cebian-selection-chat${inSidebar ? ' sidebar' : ''}`}
+      data-theme={inSidebar ? undefined : isDark ? 'dark' : 'light'}
+      data-theme-preset={inSidebar ? undefined : preset}
+    >
       <style>{selectionChatCss}</style>
       <div ref={setTooltipContainer} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }} />
       <div style={headerStyle} onPointerDown={startDrag}>
@@ -670,7 +720,7 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
       <div style={bodyStyle}>
         {status === 'error' ? (
           <div>
-            <p role="alert" style={{ color: '#b4432f' }}>
+            <p role="alert" style={{ color: 'var(--err-color, #b4432f)' }}>
               {errorLabel}
             </p>
             {actionId === 'quote' && <button type="button" style={iconBtnStyle} onClick={(event) => {
@@ -697,9 +747,9 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
             {shown}
           </span>
         ) : status === 'streaming' ? (
-          <span style={{ color: '#8a8d9b' }}>{t('pageActions.result.loading')}</span>
+          <span style={{ color: 'var(--chat-muted, #8a8d9b)' }}>{t('pageActions.result.loading')}</span>
         ) : (
-          <span style={{ color: '#8a8d9b' }}>{t('pageActions.result.empty')}</span>
+          <span style={{ color: 'var(--chat-muted, #8a8d9b)' }}>{t('pageActions.result.empty')}</span>
         )}
         {transformError !== null && (
           <div style={transformErrorStyle}>
@@ -714,7 +764,7 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
               {sources.map(({ title, url }, index) => (
                 <li key={url + index}>
                   <a href={url} target="_blank" rel="noopener noreferrer"
-                    style={{ display: 'flex', gap: 6, color: '#2657bd', textDecoration: 'underline' }}>
+                    style={{ display: 'flex', gap: 6, color: 'var(--link-color, #2657bd)', textDecoration: 'underline' }}>
                     <span style={{ flexShrink: 0 }}>[{index + 1}]</span>{' '}
                     <span>{title || url}</span>
                   </a>

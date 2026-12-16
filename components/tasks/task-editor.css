@@ -37,7 +37,7 @@
 .task-editor-dialog > [data-slot="dialog-close"]:hover { background: var(--muted); }
 .task-editor-footer { justify-content: flex-end; border-top: 1px solid var(--border); }
 .task-editor-footer button { height: 34px; border-radius: 8px; padding: 6px 11px; font-size: 14px; }
-.task-editor-footer button:last-child { background: var(--foreground); color: var(--background); }
+.task-editor-footer button:last-child { background: var(--primary); color: var(--primary-foreground); }
 .task-editor-body {
   overflow-y: auto;
   overscroll-behavior: contain;

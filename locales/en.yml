@@ -602,6 +602,17 @@ settings:
       system: "System"
       light: "Light"
       dark: "Dark"
+    preset:
+      label: "Theme style"
+      classic: "Classic Default"
+      apple: "Apple Mono"
+      parchment: "Parchment"
+      frosted: "Frosted Glass"
+      slate: "Mist Slate"
+      sage: "Sage Green"
+    groups:
+      languageAndStatus: "Language & status"
+      typographyAndIcons: "Typography & icons"
     fontScale:
       label: "Chat font size"
       hint: "Scales text in chats, the input box, the page selection toolbar, and the screenshot editor."

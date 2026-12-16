@@ -9,6 +9,7 @@ import {
 import { browser } from 'wxt/browser';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { useIsDark } from '@/hooks/useIsDark';
+import { useThemePreset } from '@/hooks/useThemePreset';
 import {
   pageInteractionSettings,
   resolvePageInteractionSettings,
@@ -57,6 +58,7 @@ const imgStyle: CSSProperties = {
  */
 function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:BallOptions;url:string }) {
   const isDark = useIsDark();
+  const preset = useThemePreset();
   const [pos, setPos] = useStorageItem(floatingBallPosition, DEFAULT_FLOATING_BALL_POSITION);
   const [hovered, setHovered] = useState(false);
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
@@ -162,7 +164,7 @@ function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:B
   const dockedTop = `clamp(0px, ${pos.topRatio * 100}% - ${size / 2}px, 100% - ${size}px)`;
   const style: CSSProperties = {
     ...baseBallStyle,
-    background: isDark ? '#292524' : '#ffffff',
+    background: 'var(--cb-bg)',
     boxShadow: isDark
       ? '0 3px 14px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.08)'
       : '0 2px 10px rgba(0, 0, 0, 0.18)',
@@ -179,9 +181,10 @@ function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:B
   };
 
   return (
-    <BallMenu side={pos.side} ratio={pos.topRatio} size={size} b={b} drag={!!drag} url={url} dark={isDark}>
+    <BallMenu side={pos.side} ratio={pos.topRatio} size={size} b={b} drag={!!drag} url={url} dark={isDark} preset={preset}>
     <button
       type="button"
+      className="cb-ball-btn"
       data-side={pos.side}
       data-dragging={drag ? '' : undefined}
       style={style}

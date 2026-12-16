@@ -1,13 +1,15 @@
 import { useState, useEffect } from 'react';
 import { useStorageItem } from './useStorageItem';
 import { themePreference } from '@/lib/persistence/storage';
+import { resolveThemeMode, resolveThemePreference } from '@/lib/ui/theme';
 
 /**
  * Reactive hook that returns whether the current theme is dark.
  * Handles 'system' preference by listening to OS `prefers-color-scheme`.
  */
 export function useIsDark(): boolean {
-  const [theme] = useStorageItem(themePreference, 'system');
+  const [rawTheme] = useStorageItem(themePreference, 'system');
+  const theme = resolveThemePreference(rawTheme);
   const [matchesDark, setMatchesDark] = useState(
     () => window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? false,
   );
@@ -22,7 +24,5 @@ export function useIsDark(): boolean {
     return () => mq.removeEventListener('change', handler);
   }, [theme]);
 
-  if (theme === 'light') return false;
-  if (theme === 'dark') return true;
-  return matchesDark;
+  return resolveThemeMode(theme, matchesDark) === 'dark';
 }

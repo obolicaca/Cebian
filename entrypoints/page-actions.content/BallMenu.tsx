@@ -6,7 +6,7 @@ import { BallIcon } from '@/components/common/BallIcon';
 import { isCustom, visibleActions, shortcutKey, type BallOptions, type Reading, type Shortcut } from '@/lib/page-actions/ball';
 import { actionTitle, label as l } from '@/lib/page-actions/ball-labels';
 import { validatePagePattern } from '@/lib/page-actions/match';
-import { pageInteractionSettings, resolvePageInteractionSettings } from '@/lib/persistence/storage';
+import { pageInteractionSettings, resolvePageInteractionSettings, type ThemePreset } from '@/lib/persistence/storage';
 import { snapshot } from './snapshot';
 import { call, useReading } from './useReading';
 import { LearningCards } from './LearningCards';
@@ -20,13 +20,14 @@ type Props = {
   drag: boolean;
   url: string;
   dark: boolean;
+  preset: ThemePreset;
   children: ReactNode;
 };
 const viewportHeight = () =>
   (document.compatMode === 'BackCompat'
     ? document.body?.clientHeight
     : document.documentElement?.clientHeight) || innerHeight;
-export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Props) {
+export function BallMenu({ b, side, ratio, size, drag, url, dark, preset, children }: Props) {
   const actions = visibleActions(b, url);
   const translation = actions.find((a) => a.id === 'translate');
   const [open, setOpen] = useState(false),
@@ -309,7 +310,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
   return (
     <>
       {mode === 'only' && learning && (
-        <LearningCards key={JSON.stringify([target, learning, url])} learning={learning} target={target} dark={dark} />
+        <LearningCards key={JSON.stringify([target, learning, url])} learning={learning} target={target} dark={dark} preset={preset} />
       )}
       <div
         ref={toolsRef}
@@ -318,6 +319,7 @@ export function BallMenu({ b, side, ratio, size, drag, url, dark, children }: Pr
         }}
         className="cb-tools"
         data-theme={dark ? 'dark' : 'light'}
+        data-theme-preset={preset}
         onPointerEnter={enter}
         onPointerLeave={(e) => {
           hovering.current = false;

@@ -1,5 +1,6 @@
 import { getDisplayLanguage } from '@/lib/i18n';
 import { chatAppearanceStyle, watchChatAppearance } from '@/lib/ui/chat-appearance';
+import { applyDocumentTheme, watchDocumentTheme } from '@/lib/ui/theme';
 import { copyPng } from '@/lib/ui/clipboard';
 import { startEditor } from './editor.js';
 import type { EditableImage, EditorResult } from '@/lib/image-editor/model';
@@ -65,6 +66,20 @@ export async function editImage(
         }
       });
       signal.addEventListener('abort', unwatch, { once: true });
+      if (options.mount) {
+        const docTheme = document.documentElement.getAttribute('data-theme');
+        const docPreset = document.documentElement.getAttribute('data-theme-preset');
+        if (docTheme === 'dark' || docTheme === 'light') {
+          host.setAttribute('data-theme', docTheme);
+        }
+        if (docPreset) {
+          host.setAttribute('data-theme-preset', docPreset);
+        }
+      }
+      const unwatchTheme = watchDocumentTheme(({ resolved, preset }) => {
+        applyDocumentTheme(resolved, preset, host);
+      });
+      signal.addEventListener('abort', unwatchTheme, { once: true });
       startEditor(root, {
         image: bitmap,
         inSidepanel: !!options.mount,

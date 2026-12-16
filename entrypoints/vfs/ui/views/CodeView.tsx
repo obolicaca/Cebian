@@ -42,6 +42,7 @@ function CodeView({ content, lines, bytes, lang }: CodeViewProps) {
       {showGutter && (
         <pre
           aria-hidden="true"
+          data-sticky-gutter=""
           className="sticky left-0 shrink-0 select-none text-right pl-5 pr-3.5 bg-background text-muted-foreground/55 tabular-nums"
         >
           {gutter}

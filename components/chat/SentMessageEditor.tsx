@@ -155,6 +155,10 @@ function SentMessageEditor({ parts, attachments, onCancel, onSend }: {
             '&.cm-focused': { outline: 'none' },
             '.cm-scroller': { fontFamily: 'inherit', maxHeight: '13rem', minHeight: '3.25rem', overflowY: 'auto' },
             '.cm-content': { padding: '0.25rem 0.5rem', fontFamily: 'inherit' },
+            '.cm-cursor': { borderLeftColor: 'var(--color-foreground)' },
+            '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
+              backgroundColor: 'color-mix(in srgb, var(--color-foreground) 22%, transparent)',
+            },
             '.cm-line': { padding: '0' },
           }),
           Prec.highest(EditorView.domEventHandlers({ keydown })),

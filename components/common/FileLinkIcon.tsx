@@ -2,7 +2,7 @@ import { useContext, type ReactElement } from 'react';
 import type { FileIconStyle } from '@/lib/persistence/storage';
 import { FileIconStyleContext } from '@/lib/ui/chat-appearance';
 
-const orange = '#f36b23';
+const fileAccent = 'var(--file-accent, #f36b23)';
 
 function foldedFile(shaded: boolean, accent = false) {
   return (
@@ -10,7 +10,7 @@ function foldedFile(shaded: boolean, accent = false) {
       <path fill="currentColor" fillOpacity={shaded ? 0.11 : 0} d="M13 2.8H7Q4.5 2.8 4.5 5.3V18.7Q4.5 21.2 7 21.2H17Q19.5 21.2 19.5 18.7V9.3Z" />
       <path fill="currentColor" fillOpacity={shaded ? 0.28 : 0} d="M13 3V7.5Q13 9.3 15 9.3H19.5" />
       <path d="M8.5 13h7" />
-      <path stroke={accent ? orange : 'currentColor'} strokeWidth={accent ? 2.2 : 1.7} d="M8.5 16.5h4" />
+      <path stroke={accent ? fileAccent : 'currentColor'} strokeWidth={accent ? 2.2 : 1.7} d="M8.5 16.5h4" />
     </>
   );
 }
@@ -28,7 +28,7 @@ const accentFolder = (
   <>
     <path d="M2.5 17V6Q2.5 4 4.5 4H9L12 7H19Q21 7 21 9V11" />
     <path d="M2.5 17L4 12Q4.5 10.5 6 10.5H21Q23 10.5 22.4 12.5L20.8 18Q20.2 20 18 20H5Q2 20 2.5 17Z" />
-    <path stroke={orange} strokeWidth="2.2" d="M7.8 14.2H12" />
+    <path stroke={fileAccent} strokeWidth="2.2" d="M7.8 14.2H12" />
   </>
 );
 
@@ -49,7 +49,7 @@ const icons: Record<FileIconStyle, Record<LinkKind, ReactElement>> = {
       <>
         <rect x="4.5" y="3" width="15" height="18" rx="3" />
         <path d="M8.5 12H15.5M8.5 15.5H13" />
-        <path stroke={orange} strokeWidth="2.4" d="M8.5 7.8H12" />
+        <path stroke={fileAccent} strokeWidth="2.4" d="M8.5 7.8H12" />
       </>
     ),
     folder: accentFolder,

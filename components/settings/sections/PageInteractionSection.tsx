@@ -466,7 +466,7 @@ function BallAppearance({ settings, disabled, onChange, update }: {
               width: ballSize,
               height: ballSize,
               opacity: opacity / 100,
-              background: isDark ? '#292524' : '#ffffff',
+              background: 'var(--card)',
               boxShadow: isDark
                 ? '0 3px 14px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.08)'
                 : '0 2px 10px rgba(0, 0, 0, 0.18)',

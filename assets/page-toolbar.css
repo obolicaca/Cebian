@@ -10,11 +10,13 @@
 
 .cebian-toolbar-surface {
   box-sizing: border-box;
-  color: #1c1d25;
-  background: #fff;
-  border: 1px solid #00000014;
+  color: var(--pt-fg, #1c1d25);
+  background: var(--pt-bg, #ffffff);
+  border: 1px solid var(--pt-border, #00000014);
   border-radius: 10px;
-  box-shadow: 0 4px 16px #00000029;
+  box-shadow: var(--pt-shadow, 0 4px 16px #00000029);
+  backdrop-filter: var(--pt-blur, none);
+  -webkit-backdrop-filter: var(--pt-blur, none);
 }
 
 .cebian-toolbar-row {
@@ -46,10 +48,10 @@
 .cebian-toolbar-row .cebian-toolbar-button:hover,
 .cebian-toolbar-row .cebian-toolbar-button[aria-pressed='true'],
 .cebian-toolbar-row .cebian-toolbar-button.group-active {
-  background: #0000000f;
+  background: var(--pt-hover, #0000000f);
 }
 .cebian-toolbar-row .cebian-toolbar-button:focus-visible {
-  outline: 2px solid #47686a;
+  outline: 2px solid var(--pt-ring, #47686a);
   outline-offset: -2px;
 }
 .cebian-toolbar-row .cebian-toolbar-button:disabled {
@@ -62,7 +64,7 @@
   height: 15px;
 }
 .cebian-toolbar-separator {
-  border-inline-start: 1px solid #00000014;
+  border-inline-start: 1px solid var(--pt-border, #00000014);
   align-self: stretch;
   margin: 2px 1px;
 }
@@ -70,12 +72,16 @@
 .editor-tooltip {
   box-sizing: border-box;
   position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  overflow: visible;
   z-index: 5;
   max-width: calc(100vw - 12px);
   padding: 5px 10px;
   border-radius: 8px;
-  background: #1c1c1c;
-  color: #fff;
+  background: var(--pt-tip-bg, #1c1c1c);
+  color: var(--pt-tip-fg, #ffffff);
   line-height: 1.4;
   box-shadow: 0 2px 8px #0003;
   overflow-wrap: anywhere;

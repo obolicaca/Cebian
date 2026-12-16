@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { TaskSelect } from '@/components/tasks/TaskSelect';
 import { showConfirm } from '@/lib/ui/dialog';
 import {
   getMarkdownConflicts, isMarkdownFilename, listMarkdownFilenames, MARKDOWN_IMPORT_ACCEPT, readInstalledMarkdown,
@@ -262,7 +263,7 @@ export function MarkdownFileManager({ section, directory, newFileTemplate, works
                   <span className="block font-medium">{row.file.filename}{matchName && ' · /' + row.file.name}</span>
                   <span className="block text-xs text-muted-foreground">{row.conflicts.map((file) => matchName ? file.filename + ' · /' + file.name : file.filename).join(', ')}</span>
                 </span>
-                <select value={row.choice} disabled={importing} className="rounded border bg-background px-2 py-1"
+                <TaskSelect value={row.choice} disabled={importing} wrapperClassName="task-select-inline shrink-0"
                   onChange={(event) => {
                     const choice = event.target.value as ConflictChoice;
                     setImportRows((rows) => rows?.map((item, i) => i === index ? { ...item, choice } : item) ?? null);
@@ -270,7 +271,7 @@ export function MarkdownFileManager({ section, directory, newFileTemplate, works
                   <option value="skip">{t('settings.prompts.skip')}</option>
                   <option value="overwrite" disabled={new Set(row.conflicts.map(({ filename }) => filename.toLowerCase())).size > 1}>{t('settings.prompts.overwrite')}</option>
                   <option value="rename">{t('settings.prompts.renameImport')}</option>
-                </select>
+                </TaskSelect>
               </label>
             ) : null)}
           </div>

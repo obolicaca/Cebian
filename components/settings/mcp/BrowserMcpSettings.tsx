@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { MCPEmptyState, MCPSectionHeading } from './MCPSectionHeading';
 import { Switch } from '@/components/ui/switch';
+import { TaskSelect } from '@/components/tasks/TaskSelect';
 import { t } from '@/lib/i18n';
 import {
   defaultBrowserMcpConfig, isMcpExtensionId,
@@ -170,10 +171,10 @@ function WebMcp({ config, setConfig }: {
       {config.enabled && (
         <>
           <div className="flex items-center gap-2">
-            <select className="min-w-0 flex-1 rounded border bg-background px-2 py-1 text-sm" disabled={loading || !tabs.length} aria-label={t('settings.mcp.browserSources.choosePage')} value={tabId ?? ''} onChange={event => { setTabId(Number(event.target.value)); setState(undefined); }}>
+            <TaskSelect wrapperClassName="min-w-0 flex-1" disabled={loading || !tabs.length} aria-label={t('settings.mcp.browserSources.choosePage')} value={tabId ?? ''} onChange={event => { setTabId(Number(event.target.value)); setState(undefined); }}>
               {tabId == null && <option value="" disabled>{t('settings.mcp.browserSources.choosePage')}</option>}
               {tabs.map(tab => <option key={tab.id} value={tab.id}>{tab.title} · {tab.origin}</option>)}
-            </select>
+            </TaskSelect>
             <Button variant="ghost" size="icon" disabled={loading} aria-label={t('settings.mcp.browserSources.refresh')} onClick={() => void refresh()}><RefreshCw className="size-4" /></Button>
           </div>
           {origin && state.status === 'approval' && (

@@ -3,14 +3,12 @@ import { toast } from 'sonner';
 import { mimeFromPath } from '@/lib/content/mime';
 import { watchAttachmentPreview, type AttachmentFolder } from '@/lib/ui/attachment-preview';
 import { vfs } from '@/lib/persistence/vfs';
-import { useStorageItem } from '@/hooks/useStorageItem';
-import { themePreference } from '@/lib/persistence/storage';
+import { useDocumentTheme } from '@/hooks/useDocumentTheme';
 import { downloadFile } from '@/lib/browser/downloads';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
 import { Spinner } from '@/components/ui/spinner';
 import { t } from '@/lib/i18n';
-import { applyTheme, resolveTheme } from './lib/theme';
 import { dualViewTypeOf, getHashPath, navigateTo, sessionUuidOf, workspaceUuidOf } from './lib/path-utils';
 import { zipDirectory, zipNameFor } from '@/lib/persistence/vfs-download';
 import { lookupAttachment } from './lib/attachment-folder';
@@ -26,8 +24,7 @@ const ATTACHMENT_PREFIX = '#attachment=';
 const BRAND_ICON = browser.runtime.getURL('/icon/32.png' as never);
 
 export default function App() {
-  const [theme] = useStorageItem(themePreference, 'system');
-  const [themeReady, setThemeReady] = useState(false);
+  const { resolved, ready: themeReady } = useDocumentTheme();
   const [view, setView] = useState<ViewState>(() => location.hash.startsWith(ATTACHMENT_PREFIX)
     ? { kind: 'loading', path: '', local: {} }
     : { kind: 'loading', path: getHashPath() });
@@ -40,27 +37,6 @@ export default function App() {
   useLayoutEffect(() => {
     if (main.current && view.local) main.current.scrollTop = view.local.folder?.scrollTop ?? 0;
   }, [view]);
-
-  // ── 主题同步 ──
-  useEffect(() => {
-    themePreference.getValue().then((val) => {
-      applyTheme(resolveTheme(val ?? 'system'));
-      setThemeReady(true);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!themeReady) return;
-    applyTheme(resolveTheme(theme));
-  }, [theme, themeReady]);
-
-  useEffect(() => {
-    if (theme !== 'system') return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const handler = (e: MediaQueryListEvent) => applyTheme(e.matches ? 'dark' : 'light');
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
-  }, [theme]);
 
   useEffect(() => {
     if (!themeReady) return;
@@ -202,7 +178,7 @@ export default function App() {
   // PDF 视图为了做 IntersectionObserver 的 root 自带一层滚动容器。
   return (
     <TooltipProvider delayDuration={300}>
-      <div className="flex flex-col h-screen bg-background text-foreground">
+      <div className="flex flex-col h-screen text-foreground">
         <header className="flex items-center gap-3 pl-3 pr-3.5 h-[46px] border-b border-border shrink-0">
           <img src={BRAND_ICON} alt="Cebian" title="Cebian" className="size-6 rounded-md shrink-0" />
           <div className="h-4 w-px bg-border shrink-0" />
@@ -256,7 +232,7 @@ export default function App() {
             </div>
           )}
         </main>
-        <Toaster theme={resolveTheme(theme)} />
+        <Toaster theme={resolved} />
       </div>
     </TooltipProvider>
   );

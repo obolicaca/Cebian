@@ -172,3 +172,250 @@
   color: #ffdcd7;
   background-color: #67060c;
 }
+
+/* ─── Preset-tuned syntax palettes (low-saturation & theme-harmonized) ─── */
+
+/* Apple Monochrome: restrained graphite-biased contrast without loud candy hues */
+[data-theme-preset='apple'] .hljs {
+  color: #1d1d1f;
+}
+[data-theme-preset='apple'] .hljs-doctag,
+[data-theme-preset='apple'] .hljs-keyword,
+[data-theme-preset='apple'] .hljs-meta .hljs-keyword,
+[data-theme-preset='apple'] .hljs-template-tag,
+[data-theme-preset='apple'] .hljs-template-variable,
+[data-theme-preset='apple'] .hljs-type,
+[data-theme-preset='apple'] .hljs-variable.language_ {
+  color: #9e2a3b;
+}
+[data-theme-preset='apple'] .hljs-title,
+[data-theme-preset='apple'] .hljs-title.class_,
+[data-theme-preset='apple'] .hljs-title.class_.inherited__,
+[data-theme-preset='apple'] .hljs-title.function_ {
+  color: #5b4386;
+}
+[data-theme-preset='apple'] .hljs-attr,
+[data-theme-preset='apple'] .hljs-attribute,
+[data-theme-preset='apple'] .hljs-literal,
+[data-theme-preset='apple'] .hljs-meta,
+[data-theme-preset='apple'] .hljs-number,
+[data-theme-preset='apple'] .hljs-operator,
+[data-theme-preset='apple'] .hljs-variable,
+[data-theme-preset='apple'] .hljs-selector-attr,
+[data-theme-preset='apple'] .hljs-selector-class,
+[data-theme-preset='apple'] .hljs-selector-id {
+  color: #244f82;
+}
+[data-theme-preset='apple'] .hljs-regexp,
+[data-theme-preset='apple'] .hljs-string,
+[data-theme-preset='apple'] .hljs-meta .hljs-string {
+  color: #1c6b4d;
+}
+[data-theme-preset='apple'] .hljs-built_in,
+[data-theme-preset='apple'] .hljs-symbol {
+  color: #7c4d24;
+}
+[data-theme-preset='apple'] .hljs-comment,
+[data-theme-preset='apple'] .hljs-code,
+[data-theme-preset='apple'] .hljs-formula {
+  color: #6e6e73;
+}
+
+[data-theme='dark'][data-theme-preset='apple'] .hljs {
+  color: #e8e8ed;
+}
+[data-theme='dark'][data-theme-preset='apple'] .hljs-doctag,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-keyword,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-meta .hljs-keyword,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-template-tag,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-template-variable,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-type,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-variable.language_ {
+  color: #e28b92;
+}
+[data-theme='dark'][data-theme-preset='apple'] .hljs-title,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-title.class_,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-title.class_.inherited__,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-title.function_ {
+  color: #c3b0e8;
+}
+[data-theme='dark'][data-theme-preset='apple'] .hljs-attr,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-attribute,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-literal,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-meta,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-number,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-operator,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-variable,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-selector-attr,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-selector-class,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-selector-id {
+  color: #8fb8e6;
+}
+[data-theme='dark'][data-theme-preset='apple'] .hljs-regexp,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-string,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-meta .hljs-string {
+  color: #79cba4;
+}
+[data-theme='dark'][data-theme-preset='apple'] .hljs-built_in,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-symbol {
+  color: #d8a675;
+}
+[data-theme='dark'][data-theme-preset='apple'] .hljs-comment,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-code,
+[data-theme='dark'][data-theme-preset='apple'] .hljs-formula {
+  color: #8e8e93;
+}
+
+/* Warm Parchment: warm ink & earth-toned syntax for low blue-light reading */
+[data-theme-preset='parchment'] .hljs,
+[data-theme-preset='parchment'] .hljs-subst,
+[data-theme-preset='parchment'] .hljs-emphasis,
+[data-theme-preset='parchment'] .hljs-strong {
+  color: #2f261d;
+}
+[data-theme-preset='parchment'] .hljs-doctag,
+[data-theme-preset='parchment'] .hljs-keyword,
+[data-theme-preset='parchment'] .hljs-meta .hljs-keyword,
+[data-theme-preset='parchment'] .hljs-template-tag,
+[data-theme-preset='parchment'] .hljs-template-variable,
+[data-theme-preset='parchment'] .hljs-type,
+[data-theme-preset='parchment'] .hljs-variable.language_ {
+  color: #9e3d2f;
+}
+[data-theme-preset='parchment'] .hljs-title,
+[data-theme-preset='parchment'] .hljs-title.class_,
+[data-theme-preset='parchment'] .hljs-title.class_.inherited__,
+[data-theme-preset='parchment'] .hljs-title.function_ {
+  color: #6d477a;
+}
+[data-theme-preset='parchment'] .hljs-attr,
+[data-theme-preset='parchment'] .hljs-attribute,
+[data-theme-preset='parchment'] .hljs-literal,
+[data-theme-preset='parchment'] .hljs-meta,
+[data-theme-preset='parchment'] .hljs-number,
+[data-theme-preset='parchment'] .hljs-operator,
+[data-theme-preset='parchment'] .hljs-variable,
+[data-theme-preset='parchment'] .hljs-selector-attr,
+[data-theme-preset='parchment'] .hljs-selector-class,
+[data-theme-preset='parchment'] .hljs-selector-id {
+  color: #2d5a7b;
+}
+[data-theme-preset='parchment'] .hljs-regexp,
+[data-theme-preset='parchment'] .hljs-string,
+[data-theme-preset='parchment'] .hljs-meta .hljs-string,
+[data-theme-preset='parchment'] .hljs-name,
+[data-theme-preset='parchment'] .hljs-quote,
+[data-theme-preset='parchment'] .hljs-selector-tag,
+[data-theme-preset='parchment'] .hljs-selector-pseudo {
+  color: #366b47;
+}
+[data-theme-preset='parchment'] .hljs-built_in,
+[data-theme-preset='parchment'] .hljs-symbol {
+  color: #9c5924;
+}
+[data-theme-preset='parchment'] .hljs-comment,
+[data-theme-preset='parchment'] .hljs-code,
+[data-theme-preset='parchment'] .hljs-formula {
+  color: #7c6f60;
+}
+
+[data-theme='dark'][data-theme-preset='parchment'] .hljs,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-subst,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-emphasis,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-strong {
+  color: #e9dfd1;
+}
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-doctag,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-keyword,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-meta .hljs-keyword,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-template-tag,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-template-variable,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-type,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-variable.language_ {
+  color: #df8a7c;
+}
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-title,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-title.class_,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-title.class_.inherited__,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-title.function_ {
+  color: #caa5d6;
+}
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-attr,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-attribute,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-literal,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-meta,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-number,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-operator,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-variable,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-selector-attr,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-selector-class,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-selector-id {
+  color: #8eb7d9;
+}
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-regexp,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-string,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-meta .hljs-string,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-name,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-quote,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-selector-tag,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-selector-pseudo {
+  color: #93c49d;
+}
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-built_in,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-symbol {
+  color: #d9a773;
+}
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-comment,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-code,
+[data-theme='dark'][data-theme-preset='parchment'] .hljs-formula {
+  color: #9f9080;
+}
+
+/* Frosted, Mist Slate & Sage: crisp muted ink tuned to cool/botanical surfaces */
+:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs,
+:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-subst {
+  color: var(--foreground);
+}
+:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-comment,
+:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-code,
+:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-formula {
+  color: var(--muted-foreground);
+}
+:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-doctag,
+:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-keyword,
+:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-type {
+  color: #a63446;
+}
+:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-string,
+:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-regexp {
+  color: #1f6b52;
+}
+:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-number,
+:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-attr,
+:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-variable {
+  color: #255387;
+}
+
+[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs,
+[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-subst {
+  color: var(--foreground);
+}
+[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-comment,
+[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-code,
+[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-formula {
+  color: var(--muted-foreground);
+}
+[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-doctag,
+[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-keyword,
+[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-type {
+  color: #e68892;
+}
+[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-string,
+[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-regexp {
+  color: #7ccca4;
+}
+[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-number,
+[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-attr,
+[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-variable {
+  color: #8bb8e8;
+}
