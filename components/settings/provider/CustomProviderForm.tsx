@@ -356,13 +356,13 @@ export function CustomProviderForm({ onAdd }: CustomProviderFormProps) {
         <Button
           variant="outline"
           size="sm"
-          className="flex-1 rounded-[8px]"
+          className="flex-1 rounded-[8px] bg-card"
           onClick={() => setExpanded(true)}
         >
           <Plus className="size-3.5" />
           {t('provider.form.addCustom')}
         </Button>
-        <Button variant="outline" size="sm" className="flex-1 rounded-[8px]" onClick={() => {
+        <Button variant="outline" size="sm" className="flex-1 rounded-[8px] bg-card" onClick={() => {
           form.onFieldChange({ name: 'Magpie', baseUrl: magpieBaseUrl(DEFAULT_MAGPIE_PROTOCOL),
             magpieProtocol: DEFAULT_MAGPIE_PROTOCOL, apiKey: MAGPIE_EXAMPLE_KEY });
           setExpanded(true);

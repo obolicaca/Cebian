@@ -33,7 +33,7 @@ export function PageScopeEditor({ scope, onChange, disabled }: PageScopeEditorPr
     <div className="space-y-2">
       <div className={cn('space-y-2', disabled && 'pointer-events-none opacity-50')}>
         <div className="space-y-1.5">
-          <Label id={includeLabelId} className="text-xs font-normal text-muted-foreground">
+          <Label id={includeLabelId} className="text-sm font-medium text-foreground">
             {t('settings.pageInteraction.pageScope.include')}
           </Label>
           <PagePatternsEditor
@@ -49,7 +49,7 @@ export function PageScopeEditor({ scope, onChange, disabled }: PageScopeEditorPr
 
         {showExclude ? (
           <div className="space-y-1.5">
-            <Label id={excludeLabelId} className="text-xs font-normal text-muted-foreground">
+            <Label id={excludeLabelId} className="text-sm font-medium text-foreground">
               {t('settings.pageInteraction.pageScope.exclude')}
             </Label>
             <PagePatternsEditor
@@ -70,7 +70,7 @@ export function PageScopeEditor({ scope, onChange, disabled }: PageScopeEditorPr
             type="button"
             variant="ghost"
             size="sm"
-            className="h-7 px-2 text-xs text-muted-foreground"
+            className="h-7 px-2 text-xs font-medium text-foreground"
             disabled={disabled}
             onClick={() => setPinned(true)}
           >
@@ -86,7 +86,7 @@ export function PageScopeEditor({ scope, onChange, disabled }: PageScopeEditorPr
           href="https://developer.mozilla.org/docs/Mozilla/Add-ons/WebExtensions/Match_patterns"
           target="_blank"
           rel="noreferrer noopener"
-          className="underline underline-offset-2 transition-colors hover:text-foreground"
+          className="text-foreground/85 underline underline-offset-2 transition-colors hover:text-foreground"
         >
           {t('settings.pageInteraction.pageScope.syntaxDocs')}
         </a>

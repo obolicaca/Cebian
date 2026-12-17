@@ -170,10 +170,10 @@ function MCPSetupForm({ onSaved, server, onDone }: Props) {
     <div className="@container space-y-2">
       {!mode ? (
         <div className="grid gap-2 @min-[28rem]:grid-cols-2">
-          <Button variant="outline" size="sm" className="rounded-[8px]" onClick={() => { setNotice(''); setMode('manual'); }}>
+          <Button variant="outline" size="sm" className="rounded-[8px] bg-card" onClick={() => { setNotice(''); setMode('manual'); }}>
             <Plus className="size-3.5" />{t('settings.mcp.actions.add')}
           </Button>
-          <Button variant="outline" size="sm" className="rounded-[8px]" onClick={() => { setNotice(''); setMode('json'); }}>
+          <Button variant="outline" size="sm" className="rounded-[8px] bg-card" onClick={() => { setNotice(''); setMode('json'); }}>
             <FileJson className="size-3.5" />{t('settings.mcp.setup.importJson')}
           </Button>
         </div>

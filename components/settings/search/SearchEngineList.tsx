@@ -191,7 +191,7 @@ export function SearchEngineList({ engines, onToggle, onMove, onReset, onDelete,
                 </button>
                 <button
                   type="button"
-                  className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1 py-2 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   onClick={() => onEdit(engine.id)}
                   aria-label={t('settings.chat.search.edit', [engine.name])}
                 >
@@ -259,7 +259,7 @@ export function SearchEngineList({ engines, onToggle, onMove, onReset, onDelete,
         })}
       </ul>
 
-      <Button type="button" variant="outline" size="sm" className="w-full rounded-[8px]" onClick={onCreate}>
+      <Button type="button" variant="outline" size="sm" className="w-full rounded-[8px] bg-card" onClick={onCreate}>
         <Plus className="size-3.5" />
         {t('settings.chat.search.create')}
       </Button>

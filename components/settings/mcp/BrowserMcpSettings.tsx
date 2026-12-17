@@ -103,13 +103,13 @@ function ExtensionSources({ sources, setSources }: {
     <SettingsGroup
       title={t('settings.mcp.browserSources.extensions')}
       description={t('settings.mcp.browserSources.extensionsHint')}
-      action={!formOpen && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setFormOpen(true)}>{t('settings.mcp.browserSources.add')}</Button>}
+      action={!formOpen && <Button size="sm" variant="outline" className="h-7 bg-card text-xs" onClick={() => setFormOpen(true)}>{t('settings.mcp.browserSources.add')}</Button>}
     >
       <div className="space-y-2.5">
         <SettingsCard divided={false}>
-          <div className="flex items-center gap-2 px-3.5 py-2.5 text-xs text-muted-foreground">
-            <span className="shrink-0 font-medium text-foreground/80">{t('settings.mcp.browserSources.thisExtension')}</span>
-            <code className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground" title={clientId}>{clientId}</code>
+          <div className="flex items-center gap-2 px-3.5 py-2.5 text-xs">
+            <span className="shrink-0 text-sm font-medium text-foreground">{t('settings.mcp.browserSources.thisExtension')}</span>
+            <code className="min-w-0 flex-1 truncate font-mono text-xs text-foreground/85" title={clientId}>{clientId}</code>
             <Button size="icon-xs" variant="ghost" aria-label={t('settings.mcp.browserSources.copyId')} onClick={() => void navigator.clipboard.writeText(clientId).then(() => toast.success(t('settings.mcp.browserSources.copied')), () => toast.error(t('settings.mcp.browserSources.error')))}>
               <Copy className="size-3.5" />
             </Button>
