@@ -106,6 +106,7 @@ export function attachPillPreview(anchor: HTMLElement, summary: string, detail?:
       if (!anchor.isConnected) return;
       const panel = document.createElement('div');
       preview = panel;
+      panel.dataset.pillPreview = '';
       panel.role = interactive ? 'group' : 'tooltip';
       const label = historyTitle ?? (reference?.title || (copyable && anchor.getAttribute('aria-label')));
       if (label) panel.setAttribute('aria-label', label);

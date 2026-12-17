@@ -189,7 +189,7 @@ function QueuedMessages({ queue, paused, disabled, onSendNow, onEdit, onRemove, 
           return (
             <li key={item.id} className="relative">
               {preview?.to === index && !dragging && <span aria-hidden
-                className={`pointer-events-none absolute inset-x-0 z-20 h-0.5 bg-[#ef600e] ${index < preview.from ? 'top-0' : 'bottom-0'}`} />}
+                className={`pointer-events-none absolute inset-x-0 z-20 h-0.5 bg-primary ${index < preview.from ? 'top-0' : 'bottom-0'}`} />}
               <div style={dragging ? { transform: `translateY(${preview.shift}px)` } : undefined}
                 className={`flex items-center gap-2 rounded-lg border border-border bg-card ps-[6px] pe-2.5 py-1 text-sm @max-[18rem]/composer-disclosure:pe-2 ${dragging ? 'relative z-10 shadow-lg opacity-95' : ''}`}>
                 {handle(item, index)}

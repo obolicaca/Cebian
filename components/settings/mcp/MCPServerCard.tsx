@@ -107,13 +107,13 @@ export function MCPServerCard({ server, snapshot, status, statusFailed, matches 
   };
 
   return (
-    <section aria-labelledby={headingId} className="@container rounded-lg border px-3 py-2">
+    <section aria-labelledby={headingId} className="@container rounded-[10px] border border-border bg-card px-3.5 py-2.5">
       <Accordion type="single" collapsible defaultValue={searching ? server.id : undefined} key={searching ? 'search' : 'browse'}>
         <AccordionItem value={server.id}>
           <div className="grid grid-cols-6 items-center gap-x-2 gap-y-1 @min-[36rem]:grid-cols-[minmax(0,1fr)_7.5rem_5.5rem_6rem_auto] @min-[36rem]:[&:lang(zh)]:grid-cols-[minmax(0,1fr)_7.5rem_3rem_3.5rem_auto] @min-[36rem]:[&:lang(zh)]:gap-x-1.5 [&>h3]:col-span-3 [&>h3]:min-w-0 @min-[36rem]:[&>h3]:col-span-1">
             <AccordionTrigger className="min-w-0 flex-row-reverse items-center justify-end gap-2 py-2 [&>svg]:-rotate-90 [&[data-state=open]>svg]:rotate-0">
               <span id={headingId} className="truncate" title={server.name}>{server.name}</span>
-              <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${state === 'connected' ? 'bg-emerald-500' : 'bg-muted-foreground/45'}`} />
+              <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${state === 'connected' ? 'bg-success' : 'bg-muted-foreground/45'}`} />
             </AccordionTrigger>
             <Badge variant="outline" className="col-span-2 col-start-1 row-start-2 max-w-full text-[10px] uppercase @min-[36rem]:col-span-1 @min-[36rem]:col-start-2 @min-[36rem]:row-start-1">{server.transport.type === 'streamable-http' ? 'Streamable-HTTP' : 'SSE'}</Badge>
             <span role="status" className="col-span-2 col-start-3 row-start-2 text-xs text-muted-foreground @min-[36rem]:col-span-1 @min-[36rem]:col-start-3 @min-[36rem]:row-start-1">{stateText}</span>
@@ -147,7 +147,7 @@ export function MCPServerCard({ server, snapshot, status, statusFailed, matches 
           )}
           <AccordionContent className="mt-1 border-t pt-3 pb-1">
           <div className="mb-2 flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-xs text-muted-foreground">{usesQwennoteSession(server) ? server.transport.url : webMcpOrigin(server.transport.url)}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{usesQwennoteSession(server) ? server.transport.url : webMcpOrigin(server.transport.url)}</span>
             {usesQwennoteSession(server) && <MCPSignOut server={server} />}
           </div>
           {snapshot ? (
@@ -171,7 +171,7 @@ export function MCPServerCard({ server, snapshot, status, statusFailed, matches 
             {visible?.length ? (
               <ul className="flex flex-col gap-2">
                 {visible.map(tool => (
-                  <li key={tool.name} className="rounded-md bg-muted/40 p-2">
+                  <li key={tool.name} className="rounded-[8px] border border-border/60 bg-muted/40 p-2.5">
                     <div className="grid grid-cols-[minmax(0,1fr)_6rem] items-start gap-x-2 gap-y-1">
                       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                         {tool.displayName && <span className="break-words font-medium">{tool.displayName}</span>}

@@ -591,7 +591,7 @@ settings:
       en: "English"
       zhCN: "简体中文"
       zhTW: "繁體中文"
-      hint: "其他已開啟的頁面需重新開啟或重新整理後生效。劃詞翻譯的預設目標語言與語音辨識也會跟隨此設定；擴充功能名稱等由瀏覽器顯示的內容仍跟隨瀏覽器語言。"
+      hint: "其他頁面重新整理後生效，翻譯與語音同步跟隨。"
     theme:
       label: "主題"
       system: "跟隨系統"
@@ -650,6 +650,9 @@ settings:
       link: "查看 Cebian 專案"
   chat:
     title: "對話"
+    groups:
+      compaction: "上下文壓縮"
+      behavior: "對話與輔助"
     instructions:
       label: "自訂指引"
       hint: "追加在預設規則之後，用於調整回覆語言、風格或角色。無法覆蓋工具協定與安全規則。"

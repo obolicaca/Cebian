@@ -2,14 +2,22 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { RadioGroup as RadioGroupPrimitive } from 'radix-ui';
 import { toast } from 'sonner';
-import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { FileLinkIcon } from '@/components/common/FileLinkIcon';
 import { AgentMessage, AgentTextBlock, UserMessageBubble } from '@/components/chat/Message';
 import { LocalFontPicker } from '@/components/settings/appearance/LocalFontPicker';
 import { ThemePresetGallery } from '@/components/settings/appearance/ThemePresetGallery';
-import type { RadioOption } from '@/components/settings/InlineRadioGroup';
+import {
+  SettingsCard,
+  SettingsChipRadioGroup,
+  SettingsGroup,
+  SettingsHeader,
+  SettingsPage,
+  SettingsRow,
+  SettingsValueBadge,
+  type RadioOption,
+} from '@/components/settings/SettingsPrimitives';
 import { useIsDark } from '@/hooks/useIsDark';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import {
@@ -185,50 +193,6 @@ function useEditableChatAppearance(): [ChatAppearance | null, (patch: Partial<Ch
   return [local, update];
 }
 
-/** 紧凑药丸单选组（用于语言、字体、链接样式等短选项，保留完整 ARIA radiogroup 与 lang 属性）。 */
-function ChipRadioGroup<T extends string>({
-  value,
-  options,
-  onChange,
-  labelId,
-  describedBy,
-  disabled,
-}: {
-  value: T;
-  options: RadioOption<T>[];
-  onChange: (value: T) => void;
-  labelId: string;
-  describedBy?: string;
-  disabled?: boolean;
-}) {
-  return (
-    <RadioGroupPrimitive.Root
-      value={value}
-      onValueChange={(next) => onChange(next as T)}
-      aria-labelledby={labelId}
-      aria-describedby={describedBy}
-      disabled={disabled}
-      className="flex flex-wrap gap-1.5"
-    >
-      {options.map((option) => (
-        <RadioGroupPrimitive.Item
-          key={option.value}
-          value={option.value}
-          lang={option.lang}
-          className={cn(
-            'inline-flex h-7 items-center justify-center rounded-[6px] border border-border bg-muted/60 px-2.5 text-xs font-normal text-foreground/85 transition-colors outline-none',
-            'hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
-            'data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:font-medium data-[state=checked]:text-primary-foreground',
-            'disabled:pointer-events-none disabled:opacity-50',
-          )}
-        >
-          {option.getLabel()}
-        </RadioGroupPrimitive.Item>
-      ))}
-    </RadioGroupPrimitive.Root>
-  );
-}
-
 /**
  * 字号行：滑杆 + 百分比读数。拖动期间显示本地草稿、松手才提交；`percent` 变化（自己的提交已
  * 同步进本地值，或外部改动）时撤掉草稿。自己写入的回推只触发重读、读回的是本地已有的值，
@@ -257,35 +221,32 @@ function FontScaleRow({
   const valueText = t('settings.appearance.fontScale.value', [String(value)]);
 
   return (
-    <div className="flex flex-col gap-3 p-3.5 @min-[30rem]:flex-row @min-[30rem]:items-center @min-[30rem]:justify-between @min-[30rem]:gap-6">
-      <div className="min-w-0 flex-1 space-y-0.5">
-        <Label id={labelId} className="text-sm font-medium">{t('settings.appearance.fontScale.label')}</Label>
-        <p className="text-xs leading-relaxed text-muted-foreground">{t('settings.appearance.fontScale.hint')}</p>
-      </div>
-      <div className="flex shrink-0 items-center gap-3 @min-[30rem]:w-52">
-        <Slider
-          className="flex-1"
-          value={[value]}
-          min={MIN_CHAT_FONT_SCALE_PERCENT}
-          max={MAX_CHAT_FONT_SCALE_PERCENT}
-          step={CHAT_FONT_SCALE_STEP}
-          disabled={disabled}
-          aria-labelledby={labelId}
-          aria-valuetext={valueText}
-          onValueChange={([next]) => {
-            setDraft(next);
-            onDraftChange(next);
-          }}
-          onValueCommit={([next]) => onCommit(next)}
-        />
-        <span
-          className="min-w-[3.1rem] rounded-[5px] border border-border bg-muted px-1.5 py-0.5 text-center text-xs font-medium tabular-nums text-foreground"
-          aria-hidden="true"
-        >
-          {valueText}
-        </span>
-      </div>
-    </div>
+    <SettingsRow
+      layout="responsive"
+      labelId={labelId}
+      title={t('settings.appearance.fontScale.label')}
+      description={t('settings.appearance.fontScale.hint')}
+      control={
+        <div className="flex items-center gap-3 @min-[30rem]:w-52">
+          <Slider
+            className="flex-1"
+            value={[value]}
+            min={MIN_CHAT_FONT_SCALE_PERCENT}
+            max={MAX_CHAT_FONT_SCALE_PERCENT}
+            step={CHAT_FONT_SCALE_STEP}
+            disabled={disabled}
+            aria-labelledby={labelId}
+            aria-valuetext={valueText}
+            onValueChange={([next]) => {
+              setDraft(next);
+              onDraftChange(next);
+            }}
+            onValueCommit={([next]) => onCommit(next)}
+          />
+          <SettingsValueBadge>{valueText}</SettingsValueBadge>
+        </div>
+      }
+    />
   );
 }
 
@@ -359,10 +320,10 @@ export function AppearanceSection() {
   });
 
   return (
-    <div className="@container flex-1 overflow-y-auto p-5 @min-[36rem]:p-6">
-      <div className="mx-auto max-w-3xl space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-semibold tracking-tight">{t('settings.appearance.title')}</h2>
+    <SettingsPage>
+      <SettingsHeader
+        title={t('settings.appearance.title')}
+        action={
           <RadioGroupPrimitive.Root
             value={theme ?? 'system'}
             onValueChange={(next) => writeTheme(next as ThemePreference)}
@@ -386,57 +347,46 @@ export function AppearanceSection() {
               </RadioGroupPrimitive.Item>
             ))}
           </RadioGroupPrimitive.Root>
-        </div>
+        }
+      />
 
-        <section className="space-y-1.5">
-          <Label id={presetLabelId} className="px-1 text-xs font-medium text-muted-foreground">
-            {t('settings.appearance.preset.label')}
-          </Label>
-          <div className="rounded-[10px] border border-border bg-card p-3">
-            <ThemePresetGallery
-              value={preset ?? DEFAULT_THEME_PRESET}
-              resolvedMode={isDark ? 'dark' : 'light'}
-              labelId={presetLabelId}
-              disabled={preset === undefined}
-              onChange={writePreset}
-            />
-          </div>
-        </section>
+      <SettingsGroup title={t('settings.appearance.preset.label')} labelId={presetLabelId}>
+        <SettingsCard divided={false} className="p-3">
+          <ThemePresetGallery
+            value={preset ?? DEFAULT_THEME_PRESET}
+            resolvedMode={isDark ? 'dark' : 'light'}
+            labelId={presetLabelId}
+            disabled={preset === undefined}
+            onChange={writePreset}
+          />
+        </SettingsCard>
+      </SettingsGroup>
 
-        <section className="space-y-1.5">
-          <p className="px-1 text-xs font-medium text-muted-foreground">
-            {t('settings.appearance.groups.languageAndStatus')}
-          </p>
-          <div className="divide-y divide-border/70 rounded-[10px] border border-border bg-card">
-            <div className="flex flex-col gap-2.5 p-3.5 @min-[32rem]:flex-row @min-[32rem]:items-start @min-[32rem]:justify-between @min-[32rem]:gap-5">
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <Label id={languageLabelId} className="text-sm font-medium">
-                  {t('settings.appearance.language.label')}
-                </Label>
-                <p id={languageHintId} className="text-xs leading-relaxed text-muted-foreground">
-                  {t('settings.appearance.language.hint')}
-                </p>
-              </div>
-              <div className="shrink-0">
-                <ChipRadioGroup
-                  value={language}
-                  options={LANGUAGE_OPTIONS}
-                  onChange={writeLanguage}
-                  labelId={languageLabelId}
-                  describedBy={languageHintId}
-                />
-              </div>
-            </div>
+      <SettingsGroup title={t('settings.appearance.groups.languageAndStatus')}>
+        <SettingsCard>
+          <SettingsRow
+            layout="responsive"
+            labelId={languageLabelId}
+            title={t('settings.appearance.language.label')}
+            description={t('settings.appearance.language.hint')}
+            descriptionId={languageHintId}
+            control={
+              <SettingsChipRadioGroup
+                value={language}
+                options={LANGUAGE_OPTIONS}
+                onChange={writeLanguage}
+                labelId={languageLabelId}
+                describedBy={languageHintId}
+              />
+            }
+          />
 
-            <div className="flex items-center justify-between gap-4 p-3.5">
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <Label htmlFor="task-running-dots" className="text-sm font-medium">
-                  {t('settings.appearance.showTaskRunningDots')}
-                </Label>
-                <p id="task-running-help" className="text-xs leading-relaxed text-muted-foreground">
-                  {t('settings.appearance.taskRunningDotsHelp')}
-                </p>
-              </div>
+          <SettingsRow
+            htmlFor="task-running-dots"
+            title={t('settings.appearance.showTaskRunningDots')}
+            description={t('settings.appearance.taskRunningDotsHelp')}
+            descriptionId="task-running-help"
+            control={
               <Switch
                 id="task-running-dots"
                 aria-describedby="task-running-help"
@@ -444,138 +394,137 @@ export function AppearanceSection() {
                 checked={current.showTaskRunningDots}
                 onCheckedChange={(showTaskRunningDots) => updateAppearance({ showTaskRunningDots })}
               />
-            </div>
-          </div>
-        </section>
+            }
+          />
+        </SettingsCard>
+      </SettingsGroup>
 
-        <section className="space-y-1.5">
-          <p className="px-1 text-xs font-medium text-muted-foreground">
-            {t('settings.appearance.groups.typographyAndIcons')}
-          </p>
-          <div className="divide-y divide-border/70 rounded-[10px] border border-border bg-card">
-            <FontScaleRow
-              percent={current.fontScalePercent}
-              disabled={!loaded}
-              onDraftChange={setScaleDraft}
-              onCommit={(fontScalePercent) => updateAppearance({ fontScalePercent })}
-            />
+      <SettingsGroup title={t('settings.appearance.groups.typographyAndIcons')}>
+        <SettingsCard>
+          <FontScaleRow
+            percent={current.fontScalePercent}
+            disabled={!loaded}
+            onDraftChange={setScaleDraft}
+            onCommit={(fontScalePercent) => updateAppearance({ fontScalePercent })}
+          />
 
-            <div className="space-y-2.5 p-3.5">
-              <div className="flex flex-col gap-2 @min-[30rem]:flex-row @min-[30rem]:items-center @min-[30rem]:justify-between @min-[30rem]:gap-4">
-                <Label id={fontLabelId} className="text-sm font-medium">
-                  {t('settings.appearance.font.label')}
-                </Label>
-                <ChipRadioGroup
-                  value={current.fontPreset}
-                  options={fontOptions}
-                  onChange={(fontPreset) => updateAppearance({ fontPreset })}
-                  labelId={fontLabelId}
-                  disabled={!loaded}
+          <SettingsRow
+            layout="responsive"
+            labelId={fontLabelId}
+            title={t('settings.appearance.font.label')}
+            control={
+              <SettingsChipRadioGroup
+                value={current.fontPreset}
+                options={fontOptions}
+                onChange={(fontPreset) => updateAppearance({ fontPreset })}
+                labelId={fontLabelId}
+                disabled={!loaded}
+              />
+            }
+          >
+            {loaded && current.fontPreset === 'custom' && (
+              <div className="space-y-1.5 pt-0.5">
+                <LocalFontPicker
+                  value={current.customFontName}
+                  onChange={(customFontName) => updateAppearance({ customFontName })}
+                  labelledBy={fontLabelId}
+                  describedBy={localFontsSupported ? fontHintId : undefined}
                 />
+                {localFontsSupported && (
+                  <p id={fontHintId} className="text-xs leading-relaxed text-muted-foreground">
+                    {t('settings.appearance.font.customHint')}
+                  </p>
+                )}
               </div>
-              {loaded && current.fontPreset === 'custom' && (
-                <div className="space-y-1.5 pt-0.5">
-                  <LocalFontPicker
-                    value={current.customFontName}
-                    onChange={(customFontName) => updateAppearance({ customFontName })}
-                    labelledBy={fontLabelId}
-                    describedBy={localFontsSupported ? fontHintId : undefined}
-                  />
-                  {localFontsSupported && (
-                    <p id={fontHintId} className="text-xs leading-relaxed text-muted-foreground">
-                      {t('settings.appearance.font.customHint')}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
+            )}
+          </SettingsRow>
 
-            <div className="flex flex-col gap-2 p-3.5 @min-[30rem]:flex-row @min-[30rem]:items-center @min-[30rem]:justify-between @min-[30rem]:gap-4">
-              <Label id={linkStyleLabelId} className="text-sm font-medium">
-                {t('settings.appearance.linkStyle.label')}
-              </Label>
-              <ChipRadioGroup
+          <SettingsRow
+            layout="responsive"
+            labelId={linkStyleLabelId}
+            title={t('settings.appearance.linkStyle.label')}
+            control={
+              <SettingsChipRadioGroup
                 value={current.linkStyle}
                 options={LINK_STYLE_OPTIONS}
                 onChange={(linkStyle) => updateAppearance({ linkStyle })}
                 labelId={linkStyleLabelId}
                 disabled={!loaded}
               />
-            </div>
+            }
+          />
 
-            <div className="space-y-2.5 p-3.5">
-              <Label id={fileIconLabelId} className="text-sm font-medium">
-                {t('settings.appearance.fileIconStyle.label')}
-              </Label>
-              <RadioGroupPrimitive.Root
-                value={current.fileIconStyle}
-                onValueChange={(next) => updateAppearance({ fileIconStyle: next as FileIconStyle })}
-                aria-labelledby={fileIconLabelId}
-                disabled={!loaded}
-                className="grid grid-cols-2 gap-2 @min-[24rem]:grid-cols-3 @min-[38rem]:grid-cols-6"
-              >
-                {FILE_ICON_STYLES.map((style) => (
-                  <RadioGroupPrimitive.Item
-                    key={style}
-                    value={style}
-                    className={cn(
-                      'group flex flex-col items-center gap-1.5 rounded-[8px] border border-border bg-muted/45 px-2 py-2.5 text-center transition-all outline-none',
-                      'hover:bg-accent/70 focus-visible:ring-2 focus-visible:ring-ring',
-                      'data-[state=checked]:border-primary data-[state=checked]:bg-primary/10 data-[state=checked]:ring-1 data-[state=checked]:ring-primary/30',
-                      'disabled:pointer-events-none disabled:opacity-50',
-                    )}
-                  >
-                    <FileIconStyleContext.Provider value={style}>
-                      <span
-                        aria-hidden="true"
-                        className="flex items-center gap-2 text-[17px] text-foreground/85 group-data-[state=checked]:text-foreground"
-                      >
-                        <FileLinkIcon kind="file" />
-                        <FileLinkIcon kind="folder" />
-                      </span>
-                    </FileIconStyleContext.Provider>
-                    <span className="max-w-full truncate text-[11px] font-medium text-muted-foreground group-data-[state=checked]:text-foreground">
-                      {t(`settings.appearance.fileIconStyle.${style}`)}
-                    </span>
-                  </RadioGroupPrimitive.Item>
-                ))}
-              </RadioGroupPrimitive.Root>
-            </div>
-          </div>
-        </section>
-
-        <section className="space-y-1.5">
-          <p className="px-1 text-xs font-medium text-muted-foreground">
-            {t('settings.appearance.preview.label')}
-          </p>
-          <div
-            style={chatAppearanceStyle(preview)}
-            // Display-only sample: inert prevents focus from trapping inside preview buttons
-            inert
-            className="flex flex-col gap-4 rounded-[10px] border border-border bg-card p-4"
+          <SettingsRow
+            layout="stack"
+            labelId={fileIconLabelId}
+            title={t('settings.appearance.fileIconStyle.label')}
           >
-            <UserMessageBubble>{t('settings.appearance.preview.question')}</UserMessageBubble>
-            <AgentMessage>
-              <ChatLinkStyleContext.Provider value={preview.linkStyle}>
-                <FileIconStyleContext.Provider value={preview.fileIconStyle}>
-                  <AgentTextBlock
-                    content={
-                      [
-                        t('settings.appearance.preview.answer'),
-                        `[${t('settings.appearance.preview.link')}](https://github.com/maotoumao/Cebian)`,
-                        `[${t('settings.appearance.preview.file')}](#/workspaces/preview/Changelog.md)`,
-                        `[${t('settings.appearance.preview.folder')}](#/workspaces/preview/releases/)`,
-                      ].join(' ') +
-                      '\n\n' +
-                      PREVIEW_CODE
-                    }
-                  />
-                </FileIconStyleContext.Provider>
-              </ChatLinkStyleContext.Provider>
-            </AgentMessage>
-          </div>
-        </section>
-      </div>
-    </div>
+            <RadioGroupPrimitive.Root
+              value={current.fileIconStyle}
+              onValueChange={(next) => updateAppearance({ fileIconStyle: next as FileIconStyle })}
+              aria-labelledby={fileIconLabelId}
+              disabled={!loaded}
+              className="grid grid-cols-2 gap-2 @min-[24rem]:grid-cols-3 @min-[38rem]:grid-cols-6"
+            >
+              {FILE_ICON_STYLES.map((style) => (
+                <RadioGroupPrimitive.Item
+                  key={style}
+                  value={style}
+                  className={cn(
+                    'group flex flex-col items-center gap-1.5 rounded-[8px] border border-border bg-muted/45 px-2 py-2.5 text-center transition-all outline-none',
+                    'hover:bg-accent/70 focus-visible:ring-2 focus-visible:ring-ring',
+                    'data-[state=checked]:border-primary data-[state=checked]:bg-primary/10 data-[state=checked]:ring-1 data-[state=checked]:ring-primary/30',
+                    'disabled:pointer-events-none disabled:opacity-50',
+                  )}
+                >
+                  <FileIconStyleContext.Provider value={style}>
+                    <span
+                      aria-hidden="true"
+                      className="flex items-center gap-2 text-[17px] text-foreground/85 group-data-[state=checked]:text-foreground"
+                    >
+                      <FileLinkIcon kind="file" />
+                      <FileLinkIcon kind="folder" />
+                    </span>
+                  </FileIconStyleContext.Provider>
+                  <span className="max-w-full truncate text-[11px] font-medium text-muted-foreground group-data-[state=checked]:text-foreground">
+                    {t(`settings.appearance.fileIconStyle.${style}`)}
+                  </span>
+                </RadioGroupPrimitive.Item>
+              ))}
+            </RadioGroupPrimitive.Root>
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsGroup>
+
+      <SettingsGroup title={t('settings.appearance.preview.label')}>
+        <SettingsCard
+          divided={false}
+          style={chatAppearanceStyle(preview)}
+          // Display-only sample: inert prevents focus from trapping inside preview buttons
+          inert
+          className="flex flex-col gap-4 p-4"
+        >
+          <UserMessageBubble>{t('settings.appearance.preview.question')}</UserMessageBubble>
+          <AgentMessage>
+            <ChatLinkStyleContext.Provider value={preview.linkStyle}>
+              <FileIconStyleContext.Provider value={preview.fileIconStyle}>
+                <AgentTextBlock
+                  content={
+                    [
+                      t('settings.appearance.preview.answer'),
+                      `[${t('settings.appearance.preview.link')}](https://github.com/maotoumao/Cebian)`,
+                      `[${t('settings.appearance.preview.file')}](#/workspaces/preview/Changelog.md)`,
+                      `[${t('settings.appearance.preview.folder')}](#/workspaces/preview/releases/)`,
+                    ].join(' ') +
+                    '\n\n' +
+                    PREVIEW_CODE
+                  }
+                />
+              </FileIconStyleContext.Provider>
+            </ChatLinkStyleContext.Provider>
+          </AgentMessage>
+        </SettingsCard>
+      </SettingsGroup>
+    </SettingsPage>
   );
 }

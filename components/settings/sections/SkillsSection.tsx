@@ -319,10 +319,10 @@ export function SkillsSection() {
   ], [handleCreateSkill, handleImportClick, handleImportFolder, exportSkills, selectedSkillNames, canExportSelection, checkedFolders, deletePaths, deleteAllSkills]);
 
   return (
-    <div className="flex flex-col flex-1 min-h-0">
-      <div className="px-6 pt-6 pb-4 shrink-0 border-b border-border">
-        <h2 className="text-base font-semibold">{t('settings.skills.title')}</h2>
-        <p className="text-xs text-muted-foreground mt-0.5">
+    <div className="@container flex flex-1 min-h-0 flex-col">
+      <div className="shrink-0 border-b border-border px-5 py-4 @min-[36rem]:px-6">
+        <h2 className="text-base font-semibold tracking-tight">{t('settings.skills.title')}</h2>
+        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
           {t('settings.skills.hint')}
         </p>
       </div>

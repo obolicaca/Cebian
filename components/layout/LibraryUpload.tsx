@@ -112,7 +112,7 @@ function LibraryUpload({ kind, initial, onClose, onLatest, attachment, dismiss, 
   const controls = ({ ready, picking, open }: { ready: boolean; picking: boolean; open: () => void }) =>
     <Button type="button" disabled={!ready || picking || busy} onClick={open}>{title}</Button>;
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <DialogContent className="rounded-2xl bg-popover p-4 sm:p-6 [&>[data-slot=dialog-close]]:top-5 sm:[&>[data-slot=dialog-close]]:top-7 sm:max-w-md max-h-[90vh] overflow-y-auto grid-cols-[minmax(0,1fr)]" showCloseButton={!busy}>
+    <DialogContent className="rounded-[10px] bg-popover p-4 sm:p-5 [&>[data-slot=dialog-close]]:top-4 sm:[&>[data-slot=dialog-close]]:top-5 sm:max-w-md max-h-[90vh] overflow-y-auto grid-cols-[minmax(0,1fr)]" showCloseButton={!busy}>
       {savedPath ? <>
         <DialogHeader>
           <DialogTitle>{t('vfs.library.attachmentSaved')}</DialogTitle>
@@ -154,7 +154,7 @@ function LibraryUpload({ kind, initial, onClose, onLatest, attachment, dismiss, 
         <div className="relative">
           <Input id={nameId} ref={nameField} value={target.displayName} disabled={busy || !!attempt}
             readOnly={target.overwrite} autoComplete="off" aria-invalid={!!target.error}
-            className="h-[38px] rounded-lg pr-10 shadow-none data-[conflict=true]:border-primary"
+            className="h-[38px] rounded-[6px] pr-10 shadow-none data-[conflict=true]:border-primary"
             data-conflict={target.needsDecision}
             onChange={event => { target.rename(event.target.value); setError(undefined); }} />
           {!target.overwrite && !attempt && <Button variant="ghost" size="icon-sm" disabled={busy}

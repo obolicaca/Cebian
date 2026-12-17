@@ -67,7 +67,7 @@ export default function App() {
       <div className="w-full max-w-sm text-center">
         {state === 'unknownType' || !type ? (
           <Panel
-            icon={<AlertTriangle className="size-6 text-amber-500" />}
+            icon={<AlertTriangle className="size-6 text-warning" />}
             title={t('permission.unknownType')}
           />
         ) : (

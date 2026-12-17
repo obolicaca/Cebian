@@ -1,5 +1,7 @@
 import { Globe } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { faviconToneClass, useFaviconTone } from '@/lib/ui/favicon-tone';
+import { cn } from '@/lib/utils';
 
 const CACHE_SIZE = 160;
 const cachedLookups = new Map<string, Promise<string | undefined>>();
@@ -45,6 +47,7 @@ function findCachedIcon(pageUrl: string): Promise<string | undefined> {
 
 export function WebsiteLinkIcon({ href, enabled }: { href: string; enabled: boolean }) {
   const [src, setSrc] = useState<string>();
+  const [tone, onIconLoad] = useFaviconTone(src);
 
   useEffect(() => {
     if (!enabled) return;
@@ -62,7 +65,7 @@ export function WebsiteLinkIcon({ href, enabled }: { href: string; enabled: bool
   return (
     <span aria-hidden="true" data-copy-ignore className="size-[1em] shrink-0">
       {enabled && src
-        ? <img src={src} alt="" className="size-full rounded-sm bg-white object-contain" onError={() => setSrc(undefined)} />
+        ? <img key={src} src={src} alt="" className={cn('size-full rounded-sm object-contain', faviconToneClass(tone))} onLoad={event => onIconLoad(event.currentTarget)} onError={() => setSrc(undefined)} />
         : <Globe className="size-full" strokeWidth={1.7} />}
     </span>
   );

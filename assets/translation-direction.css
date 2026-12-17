@@ -1,9 +1,9 @@
 .cb-direction {
-  --direction-border: var(--border, #dedbd8);
+  --direction-border: var(--cb-neutral-border, var(--border, #d6d3d1));
   --direction-soft: var(--cb-soft, var(--accent, #f5f5f4));
-  --direction-bg: var(--cb-bg, var(--popover, white));
-  --direction-text: var(--cb-icon, var(--muted-foreground, #736e6a));
-  --direction-active: var(--cb-accent, var(--primary, #e95c0c));
+  --direction-bg: var(--cb-bg, var(--popover, #ffffff));
+  --direction-text: var(--cb-icon, var(--muted-foreground, #6e6761));
+  --direction-active: var(--cb-accent, var(--primary, #bf4205));
   display: flex;
   align-items: end;
   gap: 10px;
@@ -66,9 +66,9 @@
   padding: 10px;
   width: min(218px, 100vw - 12px);
   max-height: calc(100vh - 12px);
-  border: 1px solid var(--cb-track, var(--direction-border));
+  border: 1px solid var(--cb-neutral-border, var(--direction-border));
   border-radius: 15px;
-  box-shadow: 0 8px 36px #31271c22, 0 2px 6px #31271c0c;
+  box-shadow: var(--cb-popup-shadow, 0 10px 28px rgb(0 0 0 / 16%), 0 2px 6px rgb(0 0 0 / 8%));
   background: var(--direction-bg);
   color: inherit;
   font: 13px/1.5 system-ui, sans-serif;

@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
-- 「设置 → 外观」新增 6 套低饱和主题风格（经典默认、苹果黑白灰、护眼羊皮纸、磨砂玻璃、雾感石板蓝、鼠尾草灰绿），全部支持浅色、深色与跟随系统，实时同步生效于侧边栏、独立设置页、文件浏览器、用户授权页、网页悬浮球、划词工具条、内联结果卡与截图图片编辑器；磨砂玻璃主题支持 `prefers-reduced-transparency` 降级与独立清晰边框。
+- 「设置 → 外观」新增 6 套低饱和主题风格（经典默认、苹果黑白灰、护眼羊皮纸、磨砂玻璃、雾感石板蓝、鼠尾草灰绿），全部支持浅色、深色与跟随系统，全仓 12 组语义色阶（含警示、媒体/采集胶囊、全量语法高亮与阴影/遮罩）均达 WCAG AA+/AAA 对比度并实时同步生效于侧边栏、独立设置页、文件浏览器、用户授权页、网页悬浮球、划词工具条、内联结果卡与截图图片编辑器；磨砂玻璃主题支持 `prefers-reduced-transparency` 降级与独立清晰边框。
 - 对话输入框 `/` 菜单整理为「指令」与「技能」两栏，内置系统指令（`new`、`clear`、`compact [保留重点]`、`prune`、`exit`）与自定义提示词同归「指令」下并采用绿色内联胶囊样式，支持在输入框中悬停图标一键移除或回车 / 发送执行。
 - 上下文压缩新增 80% 主动提醒卡片与可展开的压缩结果卡片：达到阈值时可选择「立即压缩（可填保留重点）」「仅轻量瘦身」或「暂不压缩」，接近 92% 硬安全线自动兜底；结果卡片展示前后 Token 对比、节省比例、耗时、结构化摘要与归档索引，并支持「补充重点重新压缩」。
 - 悬浮球与图标随 Cebian 浅色 / 暗色 / 跟随系统主题自动切换，暗色主题下使用专属暗底暖橙图标与深色胶囊样式。
@@ -36,7 +36,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 悬浮球和网页翻译设置可搜索并同步选择原文语言和目标语言，默认自动识别原文，翻译为插件界面语言。
 - 10 家免配置翻译服务中，8 家支持多语言翻译，有道和 360 支持英语与简体中文互译。
 - 网页翻译支持预览双语译文样式。「仅译文」下可手动开启单词学习，按手动选择或自动识别的原文语言在译文中穿插原文词汇，查阅语境释义、听发音或将原句带到侧边栏追问。
-
 - 在「页面交互 → 悬浮球快捷操作」中点击操作进入独立编辑页，可修改内置操作的按钮文本，设置网页翻译、翻译缓存、标签页分类及各操作的快捷键和生效范围。关闭「悬停展开快捷操作」后，延迟设置、操作列表和已绑定的快捷键会停用。列表显示已绑定的快捷键，在「悬浮球快捷操作」列表下方可直接设置悬浮球生效及排除规则。
 - 悬停网页悬浮球可将总结和要点追加到当前对话，在原网页切换双语或仅译文，并按主题或域名整理当前窗口的标签页。可在「设置 → 页面交互」调整外观、快捷键、网站范围和自定义操作。关闭悬浮球后，相关设置置灰，重新开启时保留原配置。
 - 在「设置 → 外观」中可为对话里的文件和文件夹选择六种图标，默认使用分层线框。工作区链接跟随网页链接样式，长名称从中间省略，悬停可查看完整路径。
@@ -44,7 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 本地附件支持临时预览和逐层浏览文件夹。可选择保存位置、修改名称，将单个文件或整个文件夹保存到资料库。同名文件可确认覆盖，部分失败时可重试。
 - 图片编辑器顶部工具栏新增「保存到资料库」。可将当前画面保存为 PNG，继续编辑后再用 ✓ 将另一个版本应用到对话附件。
 
-- Added 6 low-saturation theme styles in Settings → Appearance (Classic Default, Apple Mono, Parchment, Frosted Glass, Mist Slate, and Sage Green), each supporting Light, Dark, and System modes and syncing live across the sidebar, standalone Settings, VFS browser, permission page, floating ball, selection toolbar, inline action cards, and screenshot image editor, with reduced-transparency fallbacks for Frosted Glass.
+- Added 6 low-saturation theme styles in Settings → Appearance (Classic Default, Apple Mono, Parchment, Frosted Glass, Mist Slate, and Sage Green), each calibrated across Light, Dark, and System modes to WCAG AA+/AAA contrast (including warning, media/capture pills, complete syntax highlighting, overlays, and Shadow DOM surfaces) and syncing live across the sidebar, standalone Settings, VFS browser, permission page, floating ball, selection toolbar, inline action cards, and screenshot image editor, with reduced-transparency fallbacks for Frosted Glass.
 - Reorganized the chat `/` menu into Commands and Skills sections, placing built-in system commands (`new`, `clear`, `compact [focus]`, `prune`, `exit`) alongside custom prompts under Commands and rendering selected commands as removable inline green pills in the composer before executing on Enter or Send.
 - Added an interactive 80% compaction prompt bar and expandable compaction report cards: choose Compact now (with optional focus), Light prune, or Not now at the threshold with an automatic 92% safety net, and expand any compaction card to inspect before/after tokens, savings percentage, duration, structured summary, archived originals, or re-compact with a new focus.
 - The floating button and its icon now follow Cebian’s light, dark, and system theme preference, using a dedicated dark capsule and icon in dark mode.
@@ -69,7 +68,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 变更 / Changed
 
-- 升级「设置 → 外观」为 macOS 系统行表布局，集成顶部明暗分段切换、6 套可视化微缩主题画廊、分组键值行、6 种实时文件/文件夹图标卡片与实时对话预览，保留全部原有设置能力；文件图标强调色与代码语法高亮随当前主题自适应。
+- 统一重构整个「设置中心」（外观、AI 提供商、MCP、对话、页面交互、提示词、技能、记忆、数据、关于及所有子编辑页）与全插件模态弹窗、确认框、下拉菜单及用户授权页为一致的 macOS 分组呼吸卡片体系，精简语言说明文案，统一滑杆数值胶囊、药丸单选组与小圆角克制层级，保留 100% 原有设置与交互能力；文件图标强调色、代码高亮与拖拽指示线随当前主题自适应。
 - 上下文压缩升级为水线微压缩前置、高保真头尾序列化、8 段结构化账本与关闭冗余深度思考的并发分块归约，并将被折叠的大工具输出与压缩前历史自动归档至会话工作区以支持后续按需回查；「设置 → 对话 → 上下文压缩」新增触发方式（提醒我确认 / 静默自动压缩）与自动微压缩开关。
 - 新对话欢迎页的「整理我的标签页」改为直接按悬浮球的标签页分类设置分组当前窗口标签页并支持撤销；悬浮球的「总结当前页面」与「提取页面要点」改为向侧边栏 Agent 发送标准提示词，完整启用读页等工具能力。
 - 保存附件、上传文件和上传文件夹时，目录选择框与资料库筛选框样式统一。保存时可直接采用建议名或确认覆盖同名文件。
@@ -83,7 +82,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 下拉框的选中标记与审批菜单使用同款对号，统一线条和颜色。
 - 在「页面交互」里，划词工具条和悬浮球的操作都可通过左侧手柄拖动排序，或聚焦手柄后按上下方向键调整顺序。右侧三点菜单可编辑操作、删除自定义操作。
 
-- Redesigned Settings → Appearance with a macOS-style inset grouped layout featuring a top segmented mode switcher, a 6-card miniature theme gallery, grouped setting rows, live file/folder icon preview tiles, and a live chat preview while preserving every existing option; file icon accents and syntax highlighting now adapt to the active theme.
+- Unified the entire Settings hub (all 10 sections and sub-editors), dialogs, alert dialogs, popovers, dropdown menus, and the permission page into a cohesive macOS-style inset grouped card system with concise descriptions, consistent chip radios, tabular slider value badges, and subtle small radii while preserving every existing option; file icon accents, syntax highlighting, and drag drop indicators now adapt to the active theme.
 - Upgraded context compaction with zero-cost watermark micro-compaction, head/tail serialization, an 8-section structured ledger, parallel chunk reduction with thinking disabled, and automatic session-workspace archiving for on-demand recall; added trigger mode (Ask before compacting / Compact automatically) and auto micro-compaction controls in Settings → Chat → Context compaction.
 - “Organize my tabs” on the new-chat welcome screen now directly groups tabs in the current window using the floating button’s tab-grouping settings with undo support; “Summarize this page” and “Extract key points” on the floating button now send standard prompts to the sidebar agent with full tool access.
 - Destination menus for saving attachments and uploading files or folders now match the library filters. When saving, choose a suggested name or confirm overwriting the existing file.
@@ -99,10 +98,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 修复 / Fixed
 
+- 修复系统明暗模式与 Cebian 主题不一致时，GitHub 等纯单色网站图标在浅色主题下发白隐形或在深色主题下发黑不可见的问题，自动按像素极性随当前主题反色适配。
 - 修复 Firefox 环境下缺少 `chrome.sidePanel` 导致后台启动报错及悬浮球切换异常的问题。
 - 修复划词工具条右键拖拽手柄卡死、可被拖出视口以及在 RTL 或竖排网页中页面注入控件布局错乱的问题。
 - 修复划词「在侧边栏继续」时历史记录遮罩未自动关闭，以及侧边栏断开重连期间新建对话误报已连接的问题。
 
+- Fixed monochrome website favicons (such as GitHub's dark-mode white icon) blending into the background when OS and Cebian light/dark themes differ, automatically adapting single-tone favicons to the active theme.
 - Fixed background startup and floating-button toggle errors on Firefox where `chrome.sidePanel` is unavailable.
 - Fixed the selection toolbar getting stuck on right-click drag, being dragged off-screen, and injected page UI breaking on RTL or vertical-writing pages.
 - Fixed the History overlay staying open after handing off a selection to the sidebar, and fixed new chats falsely reporting a connected state while disconnected.

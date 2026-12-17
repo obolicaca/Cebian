@@ -172,7 +172,7 @@ function NodeRenderer({ node, style, dragHandle, tree }: NodeRendererProps<TreeN
           ref={renameInputRef}
           type="text"
           defaultValue={node.data.name}
-          className="flex-1 min-w-0 h-5.5 text-[13px] px-1 py-0 border rounded bg-background outline-none focus:ring-1 focus:ring-primary/40"
+          className="flex-1 min-w-0 h-5.5 text-[13px] px-1 py-0 border rounded bg-surface-opaque outline-none focus:ring-1 focus:ring-primary/40"
           autoFocus
           // Prevent pointer/click from bubbling to the drag-handle div.
           // Without this, pointerdown starts a DnD drag (can't select text)

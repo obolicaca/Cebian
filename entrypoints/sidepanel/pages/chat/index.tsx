@@ -688,7 +688,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
                 size="icon"
                 aria-label={t('chat.session.scrollToBottom')}
                 onClick={() => scrollToBottom({ force: true })}
-                className="absolute bottom-3 right-3 size-8 rounded-full shadow-md border border-border/60 bg-background/90 backdrop-blur hover:bg-background"
+                className="absolute bottom-3 right-3 size-8 rounded-full shadow-md border border-border/75 bg-popover backdrop-blur-md hover:bg-accent"
               >
                 <ArrowDown className="size-4" />
               </Button>
@@ -727,7 +727,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
         // 纯视觉提示：pointer-events-none 让拖放事件照常落到下面的区域上
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-2 z-50 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary/60 bg-background/85 text-sm text-primary backdrop-blur-[1px]"
+          className="pointer-events-none absolute inset-2 z-50 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary/60 bg-surface-opaque/90 text-sm text-primary backdrop-blur-xs"
         >
           <Paperclip className="size-5" />
           {t('chat.composer.dropFiles')}

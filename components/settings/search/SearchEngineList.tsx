@@ -142,13 +142,13 @@ export function SearchEngineList({ engines, onToggle, onMove, onReset, onDelete,
   return (
     <div className="flex flex-col gap-2">
       {preferredId === undefined && (
-        <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+        <div className="flex items-start gap-2 rounded-[8px] border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span>{t('settings.chat.search.allDisabled')}</span>
         </div>
       )}
 
-      <ul ref={list} className="divide-y overflow-hidden rounded-md border border-border">
+      <ul ref={list} className="divide-y divide-border/70 overflow-hidden rounded-[10px] border border-border bg-card">
         {engines.map((engine, index) => {
           const host = searchEngineHost(engine.urlTemplate) ?? engine.urlTemplate;
           const hint = t('settings.chat.search.reorder', [engine.name]);
@@ -156,9 +156,9 @@ export function SearchEngineList({ engines, onToggle, onMove, onReset, onDelete,
           return (
             <li key={engine.id} className="relative">
               {preview?.to === index && !lifted && <span aria-hidden
-                className={`pointer-events-none absolute inset-x-0 z-20 h-0.5 bg-[#ef600e] ${index < preview.from ? 'top-0' : 'bottom-0'}`} />}
+                className={`pointer-events-none absolute inset-x-0 z-20 h-0.5 bg-primary ${index < preview.from ? 'top-0' : 'bottom-0'}`} />}
               <div style={lifted ? { transform: `translateY(${preview.shift}px)` } : undefined}
-                className={`flex min-h-12 items-center gap-1 px-1 ${lifted ? 'pointer-events-none relative z-10 rounded-md bg-card shadow-lg opacity-95' : ''}`}>
+                className={`flex min-h-13 items-center gap-1.5 px-2 ${lifted ? 'pointer-events-none relative z-10 rounded-[8px] bg-card shadow-lg opacity-95' : ''}`}>
                 <button type="button" title={hint} aria-label={hint} disabled={engines.length < 2}
                   className="grid h-8 w-5 shrink-0 touch-none select-none place-items-center rounded-sm text-muted-foreground enabled:cursor-grab enabled:hover:bg-muted enabled:active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-ring"
                   onPointerDown={event => start(event, index)}
@@ -259,7 +259,7 @@ export function SearchEngineList({ engines, onToggle, onMove, onReset, onDelete,
         })}
       </ul>
 
-      <Button type="button" variant="outline" size="sm" className="w-full" onClick={onCreate}>
+      <Button type="button" variant="outline" size="sm" className="w-full rounded-[8px]" onClick={onCreate}>
         <Plus className="size-3.5" />
         {t('settings.chat.search.create')}
       </Button>

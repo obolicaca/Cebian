@@ -165,9 +165,7 @@ function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:B
   const style: CSSProperties = {
     ...baseBallStyle,
     background: 'var(--cb-bg)',
-    boxShadow: isDark
-      ? '0 3px 14px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.08)'
-      : '0 2px 10px rgba(0, 0, 0, 0.18)',
+    boxShadow: 'var(--cb-ball-shadow)',
     width: size,
     height: size,
     opacity: drag || hovered ? 1 : opacity / 100,

@@ -2,7 +2,7 @@ import { useContext, type ReactElement } from 'react';
 import type { FileIconStyle } from '@/lib/persistence/storage';
 import { FileIconStyleContext } from '@/lib/ui/chat-appearance';
 
-const fileAccent = 'var(--file-accent, #f36b23)';
+const fileAccent = 'var(--file-accent, #cf5210)';
 
 function foldedFile(shaded: boolean, accent = false) {
   return (

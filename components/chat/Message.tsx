@@ -755,7 +755,7 @@ export function PermissionRequestBlock({
       )}
 
       {sourceCode !== undefined && pending && (
-        <pre dir="ltr" className="mt-2 max-h-64 overflow-auto rounded-md border bg-background p-2 text-xs">
+        <pre dir="ltr" className="mt-2 max-h-64 overflow-auto rounded-md border bg-muted/45 p-2 text-xs">
           <code>{sourceCode}</code>
         </pre>
       )}

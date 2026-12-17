@@ -71,12 +71,12 @@ function CodeBlock({ node, children }: { node?: HastElement; children?: ReactNod
   const text = hastToText(codeNode?.children);
 
   return (
-    <div className="my-2 overflow-hidden rounded-md border border-border/60 bg-background">
-      <div data-copy-ignore className="flex items-center justify-between pl-3 pr-1 py-0.5 text-xs text-muted-foreground border-b border-border/40">
+    <div className="my-2 overflow-hidden rounded-md border border-border/75 bg-card/85">
+      <div data-copy-ignore className="flex items-center justify-between bg-muted/50 pl-3 pr-1 py-0.5 text-xs text-muted-foreground border-b border-border/60">
         <span className="font-mono">{lang || t('common.code')}</span>
         <CopyButton text={text} />
       </div>
-      <pre className="overflow-x-auto px-3 pb-3 chat-text-code">
+      <pre className="overflow-x-auto px-3 pb-3 pt-2.5 chat-text-code">
         {children}
       </pre>
     </div>
@@ -763,7 +763,7 @@ const components: Components = {
 
   // Table — horizontal-scroll wrapper with subtle container border
   table: ({ children, ...props }) => (
-    <div className="overflow-x-auto border border-border/50 rounded-md my-3">
+    <div className="overflow-x-auto border border-border/75 rounded-md my-3">
       <table className="w-full chat-text-small leading-[calc(1/0.75)] border-collapse" {...props}>
         {children}
       </table>
@@ -771,7 +771,7 @@ const components: Components = {
   ),
 
   thead: ({ children, ...props }) => (
-    <thead className="bg-secondary/40" {...props}>
+    <thead className="bg-muted/65" {...props}>
       {children}
     </thead>
   ),
@@ -787,7 +787,7 @@ const components: Components = {
   ),
 
   tbody: ({ children, ...props }) => (
-    <tbody className="[&_tr:hover]:bg-secondary/20" {...props}>
+    <tbody className="[&_tr:hover]:bg-muted/40" {...props}>
       {children}
     </tbody>
   ),

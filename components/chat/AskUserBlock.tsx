@@ -252,11 +252,11 @@ export function AskUserBlock({
               placeholder={t('chat.askUser.placeholder')}
               // field-sizing-content（基类自带）随内容自动增高；max-h 以行（lh）为上限，
               // 未超 6 行不出滚动条，超过才滚动。改行数只需改 6 这个数字。
-              className="min-h-0 max-h-[6lh] resize-none bg-background text-xs md:text-xs leading-relaxed px-2.5 py-1.5"
+              className="min-h-0 max-h-[6lh] resize-none text-xs md:text-xs leading-relaxed px-2.5 py-1.5"
             />
           ) : (
             ans?.free_text && (
-              <div className="text-xs leading-relaxed whitespace-pre-wrap bg-background/60 border border-border rounded-md px-2.5 py-1.5">
+              <div className="text-xs leading-relaxed whitespace-pre-wrap bg-[var(--field-surface)] border border-border rounded-md px-2.5 py-1.5">
                 {ans.free_text}
               </div>
             )

@@ -41,6 +41,7 @@ import {
   type SystemCommandBinding,
 } from './command-bindings';
 import type { SlashPrompt } from '@/lib/ai-config/slash-prompt';
+import { detectFaviconTone, faviconToneClass } from '@/lib/ui/favicon-tone';
 import { t } from '@/lib/i18n';
 import { bindSkills, skillBindings, skillHistory, skillIndex, updateSkillIndex } from './skill-bindings';
 import { activePromptBindings } from './composer-content';
@@ -350,12 +351,19 @@ class TabPillWidget extends WidgetType {
     icon.append(globe);
     if (tabLink(this.reference.url) && chrome.tabs?.get) {
       void chrome.tabs.get(this.reference.tabId).then((tab) => {
-        if (tab.url !== this.reference.url || !tab.favIconUrl) return;
+        if (!globe.isConnected || tab.url !== this.reference.url || !tab.favIconUrl) return;
         const image = document.createElement('img');
         image.className = globe.className + ' size-3.5 rounded-sm object-contain';
         image.alt = '';
         image.referrerPolicy = 'no-referrer';
-        image.onload = () => globe.replaceWith(image);
+        image.onload = () => {
+          if (!globe.isConnected) return;
+          globe.replaceWith(image);
+          void detectFaviconTone(tab.favIconUrl!, image).then((tone) => {
+            const cls = faviconToneClass(tone);
+            if (cls && image.isConnected) image.classList.add(cls);
+          });
+        };
         image.src = tab.favIconUrl;
       }).catch(() => {});
     }

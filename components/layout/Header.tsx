@@ -49,7 +49,7 @@ export function Header({ title, currentSessionId, isNewChat, displayActions, onO
   const renameLabel = t('common.rename');
 
   return (
-    <header className="@container/chat-header z-10 shrink-0 border-b border-border bg-background/80 backdrop-blur-xl">
+    <header className="@container/chat-header z-10 shrink-0 border-b border-border bg-background/90 backdrop-blur-xl">
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 px-5 py-4 @max-[22rem]/chat-header:grid-cols-[minmax(0,1fr)_auto] @max-[22rem]/chat-header:gap-1 @max-[22rem]/chat-header:px-2 @max-[22rem]/chat-header:py-2 @max-[10rem]/chat-header:px-1.5">
         <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-2 @max-[22rem]/chat-header:gap-1 @max-[10rem]/chat-header:gap-0">
           {onBackFromTasks ? <>

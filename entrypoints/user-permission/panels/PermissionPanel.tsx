@@ -30,7 +30,7 @@ export function PermissionPanel({
   messages: PermissionMessages;
 }) {
   if (state === 'granted') {
-    return <Panel icon={<Check className="size-6 text-emerald-500" />} title={messages.title} body={messages.granted} />;
+    return <Panel icon={<Check className="size-6 text-success" />} title={messages.title} body={messages.granted} />;
   }
 
   const requesting = state === 'requesting';
@@ -47,7 +47,7 @@ export function PermissionPanel({
 
   return (
     <Panel
-      icon={errorBody ? <AlertTriangle className="size-6 text-amber-500" /> : icon}
+      icon={errorBody ? <AlertTriangle className="size-6 text-warning" /> : icon}
       title={state === 'denied' ? messages.denied : messages.title}
       body={errorBody ?? messages.description}
       action={

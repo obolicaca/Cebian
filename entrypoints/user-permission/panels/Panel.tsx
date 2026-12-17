@@ -18,10 +18,10 @@ export function Panel({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-3">
-      <div className="grid size-12 place-items-center rounded-2xl bg-muted">{icon}</div>
-      <h1 className="text-base font-semibold">{title}</h1>
-      {body && <p className="text-sm leading-relaxed text-muted-foreground">{body}</p>}
+    <div className="flex flex-col items-center gap-3 rounded-[10px] border border-border bg-card p-6 shadow-xs">
+      <div className="grid size-12 place-items-center rounded-[10px] border border-border/70 bg-muted">{icon}</div>
+      <h1 className="text-base font-semibold tracking-tight">{title}</h1>
+      {body && <p className="text-xs leading-relaxed text-muted-foreground">{body}</p>}
       {action}
     </div>
   );

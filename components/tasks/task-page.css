@@ -31,8 +31,8 @@
   transition-property: color, background-color, border-color;
 }
 .automatic-tasks-actions button svg { width: 17px; height: 17px; }
-.automatic-tasks-actions .automatic-task-create { background: var(--foreground); color: var(--background); }
-.automatic-tasks-actions .automatic-task-create:hover { background: color-mix(in srgb, var(--foreground) 85%, var(--background)); }
+.automatic-tasks-actions .automatic-task-create { background: var(--primary); color: var(--primary-foreground); }
+.automatic-tasks-actions .automatic-task-create:hover { background: color-mix(in srgb, var(--primary) 90%, transparent); }
 .automatic-tasks-tabs {
   display: flex;
   gap: 19px;

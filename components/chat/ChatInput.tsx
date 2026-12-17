@@ -1905,7 +1905,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     <footer className={initialDraft ? "relative" : "px-4 py-4 has-[>[data-composer-disclosure]]:pt-1.5 border-t border-border bg-background relative"} onKeyDown={handleFooterKeyDown}>
       {imageMount && <EditorDialog.Root open>
         <EditorDialog.Portal>
-          <EditorDialog.Overlay className="fixed inset-0 z-50 bg-[#1a221f80]" />
+          <EditorDialog.Overlay className="fixed inset-0 z-50 bg-overlay backdrop-blur-[2px]" />
           <EditorDialog.Content aria-describedby={undefined} className="fixed inset-0 z-50 outline-none"
             onEscapeKeyDown={event => event.preventDefault()}
             onOpenAutoFocus={event => {
@@ -2011,7 +2011,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
                           <p className="text-[0.85em] text-muted-foreground truncate">{description}</p>
                         </div>
                         {hint && (
-                          <span className="shrink-0 self-center tabular-nums text-[0.78em] text-muted-foreground/80">
+                          <span className="shrink-0 self-center tabular-nums text-[0.78em] text-muted-foreground">
                             {hint}
                           </span>
                         )}
@@ -2347,26 +2347,26 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
             ) : null}
             {showStop && !canSend ? null : isAgentRunning ? (
               <Button
-                variant="ghost"
+                variant="default"
                 size="icon-xs"
                 data-composer-send=""
                 onClick={() => void handleSend(buttonDelivery)}
                 disabled={isDispatching}
                 title={t(buttonDelivery === 'queue' ? 'chat.composer.followUp.queue' : 'chat.composer.followUp.steer')}
                 aria-label={t(buttonDelivery === 'queue' ? 'chat.composer.followUp.queue' : 'chat.composer.followUp.steer')}
-                className="size-7 bg-foreground text-background hover:bg-primary hover:text-primary-foreground hover:shadow-xs disabled:opacity-30 disabled:cursor-not-allowed"
+                className="size-7 hover:shadow-xs disabled:opacity-35 disabled:cursor-not-allowed"
               >
                 {buttonDelivery === 'queue' ? <ListPlus className="size-3.5" /> : <CornerDownRight className="size-3.5" />}
               </Button>
             ) : (
               <Button
-                variant="ghost"
+                variant="default"
                 size="icon-xs"
                 data-composer-send=""
                 onClick={() => void handleSend()}
                 disabled={!canSend || isDispatching}
                 aria-label={t('common.send')}
-                className="size-7 bg-foreground text-background hover:bg-primary hover:text-primary-foreground hover:shadow-xs disabled:opacity-30 disabled:cursor-not-allowed"
+                className="size-7 hover:shadow-xs disabled:opacity-35 disabled:cursor-not-allowed"
               >
                 <Send className="size-3.5" />
               </Button>

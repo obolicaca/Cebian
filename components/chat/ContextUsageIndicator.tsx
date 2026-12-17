@@ -29,11 +29,11 @@ function toneOf(tokens: number, triggerTokens: number | null): Tone {
   return tokens >= triggerTokens * NEAR_TRIGGER_RATIO ? 'near' : 'normal';
 }
 
-// 色阶只升不降：amber 是仓里既定的警示色，越过压缩点再往上走到 destructive。
+// 色阶只升不降：warning 是仓里既定的警示色，越过压缩点再往上走到 destructive。
 // 用 primary 会读成「松一口气」，与语义相反。
 const RING_CLASS: Record<Tone, string> = {
   normal: 'text-muted-foreground',
-  near: 'text-amber-500',
+  near: 'text-warning',
   over: 'text-destructive',
 };
 
@@ -70,7 +70,7 @@ function UsagePopover({
               variant="ghost"
               size="icon-xs"
               aria-label={label}
-              className={`size-7 ${usage.promptRecommended ? 'bg-amber-500/10 hover:bg-amber-500/15' : ''}`}
+              className={`size-7 ${usage.promptRecommended ? 'bg-warning/12 hover:bg-warning/18' : ''}`}
             >
               <svg
                 viewBox="0 0 18 18"
@@ -95,9 +95,7 @@ function UsagePopover({
         </TooltipTrigger>
         <TooltipContent>{label}</TooltipContent>
       </Tooltip>
-      {/*
-       * aria-labelledby：按钮的 aria-label 不会自动成为 dialog 的名称，要显式指到标题上。
-       */}
+      {/* Point aria-labelledby at the visible title because the trigger's aria-label does not name the dialog. */}
       <PopoverContent align="end" aria-labelledby={titleId} className="w-64 space-y-2 p-3">
         <PopoverHeader className="flex-row items-baseline justify-between gap-2 p-0">
           <PopoverTitle id={titleId} className="text-sm font-medium">
@@ -135,7 +133,7 @@ function UsagePopover({
                   String(Math.round((usage.triggerTokens / usage.contextWindow) * 100)),
                 ])}
         </PopoverDescription>
-        <PopoverDescription className="text-[0.7rem] text-muted-foreground/70">
+        <PopoverDescription className="text-[0.7rem] text-muted-foreground">
           {t('chat.contextUsage.estimateNote')}
         </PopoverDescription>
         {onCompact && (usage.compactable || usage.reclaimableToolTokens > 0) && (

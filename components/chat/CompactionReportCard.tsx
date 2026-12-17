@@ -120,12 +120,12 @@ export function CompactionReportCard({
             </span>
           )}
           {savedPercent !== null && (
-            <span className="rounded-full bg-emerald-500/12 px-1.5 py-px font-mono text-[0.65rem] tabular-nums text-emerald-700 dark:text-emerald-400">
+            <span className="rounded-full bg-success/12 px-1.5 py-px font-mono text-[0.65rem] tabular-nums text-success">
               {t('chat.compaction.savedPercent', [String(savedPercent)])}
             </span>
           )}
           {durationLabel && (
-            <span className="font-mono text-[0.68rem] tabular-nums text-muted-foreground/80">
+            <span className="font-mono text-[0.68rem] tabular-nums text-muted-foreground">
               {durationLabel}
             </span>
           )}
@@ -171,7 +171,7 @@ export function CompactionReportCard({
                 </span>
                 <CopyButton text={trimmedSummary} />
               </div>
-              <div className="max-h-72 overflow-y-auto rounded-md border border-border/60 bg-background/80 px-3 py-2 text-foreground/90 chat-text-small">
+              <div className="max-h-72 overflow-y-auto rounded-md border border-border/60 bg-surface-opaque/90 px-3 py-2 text-foreground/90 chat-text-small">
                 <MarkdownRenderer content={trimmedSummary} normalizeMath />
               </div>
             </div>
@@ -223,7 +223,7 @@ export function CompactionReportCard({
                     }}
                     placeholder={t('chat.compactionPrompt.focusPlaceholder')}
                     aria-label={t('chat.compactionPrompt.focusLabel')}
-                    className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none"
+                    className="w-full rounded-md border border-border bg-[var(--field-surface)] px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none"
                   />
                   <div className="flex items-center justify-end gap-1.5">
                     <Button

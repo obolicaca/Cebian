@@ -1,25 +1,227 @@
 /*
- * Syntax highlighting theme for `rehype-highlight` output.
+ * `rehype-highlight` 代码语法高亮主题。
  *
- * Base: GitHub Light (highlight.js/styles/github.css) — matches `:root` light theme.
- * Dark: GitHub Dark, scoped under `[data-theme="dark"]` to match how the app
- * toggles themes (see entrypoints App.tsx and assets/tailwind.css).
+ * 统一以 `--hljs-*` 语义变量驱动全部 `.hljs-*` 语法类，确保 6 套主题 × 浅/深双模式
+ * 共 12 组方案 100% 全量覆盖（包含函数名、内置符号、标签名、标题、列表、Diff 增删等），
+ * 避免漏配时退回默认高亮橙/紫破坏主题色温。
  *
- * Inlined here (rather than `@import "highlight.js/styles/..."`) because:
- *   1. `highlight.js` is a transitive dep — pnpm strict resolution would block direct CSS imports.
- *   2. CSS `@import` cannot be selector-scoped, so dark rules need to be authored under the attribute selector.
- *
- * Background declarations are intentionally omitted from `.hljs` — the container `<pre>`
- * provides its own background so the highlighter integrates with our design tokens.
+ * 背景色留给外层容器 `<pre>` 由主题 Token 提供。
  *
  * SPDX-License-Identifier: BSD-3-Clause
  * Source: https://github.com/highlightjs/highlight.js (see LICENSE in that repo)
  * Copyright (c) 2006, Ivan Sagalaev <maniac@softwaremaniacs.org> and contributors.
  */
 
-/* ─── Base (light — GitHub Light) ─── */
-.hljs {
-  color: #24292e;
+/* ─── Classic Light (暖石基底 · 克制暖棕与深蓝) ─── */
+:root {
+  --hljs-fg: #24211e;
+  --hljs-keyword: #b5343f;
+  --hljs-title: #684696;
+  --hljs-attr: #1f5599;
+  --hljs-string: #1a6646;
+  --hljs-builtin: #a64b12;
+  --hljs-comment: #766f68;
+  --hljs-name: #1b6b45;
+  --hljs-section: #1f5599;
+  --hljs-bullet: #855c0e;
+  --hljs-add: #176944;
+  --hljs-add-bg: rgba(12, 118, 82, 0.11);
+  --hljs-del: #ab2b34;
+  --hljs-del-bg: rgba(200, 40, 40, 0.10);
+}
+
+/* ─── Classic Dark (暖炭黑基底 · 柔和暖色语法) ─── */
+[data-theme='dark'] {
+  --hljs-fg: #ebe7e2;
+  --hljs-keyword: #e8827a;
+  --hljs-title: #c7a7eb;
+  --hljs-attr: #7fb2e8;
+  --hljs-string: #7ccca3;
+  --hljs-builtin: #e3a268;
+  --hljs-comment: #9c958e;
+  --hljs-name: #72c79a;
+  --hljs-section: #7fb2e8;
+  --hljs-bullet: #e0bd66;
+  --hljs-add: #8fe0b5;
+  --hljs-add-bg: rgba(70, 199, 146, 0.16);
+  --hljs-del: #f5aba6;
+  --hljs-del-bg: rgba(236, 119, 114, 0.18);
+}
+
+/* ─── Apple Monochrome (石墨冷淡极简 · 低饱和克制对比) ─── */
+[data-theme-preset='apple'] {
+  --hljs-fg: #1d1d1f;
+  --hljs-keyword: #9c2b3c;
+  --hljs-title: #5b4485;
+  --hljs-attr: #255084;
+  --hljs-string: #1a6b4d;
+  --hljs-builtin: #7c4d24;
+  --hljs-comment: #6c6c72;
+  --hljs-name: #1f6b4b;
+  --hljs-section: #255084;
+  --hljs-bullet: #7d5714;
+  --hljs-add: #13754d;
+  --hljs-add-bg: rgba(19, 117, 77, 0.10);
+  --hljs-del: #a82832;
+  --hljs-del-bg: rgba(196, 46, 46, 0.10);
+}
+[data-theme='dark'][data-theme-preset='apple'] {
+  --hljs-fg: #e8e8ed;
+  --hljs-keyword: #e08b92;
+  --hljs-title: #c2b0e6;
+  --hljs-attr: #8eb7e4;
+  --hljs-string: #79caa4;
+  --hljs-builtin: #d6a574;
+  --hljs-comment: #929298;
+  --hljs-name: #76c8a2;
+  --hljs-section: #8eb7e4;
+  --hljs-bullet: #d9b462;
+  --hljs-add: #8adbb4;
+  --hljs-add-bg: rgba(93, 198, 150, 0.16);
+  --hljs-del: #f2a4a4;
+  --hljs-del-bg: rgba(234, 115, 115, 0.18);
+}
+
+/* ─── Warm Parchment (护眼羊皮纸 · 温暖大地色系，零冷荧光) ─── */
+[data-theme-preset='parchment'] {
+  --hljs-fg: #2f261d;
+  --hljs-keyword: #9c3c2e;
+  --hljs-title: #6b4678;
+  --hljs-attr: #2e597a;
+  --hljs-string: #336944;
+  --hljs-builtin: #945622;
+  --hljs-comment: #766959;
+  --hljs-name: #336944;
+  --hljs-section: #2e597a;
+  --hljs-bullet: #825b14;
+  --hljs-add: #2c6842;
+  --hljs-add-bg: rgba(44, 104, 66, 0.11);
+  --hljs-del: #9e352c;
+  --hljs-del-bg: rgba(170, 58, 48, 0.11);
+}
+[data-theme='dark'][data-theme-preset='parchment'] {
+  --hljs-fg: #e9dfd1;
+  --hljs-keyword: #df8a7c;
+  --hljs-title: #c9a4d4;
+  --hljs-attr: #8cb5d6;
+  --hljs-string: #90c29a;
+  --hljs-builtin: #d6a572;
+  --hljs-comment: #a19281;
+  --hljs-name: #8dc097;
+  --hljs-section: #8cb5d6;
+  --hljs-bullet: #dbb864;
+  --hljs-add: #a3d4ad;
+  --hljs-add-bg: rgba(131, 186, 141, 0.16);
+  --hljs-del: #f0aba2;
+  --hljs-del-bg: rgba(226, 127, 116, 0.18);
+}
+
+/* ─── Frosted Glass (磨砂玻璃 · 清透冷雾银灰与板岩蓝) ─── */
+[data-theme-preset='frosted'] {
+  --hljs-fg: #171c24;
+  --hljs-keyword: #a33346;
+  --hljs-title: #5e488d;
+  --hljs-attr: #265094;
+  --hljs-string: #126b4e;
+  --hljs-builtin: #82501e;
+  --hljs-comment: #525d6c;
+  --hljs-name: #166e52;
+  --hljs-section: #265094;
+  --hljs-bullet: #7d5612;
+  --hljs-add: #0f6a4b;
+  --hljs-add-bg: rgba(15, 106, 75, 0.12);
+  --hljs-del: #a82e35;
+  --hljs-del-bg: rgba(189, 51, 54, 0.11);
+}
+[data-theme='dark'][data-theme-preset='frosted'] {
+  --hljs-fg: #eef2f7;
+  --hljs-keyword: #e88996;
+  --hljs-title: #bda4e8;
+  --hljs-attr: #85aef2;
+  --hljs-string: #72cfa7;
+  --hljs-builtin: #dfb074;
+  --hljs-comment: #9da9b8;
+  --hljs-name: #6ecba4;
+  --hljs-section: #85aef2;
+  --hljs-bullet: #deb862;
+  --hljs-add: #8fe0bd;
+  --hljs-add-bg: rgba(99, 203, 160, 0.16);
+  --hljs-del: #f5a6a6;
+  --hljs-del-bg: rgba(236, 122, 122, 0.18);
+}
+
+/* ─── Mist Slate (雾感石板蓝 · 冷静建筑灰蓝) ─── */
+[data-theme-preset='slate'] {
+  --hljs-fg: #1b2633;
+  --hljs-keyword: #a33648;
+  --hljs-title: #5f4c8c;
+  --hljs-attr: #275296;
+  --hljs-string: #176c54;
+  --hljs-builtin: #845322;
+  --hljs-comment: #586a7d;
+  --hljs-name: #186f56;
+  --hljs-section: #275296;
+  --hljs-bullet: #825914;
+  --hljs-add: #177056;
+  --hljs-add-bg: rgba(23, 112, 86, 0.11);
+  --hljs-del: #a8333c;
+  --hljs-del-bg: rgba(188, 56, 63, 0.11);
+}
+[data-theme='dark'][data-theme-preset='slate'] {
+  --hljs-fg: #e4ebf2;
+  --hljs-keyword: #e58893;
+  --hljs-title: #baa6e0;
+  --hljs-attr: #83acee;
+  --hljs-string: #72c9a8;
+  --hljs-builtin: #d9ad72;
+  --hljs-comment: #8e9fb2;
+  --hljs-name: #6ec6a5;
+  --hljs-section: #83acee;
+  --hljs-bullet: #dbb662;
+  --hljs-add: #8fdcc0;
+  --hljs-add-bg: rgba(101, 196, 161, 0.16);
+  --hljs-del: #f2a4aa;
+  --hljs-del-bg: rgba(230, 125, 131, 0.18);
+}
+
+/* ─── Sage Botanical (鼠尾草灰绿 · 清雅植物墨色) ─── */
+[data-theme-preset='sage'] {
+  --hljs-fg: #1d2721;
+  --hljs-keyword: #9f3942;
+  --hljs-title: #644f87;
+  --hljs-attr: #29598a;
+  --hljs-string: #156e54;
+  --hljs-builtin: #835521;
+  --hljs-comment: #5b6c60;
+  --hljs-name: #166f55;
+  --hljs-section: #29598a;
+  --hljs-bullet: #805914;
+  --hljs-add: #0f7056;
+  --hljs-add-bg: rgba(15, 112, 86, 0.11);
+  --hljs-del: #a33538;
+  --hljs-del-bg: rgba(181, 59, 59, 0.11);
+}
+[data-theme='dark'][data-theme-preset='sage'] {
+  --hljs-fg: #e4ece6;
+  --hljs-keyword: #e08989;
+  --hljs-title: #baa6d9;
+  --hljs-attr: #81b2de;
+  --hljs-string: #66cca4;
+  --hljs-builtin: #d7ad71;
+  --hljs-comment: #8f9f95;
+  --hljs-name: #63c9a1;
+  --hljs-section: #81b2de;
+  --hljs-bullet: #dab764;
+  --hljs-add: #88deb9;
+  --hljs-add-bg: rgba(84, 201, 162, 0.16);
+  --hljs-del: #f0a7a3;
+  --hljs-del-bg: rgba(226, 127, 123, 0.18);
+}
+
+/* ─── 统一语法类映射 ─── */
+.hljs,
+.hljs-subst {
+  color: var(--hljs-fg);
 }
 .hljs-doctag,
 .hljs-keyword,
@@ -28,13 +230,13 @@
 .hljs-template-variable,
 .hljs-type,
 .hljs-variable.language_ {
-  color: #d73a49;
+  color: var(--hljs-keyword);
 }
 .hljs-title,
 .hljs-title.class_,
 .hljs-title.class_.inherited__,
 .hljs-title.function_ {
-  color: #6f42c1;
+  color: var(--hljs-title);
 }
 .hljs-attr,
 .hljs-attribute,
@@ -46,376 +248,48 @@
 .hljs-selector-attr,
 .hljs-selector-class,
 .hljs-selector-id {
-  color: #005cc5;
+  color: var(--hljs-attr);
 }
 .hljs-regexp,
 .hljs-string,
 .hljs-meta .hljs-string {
-  color: #032f62;
+  color: var(--hljs-string);
 }
 .hljs-built_in,
 .hljs-symbol {
-  color: #e36209;
+  color: var(--hljs-builtin);
 }
 .hljs-comment,
 .hljs-code,
 .hljs-formula {
-  color: #6a737d;
+  color: var(--hljs-comment);
 }
 .hljs-name,
 .hljs-quote,
 .hljs-selector-tag,
 .hljs-selector-pseudo {
-  color: #22863a;
-}
-.hljs-subst {
-  color: #24292e;
+  color: var(--hljs-name);
 }
 .hljs-section {
-  color: #005cc5;
+  color: var(--hljs-section);
   font-weight: bold;
 }
 .hljs-bullet {
-  color: #735c0f;
+  color: var(--hljs-bullet);
 }
 .hljs-emphasis {
-  color: #24292e;
+  color: var(--hljs-fg);
   font-style: italic;
 }
 .hljs-strong {
-  color: #24292e;
+  color: var(--hljs-fg);
   font-weight: bold;
 }
 .hljs-addition {
-  color: #22863a;
-  background-color: #f0fff4;
+  color: var(--hljs-add);
+  background-color: var(--hljs-add-bg);
 }
 .hljs-deletion {
-  color: #b31d28;
-  background-color: #ffeef0;
-}
-
-/* ─── Dark overrides (GitHub Dark, brightened to match --foreground) ─── */
-[data-theme='dark'] .hljs {
-  color: #e6edf3;
-}
-[data-theme='dark'] .hljs-doctag,
-[data-theme='dark'] .hljs-keyword,
-[data-theme='dark'] .hljs-meta .hljs-keyword,
-[data-theme='dark'] .hljs-template-tag,
-[data-theme='dark'] .hljs-template-variable,
-[data-theme='dark'] .hljs-type,
-[data-theme='dark'] .hljs-variable.language_ {
-  color: #ff7b72;
-}
-[data-theme='dark'] .hljs-title,
-[data-theme='dark'] .hljs-title.class_,
-[data-theme='dark'] .hljs-title.class_.inherited__,
-[data-theme='dark'] .hljs-title.function_ {
-  color: #d2a8ff;
-}
-[data-theme='dark'] .hljs-attr,
-[data-theme='dark'] .hljs-attribute,
-[data-theme='dark'] .hljs-literal,
-[data-theme='dark'] .hljs-meta,
-[data-theme='dark'] .hljs-number,
-[data-theme='dark'] .hljs-operator,
-[data-theme='dark'] .hljs-variable,
-[data-theme='dark'] .hljs-selector-attr,
-[data-theme='dark'] .hljs-selector-class,
-[data-theme='dark'] .hljs-selector-id {
-  color: #79c0ff;
-}
-[data-theme='dark'] .hljs-regexp,
-[data-theme='dark'] .hljs-string,
-[data-theme='dark'] .hljs-meta .hljs-string {
-  color: #a5d6ff;
-}
-[data-theme='dark'] .hljs-built_in,
-[data-theme='dark'] .hljs-symbol {
-  color: #ffa657;
-}
-[data-theme='dark'] .hljs-comment,
-[data-theme='dark'] .hljs-code,
-[data-theme='dark'] .hljs-formula {
-  color: #9ba6b3;
-}
-[data-theme='dark'] .hljs-name,
-[data-theme='dark'] .hljs-quote,
-[data-theme='dark'] .hljs-selector-tag,
-[data-theme='dark'] .hljs-selector-pseudo {
-  color: #7ee787;
-}
-[data-theme='dark'] .hljs-subst {
-  color: #e6edf3;
-}
-[data-theme='dark'] .hljs-section {
-  color: #1f6feb;
-  font-weight: bold;
-}
-[data-theme='dark'] .hljs-bullet {
-  color: #f2cc60;
-}
-[data-theme='dark'] .hljs-emphasis {
-  color: #e6edf3;
-  font-style: italic;
-}
-[data-theme='dark'] .hljs-strong {
-  color: #e6edf3;
-  font-weight: bold;
-}
-[data-theme='dark'] .hljs-addition {
-  color: #aff5b4;
-  background-color: #033a16;
-}
-[data-theme='dark'] .hljs-deletion {
-  color: #ffdcd7;
-  background-color: #67060c;
-}
-
-/* ─── Preset-tuned syntax palettes (low-saturation & theme-harmonized) ─── */
-
-/* Apple Monochrome: restrained graphite-biased contrast without loud candy hues */
-[data-theme-preset='apple'] .hljs {
-  color: #1d1d1f;
-}
-[data-theme-preset='apple'] .hljs-doctag,
-[data-theme-preset='apple'] .hljs-keyword,
-[data-theme-preset='apple'] .hljs-meta .hljs-keyword,
-[data-theme-preset='apple'] .hljs-template-tag,
-[data-theme-preset='apple'] .hljs-template-variable,
-[data-theme-preset='apple'] .hljs-type,
-[data-theme-preset='apple'] .hljs-variable.language_ {
-  color: #9e2a3b;
-}
-[data-theme-preset='apple'] .hljs-title,
-[data-theme-preset='apple'] .hljs-title.class_,
-[data-theme-preset='apple'] .hljs-title.class_.inherited__,
-[data-theme-preset='apple'] .hljs-title.function_ {
-  color: #5b4386;
-}
-[data-theme-preset='apple'] .hljs-attr,
-[data-theme-preset='apple'] .hljs-attribute,
-[data-theme-preset='apple'] .hljs-literal,
-[data-theme-preset='apple'] .hljs-meta,
-[data-theme-preset='apple'] .hljs-number,
-[data-theme-preset='apple'] .hljs-operator,
-[data-theme-preset='apple'] .hljs-variable,
-[data-theme-preset='apple'] .hljs-selector-attr,
-[data-theme-preset='apple'] .hljs-selector-class,
-[data-theme-preset='apple'] .hljs-selector-id {
-  color: #244f82;
-}
-[data-theme-preset='apple'] .hljs-regexp,
-[data-theme-preset='apple'] .hljs-string,
-[data-theme-preset='apple'] .hljs-meta .hljs-string {
-  color: #1c6b4d;
-}
-[data-theme-preset='apple'] .hljs-built_in,
-[data-theme-preset='apple'] .hljs-symbol {
-  color: #7c4d24;
-}
-[data-theme-preset='apple'] .hljs-comment,
-[data-theme-preset='apple'] .hljs-code,
-[data-theme-preset='apple'] .hljs-formula {
-  color: #6e6e73;
-}
-
-[data-theme='dark'][data-theme-preset='apple'] .hljs {
-  color: #e8e8ed;
-}
-[data-theme='dark'][data-theme-preset='apple'] .hljs-doctag,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-keyword,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-meta .hljs-keyword,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-template-tag,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-template-variable,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-type,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-variable.language_ {
-  color: #e28b92;
-}
-[data-theme='dark'][data-theme-preset='apple'] .hljs-title,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-title.class_,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-title.class_.inherited__,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-title.function_ {
-  color: #c3b0e8;
-}
-[data-theme='dark'][data-theme-preset='apple'] .hljs-attr,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-attribute,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-literal,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-meta,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-number,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-operator,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-variable,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-selector-attr,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-selector-class,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-selector-id {
-  color: #8fb8e6;
-}
-[data-theme='dark'][data-theme-preset='apple'] .hljs-regexp,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-string,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-meta .hljs-string {
-  color: #79cba4;
-}
-[data-theme='dark'][data-theme-preset='apple'] .hljs-built_in,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-symbol {
-  color: #d8a675;
-}
-[data-theme='dark'][data-theme-preset='apple'] .hljs-comment,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-code,
-[data-theme='dark'][data-theme-preset='apple'] .hljs-formula {
-  color: #8e8e93;
-}
-
-/* Warm Parchment: warm ink & earth-toned syntax for low blue-light reading */
-[data-theme-preset='parchment'] .hljs,
-[data-theme-preset='parchment'] .hljs-subst,
-[data-theme-preset='parchment'] .hljs-emphasis,
-[data-theme-preset='parchment'] .hljs-strong {
-  color: #2f261d;
-}
-[data-theme-preset='parchment'] .hljs-doctag,
-[data-theme-preset='parchment'] .hljs-keyword,
-[data-theme-preset='parchment'] .hljs-meta .hljs-keyword,
-[data-theme-preset='parchment'] .hljs-template-tag,
-[data-theme-preset='parchment'] .hljs-template-variable,
-[data-theme-preset='parchment'] .hljs-type,
-[data-theme-preset='parchment'] .hljs-variable.language_ {
-  color: #9e3d2f;
-}
-[data-theme-preset='parchment'] .hljs-title,
-[data-theme-preset='parchment'] .hljs-title.class_,
-[data-theme-preset='parchment'] .hljs-title.class_.inherited__,
-[data-theme-preset='parchment'] .hljs-title.function_ {
-  color: #6d477a;
-}
-[data-theme-preset='parchment'] .hljs-attr,
-[data-theme-preset='parchment'] .hljs-attribute,
-[data-theme-preset='parchment'] .hljs-literal,
-[data-theme-preset='parchment'] .hljs-meta,
-[data-theme-preset='parchment'] .hljs-number,
-[data-theme-preset='parchment'] .hljs-operator,
-[data-theme-preset='parchment'] .hljs-variable,
-[data-theme-preset='parchment'] .hljs-selector-attr,
-[data-theme-preset='parchment'] .hljs-selector-class,
-[data-theme-preset='parchment'] .hljs-selector-id {
-  color: #2d5a7b;
-}
-[data-theme-preset='parchment'] .hljs-regexp,
-[data-theme-preset='parchment'] .hljs-string,
-[data-theme-preset='parchment'] .hljs-meta .hljs-string,
-[data-theme-preset='parchment'] .hljs-name,
-[data-theme-preset='parchment'] .hljs-quote,
-[data-theme-preset='parchment'] .hljs-selector-tag,
-[data-theme-preset='parchment'] .hljs-selector-pseudo {
-  color: #366b47;
-}
-[data-theme-preset='parchment'] .hljs-built_in,
-[data-theme-preset='parchment'] .hljs-symbol {
-  color: #9c5924;
-}
-[data-theme-preset='parchment'] .hljs-comment,
-[data-theme-preset='parchment'] .hljs-code,
-[data-theme-preset='parchment'] .hljs-formula {
-  color: #7c6f60;
-}
-
-[data-theme='dark'][data-theme-preset='parchment'] .hljs,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-subst,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-emphasis,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-strong {
-  color: #e9dfd1;
-}
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-doctag,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-keyword,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-meta .hljs-keyword,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-template-tag,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-template-variable,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-type,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-variable.language_ {
-  color: #df8a7c;
-}
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-title,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-title.class_,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-title.class_.inherited__,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-title.function_ {
-  color: #caa5d6;
-}
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-attr,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-attribute,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-literal,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-meta,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-number,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-operator,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-variable,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-selector-attr,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-selector-class,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-selector-id {
-  color: #8eb7d9;
-}
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-regexp,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-string,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-meta .hljs-string,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-name,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-quote,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-selector-tag,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-selector-pseudo {
-  color: #93c49d;
-}
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-built_in,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-symbol {
-  color: #d9a773;
-}
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-comment,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-code,
-[data-theme='dark'][data-theme-preset='parchment'] .hljs-formula {
-  color: #9f9080;
-}
-
-/* Frosted, Mist Slate & Sage: crisp muted ink tuned to cool/botanical surfaces */
-:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs,
-:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-subst {
-  color: var(--foreground);
-}
-:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-comment,
-:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-code,
-:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-formula {
-  color: var(--muted-foreground);
-}
-:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-doctag,
-:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-keyword,
-:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-type {
-  color: #a63446;
-}
-:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-string,
-:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-regexp {
-  color: #1f6b52;
-}
-:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-number,
-:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-attr,
-:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-variable {
-  color: #255387;
-}
-
-[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs,
-[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-subst {
-  color: var(--foreground);
-}
-[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-comment,
-[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-code,
-[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-formula {
-  color: var(--muted-foreground);
-}
-[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-doctag,
-[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-keyword,
-[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-type {
-  color: #e68892;
-}
-[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-string,
-[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-regexp {
-  color: #7ccca4;
-}
-[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-number,
-[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-attr,
-[data-theme='dark']:is([data-theme-preset='frosted'], [data-theme-preset='slate'], [data-theme-preset='sage']) .hljs-variable {
-  color: #8bb8e8;
+  color: var(--hljs-del);
+  background-color: var(--hljs-del-bg);
 }

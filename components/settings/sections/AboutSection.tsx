@@ -6,6 +6,13 @@ import { toast } from 'sonner';
 import { t } from '@/lib/i18n';
 import { saveDownload } from '@/lib/browser/downloads';
 import { Button } from '@/components/ui/button';
+import {
+  SettingsCard,
+  SettingsGroup,
+  SettingsHeader,
+  SettingsPage,
+} from '@/components/settings/SettingsPrimitives';
+import { useIsDark } from '@/hooks/useIsDark';
 import { useUpdateCheck } from '@/hooks/useUpdateCheck';
 import { GITHUB_RELEASES_URL, GITHUB_REPO_URL } from '@/lib/github-releases';
 
@@ -49,73 +56,87 @@ const SOCIAL_LINKS: SocialLink[] = [
 
 export function AboutSection() {
   const { status, current, recheck } = useUpdateCheck();
+  const isDark = useIsDark();
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-6">
-      <h2 className="text-base font-semibold">{t('settings.about.title')}</h2>
+    <SettingsPage>
+      <SettingsHeader title={t('settings.about.title')} />
 
-      <div className="space-y-1">
-        <p className="text-sm font-medium">Cebian v{current}</p>
-        <p className="text-xs text-muted-foreground">{t('settings.about.tagline')}</p>
-        <div className="flex gap-2 pt-2 text-xs text-muted-foreground">
-          <a
-            href="https://cebian.catcat.work"
-            target="_blank"
-            rel="noreferrer noopener"
-            className="underline underline-offset-2 hover:text-foreground transition-colors"
-          >
-            {t('settings.about.website')}
-          </a>
-          <span>·</span>
-          <a
-            href={GITHUB_REPO_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="underline underline-offset-2 hover:text-foreground transition-colors"
-          >
-            GitHub
-          </a>
-          <span>·</span>
-          <a
-            href="https://github.com/maotoumao/Cebian/blob/HEAD/LICENSE"
-            target="_blank"
-            rel="noreferrer noopener"
-            className="underline underline-offset-2 hover:text-foreground transition-colors"
-          >
-            AGPL-3.0
-          </a>
-          <span>·</span>
-          <a
-            href="https://github.com/maotoumao/Cebian/issues"
-            target="_blank"
-            rel="noreferrer noopener"
-            className="underline underline-offset-2 hover:text-foreground transition-colors"
-          >
-            {t('settings.about.feedback')}
-          </a>
+      <SettingsCard>
+        <div className="flex items-start gap-3.5 p-4">
+          <img
+            src={isDark ? '/icon/ball-dark.png' : '/icon/128.png'}
+            alt=""
+            className="size-11 shrink-0 rounded-[10px] border border-border/70 bg-muted/40 p-1.5"
+            draggable={false}
+          />
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <p className="text-sm font-semibold">Cebian</p>
+              <span className="rounded-[5px] border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+                v{current}
+              </span>
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">{t('settings.about.tagline')}</p>
+            <div className="flex flex-wrap gap-2 pt-1.5 text-xs text-muted-foreground">
+              <a
+                href="https://cebian.catcat.work"
+                target="_blank"
+                rel="noreferrer noopener"
+                className="underline underline-offset-2 transition-colors hover:text-foreground"
+              >
+                {t('settings.about.website')}
+              </a>
+              <span>·</span>
+              <a
+                href={GITHUB_REPO_URL}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="underline underline-offset-2 transition-colors hover:text-foreground"
+              >
+                GitHub
+              </a>
+              <span>·</span>
+              <a
+                href="https://github.com/maotoumao/Cebian/blob/HEAD/LICENSE"
+                target="_blank"
+                rel="noreferrer noopener"
+                className="underline underline-offset-2 transition-colors hover:text-foreground"
+              >
+                AGPL-3.0
+              </a>
+              <span>·</span>
+              <a
+                href="https://github.com/maotoumao/Cebian/issues"
+                target="_blank"
+                rel="noreferrer noopener"
+                className="underline underline-offset-2 transition-colors hover:text-foreground"
+              >
+                {t('settings.about.feedback')}
+              </a>
+            </div>
+          </div>
         </div>
-      </div>
 
-      <UpdateCheckRow status={status} onRecheck={recheck} />
+        <div className="p-3.5">
+          <UpdateCheckRow status={status} onRecheck={recheck} />
+        </div>
+      </SettingsCard>
 
       <FollowAuthorSection />
-    </div>
+    </SettingsPage>
   );
 }
 
 function FollowAuthorSection() {
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-3">
-        <p className="text-sm font-medium">{t('settings.about.followAuthor')}</p>
-        <div className="h-px flex-1 bg-linear-to-r from-border to-transparent" />
-      </div>
-      <div className="grid grid-cols-2 gap-2">
+    <SettingsGroup title={t('settings.about.followAuthor')}>
+      <div className="grid grid-cols-1 gap-2.5 @min-[26rem]:grid-cols-2">
         {SOCIAL_LINKS.map((link) => (
           <SocialCard key={link.key} link={link} />
         ))}
       </div>
-    </div>
+    </SettingsGroup>
   );
 }
 
@@ -127,7 +148,7 @@ function SocialCard({ link }: { link: SocialLink }) {
   );
 
   const cardClass = `
-    group relative flex items-center gap-3 rounded-lg border border-border bg-card/50 px-4 py-3
+    group relative flex items-center gap-3 rounded-[10px] border border-border bg-card px-3.5 py-3
     transition-all duration-200
   `;
   const hoverClass = `
@@ -196,7 +217,7 @@ function UpdateCheckRow({ status, onRecheck }: UpdateCheckRowProps) {
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" size="sm" onClick={onRecheck} disabled={isBusy} aria-busy={isBusy}>
           {t('settings.about.checkUpdate')}
         </Button>
@@ -204,7 +225,7 @@ function UpdateCheckRow({ status, onRecheck }: UpdateCheckRowProps) {
           {statusNode}
         </span>
         <a href={GITHUB_RELEASES_URL} target="_blank" rel="noreferrer noopener"
-          className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+          className="ml-auto text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
           {t('settings.about.viewReleases')}
         </a>
       </div>
@@ -212,7 +233,7 @@ function UpdateCheckRow({ status, onRecheck }: UpdateCheckRowProps) {
         <div
           role="status"
           aria-live="polite"
-          className="rounded-md border border-border bg-accent/40 p-3 space-y-2"
+          className="space-y-2 rounded-[8px] border border-border bg-muted/50 p-3"
         >
           <p className="text-xs">{t('settings.about.updateAvailable', [status.latest])}</p>
           <Button size="sm" onClick={() => {

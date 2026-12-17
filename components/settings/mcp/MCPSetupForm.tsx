@@ -170,15 +170,15 @@ function MCPSetupForm({ onSaved, server, onDone }: Props) {
     <div className="@container space-y-2">
       {!mode ? (
         <div className="grid gap-2 @min-[28rem]:grid-cols-2">
-          <Button variant="outline" size="sm" onClick={() => { setNotice(''); setMode('manual'); }}>
+          <Button variant="outline" size="sm" className="rounded-[8px]" onClick={() => { setNotice(''); setMode('manual'); }}>
             <Plus className="size-3.5" />{t('settings.mcp.actions.add')}
           </Button>
-          <Button variant="outline" size="sm" onClick={() => { setNotice(''); setMode('json'); }}>
+          <Button variant="outline" size="sm" className="rounded-[8px]" onClick={() => { setNotice(''); setMode('json'); }}>
             <FileJson className="size-3.5" />{t('settings.mcp.setup.importJson')}
           </Button>
         </div>
       ) : (
-        <div className="space-y-3 rounded-lg border p-3" aria-busy={busy}>
+        <div className="space-y-3 rounded-[10px] border border-border bg-card p-3.5" aria-busy={busy}>
           {editingServer && <h3 className="break-words text-sm font-medium">{t('settings.mcp.setup.editing', [editingServer.name])}</h3>}
           {preview ? (
             <MCPSetupPreview key={preview.draftId} preview={preview} busy={busy} onBack={closePreview} onCancel={close}

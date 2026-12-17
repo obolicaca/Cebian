@@ -1,15 +1,21 @@
-import { InlineRadioGroup } from '@/components/settings/InlineRadioGroup';
 import type { PageInteractionSettings } from '@/lib/persistence/storage';
 import { SelectionTranslationFields } from './SelectionTranslationFields';
 import { selectionSettings } from '@/lib/page-actions/selection-translation';
 import { getBuiltinDefaultSystemPrompt } from '@/lib/page-actions/actions';
 import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogFooter } from '@/components/ui/alert-dialog';
 import { useId, useState } from 'react';
-import { ArrowLeft, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { CodeMirrorEditor } from '@/components/editor/CodeMirrorEditor';
+import {
+  SettingsCard,
+  SettingsChipRadioGroup,
+  SettingsEditorShell,
+  SettingsGroup,
+  SettingsHeader,
+  SettingsRow,
+} from '@/components/settings/SettingsPrimitives';
 import { PageScopeEditor } from './PageScopeEditor';
 import { useIsDark } from '@/hooks/useIsDark';
 import { resetBuiltinActionDraft } from '@/lib/page-actions/edit-config';
@@ -71,148 +77,182 @@ export function ToolbarActionEditor({ searchMode, disabled, initial, onSave, sav
     setPromptEditorKey((key) => key + 1);
   };
 
-  const ScriptSection = translating ? 'details' : 'div';
+  const titleText = translating
+    ? t('pageActions.translation.edit')
+    : isBuiltin
+      ? t('settings.pageInteraction.actions.editBuiltin')
+      : t('settings.pageInteraction.actions.editCustom');
+
   return (
-    <div className="flex flex-1 flex-col overflow-y-auto p-6 space-y-5">
-      <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          onClick={exit}
-        >
-          <ArrowLeft className="size-4" />
-          <span className="sr-only">{t('common.back')}</span>
-        </Button>
-        <h2 className="text-base font-semibold">
-          {translating ? t('pageActions.translation.edit') : isBuiltin
-            ? t('settings.pageInteraction.actions.editBuiltin')
-            : t('settings.pageInteraction.actions.editCustom')}
-        </h2>
-        {translating && <span className="text-xs text-muted-foreground">{t('settings.pageInteraction.actions.builtin')}</span>}
-        {dirty && <span className="ml-auto text-xs text-primary">{t('pageActions.translation.unsaved')}</span>}
-      </div>
-
+    <SettingsEditorShell
+      header={
+        <SettingsHeader
+          onBack={exit}
+          title={
+            <span className="inline-flex max-w-full items-center gap-2">
+              <span className="min-w-0 truncate">{titleText}</span>
+              {translating && (
+                <span className="shrink-0 rounded-[5px] border border-border bg-muted px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
+                  {t('settings.pageInteraction.actions.builtin')}
+                </span>
+              )}
+            </span>
+          }
+          action={dirty ? <span className="text-xs font-medium text-primary">{t('pageActions.translation.unsaved')}</span> : undefined}
+        />
+      }
+      footer={
+        !disabled ? (
+          <>
+            {isBuiltin ? (
+              <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={resetBuiltin}>
+                <RotateCcw className="size-4" />
+                {t('common.reset')}
+              </Button>
+            ) : (
+              <span />
+            )}
+            <div className="flex gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={exit}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={!canSave || saving || needsModel}
+                onClick={() => onSave(draft, editedMode)}
+              >
+                {t('common.save')}
+              </Button>
+            </div>
+          </>
+        ) : undefined
+      }
+    >
       {disabled ? (
-        <p role="status" className="text-sm">{t('settings.pageInteraction.toolbar.disabled')}</p>
-      ) : <>
-      <div className="space-y-1.5">
-        <Label htmlFor="action-label" className="text-sm">
-          {t('settings.pageInteraction.actions.label')}
-        </Label>
-        <Input
-          id="action-label"
-          value={draft.label}
-          onChange={(e) => setDraft({ ...draft, label: e.target.value })}
-          placeholder={t('settings.pageInteraction.actions.labelPlaceholder')}
-          disabled={isBuiltin}
-        />
-      </div>
+        <SettingsCard divided={false} padded>
+          <p role="status" className="text-sm text-muted-foreground">{t('settings.pageInteraction.toolbar.disabled')}</p>
+        </SettingsCard>
+      ) : (
+        <>
+          <SettingsCard>
+            <SettingsRow layout="stack" htmlFor="action-label" title={t('settings.pageInteraction.actions.label')}>
+              <Input
+                id="action-label"
+                value={draft.label}
+                onChange={(e) => setDraft({ ...draft, label: e.target.value })}
+                placeholder={t('settings.pageInteraction.actions.labelPlaceholder')}
+                disabled={isBuiltin}
+              />
+            </SettingsRow>
 
-      {draft.id === 'search' && (
-        <div className="@container space-y-2">
-          <Label id={searchModeLabelId} className="text-sm font-normal">{t('pageActions.searchMode.label')}</Label>
-          <InlineRadioGroup<SearchMode>
-            alignColumns
-            value={mode}
-            options={[
-              { value: 'ai', getLabel: () => t('pageActions.searchMode.ai') },
-              { value: 'engine', getLabel: () => t('pageActions.searchMode.engine') },
-            ]}
-            onChange={setEditedMode}
-            labelId={searchModeLabelId}
-          />
-        </div>
+            {draft.id === 'search' && (
+              <SettingsRow
+                layout="responsive"
+                labelId={searchModeLabelId}
+                title={t('pageActions.searchMode.label')}
+                control={
+                  <SettingsChipRadioGroup<SearchMode>
+                    value={mode}
+                    options={[
+                      { value: 'ai', getLabel: () => t('pageActions.searchMode.ai') },
+                      { value: 'engine', getLabel: () => t('pageActions.searchMode.engine') },
+                    ]}
+                    onChange={setEditedMode}
+                    labelId={searchModeLabelId}
+                  />
+                }
+              />
+            )}
+
+            {translating && (
+              <div className="p-3.5">
+                <SelectionTranslationFields config={config} change={translation => setDraft({ ...draft, translation })} />
+              </div>
+            )}
+          </SettingsCard>
+
+          {draft.id !== 'quote' && !engineSearch && (!translating || config.mode === 'ai') && (
+            <SettingsCard divided={false}>
+              <SettingsRow
+                layout="stack"
+                labelId={promptLabelId}
+                title={t('settings.pageInteraction.actions.prompt')}
+                description={!translating ? t('settings.pageInteraction.actions.promptHint', ['{{']) : undefined}
+                control={
+                  translating ? (
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-primary hover:underline"
+                      onClick={() => {
+                        setDraft({ ...draft, systemPrompt: getBuiltinDefaultSystemPrompt('translate'), systemPromptOverridden: false });
+                        setPromptEditorKey(key => key + 1);
+                      }}
+                    >
+                      {t('pageActions.translation.restore')}
+                    </button>
+                  ) : undefined
+                }
+              >
+                <div className="h-56 overflow-hidden rounded-[8px] border border-border">
+                  <CodeMirrorEditor
+                    key={promptEditorKey}
+                    value={draft.systemPrompt}
+                    onChange={(value) =>
+                      setDraft({
+                        ...draft,
+                        systemPrompt: value,
+                        systemPromptOverridden: isBuiltin || undefined,
+                      })
+                    }
+                    language="markdown"
+                    isDark={isDark}
+                    templateVarScene={translating ? 'translation' : 'pageAction'}
+                    labelledBy={promptLabelId}
+                    placeholder={t('settings.pageInteraction.actions.promptPlaceholder', [
+                      '{{selected_text}}',
+                      translating ? '{{target_language}}' : '{{ui_language}}',
+                    ])}
+                  />
+                </div>
+              </SettingsRow>
+            </SettingsCard>
+          )}
+
+          <SettingsGroup title={t('settings.pageInteraction.actions.pages')}>
+            <SettingsCard divided={false} padded>
+              <PageScopeEditor
+                scope={draft.pages}
+                onChange={(pages) => setDraft({ ...draft, pages })}
+              />
+            </SettingsCard>
+          </SettingsGroup>
+
+          {draft.id !== 'quote' && !engineSearch && (
+            <SettingsCard divided={false} padded>
+              <div className="space-y-2">
+                <div id={transformLabelId} className="text-sm font-medium">
+                  {t('settings.pageInteraction.actions.transform')}
+                </div>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {t('settings.pageInteraction.actions.transformHint')}
+                </p>
+                <div className="h-40 overflow-hidden rounded-[8px] border border-border">
+                  <CodeMirrorEditor
+                    value={draft.transform}
+                    onChange={(value) => setDraft({ ...draft, transform: value })}
+                    language="javascript"
+                    isDark={isDark}
+                    labelledBy={transformLabelId}
+                    placeholder={t('settings.pageInteraction.actions.transformPlaceholder')}
+                  />
+                </div>
+              </div>
+            </SettingsCard>
+          )}
+        </>
       )}
-      {translating && <SelectionTranslationFields config={config} change={translation => setDraft({ ...draft, translation })}/>}
-      {draft.id !== 'quote' && !engineSearch && (!translating || config.mode === 'ai') && <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
-        <Label id={promptLabelId} className="text-sm">
-          {t('settings.pageInteraction.actions.prompt')}
-        </Label>
-        {translating && <button type="button" className="text-xs text-primary" onClick={() => {
-          setDraft({ ...draft, systemPrompt: getBuiltinDefaultSystemPrompt('translate'), systemPromptOverridden: false });
-          setPromptEditorKey(key => key + 1);
-        }}>{t('pageActions.translation.restore')}</button>}
-        </div>
-        {!translating && <p className="text-xs text-muted-foreground">
-          {t('settings.pageInteraction.actions.promptHint', ['{{'])}
-        </p>}
-        <div className="h-56 overflow-hidden rounded-md border border-border">
-          <CodeMirrorEditor
-            key={promptEditorKey}
-            value={draft.systemPrompt}
-            onChange={(value) =>
-              setDraft({
-                ...draft,
-                systemPrompt: value,
-                systemPromptOverridden: isBuiltin || undefined,
-              })
-            }
-            language="markdown"
-            isDark={isDark}
-            templateVarScene={translating ? 'translation' : 'pageAction'}
-            labelledBy={promptLabelId}
-            placeholder={t('settings.pageInteraction.actions.promptPlaceholder', [
-              '{{selected_text}}',
-              translating ? '{{target_language}}' : '{{ui_language}}',
-            ])}
-          />
-        </div>
-      </div>}
 
-      <div className="space-y-1.5">
-        <Label className="text-sm">{t('settings.pageInteraction.actions.pages')}</Label>
-        <PageScopeEditor
-          scope={draft.pages}
-          onChange={(pages) => setDraft({ ...draft, pages })}
-        />
-      </div>
-
-      {draft.id !== 'quote' && !engineSearch && <ScriptSection className="space-y-1.5" open={translating ? !!initial.transform : undefined}>
-        {translating ? <summary id={transformLabelId} className="cursor-pointer text-sm font-medium">{t('settings.pageInteraction.actions.transform')}</summary> : <Label id={transformLabelId} className="text-sm">
-          {t('settings.pageInteraction.actions.transform')}
-        </Label>}
-        <p className="text-xs text-muted-foreground">
-          {t('settings.pageInteraction.actions.transformHint')}
-        </p>
-        <div className="h-40 overflow-hidden rounded-md border border-border">
-          <CodeMirrorEditor
-            value={draft.transform}
-            onChange={(value) => setDraft({ ...draft, transform: value })}
-            language="javascript"
-            isDark={isDark}
-            labelledBy={transformLabelId}
-            placeholder={t('settings.pageInteraction.actions.transformPlaceholder')}
-          />
-        </div>
-      </ScriptSection>}
-
-      <div className={translating ? 'sticky -bottom-6 z-10 flex items-center justify-between gap-2 border-t bg-background py-3' : 'flex items-center justify-between gap-2 pb-2'}>
-        {isBuiltin ? (
-          <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={resetBuiltin}>
-            <RotateCcw className="size-4" />
-            {t('common.reset')}
-          </Button>
-        ) : (
-          <span />
-        )}
-        <div className="flex gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={exit}>
-            {t('common.cancel')}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={!canSave || saving || needsModel}
-            onClick={() => onSave(draft, editedMode)}
-          >
-            {t('common.save')}
-          </Button>
-        </div>
-      </div>
-      </>}
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent aria-describedby={undefined}>
           <AlertDialogTitle>{t('pageActions.translation.confirm')}</AlertDialogTitle>
@@ -223,6 +263,6 @@ export function ToolbarActionEditor({ searchMode, disabled, initial, onSave, sav
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </SettingsEditorShell>
   );
 }

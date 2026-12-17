@@ -48,7 +48,7 @@ export function ProviderOAuthItem({
 
   const statusBadge = () => {
     if (isAuthorizing) {
-      return <Badge variant="outline" className="text-blue-500 border-blue-500/20 bg-blue-500/5 text-[0.65rem] h-4 px-1.5">{t('provider.oauth.authorizing')}</Badge>;
+      return <Badge variant="outline" className="text-info border-info/25 bg-info/10 text-[0.65rem] h-4 px-1.5">{t('provider.oauth.authorizing')}</Badge>;
     }
     if (oauthState.phase === 'error') {
       return <Badge variant="outline" className="text-destructive border-destructive/20 bg-destructive/5 text-[0.65rem] h-4 px-1.5">{t('provider.status.failed')}</Badge>;

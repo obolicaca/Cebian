@@ -107,7 +107,7 @@ export function ProviderApiKeyItem({
         <Badge
           role="status"
           variant="outline"
-          className="text-blue-500 border-blue-500/20 bg-blue-500/5 text-[0.65rem] h-4 px-1.5"
+          className="text-info border-info/25 bg-info/10 text-[0.65rem] h-4 px-1.5"
         >
           {t('provider.status.verifying')}
         </Badge>
@@ -129,7 +129,7 @@ export function ProviderApiKeyItem({
         <Badge
           role="status"
           variant="outline"
-          className="text-yellow-500 border-yellow-500/20 bg-yellow-500/5 text-[0.65rem] h-4 px-1.5"
+          className="text-warning border-warning/30 bg-warning/10 text-[0.65rem] h-4 px-1.5"
         >
           {t('provider.status.unverified')}
         </Badge>

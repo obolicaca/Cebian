@@ -43,10 +43,10 @@ export function CompactionPromptBar({
     <div
       role="region"
       aria-label={t('chat.compactionPrompt.label')}
-      className="mb-2 rounded-xl border border-amber-500/35 bg-amber-500/[0.07] px-3 py-2.5 text-xs text-foreground shadow-xs"
+      className="mb-2 rounded-xl border border-warning/35 bg-warning/[0.08] px-3 py-2.5 text-xs text-foreground shadow-xs"
     >
       <div className="flex items-start gap-2">
-        <Sparkles className="mt-0.5 size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+        <Sparkles className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
         <div className="min-w-0 flex-1 space-y-1">
           <p className="font-medium leading-snug">
             {t('chat.compactionPrompt.title', [
@@ -95,7 +95,7 @@ export function CompactionPromptBar({
             }}
             placeholder={t('chat.compactionPrompt.focusPlaceholder')}
             aria-label={t('chat.compactionPrompt.focusLabel')}
-            className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none"
+            className="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none"
           />
         </div>
       )}

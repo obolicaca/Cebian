@@ -596,7 +596,7 @@ settings:
       en: "English"
       zhCN: "简体中文"
       zhTW: "繁體中文"
-      hint: "Other open pages switch after you reopen or refresh them. The default target language of selection translation and the speech recognition language follow this setting too; the extension name and other text shown by the browser itself still follow the browser language."
+      hint: "Other pages update on refresh; translation and speech follow."
     theme:
       label: "Theme"
       system: "System"
@@ -655,6 +655,9 @@ settings:
       link: "View the Cebian project"
   chat:
     title: "Chat"
+    groups:
+      compaction: "Context compaction"
+      behavior: "Conversation & assistance"
     instructions:
       label: "Custom instructions"
       hint: "Appended after the default rules. Use it to adjust language, tone, or persona. Cannot override tool protocols or safety rules."

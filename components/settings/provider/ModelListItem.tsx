@@ -106,7 +106,7 @@ export function ModelListItem({ model, reasoningManaged, onToggleReasoning, onTo
                 value={model.contextWindow ?? ''}
                 onChange={e => onFieldChange(model.modelId, { contextWindow: parseTokenInput(e.target.value) })}
                 placeholder={t('provider.form.contextWindowPlaceholder')}
-                className="h-7 text-xs tabular-nums bg-background"
+                className="h-7 text-xs tabular-nums"
               />
             </div>
             <div className="space-y-1">
@@ -117,7 +117,7 @@ export function ModelListItem({ model, reasoningManaged, onToggleReasoning, onTo
                 value={model.maxTokens ?? ''}
                 onChange={e => onFieldChange(model.modelId, { maxTokens: parseTokenInput(e.target.value) })}
                 placeholder={t('provider.form.maxTokensPlaceholder')}
-                className="h-7 text-xs tabular-nums bg-background"
+                className="h-7 text-xs tabular-nums"
               />
             </div>
           </div>

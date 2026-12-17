@@ -212,7 +212,7 @@ export function CreateBackupDialog({ open, onOpenChange, onConfirm }: CreateBack
           </div>
 
           {/* encryption */}
-          <div className="space-y-2 rounded-md border border-border p-3">
+          <div className="space-y-2 rounded-[8px] border border-border p-3">
             <div className="flex items-center justify-between">
               <Label htmlFor="backup-encrypt" className="text-sm">{t('settings.backup.create.encrypt')}</Label>
               <Switch id="backup-encrypt" checked={encrypt} onCheckedChange={setEncrypt} />
@@ -231,12 +231,12 @@ export function CreateBackupDialog({ open, onOpenChange, onConfirm }: CreateBack
           </div>
 
           {/* banner */}
-          <div className="flex gap-2 rounded-md bg-muted/50 p-2.5 text-xs text-muted-foreground">
+          <div className="flex gap-2 rounded-[8px] border border-border/70 bg-accent/35 dark:bg-accent/55 p-2.5 text-xs text-muted-foreground">
             <Info className="size-4 shrink-0 mt-px" />
             <span>{t('settings.backup.create.bannerInfo')}</span>
           </div>
           {hasCredentials && (
-            <div className="flex gap-2 rounded-md bg-amber-500/10 p-2.5 text-xs text-amber-700 dark:text-amber-400">
+            <div className="flex gap-2 rounded-[8px] border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning">
               <TriangleAlert className="size-4 shrink-0 mt-px" />
               <span>{t('settings.backup.create.bannerWarning')}</span>
             </div>

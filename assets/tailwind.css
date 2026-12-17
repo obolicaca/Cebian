@@ -12,11 +12,10 @@
 @plugin "@tailwindcss/typography";
 
 /*
- * Theme mode (`data-theme="light" | "dark"`) and theme preset
- * (`data-theme-preset="classic" | "apple" | "parchment" | "frosted" | "slate" | "sage"`)
- * are applied on `document.documentElement` by `lib/ui/theme.ts`.
- * Classic Light is `:root`; Classic Dark is `[data-theme='dark']`; other presets
- * layer light (`[data-theme-preset='...']`) and dark (`[data-theme='dark'][data-theme-preset='...']`).
+ * 主题明暗（`data-theme="light" | "dark"`）与主题风格
+ * （`data-theme-preset="classic" | "apple" | "parchment" | "frosted" | "slate" | "sage"`）
+ * 由 `lib/ui/theme.ts` 挂在 `document.documentElement` 上。
+ * `:root` 为经典默认浅色，`[data-theme='dark']` 为经典默认深色；其余主题通过预设选择器叠加浅/深变量。
  */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
@@ -59,6 +58,15 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --color-success: var(--success);
   --color-info: var(--info);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-media: var(--media);
+  --color-capture: var(--capture);
+  --color-inverse: var(--inverse);
+  --color-inverse-foreground: var(--inverse-foreground);
+  --color-overlay: var(--overlay);
+  --color-surface-opaque: var(--surface-opaque);
+  --color-control-thumb: var(--control-thumb);
 
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
@@ -69,101 +77,108 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Light theme — `:root` default */
+/* ─── Classic Default Light (经典默认 · 暖石纸白与暖橙) ─── */
 :root {
   --radius: 0.625rem;
   --background: #fafaf9;
+  --surface-opaque: #fafaf9;
   --foreground: #1c1917;
   --card: #ffffff;
   --card-foreground: #1c1917;
   --popover: #ffffff;
   --popover-foreground: #1c1917;
-  --primary: #ea580c;
+  --primary: #bf4205;
   --primary-foreground: #ffffff;
   --secondary: #f5f5f4;
   --secondary-foreground: #1c1917;
   --muted: #f5f5f4;
-  --muted-foreground: #78716c;
+  --muted-foreground: #6e6761;
   --accent: #e7e5e4;
   --accent-foreground: #1c1917;
-  --destructive: #dc2626;
+  --destructive: #c82828;
   --destructive-foreground: #ffffff;
   --border: #d6d3d1;
   --input: #d6d3d1;
   --field-surface: transparent;
-  --ring: #ea580c;
-  --success: #059669;
-  --info: #2563eb;
-  --chart-1: #ea580c;
-  --chart-2: #2563eb;
-  --chart-3: #059669;
-  --chart-4: #9333ea;
-  --chart-5: #ca8a04;
+  --ring: #bf4205;
+  --success: #0c7652;
+  --info: #255ed1;
+  --warning: #8a5d04;
+  --warning-foreground: #ffffff;
+  --media: #6e43a3;
+  --capture: #865a06;
+  --inverse: #1c1917;
+  --inverse-foreground: #fafaf9;
+  --overlay: rgba(20, 17, 15, 0.44);
+  --control-thumb: #ffffff;
+  --chart-1: #bf4205;
+  --chart-2: #255ed1;
+  --chart-3: #0c7652;
+  --chart-4: #6e43a3;
+  --chart-5: #8a5d04;
   --sidebar: #f5f5f4;
   --sidebar-foreground: #1c1917;
-  --sidebar-primary: #ea580c;
+  --sidebar-primary: #bf4205;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #e7e5e4;
   --sidebar-accent-foreground: #1c1917;
   --sidebar-border: #d6d3d1;
-  --sidebar-ring: #ea580c;
-  --file-accent: #f36b23;
-  --scrollbar-thumb: rgba(120, 113, 108, 0.32);
+  --sidebar-ring: #bf4205;
+  --file-accent: #cf5210;
+  --scrollbar-thumb: rgba(110, 103, 97, 0.34);
   --glass-rim: transparent;
   --surface-blur: 0px;
 }
 
-/* Dark theme — design-first dark mode (cool-neutral, layered) */
+/* ─── Classic Default Dark (经典默认深色 · 暖炭黑与克制暖橙) ─── */
 [data-theme='dark'] {
   color-scheme: dark;
-  /* Cool-neutral surfaces (HSL ~220°, low saturation, layered elevation) */
-  --background: #0b0d10;
-  --foreground: #e8e8ec;
-  --card: #14171c;
-  --card-foreground: #e8e8ec;
-  --popover: #1d2129;
-  --popover-foreground: #e8e8ec;
-  --muted: #101218;
-  --muted-foreground: #8a92a0;
-  --secondary: #232831;
-  --secondary-foreground: #e8e8ec;
-  --accent: #2c333e;
-  --accent-foreground: #e8e8ec;
-
-  /* Brand */
-  --primary: #f97316;
-  --primary-foreground: #1a0a00;
-  --ring: #fdba74;
-
-  /* Borders / inputs */
-  --border: #363c4a;
-  --input: #363c4a;
+  --background: #111010;
+  --surface-opaque: #111010;
+  --foreground: #eeece9;
+  --card: #191817;
+  --card-foreground: #eeece9;
+  --popover: #22201e;
+  --popover-foreground: #eeece9;
+  --muted: #151413;
+  --muted-foreground: #9c958e;
+  --secondary: #292624;
+  --secondary-foreground: #eeece9;
+  --accent: #332f2c;
+  --accent-foreground: #eeece9;
+  --primary: #eb7b34;
+  --primary-foreground: #1a0b02;
+  --ring: #f2a068;
+  --border: #3b3632;
+  --input: #3b3632;
   --field-surface: color-mix(in oklab, var(--input) 30%, transparent);
-
-  /* Status colors — softened for dark backgrounds */
-  --destructive: #f87171;
-  --destructive-foreground: #1a0000;
-  --success: #34d399;
-  --info: #60a5fa;
-
-  /* Chart palette — -400 tier for dark backgrounds (hue-shifted off brand) */
-  --chart-1: #22d3ee;
-  --chart-2: #60a5fa;
-  --chart-3: #34d399;
-  --chart-4: #c084fc;
-  --chart-5: #facc15;
-
-  /* Sidebar — slightly recessed vs background for "sunken" feel */
-  --sidebar: #08090c;
-  --sidebar-foreground: #e8e8ec;
-  --sidebar-primary: #f97316;
-  --sidebar-primary-foreground: #1a0a00;
-  --sidebar-accent: #2c333e;
-  --sidebar-accent-foreground: #e8e8ec;
-  --sidebar-border: #1a1d23;
-  --sidebar-ring: #fdba74;
-  --file-accent: #f97316;
-  --scrollbar-thumb: #3a414e;
+  --destructive: #ec7772;
+  --destructive-foreground: #1c0504;
+  --success: #46c792;
+  --info: #6fa5ec;
+  --warning: #e4ba4f;
+  --warning-foreground: #1a1202;
+  --media: #b995e6;
+  --capture: #dfb454;
+  --inverse: #eeece9;
+  --inverse-foreground: #111010;
+  --overlay: rgba(8, 7, 6, 0.62);
+  --control-thumb: #191817;
+  --chart-1: #eb7b34;
+  --chart-2: #6fa5ec;
+  --chart-3: #46c792;
+  --chart-4: #b995e6;
+  --chart-5: #e4ba4f;
+  --sidebar: #0c0b0b;
+  --sidebar-foreground: #eeece9;
+  --sidebar-primary: #eb7b34;
+  --sidebar-primary-foreground: #1a0b02;
+  --sidebar-accent: #332f2c;
+  --sidebar-accent-foreground: #eeece9;
+  --sidebar-border: #23201d;
+  --sidebar-ring: #f2a068;
+  --file-accent: #eb7b34;
+  --scrollbar-thumb: #4a443e;
   --glass-rim: transparent;
   --surface-blur: 0px;
 }
@@ -171,6 +186,7 @@
 /* ─── Apple Monochrome (苹果黑白灰) ─── */
 [data-theme-preset='apple'] {
   --background: #f5f5f7;
+  --surface-opaque: #f5f5f7;
   --foreground: #1d1d1f;
   --card: #ffffff;
   --card-foreground: #1d1d1f;
@@ -181,21 +197,29 @@
   --secondary: #ededf0;
   --secondary-foreground: #1d1d1f;
   --muted: #f0f0f3;
-  --muted-foreground: #6e6e73;
+  --muted-foreground: #646469;
   --accent: #e8e8ed;
   --accent-foreground: #1d1d1f;
-  --destructive: #d12c2c;
+  --destructive: #c42e2e;
   --destructive-foreground: #ffffff;
   --border: #d2d2d7;
   --input: #d2d2d7;
   --field-surface: transparent;
   --ring: #1d1d1f;
-  --success: #167950;
-  --info: #2b599c;
+  --success: #13754d;
+  --info: #28599c;
+  --warning: #86590b;
+  --warning-foreground: #ffffff;
+  --media: #674d93;
+  --capture: #83570e;
+  --inverse: #1d1d1f;
+  --inverse-foreground: #f5f5f7;
+  --overlay: rgba(12, 12, 14, 0.42);
+  --control-thumb: #ffffff;
   --chart-1: #1d1d1f;
   --chart-2: #52525b;
-  --chart-3: #167950;
-  --chart-4: #2b599c;
+  --chart-3: #13754d;
+  --chart-4: #28599c;
   --chart-5: #71717a;
   --sidebar: #fbfbfd;
   --sidebar-foreground: #1d1d1f;
@@ -206,45 +230,54 @@
   --sidebar-border: #e5e5ea;
   --sidebar-ring: #1d1d1f;
   --file-accent: #1d1d1f;
-  --scrollbar-thumb: rgba(110, 110, 115, 0.30);
+  --scrollbar-thumb: rgba(100, 100, 105, 0.32);
 }
 
 [data-theme='dark'][data-theme-preset='apple'] {
   --background: #0c0c0e;
+  --surface-opaque: #0c0c0e;
   --foreground: #f5f5f7;
   --card: #161618;
   --card-foreground: #f5f5f7;
   --popover: #1e1e21;
   --popover-foreground: #f5f5f7;
-  --primary: #f5f5f7;
+  --primary: #e6e6eb;
   --primary-foreground: #0c0c0e;
   --secondary: #222226;
   --secondary-foreground: #f5f5f7;
   --muted: #121215;
-  --muted-foreground: #98989d;
+  --muted-foreground: #9a9aa0;
   --accent: #27272b;
   --accent-foreground: #f5f5f7;
-  --destructive: #f06a6a;
-  --destructive-foreground: #1a0606;
+  --destructive: #ea7373;
+  --destructive-foreground: #1a0505;
   --border: #323236;
   --input: #323236;
   --field-surface: color-mix(in oklab, var(--input) 30%, transparent);
-  --ring: #d1d1d6;
-  --success: #5ec796;
-  --info: #7eb0e8;
-  --chart-1: #e4e4e7;
+  --ring: #c8c8ce;
+  --success: #5dc696;
+  --info: #7cb0e6;
+  --warning: #dcb159;
+  --warning-foreground: #1a1202;
+  --media: #b19ad9;
+  --capture: #d5aa5b;
+  --inverse: #f5f5f7;
+  --inverse-foreground: #0c0c0e;
+  --overlay: rgba(0, 0, 0, 0.62);
+  --control-thumb: #161618;
+  --chart-1: #e6e6eb;
   --chart-2: #a1a1aa;
-  --chart-3: #5ec796;
-  --chart-4: #7eb0e8;
+  --chart-3: #5dc696;
+  --chart-4: #7cb0e6;
   --chart-5: #71717a;
   --sidebar: #09090b;
   --sidebar-foreground: #f5f5f7;
-  --sidebar-primary: #f5f5f7;
+  --sidebar-primary: #e6e6eb;
   --sidebar-primary-foreground: #0c0c0e;
   --sidebar-accent: #27272b;
   --sidebar-accent-foreground: #f5f5f7;
   --sidebar-border: #1e1e22;
-  --sidebar-ring: #d1d1d6;
+  --sidebar-ring: #c8c8ce;
   --file-accent: #d1d1d6;
   --scrollbar-thumb: #3a3a40;
 }
@@ -252,46 +285,56 @@
 /* ─── Warm Parchment (护眼羊皮纸) ─── */
 [data-theme-preset='parchment'] {
   --background: #f4eee1;
+  --surface-opaque: #f4eee1;
   --foreground: #2f261d;
   --card: #fbf8f0;
   --card-foreground: #2f261d;
-  --popover: #fdfbf5;
+  --popover: #fbf8f0;
   --popover-foreground: #2f261d;
-  --primary: #8a5630;
+  --primary: #85512c;
   --primary-foreground: #fdfaf4;
   --secondary: #ece3d2;
   --secondary-foreground: #2f261d;
   --muted: #eee7d7;
-  --muted-foreground: #756757;
+  --muted-foreground: #6d5f4f;
   --accent: #e5dac5;
   --accent-foreground: #2f261d;
-  --destructive: #b83c32;
+  --destructive: #aa3a30;
   --destructive-foreground: #fdfaf4;
   --border: #d8ccb7;
   --input: #d8ccb7;
   --field-surface: transparent;
-  --ring: #8a5630;
-  --success: #2d6f4b;
-  --info: #336194;
-  --chart-1: #8a5630;
-  --chart-2: #336194;
-  --chart-3: #2d6f4b;
-  --chart-4: #8c5a78;
-  --chart-5: #a87b2d;
+  --ring: #85512c;
+  --success: #2c6842;
+  --info: #315b80;
+  --warning: #80590c;
+  --warning-foreground: #fdfaf4;
+  --media: #6f4c75;
+  --capture: #7e5710;
+  --inverse: #2f261d;
+  --inverse-foreground: #fbf8f0;
+  --overlay: rgba(29, 22, 16, 0.44);
+  --control-thumb: #fdfbf5;
+  --chart-1: #85512c;
+  --chart-2: #315b80;
+  --chart-3: #2c6842;
+  --chart-4: #6f4c75;
+  --chart-5: #80590c;
   --sidebar: #ede5d4;
   --sidebar-foreground: #2f261d;
-  --sidebar-primary: #8a5630;
+  --sidebar-primary: #85512c;
   --sidebar-primary-foreground: #fdfaf4;
   --sidebar-accent: #e5dac5;
   --sidebar-accent-foreground: #2f261d;
   --sidebar-border: #dfd4be;
-  --sidebar-ring: #8a5630;
-  --file-accent: #9a6035;
-  --scrollbar-thumb: rgba(117, 103, 87, 0.34);
+  --sidebar-ring: #85512c;
+  --file-accent: #8f5831;
+  --scrollbar-thumb: rgba(109, 95, 79, 0.34);
 }
 
 [data-theme='dark'][data-theme-preset='parchment'] {
   --background: #17130f;
+  --surface-opaque: #17130f;
   --foreground: #e9dfd1;
   --card: #211b16;
   --card-foreground: #e9dfd1;
@@ -302,22 +345,30 @@
   --secondary: #2a221b;
   --secondary-foreground: #e9dfd1;
   --muted: #1b1612;
-  --muted-foreground: #a39483;
+  --muted-foreground: #a49584;
   --accent: #332a22;
   --accent-foreground: #e9dfd1;
-  --destructive: #e57b70;
-  --destructive-foreground: #1c0b09;
+  --destructive: #e27f74;
+  --destructive-foreground: #1c0907;
   --border: #3d332a;
   --input: #3d332a;
   --field-surface: color-mix(in oklab, var(--input) 30%, transparent);
   --ring: #c99460;
-  --success: #82be98;
-  --info: #8eb5d8;
+  --success: #83ba8d;
+  --info: #8ab0cc;
+  --warning: #e0bd60;
+  --warning-foreground: #1b1307;
+  --media: #be9bc2;
+  --capture: #dbb75d;
+  --inverse: #e9dfd1;
+  --inverse-foreground: #17130f;
+  --overlay: rgba(11, 8, 5, 0.64);
+  --control-thumb: #211b16;
   --chart-1: #c99460;
-  --chart-2: #8eb5d8;
-  --chart-3: #82be98;
-  --chart-4: #c69ab8;
-  --chart-5: #d9b56c;
+  --chart-2: #8ab0cc;
+  --chart-3: #83ba8d;
+  --chart-4: #be9bc2;
+  --chart-5: #e0bd60;
   --sidebar: #130f0c;
   --sidebar-foreground: #e9dfd1;
   --sidebar-primary: #c99460;
@@ -330,275 +381,329 @@
   --scrollbar-thumb: #4a3f34;
 }
 
-/* ─── Frosted Glass (磨砂玻璃 / macOS Vibrancy) ─── */
+/* ─── Frosted Glass (磨砂玻璃 / macOS 珠光雾灰质感) ─── */
 [data-theme-preset='frosted'] {
-  --background: rgba(248, 250, 254, 0.72);
-  --foreground: #121824;
-  --card: rgba(255, 255, 255, 0.74);
-  --card-foreground: #121824;
-  --popover: rgba(255, 255, 255, 0.90);
-  --popover-foreground: #121824;
-  --primary: #2b4a6e;
-  --primary-foreground: #ffffff;
-  --secondary: rgba(230, 236, 245, 0.72);
-  --secondary-foreground: #121824;
-  --muted: rgba(235, 240, 248, 0.66);
-  --muted-foreground: #4b5769;
-  --accent: rgba(220, 229, 242, 0.74);
-  --accent-foreground: #121824;
-  --destructive: #cc3232;
+  --background: rgba(235, 238, 243, 0.56);
+  --surface-opaque: #e6e9ef;
+  --foreground: #171c24;
+  --card: rgba(244, 246, 249, 0.76);
+  --card-foreground: #171c24;
+  --popover: rgba(244, 246, 249, 0.92);
+  --popover-foreground: #171c24;
+  --primary: #33485f;
+  --primary-foreground: #f7f9fc;
+  --secondary: rgba(220, 225, 233, 0.72);
+  --secondary-foreground: #171c24;
+  --muted: rgba(223, 228, 235, 0.66);
+  --muted-foreground: #4e5866;
+  --accent: rgba(213, 219, 229, 0.76);
+  --accent-foreground: #171c24;
+  --destructive: #bd3336;
   --destructive-foreground: #ffffff;
-  --border: rgba(100, 118, 144, 0.28);
-  --input: rgba(100, 118, 144, 0.30);
-  --field-surface: rgba(255, 255, 255, 0.62);
-  --ring: #2b4a6e;
-  --success: #0b754f;
-  --info: #1e52b5;
-  --chart-1: #2b4a6e;
-  --chart-2: #1e52b5;
-  --chart-3: #0b754f;
-  --chart-4: #6d4c94;
-  --chart-5: #9a742b;
-  --sidebar: rgba(240, 244, 250, 0.62);
-  --sidebar-foreground: #121824;
-  --sidebar-primary: #2b4a6e;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgba(220, 229, 242, 0.78);
-  --sidebar-accent-foreground: #121824;
-  --sidebar-border: rgba(100, 118, 144, 0.20);
-  --sidebar-ring: #2b4a6e;
-  --file-accent: #355a84;
-  --scrollbar-thumb: rgba(75, 87, 105, 0.32);
-  --glass-rim: rgba(255, 255, 255, 0.86);
+  --border: rgba(98, 108, 124, 0.25);
+  --input: rgba(98, 108, 124, 0.28);
+  --field-surface: rgba(240, 243, 247, 0.68);
+  --ring: #33485f;
+  --success: #0f6a4b;
+  --info: #2b4eb0;
+  --warning: #7d5309;
+  --warning-foreground: #ffffff;
+  --media: #634b8e;
+  --capture: #7b530e;
+  --inverse: #171c24;
+  --inverse-foreground: #f5f7fa;
+  --overlay: rgba(15, 23, 42, 0.42);
+  --control-thumb: #ffffff;
+  --chart-1: #33485f;
+  --chart-2: #2b4eb0;
+  --chart-3: #0f6a4b;
+  --chart-4: #634b8e;
+  --chart-5: #7d5309;
+  --sidebar: rgba(230, 234, 240, 0.68);
+  --sidebar-foreground: #171c24;
+  --sidebar-primary: #33485f;
+  --sidebar-primary-foreground: #f7f9fc;
+  --sidebar-accent: rgba(213, 219, 229, 0.80);
+  --sidebar-accent-foreground: #171c24;
+  --sidebar-border: rgba(98, 108, 124, 0.22);
+  --sidebar-ring: #33485f;
+  --file-accent: #3d5673;
+  --scrollbar-thumb: rgba(78, 88, 102, 0.32);
+  --glass-rim: rgba(255, 255, 255, 0.68);
   --surface-blur: 22px;
-  --picker-blur: blur(22px) saturate(165%);
-  --frosted-overlay: rgba(244, 247, 253, 0.96);
+  --picker-blur: blur(22px) saturate(145%);
+  --frosted-overlay: #e6e9ef;
 }
 
 [data-theme='dark'][data-theme-preset='frosted'] {
-  --background: rgba(18, 23, 33, 0.70);
-  --foreground: #f0f4f9;
-  --card: rgba(29, 36, 49, 0.66);
-  --card-foreground: #f0f4f9;
-  --popover: rgba(30, 38, 52, 0.90);
-  --popover-foreground: #f0f4f9;
-  --primary: #a2c0e3;
-  --primary-foreground: #0c1420;
-  --secondary: rgba(40, 50, 66, 0.70);
-  --secondary-foreground: #f0f4f9;
-  --muted: rgba(23, 29, 40, 0.64);
-  --muted-foreground: #a4b1c4;
-  --accent: rgba(62, 76, 98, 0.66);
-  --accent-foreground: #f0f4f9;
-  --destructive: #f57676;
+  --background: rgba(20, 24, 31, 0.66);
+  --surface-opaque: #141820;
+  --foreground: #eef2f7;
+  --card: rgba(31, 37, 46, 0.72);
+  --card-foreground: #eef2f7;
+  --popover: rgba(34, 40, 50, 0.92);
+  --popover-foreground: #eef2f7;
+  --primary: #a1b8d1;
+  --primary-foreground: #0e141c;
+  --secondary: rgba(43, 51, 63, 0.72);
+  --secondary-foreground: #eef2f7;
+  --muted: rgba(25, 30, 39, 0.66);
+  --muted-foreground: #a1adbc;
+  --accent: rgba(62, 72, 88, 0.68);
+  --accent-foreground: #eef2f7;
+  --destructive: #ec7a7a;
   --destructive-foreground: #1a0606;
-  --border: rgba(255, 255, 255, 0.17);
+  --border: rgba(255, 255, 255, 0.16);
   --input: rgba(255, 255, 255, 0.18);
   --field-surface: rgba(255, 255, 255, 0.06);
-  --ring: #a2c0e3;
-  --success: #72dba9;
-  --info: #8ec0f8;
-  --chart-1: #a2c0e3;
-  --chart-2: #8ec0f8;
-  --chart-3: #72dba9;
-  --chart-4: #bba0e8;
-  --chart-5: #e2c574;
-  --sidebar: rgba(13, 17, 26, 0.64);
-  --sidebar-foreground: #f0f4f9;
-  --sidebar-primary: #a2c0e3;
-  --sidebar-primary-foreground: #0c1420;
-  --sidebar-accent: rgba(62, 76, 98, 0.66);
-  --sidebar-accent-foreground: #f0f4f9;
-  --sidebar-border: rgba(255, 255, 255, 0.10);
-  --sidebar-ring: #a2c0e3;
-  --file-accent: #a2c0e3;
-  --scrollbar-thumb: rgba(164, 177, 196, 0.34);
+  --ring: #a1b8d1;
+  --success: #63cba0;
+  --info: #829ff2;
+  --warning: #e0b75c;
+  --warning-foreground: #171104;
+  --media: #b49bdf;
+  --capture: #dab15e;
+  --inverse: #eef2f7;
+  --inverse-foreground: #101318;
+  --overlay: rgba(5, 8, 14, 0.62);
+  --control-thumb: #181d26;
+  --chart-1: #a1b8d1;
+  --chart-2: #829ff2;
+  --chart-3: #63cba0;
+  --chart-4: #b49bdf;
+  --chart-5: #e0b75c;
+  --sidebar: rgba(16, 19, 26, 0.72);
+  --sidebar-foreground: #eef2f7;
+  --sidebar-primary: #a1b8d1;
+  --sidebar-primary-foreground: #0e141c;
+  --sidebar-accent: rgba(62, 72, 88, 0.68);
+  --sidebar-accent-foreground: #eef2f7;
+  --sidebar-border: rgba(255, 255, 255, 0.11);
+  --sidebar-ring: #a1b8d1;
+  --file-accent: #a1b8d1;
+  --scrollbar-thumb: rgba(161, 173, 188, 0.34);
   --glass-rim: rgba(255, 255, 255, 0.14);
   --surface-blur: 24px;
-  --picker-blur: blur(24px) saturate(165%);
-  --frosted-overlay: rgba(15, 20, 30, 0.96);
+  --picker-blur: blur(24px) saturate(145%);
+  --frosted-overlay: #141820;
 }
 
 /* ─── Mist Slate (雾感石板蓝) ─── */
 [data-theme-preset='slate'] {
   --background: #f2f5f8;
+  --surface-opaque: #f2f5f8;
   --foreground: #1b2633;
   --card: #fbfdff;
   --card-foreground: #1b2633;
-  --popover: #ffffff;
+  --popover: #fbfdff;
   --popover-foreground: #1b2633;
-  --primary: #3b5875;
+  --primary: #3a5773;
   --primary-foreground: #ffffff;
   --secondary: #e5edf5;
   --secondary-foreground: #1b2633;
   --muted: #eaf0f6;
-  --muted-foreground: #5e6f82;
+  --muted-foreground: #56677a;
   --accent: #dde6f0;
   --accent-foreground: #1b2633;
-  --destructive: #c63b42;
+  --destructive: #bc383f;
   --destructive-foreground: #ffffff;
   --border: #cdd9e5;
   --input: #cdd9e5;
   --field-surface: transparent;
-  --ring: #3b5875;
-  --success: #1b785e;
-  --info: #2b5a96;
-  --chart-1: #3b5875;
-  --chart-2: #2b5a96;
-  --chart-3: #1b785e;
-  --chart-4: #6a5b8c;
-  --chart-5: #99793a;
+  --ring: #3a5773;
+  --success: #177056;
+  --info: #2d50b2;
+  --warning: #84590d;
+  --warning-foreground: #ffffff;
+  --media: #65518c;
+  --capture: #825811;
+  --inverse: #1b2633;
+  --inverse-foreground: #f5f8fb;
+  --overlay: rgba(16, 24, 34, 0.44);
+  --control-thumb: #ffffff;
+  --chart-1: #3a5773;
+  --chart-2: #2d50b2;
+  --chart-3: #177056;
+  --chart-4: #65518c;
+  --chart-5: #84590d;
   --sidebar: #e9eff5;
   --sidebar-foreground: #1b2633;
-  --sidebar-primary: #3b5875;
+  --sidebar-primary: #3a5773;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #dde6f0;
   --sidebar-accent-foreground: #1b2633;
   --sidebar-border: #d5e0eb;
-  --sidebar-ring: #3b5875;
-  --file-accent: #46698c;
-  --scrollbar-thumb: rgba(94, 111, 130, 0.34);
+  --sidebar-ring: #3a5773;
+  --file-accent: #45688a;
+  --scrollbar-thumb: rgba(86, 103, 122, 0.34);
 }
 
 [data-theme='dark'][data-theme-preset='slate'] {
   --background: #0e1319;
+  --surface-opaque: #0e1319;
   --foreground: #e4ebf2;
   --card: #151c24;
   --card-foreground: #e4ebf2;
   --popover: #1c2530;
   --popover-foreground: #e4ebf2;
-  --primary: #89a9c9;
+  --primary: #8daac7;
   --primary-foreground: #0d141d;
   --secondary: #1d2733;
   --secondary-foreground: #e4ebf2;
   --muted: #11171f;
-  --muted-foreground: #8798ab;
+  --muted-foreground: #8c9eb0;
   --accent: #24303f;
   --accent-foreground: #e4ebf2;
-  --destructive: #e6787e;
+  --destructive: #e67d83;
   --destructive-foreground: #1c0809;
   --border: #2b3849;
   --input: #2b3849;
   --field-surface: color-mix(in oklab, var(--input) 30%, transparent);
-  --ring: #89a9c9;
-  --success: #6ec7a5;
-  --info: #85b5e8;
-  --chart-1: #89a9c9;
-  --chart-2: #85b5e8;
-  --chart-3: #6ec7a5;
-  --chart-4: #a998cf;
-  --chart-5: #d4b775;
+  --ring: #8daac7;
+  --success: #65c4a1;
+  --info: #82a0f2;
+  --warning: #ddb55e;
+  --warning-foreground: #161104;
+  --media: #b09cd6;
+  --capture: #d7af60;
+  --inverse: #e4ebf2;
+  --inverse-foreground: #0e1319;
+  --overlay: rgba(5, 9, 14, 0.64);
+  --control-thumb: #151c24;
+  --chart-1: #8daac7;
+  --chart-2: #82a0f2;
+  --chart-3: #65c4a1;
+  --chart-4: #b09cd6;
+  --chart-5: #ddb55e;
   --sidebar: #0a0e13;
   --sidebar-foreground: #e4ebf2;
-  --sidebar-primary: #89a9c9;
+  --sidebar-primary: #8daac7;
   --sidebar-primary-foreground: #0d141d;
   --sidebar-accent: #24303f;
   --sidebar-accent-foreground: #e4ebf2;
   --sidebar-border: #1a232e;
-  --sidebar-ring: #89a9c9;
-  --file-accent: #89a9c9;
+  --sidebar-ring: #8daac7;
+  --file-accent: #8daac7;
   --scrollbar-thumb: #36475a;
 }
 
 /* ─── Sage Botanical (鼠尾草灰绿) ─── */
 [data-theme-preset='sage'] {
   --background: #f2f5f2;
+  --surface-opaque: #f2f5f2;
   --foreground: #1d2721;
   --card: #fafcfa;
   --card-foreground: #1d2721;
-  --popover: #ffffff;
+  --popover: #fafcfa;
   --popover-foreground: #1d2721;
-  --primary: #416654;
+  --primary: #486653;
   --primary-foreground: #ffffff;
   --secondary: #e5ede6;
   --secondary-foreground: #1d2721;
   --muted: #eaf0eb;
-  --muted-foreground: #607065;
+  --muted-foreground: #58685d;
   --accent: #dde6df;
   --accent-foreground: #1d2721;
-  --destructive: #bd3e3e;
+  --destructive: #b53b3b;
   --destructive-foreground: #ffffff;
   --border: #cddad0;
   --input: #cddad0;
   --field-surface: transparent;
-  --ring: #416654;
-  --success: #2a7150;
-  --info: #30608e;
-  --chart-1: #416654;
-  --chart-2: #30608e;
-  --chart-3: #2a7150;
-  --chart-4: #70608a;
-  --chart-5: #997d3b;
+  --ring: #486653;
+  --success: #0f7056;
+  --info: #2a5c8f;
+  --warning: #835a0f;
+  --warning-foreground: #ffffff;
+  --media: #685287;
+  --capture: #815813;
+  --inverse: #1d2721;
+  --inverse-foreground: #f5f8f5;
+  --overlay: rgba(16, 24, 19, 0.44);
+  --control-thumb: #ffffff;
+  --chart-1: #486653;
+  --chart-2: #2a5c8f;
+  --chart-3: #0f7056;
+  --chart-4: #685287;
+  --chart-5: #835a0f;
   --sidebar: #e9efe9;
   --sidebar-foreground: #1d2721;
-  --sidebar-primary: #416654;
+  --sidebar-primary: #486653;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #dde6df;
   --sidebar-accent-foreground: #1d2721;
   --sidebar-border: #d4e0d7;
-  --sidebar-ring: #416654;
-  --file-accent: #4a725e;
-  --scrollbar-thumb: rgba(96, 112, 101, 0.34);
+  --sidebar-ring: #486653;
+  --file-accent: #4c7059;
+  --scrollbar-thumb: rgba(88, 104, 93, 0.34);
 }
 
 [data-theme='dark'][data-theme-preset='sage'] {
   --background: #0f1411;
+  --surface-opaque: #0f1411;
   --foreground: #e4ece6;
   --card: #161d19;
   --card-foreground: #e4ece6;
   --popover: #1e2722;
   --popover-foreground: #e4ece6;
-  --primary: #8cb59f;
+  --primary: #96b59f;
   --primary-foreground: #0d1611;
   --secondary: #1e2822;
   --secondary-foreground: #e4ece6;
   --muted: #121814;
-  --muted-foreground: #889a8f;
+  --muted-foreground: #8e9f94;
   --accent: #243029;
   --accent-foreground: #e4ece6;
-  --destructive: #df7a76;
+  --destructive: #e27f7b;
   --destructive-foreground: #1b0807;
   --border: #2c3a32;
   --input: #2c3a32;
   --field-surface: color-mix(in oklab, var(--input) 30%, transparent);
-  --ring: #8cb59f;
-  --success: #76c49c;
-  --info: #84b3de;
-  --chart-1: #8cb59f;
-  --chart-2: #84b3de;
-  --chart-3: #76c49c;
-  --chart-4: #ad9bc9;
-  --chart-5: #cfb774;
+  --ring: #96b59f;
+  --success: #54c9a2;
+  --info: #78b0e2;
+  --warning: #dcb760;
+  --warning-foreground: #171204;
+  --media: #b19ccc;
+  --capture: #d6b260;
+  --inverse: #e4ece6;
+  --inverse-foreground: #0f1411;
+  --overlay: rgba(6, 11, 8, 0.64);
+  --control-thumb: #161d19;
+  --chart-1: #96b59f;
+  --chart-2: #78b0e2;
+  --chart-3: #54c9a2;
+  --chart-4: #b19ccc;
+  --chart-5: #dcb760;
   --sidebar: #0b0f0d;
   --sidebar-foreground: #e4ece6;
-  --sidebar-primary: #8cb59f;
+  --sidebar-primary: #96b59f;
   --sidebar-primary-foreground: #0d1611;
   --sidebar-accent: #243029;
   --sidebar-accent-foreground: #e4ece6;
   --sidebar-border: #1b241f;
-  --sidebar-ring: #8cb59f;
-  --file-accent: #8cb59f;
+  --sidebar-ring: #96b59f;
+  --file-accent: #96b59f;
   --scrollbar-thumb: #394a40;
 }
 
-/* ─── Frosted Glass vibrancy layers & reduced-transparency fallback ─── */
+/* ─── Frosted Glass 磨砂分层与降低透明度兜底 ─── */
 [data-theme-preset='frosted'] body {
-  background-color: #dce5f2;
+  background-color: #e4e7ec;
   background-image:
-    radial-gradient(circle at 12% 14%, #eef4fd 0%, transparent 48%),
-    radial-gradient(circle at 86% 20%, #e1ebf8 0%, transparent 46%),
-    radial-gradient(circle at 52% 90%, #e8eff9 0%, transparent 52%),
-    linear-gradient(155deg, #d7e2f2 0%, #e4ebf6 52%, #d9e4f1 100%);
+    radial-gradient(circle at 12% 14%, #eff1f5 0%, transparent 48%),
+    radial-gradient(circle at 86% 20%, #e1e5eb 0%, transparent 46%),
+    radial-gradient(circle at 52% 90%, #e8ebf0 0%, transparent 52%),
+    linear-gradient(155deg, #e1e5eb 0%, #eaeef2 52%, #e2e6ec 100%);
   background-attachment: fixed;
 }
 
 [data-theme='dark'][data-theme-preset='frosted'] body {
-  background-color: #090d16;
+  background-color: #101318;
   background-image:
-    radial-gradient(circle at 14% 16%, #18253d 0%, transparent 48%),
-    radial-gradient(circle at 84% 22%, #142336 0%, transparent 46%),
-    radial-gradient(circle at 54% 88%, #131e30 0%, transparent 52%),
-    linear-gradient(155deg, #090d16 0%, #0f1624 52%, #0a101b 100%);
+    radial-gradient(circle at 14% 16%, #1c222d 0%, transparent 48%),
+    radial-gradient(circle at 84% 22%, #171e28 0%, transparent 46%),
+    radial-gradient(circle at 54% 88%, #151a23 0%, transparent 52%),
+    linear-gradient(155deg, #101318 0%, #151a22 52%, #11151b 100%);
   background-attachment: fixed;
 }
 
@@ -607,6 +712,10 @@
   .bg-sidebar,
   .bg-popover,
   .action-menu-surface,
+  .cb-source-panel,
+  .cb-language-popup,
+  .turn-navigation-preview,
+  [data-pill-preview],
   [data-slot='popover-content'],
   [data-slot='dropdown-menu-content'],
   [data-slot='dropdown-menu-sub-content'],
@@ -617,12 +726,25 @@
   [data-sonner-toast]
 ),
 [data-theme-preset='frosted'] ::picker(select) {
-  backdrop-filter: blur(var(--surface-blur)) saturate(165%);
-  -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(165%);
+  backdrop-filter: blur(var(--surface-blur)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(145%);
+}
+
+[data-theme-preset='frosted'] :is([data-slot='popover-content'], [data-slot='dialog-content']) [data-slot='command'] {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+[data-theme-preset='frosted'] .bg-card {
+  box-shadow: inset 0 1px 0 var(--glass-rim);
 }
 
 [data-theme-preset='frosted'] :is(
   .action-menu-surface,
+  .cb-source-panel,
+  .cb-language-popup,
+  .turn-navigation-preview,
+  [data-pill-preview],
   [data-slot='popover-content'],
   [data-slot='dropdown-menu-content'],
   [data-slot='dropdown-menu-sub-content'],
@@ -634,11 +756,26 @@
   box-shadow: inset 0 1px 0 var(--glass-rim), 0 10px 28px rgb(15 23 42 / 14%);
 }
 
-/* Full-screen panel overlays & sticky gutters use high-opacity frosted surfaces so underlying text never bleeds through. */
+[data-theme='dark'][data-theme-preset='frosted'] :is(
+  .action-menu-surface,
+  .cb-source-panel,
+  .cb-language-popup,
+  .turn-navigation-preview,
+  [data-pill-preview],
+  [data-slot='popover-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='context-menu-content'],
+  [data-slot='context-menu-sub-content'],
+  [data-sonner-toast]
+),
+[data-theme='dark'][data-theme-preset='frosted'] ::picker(select) {
+  box-shadow: inset 0 1px 0 var(--glass-rim), 0 12px 32px rgb(0 0 0 / 38%);
+}
+
+/* 全屏覆盖面板与吸顶边栏使用不透明雾灰底面，避免底层聊天内容透字重影。 */
 [data-theme-preset='frosted'] [data-panel-overlay] {
   background-color: var(--frosted-overlay);
-  backdrop-filter: blur(var(--surface-blur)) saturate(165%);
-  -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(165%);
 }
 [data-theme-preset='frosted'] [data-sticky-gutter] {
   background-color: var(--frosted-overlay);
@@ -648,51 +785,39 @@
   background-color: var(--popover);
   box-shadow: inset 0 1px 0 var(--glass-rim), 0 18px 44px rgb(15 23 42 / 20%);
 }
-
-/* Keep interactive thumbs, tooltips & inverted foreground buttons opaque in Frosted mode. */
-[data-theme-preset='frosted'] [data-slot='slider-thumb'],
-[data-theme-preset='frosted'] [data-slot='switch-thumb'] {
-  background-color: #ffffff;
-}
-[data-theme='dark'][data-theme-preset='frosted'] [data-slot='slider-thumb'] {
-  background-color: #161d29;
-}
-[data-theme='dark'][data-theme-preset='frosted'] [data-slot='switch-thumb'][data-state='checked'] {
-  background-color: var(--primary-foreground);
-}
-[data-theme='dark'][data-theme-preset='frosted'] [data-slot='switch-thumb'][data-state='unchecked'] {
-  background-color: var(--foreground);
-}
-[data-theme-preset='frosted'] :is([data-slot='tooltip-content'], [data-composer-send], .automatic-task-create) {
-  color: #f8fafc;
-}
-[data-theme='dark'][data-theme-preset='frosted'] :is([data-slot='tooltip-content'], [data-composer-send], .automatic-task-create) {
-  color: #0c1420;
+[data-theme='dark'][data-theme-preset='frosted'] :is([data-slot='dialog-content'], [data-slot='alert-dialog-content']) {
+  box-shadow: inset 0 1px 0 var(--glass-rim), 0 18px 44px rgb(0 0 0 / 48%);
 }
 
 @media (prefers-reduced-transparency: reduce) {
   [data-theme-preset='frosted'] {
-    --background: #eef2f8;
-    --card: #f8fafd;
-    --popover: #ffffff;
-    --muted: #e5ebf4;
-    --secondary: #e0e7f2;
-    --accent: #d7e1ef;
-    --sidebar: #e8eef6;
-    --frosted-overlay: #eef2f8;
+    --background: #e7eaef;
+    --surface-opaque: #e7eaef;
+    --card: #f1f3f6;
+    --popover: #f1f3f6;
+    --muted: #dfe4eb;
+    --secondary: #dbe0e8;
+    --accent: #d3d9e3;
+    --field-surface: #eef1f5;
+    --sidebar: #e3e7ed;
+    --sidebar-accent: #d3d9e3;
+    --frosted-overlay: #e7eaef;
     --surface-blur: 0px;
     --picker-blur: none;
     --glass-rim: transparent;
   }
   [data-theme='dark'][data-theme-preset='frosted'] {
-    --background: #121721;
-    --card: #1b2230;
-    --popover: #222b3b;
-    --muted: #161c28;
-    --secondary: #263042;
-    --accent: #313e54;
-    --sidebar: #0e121b;
-    --frosted-overlay: #121721;
+    --background: #141820;
+    --surface-opaque: #141820;
+    --card: #1d222c;
+    --popover: #232934;
+    --muted: #181c25;
+    --secondary: #262d39;
+    --accent: #313a48;
+    --field-surface: #1b2029;
+    --sidebar: #11141b;
+    --sidebar-accent: #313a48;
+    --frosted-overlay: #141820;
     --surface-blur: 0px;
     --picker-blur: none;
     --glass-rim: transparent;
@@ -707,6 +832,10 @@
     .bg-sidebar,
     .bg-popover,
     .action-menu-surface,
+    .cb-source-panel,
+    .cb-language-popup,
+    .turn-navigation-preview,
+    [data-pill-preview],
     [data-slot='popover-content'],
     [data-slot='dropdown-menu-content'],
     [data-slot='dropdown-menu-sub-content'],
@@ -714,8 +843,7 @@
     [data-slot='context-menu-sub-content'],
     [data-slot='dialog-content'],
     [data-slot='alert-dialog-content'],
-    [data-sonner-toast],
-    [data-panel-overlay]
+    [data-sonner-toast]
   ),
   [data-theme-preset='frosted'] ::picker(select) {
     backdrop-filter: none;
@@ -734,6 +862,14 @@
   button {
     @apply cursor-pointer;
   }
+}
+
+/* 单色网站 favicon 随 Cebian 当前浅/深主题自动反色适配。 */
+:root:not([data-theme='dark']) .favicon-tone-light-mono {
+  filter: invert(0.92);
+}
+[data-theme='dark'] .favicon-tone-dark-mono {
+  filter: invert(0.92);
 }
 
 /* 对话区外观（设置 → 外观）。倍率与字体来自容器上的局部变量（lib/ui/chat-appearance.ts）；

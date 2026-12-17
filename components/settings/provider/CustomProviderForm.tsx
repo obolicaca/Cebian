@@ -77,7 +77,7 @@ function ProviderFormBody({
       return k === 'authorization' || k === 'cf-aig-authorization';
     });
   return (
-    <div className="space-y-3 border border-border rounded-lg p-3">
+    <div className="space-y-3.5 rounded-[10px] border border-border bg-card p-4">
       <div className="space-y-2">
         <Label className="text-xs">{t('provider.form.name')}</Label>
         <Input
@@ -160,7 +160,7 @@ function ProviderFormBody({
               <Label className="text-xs">{t('provider.form.headers')}</Label>
               <HeadersEditor rows={fields.headers} onChange={(headers) => onFieldChange({ headers })} />
               {authConflict && (
-                <p className="text-xs text-amber-500">{t('provider.form.authOverrideHint')}</p>
+                <p className="text-xs text-warning">{t('provider.form.authOverrideHint')}</p>
               )}
             </div>
           </AccordionContent>
@@ -356,13 +356,13 @@ export function CustomProviderForm({ onAdd }: CustomProviderFormProps) {
         <Button
           variant="outline"
           size="sm"
-          className="flex-1"
+          className="flex-1 rounded-[8px]"
           onClick={() => setExpanded(true)}
         >
           <Plus className="size-3.5" />
           {t('provider.form.addCustom')}
         </Button>
-        <Button variant="outline" size="sm" className="flex-1" onClick={() => {
+        <Button variant="outline" size="sm" className="flex-1 rounded-[8px]" onClick={() => {
           form.onFieldChange({ name: 'Magpie', baseUrl: magpieBaseUrl(DEFAULT_MAGPIE_PROTOCOL),
             magpieProtocol: DEFAULT_MAGPIE_PROTOCOL, apiKey: MAGPIE_EXAMPLE_KEY });
           setExpanded(true);
@@ -476,11 +476,11 @@ export function CustomProviderCard({ config, apiKey, onUpdate, onRemove }: Custo
   // 用 header 鉴权（apiKey 留空）也算已配置，避免误显「未配置」
   const configured = !!apiKey || (!!config.headers && Object.keys(config.headers).length > 0);
   const badgeState = configured
-    ? { label: t('provider.status.configured'), className: 'text-blue-500 border-blue-500/20 bg-blue-500/5' }
+    ? { label: t('provider.status.configured'), className: 'text-info border-info/25 bg-info/10' }
     : { label: t('provider.status.notConfigured'), className: 'text-muted-foreground border-border' };
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-1 rounded-[10px] border border-border bg-card p-3.5">
       <div className="flex items-center gap-2">
         <p className="text-sm font-medium">{config.name}</p>
         <Badge

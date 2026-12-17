@@ -115,7 +115,7 @@ export function RestorePreviewDialog({ open, onOpenChange, manifest, onConfirm, 
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span>{t('settings.backup.restore.source', [manifest.appVersion])}</span>
             {manifest.encrypted && (
-              <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5">
+              <span className="inline-flex items-center gap-1 rounded border border-border/70 bg-accent/40 px-1.5 py-0.5">
                 <Lock className="size-3" />
                 {t('settings.backup.restore.encrypted')}
               </span>

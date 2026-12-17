@@ -96,9 +96,9 @@ function RemoteModelPickerDialog({ remoteIds, existingIds, returnFocusRef, onCon
                 {t('provider.form.pickModels.count', [String(selected.size), String(remoteIds.length)])}
               </span>
             </div>
-            <div className="max-h-[50vh] divide-y divide-border/50 overflow-y-auto rounded-md border border-border">
+            <div className="max-h-[50vh] divide-y divide-border/70 overflow-y-auto rounded-[8px] border border-border">
               {visible.map(id => (
-                <label key={id} className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-xs hover:bg-muted/50">
+                <label key={id} className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-xs hover:bg-accent/60 dark:hover:bg-accent">
                   <Checkbox checked={selected.has(id)} onCheckedChange={v => toggle(id, v === true)} />
                   <span className="min-w-0 truncate font-mono" title={id}>{id}</span>
                 </label>

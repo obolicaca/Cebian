@@ -7,13 +7,13 @@
   /* 与原型原生 dialog 的浏览器宽度上限一致。 */
   max-width: calc(100% - 2em - 6px);
   max-height: calc(100dvh - 24px);
-  border-radius: 12px;
-  background: var(--card);
-  box-shadow: 0 12px 48px #0003;
+  border-radius: 10px;
+  background: var(--popover);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 22%);
   font-size: 14px;
   line-height: 1.5;
 }
-[data-slot="dialog-overlay"]:has(+ .task-editor-dialog) { background: #0006; }
+[data-slot="dialog-overlay"]:has(+ .task-editor-dialog) { background: var(--overlay); }
 .task-editor-dialog > [data-slot="dialog-header"],
 .task-editor-footer {
   flex: none;
@@ -32,12 +32,13 @@
 .task-editor-dialog [data-slot="dialog-title"] { font-size: 16px; line-height: 1.5; font-weight: 650; }
 .task-editor-dialog > [data-slot="dialog-close"] {
   top: 12px; right: 15px; width: 34px; height: 34px;
-  display: grid; place-items: center; border-radius: 8px; opacity: 1;
+  display: grid; place-items: center; border-radius: 6px; opacity: 1;
 }
 .task-editor-dialog > [data-slot="dialog-close"]:hover { background: var(--muted); }
 .task-editor-footer { justify-content: flex-end; border-top: 1px solid var(--border); }
-.task-editor-footer button { height: 34px; border-radius: 8px; padding: 6px 11px; font-size: 14px; }
+.task-editor-footer button { height: 32px; border-radius: 6px; padding: 6px 12px; font-size: 13px; }
 .task-editor-footer button:last-child { background: var(--primary); color: var(--primary-foreground); }
+.task-editor-footer button:last-child:hover { background: color-mix(in srgb, var(--primary) 90%, transparent); }
 .task-editor-body {
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -62,7 +63,7 @@
   min-width: 0; width: 100%; max-width: none;
   height: auto; min-height: 36px;
   padding: 8px 10px;
-  border: 1px solid var(--border); border-radius: 8px;
+  border: 1px solid var(--border); border-radius: 6px;
   background: var(--field-surface); color: var(--foreground);
   font: inherit; box-shadow: none;
 }

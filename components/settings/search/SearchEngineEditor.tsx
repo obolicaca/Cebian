@@ -1,9 +1,14 @@
 import { useId, useState } from 'react';
-import { ArrowLeft, RotateCcw, Wand2 } from 'lucide-react';
+import { RotateCcw, Wand2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { CodeMirrorEditor } from '@/components/editor/CodeMirrorEditor';
+import {
+  SettingsCard,
+  SettingsEditorShell,
+  SettingsHeader,
+  SettingsRow,
+} from '@/components/settings/SettingsPrimitives';
 import { useIsDark } from '@/hooks/useIsDark';
 import { resetBuiltinSearchEngineDraft } from '@/lib/search/edit-config';
 import { buildSearchUrl, validateUrlTemplate } from '@/lib/search/engines';
@@ -57,129 +62,139 @@ export function SearchEngineEditor({ initial, onSave, saving, onBack }: SearchEn
   };
 
   return (
-    <div className="flex flex-1 flex-col overflow-y-auto p-6 space-y-5">
-      <div className="flex items-center gap-2">
-        <Button type="button" variant="ghost" size="icon" className="size-7" onClick={onBack}>
-          <ArrowLeft className="size-4" />
-          <span className="sr-only">{t('common.back')}</span>
-        </Button>
-        <h2 className="text-base font-semibold">
-          {isBuiltin ? t('settings.chat.search.editBuiltin') : t('settings.chat.search.editCustom')}
-        </h2>
-      </div>
-
-      <div className="space-y-1.5">
-        <Label htmlFor="engine-name" className="text-sm">{t('settings.chat.search.name')}</Label>
-        <Input
-          id="engine-name"
-          value={draft.name}
-          onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-          placeholder={t('settings.chat.search.namePlaceholder')}
-          disabled={isBuiltin}
+    <SettingsEditorShell
+      header={
+        <SettingsHeader
+          onBack={onBack}
+          title={isBuiltin ? t('settings.chat.search.editBuiltin') : t('settings.chat.search.editCustom')}
         />
-      </div>
-
-      <div className="space-y-1.5">
-        <Label htmlFor="engine-url" className="text-sm">{t('settings.chat.search.url')}</Label>
-        <p className="text-xs text-muted-foreground">{t('settings.chat.search.urlHint', [QUERY_PLACEHOLDER])}</p>
-        <Input
-          id="engine-url"
-          className="font-mono text-xs"
-          value={draft.urlTemplate}
-          onChange={(e) => setDraft({ ...draft, urlTemplate: e.target.value })}
-          onBlur={() => setUrlTouched(true)}
-          placeholder={`https://example.com/search?q=${QUERY_PLACEHOLDER}`}
-          aria-invalid={showUrlProblem}
-        />
-        {showUrlProblem ? (
-          <p className="text-xs text-destructive">
-            {urlProblem === 'missingPlaceholder'
-              ? t('errors.searchEngineUrlMissingPlaceholder', [QUERY_PLACEHOLDER])
-              : t('errors.searchEngineUrlInvalid')}
-          </p>
-        ) : urlProblem === null ? (
-          <p className="break-all font-mono text-[11px] text-muted-foreground">
-            {t('settings.chat.search.urlPreview', [SAMPLE_QUERY, buildSearchUrl(draft.urlTemplate.trim(), SAMPLE_QUERY)])}
-          </p>
-        ) : null}
-      </div>
-
-      <div className="space-y-1.5">
-        <Label id={scriptLabelId} className="text-sm">{t('settings.chat.search.script')}</Label>
-        <p className="text-xs text-muted-foreground">{t('settings.chat.search.scriptHint')}</p>
-        <pre className="overflow-x-auto rounded-md border border-border bg-muted px-3 py-2 font-mono text-[11px] leading-relaxed text-muted-foreground">
-          {CONTRACT}
-        </pre>
-        {!isBuiltin && (
-          <div className="flex items-center gap-2">
-            <Input
-              className="h-8 font-mono text-xs"
-              value={selector}
-              onChange={(e) => setSelector(e.target.value)}
-              placeholder={t('settings.chat.search.generateSelectorPlaceholder')}
-              aria-label={t('settings.chat.search.generateSelectorPlaceholder')}
-            />
+      }
+      footer={
+        <>
+          {isBuiltin ? (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
-              className="shrink-0"
-              disabled={selector.trim().length === 0}
-              onClick={() => replaceScript({ ...draft, extract: extractScriptFromSelector(selector.trim()) })}
+              disabled={saving}
+              onClick={() => replaceScript(resetBuiltinSearchEngineDraft(draft))}
             >
-              <Wand2 className="size-3.5" />
-              {t('settings.chat.search.generate')}
+              <RotateCcw className="size-4" />
+              {t('common.reset')}
+            </Button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={onBack}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="button" size="sm" disabled={!canSave || saving} onClick={() => onSave(draft)}>
+              {t('common.save')}
             </Button>
           </div>
-        )}
-        <div className="h-72 overflow-hidden rounded-md border border-border">
-          <CodeMirrorEditor
-            key={scriptEditorKey}
-            value={draft.extract}
-            onChange={(value) => setDraft({ ...draft, extract: value })}
-            language="javascript"
-            isDark={isDark}
-            labelledBy={scriptLabelId}
+        </>
+      }
+    >
+      <SettingsCard>
+        <SettingsRow layout="stack" htmlFor="engine-name" title={t('settings.chat.search.name')}>
+          <Input
+            id="engine-name"
+            value={draft.name}
+            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            placeholder={t('settings.chat.search.namePlaceholder')}
+            disabled={isBuiltin}
           />
-        </div>
-        {!scriptValid && <p className="text-xs text-destructive">{t('errors.searchEngineScriptInvalid')}</p>}
-      </div>
+        </SettingsRow>
 
-      <div className="space-y-1.5">
-        <Label htmlFor="engine-when" className="text-sm">{t('settings.chat.search.when')}</Label>
-        <p className="text-xs text-muted-foreground">{t('settings.chat.search.whenHint')}</p>
-        <Input
-          id="engine-when"
-          value={draft.when}
-          onChange={(e) => setDraft({ ...draft, when: e.target.value })}
-          placeholder={t('settings.chat.search.whenPlaceholder')}
-        />
-      </div>
+        <SettingsRow
+          layout="stack"
+          htmlFor="engine-url"
+          title={t('settings.chat.search.url')}
+          description={t('settings.chat.search.urlHint', [QUERY_PLACEHOLDER])}
+        >
+          <Input
+            id="engine-url"
+            className="font-mono text-xs"
+            value={draft.urlTemplate}
+            onChange={(e) => setDraft({ ...draft, urlTemplate: e.target.value })}
+            onBlur={() => setUrlTouched(true)}
+            placeholder={`https://example.com/search?q=${QUERY_PLACEHOLDER}`}
+            aria-invalid={showUrlProblem}
+          />
+          {showUrlProblem ? (
+            <p className="text-xs text-destructive">
+              {urlProblem === 'missingPlaceholder'
+                ? t('errors.searchEngineUrlMissingPlaceholder', [QUERY_PLACEHOLDER])
+                : t('errors.searchEngineUrlInvalid')}
+            </p>
+          ) : urlProblem === null ? (
+            <p className="break-all font-mono text-[11px] text-muted-foreground">
+              {t('settings.chat.search.urlPreview', [SAMPLE_QUERY, buildSearchUrl(draft.urlTemplate.trim(), SAMPLE_QUERY)])}
+            </p>
+          ) : null}
+        </SettingsRow>
 
-      <div className="flex items-center justify-between gap-2 pb-2">
-        {isBuiltin ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={saving}
-            onClick={() => replaceScript(resetBuiltinSearchEngineDraft(draft))}
-          >
-            <RotateCcw className="size-4" />
-            {t('common.reset')}
-          </Button>
-        ) : (
-          <span />
-        )}
-        <div className="flex gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={onBack}>
-            {t('common.cancel')}
-          </Button>
-          <Button type="button" size="sm" disabled={!canSave || saving} onClick={() => onSave(draft)}>
-            {t('common.save')}
-          </Button>
-        </div>
-      </div>
-    </div>
+        <SettingsRow
+          layout="stack"
+          htmlFor="engine-when"
+          title={t('settings.chat.search.when')}
+          description={t('settings.chat.search.whenHint')}
+        >
+          <Input
+            id="engine-when"
+            value={draft.when}
+            onChange={(e) => setDraft({ ...draft, when: e.target.value })}
+            placeholder={t('settings.chat.search.whenPlaceholder')}
+          />
+        </SettingsRow>
+      </SettingsCard>
+
+      <SettingsCard divided={false}>
+        <SettingsRow
+          layout="stack"
+          labelId={scriptLabelId}
+          title={t('settings.chat.search.script')}
+          description={t('settings.chat.search.scriptHint')}
+        >
+          <pre className="overflow-x-auto rounded-[8px] border border-border bg-muted/60 px-3 py-2 font-mono text-[11px] leading-relaxed text-muted-foreground">
+            {CONTRACT}
+          </pre>
+          {!isBuiltin && (
+            <div className="flex items-center gap-2">
+              <Input
+                className="h-8 font-mono text-xs"
+                value={selector}
+                onChange={(e) => setSelector(e.target.value)}
+                placeholder={t('settings.chat.search.generateSelectorPlaceholder')}
+                aria-label={t('settings.chat.search.generateSelectorPlaceholder')}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                disabled={selector.trim().length === 0}
+                onClick={() => replaceScript({ ...draft, extract: extractScriptFromSelector(selector.trim()) })}
+              >
+                <Wand2 className="size-3.5" />
+                {t('settings.chat.search.generate')}
+              </Button>
+            </div>
+          )}
+          <div className="h-72 overflow-hidden rounded-[8px] border border-border">
+            <CodeMirrorEditor
+              key={scriptEditorKey}
+              value={draft.extract}
+              onChange={(value) => setDraft({ ...draft, extract: value })}
+              language="javascript"
+              isDark={isDark}
+              labelledBy={scriptLabelId}
+            />
+          </div>
+          {!scriptValid && <p className="text-xs text-destructive">{t('errors.searchEngineScriptInvalid')}</p>}
+        </SettingsRow>
+      </SettingsCard>
+    </SettingsEditorShell>
   );
 }
