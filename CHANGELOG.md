@@ -30,6 +30,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Upgraded Create Backup and Restore Preview dialogs: added an optional toggle for OAuth login tokens with clear messaging distinguishing ready-to-use long-lived credentials from OAuth / session-scoped logins, and added full category statistics (Library, automatic tasks, workspace files, and non-sensitive credential breakdowns) to the restore preview.
 - Improved chat and theme text legibility across all 6 theme presets (12 light/dark combinations): replaced whole-card `opacity-60` washout on settled ask-user and permission cards with recessed read-only surfaces and soft theme-tinted selected option pills that keep theme-colored text crisp while indicating locked choices (and always provide the free-text reply box on interactive ask-user prompts), raised `--muted-foreground` and syntax comment contrast to WCAG AAA levels, limited `-webkit-font-smoothing: antialiased` to dark mode for crisper light-mode rendering, and strengthened text hierarchy in thinking blocks, tool cards, blockquotes, and composer disclosures.
 
+### 修复 / Fixed
+
+- 修复在对话表格中划词点击「引用」「复制 Markdown」或「收藏」时因缺少表头行而输出原始 `<table class="...">` HTML/CSS 代码的问题：单格划词直接输出干净文本与行内 Markdown，跨格/多行局部划词输出规范 Markdown 表格行，完整选中含表头表格输出标准 GFM Markdown 表格；同时清理 Markdown 渲染表格/列表等元素上泄露的 `node="[object Object]"` DOM 属性。
+
+- Fixed quoting, copying as Markdown, or favoriting selections inside Markdown tables emitting raw `<table class="...">` HTML/CSS when the table header was not included: single-cell selections now output clean text/inline Markdown, partial multi-cell/multi-row selections output clean Markdown table rows, and full tables with headers output standard GFM Markdown tables; also stopped leaking react-markdown's `node="[object Object]"` prop onto rendered DOM elements.
+
 ## 1.12.2 - 2026-12-17
 
 ### 新增 / Added

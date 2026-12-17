@@ -11,8 +11,9 @@ These rules are the single source of truth for every AI coding agent working on 
 
 Canonical Agent Skills live in `.agents/skills/`; `.claude/skills/` and `.github/skills/` contain platform adapters only. Invoke reusable workflows as `/<skill-name>` in Claude Code or Copilot and `$<skill-name>` in Codex. Reference skills such as `i18n-naming` and `shadcn` load on demand. Do not confuse these with the top-level `skills/` directory, which ships inside the extension as a product feature.
 
-## Git Commit Identity
+## Git Commit Workflow & Identity
 
+- **Default local commit after code changes (local only)**: After completing and verifying any code change on the current branch (checks/tests and code review passing), commit the branch's changes locally by default without waiting for a separate prompt, using a clear Conventional Commit message. Keep all commits strictly local — **never push to any remote** unless the user explicitly asks to push. Hold off on committing only when the user explicitly requests not to commit yet.
 - For every new Cebian commit, use exactly **`obolicaca <1936627702@qq.com>`** as both author and committer. Use the same identity whenever attributing the repository owner in a commit trailer.
 - Before committing, check `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT`. If either identity differs, set `user.name` and `user.email` in the repository-local Git config and correct any command-level overrides. After committing, run `git log -1 --format=fuller` to verify both recorded identities.
 

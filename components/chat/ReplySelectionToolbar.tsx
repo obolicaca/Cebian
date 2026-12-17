@@ -123,7 +123,13 @@ export function ReplySelectionToolbar({ root, onQuote, onFavorite, model }: {
         }
       }}><Files />{t('chat.copySelectionMarkdown')}</button>
       <button type="button" className={classes} onClick={() => {
-        if (onQuote(selectionToMarkdown(range, block) || text)) dismiss();
+        let quoted = text;
+        try {
+          quoted = selectionToMarkdown(range, block) || text;
+        } catch {
+          // Fallback to plain selected text if Markdown conversion throws.
+        }
+        if (onQuote(quoted)) dismiss();
       }}><Quote />{t('chat.quoteSelection')}</button>
       <button type="button" className={classes} onClick={async (event) => {
         if (!event.nativeEvent.isTrusted) return;

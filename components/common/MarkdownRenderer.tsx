@@ -675,13 +675,13 @@ function MarkdownLink({ href, children, node, className, title, ...props }: Reac
 }
 
 const components: Components = {
-  img: ({ src, alt, ...props }) => (
+  img: ({ src, alt, node: _node, ...props }) => (
     <VfsImage src={src} alt={alt} {...props} />
   ),
   a: MarkdownLink,
 
   // Horizontal rule with proper spacing
-  hr: (props) => (
+  hr: ({ node: _node, ...props }) => (
     <hr className="my-2 border-border" {...props} />
   ),
 
@@ -701,22 +701,22 @@ const components: Components = {
   },
 
   // Unordered list
-  ul: ({ children, ...props }) => (
+  ul: ({ children, node: _node, ...props }) => (
     <ul className="list-disc pl-5 my-1.5 space-y-0.5" {...props}>{children}</ul>
   ),
 
   // Ordered list
-  ol: ({ children, ...props }) => (
+  ol: ({ children, node: _node, ...props }) => (
     <ol className="list-decimal pl-5 my-1.5 space-y-0.5" {...props}>{children}</ol>
   ),
 
   // List item
-  li: ({ children, ...props }) => (
+  li: ({ children, node: _node, ...props }) => (
     <li className="text-foreground" {...props}>{children}</li>
   ),
 
   // Blockquote
-  blockquote: ({ children, ...props }) => (
+  blockquote: ({ children, node: _node, ...props }) => (
     <blockquote className="border-l-2 border-border pl-3 my-2 text-foreground/80 italic" {...props}>{children}</blockquote>
   ),
 
@@ -745,7 +745,7 @@ const components: Components = {
   // so we test for the `language-` token anywhere in the class list — checking only
   // `startsWith('language-')` would misclassify highlighted blocks as inline and apply
   // inline-code styling per text fragment (causing per-character "shadows").
-  code: ({ className, children, ...props }) => {
+  code: ({ className, children, node: _node, ...props }) => {
     const isBlock = !!className && /(?:^|\s)(?:hljs|language-)/.test(className);
     if (isBlock) {
       return (
@@ -762,7 +762,7 @@ const components: Components = {
   },
 
   // Table — horizontal-scroll wrapper with subtle container border
-  table: ({ children, ...props }) => (
+  table: ({ children, node: _node, ...props }) => (
     <div className="overflow-x-auto border border-border/75 rounded-md my-3">
       <table className="w-full chat-text-small leading-[calc(1/0.75)] border-collapse" {...props}>
         {children}
@@ -770,13 +770,13 @@ const components: Components = {
     </div>
   ),
 
-  thead: ({ children, ...props }) => (
+  thead: ({ children, node: _node, ...props }) => (
     <thead className="bg-muted/65" {...props}>
       {children}
     </thead>
   ),
 
-  th: ({ children, ...props }) => (
+  th: ({ children, node: _node, ...props }) => (
     <th
       className="border-b border-border px-3 py-2.5 text-left font-semibold text-foreground"
       scope="col"
@@ -786,13 +786,13 @@ const components: Components = {
     </th>
   ),
 
-  tbody: ({ children, ...props }) => (
+  tbody: ({ children, node: _node, ...props }) => (
     <tbody className="[&_tr:hover]:bg-muted/40" {...props}>
       {children}
     </tbody>
   ),
 
-  tr: ({ children, ...props }) => (
+  tr: ({ children, node: _node, ...props }) => (
     <tr
       className="border-b border-border/50 last:border-b-0 transition-colors"
       {...props}
@@ -801,7 +801,7 @@ const components: Components = {
     </tr>
   ),
 
-  td: ({ children, ...props }) => (
+  td: ({ children, node: _node, ...props }) => (
     <td className="px-3 py-2.5 text-foreground" {...props}>
       {children}
     </td>
