@@ -24,6 +24,7 @@ import {
   type SessionRecord,
 } from '@/lib/persistence/db';
 import { runsBySession, taskHistoryMeta } from '@/lib/persistence/task-db';
+import { sanitizePagesForBackup } from '@/lib/agent/conversation-pages';
 import { projectMutationLog } from '@/lib/persistence/migrate-messages';
 import type { RestoreStrategy } from '../types';
 
@@ -234,7 +235,10 @@ export async function collectSessions(): Promise<SessionBackupRecord[]> {
   const taskSessions = await runsBySession();
   return Promise.all(
     rows.map(async (row): Promise<SessionBackupRecord> => {
-      const record = taskHistoryMeta(row, taskSessions.get(row.id));
+      const meta = taskHistoryMeta(row, taskSessions.get(row.id));
+      const record: SessionBackupRecord = meta.webPages
+        ? { ...meta, webPages: sanitizePagesForBackup(meta.webPages) }
+        : meta;
       if (row.treeMigrationFailed) return record;
       const raw = (await getSessionMutations(row.id)).map((r) => r.mutation);
       const { messages, validPrefix } = projectMutationLog(raw);

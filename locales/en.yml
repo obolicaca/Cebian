@@ -1050,8 +1050,8 @@ settings:
       bearerTokenPlaceholder: "Paste bearer token"
       headers: "Custom headers"
   backup:
-    catLibrary: "Library (file directories and favorites)"
-    catTasks: "Automatic tasks and run history"
+    catLibrary: "Library"
+    catTasks: "Automatic tasks"
     title: "Backup & Restore"
     local:
       title: "Local backup"
@@ -1070,21 +1070,33 @@ settings:
       descriptionPlaceholder: "Optional description…"
       mode: "Backup mode"
       modeFull: "Full backup"
-      modeFullHint: "History, automatic tasks, Library, settings, skills & prompts, memory, and credentials"
+      modeFullHint: "Sessions, workspace outputs, settings, skills & prompts, memory, Library, task rules, and credentials"
+      modeFullAutoClean: "Automatically excludes caches, orphaned workspaces, context archives, unmodified built-in skills, transient state, and elevated local grants."
       modePartial: "Partial backup"
-      modePartialHint: "Choose what to include"
+      modePartialHint: "Choose what to include and fine-tune optional items"
       catSessions: "Chat sessions"
-      catWorkspaces: "Include workspace files"
+      catSessionsHint: "Conversation history, branches, pins, archives, bookmarks, and per-chat models"
+      catWorkspaces: "Include workspace output files"
+      catWorkspacesHint: "Automatically skips deleted sessions' orphaned workspaces and .context-archive dumps"
       catSettings: "General settings"
+      catSettingsHint: "Theme & appearance, models, custom providers, MCP / WebMCP, search engines, floating ball, and toolbar"
       catSkillsPrompts: "Skills & prompts"
+      catSkillsPromptsHint: "Custom prompts & skills, plus modified built-in skills (unmodified built-ins stay up to date)"
       catMemories: "Memory"
+      catMemoriesHint: "Cross-conversation memory files and index"
+      catLibraryHint: "Saved favorites, snapshots, and uploaded files"
+      catTasksHint: "Scheduled and URL-triggered task rules"
+      catTaskRuns: "Include task run history"
+      catTaskRunsHint: "Off by default to keep backups compact; keeps past runs and copied attachments when enabled"
       catCredentials: "Credentials"
-      catCredentialsHint: "Includes API keys, OAuth tokens, etc."
+      catCredentialsHint: "API keys (with discovered models), custom headers, MCP secrets, and WebDAV config work immediately after restore"
+      catOAuthTokens: "Include OAuth login tokens"
+      catOAuthTokensHint: "GitHub Copilot & OpenAI Codex tokens; may expire or need re-login after moving browsers"
       encrypt: "Encrypt backup"
       passwordPlaceholder: "Password"
       passwordHint: "A forgotten password cannot be recovered"
-      bannerInfo: "Backups don't include browser cookies or login state; some providers may need re-login after restoring on a new device"
-      bannerWarning: "This backup contains API keys, OAuth tokens, and other secrets. Don't share it with anyone; enabling encryption is recommended"
+      bannerInfo: "Excludes browser cookies, QwenNote MCP session tokens, temporary translation API keys, and elevated local permissions. Some OAuth providers may need re-login on a new browser."
+      bannerWarning: "This backup contains sensitive credentials (API keys, headers, tokens, or WebDAV password). Don't share it; enabling encryption is recommended."
       atLeastOne: "Select at least one category to back up"
       success: "Backup created"
       failed: "Backup failed"
@@ -1107,6 +1119,64 @@ settings:
       catSkillsPrompts: "Skills & prompts"
       catMemories: "Memory"
       catCredentials: "Credentials"
+      # $1 = session count
+      summarySessions:
+        0: "0 sessions"
+        1: "1 session"
+        n: "$1 sessions"
+      # $1 = workspace file count
+      summaryWorkspaces:
+        0: "0 workspace files"
+        1: "1 workspace file"
+        n: "$1 workspace files"
+      summarySettingsWithBrowserMcp: "Appearance, models, MCP / WebMCP, interaction habits"
+      summarySettingsBasic: "Appearance, models, MCP, interaction habits"
+      # $1 = file count
+      summaryFiles:
+        0: "0 files"
+        1: "1 file"
+        n: "$1 files"
+      summaryDefaultSkillsKept: "Keeps current built-in skills"
+      # $1 = favorite count
+      summaryFavorites:
+        0: "0 favorites"
+        1: "1 favorite"
+        n: "$1 favorites"
+      # $1 = uploaded file count
+      summaryUploads:
+        0: "0 uploads"
+        1: "1 upload"
+        n: "$1 uploads"
+      # $1 = task count
+      summaryTasks:
+        0: "0 tasks"
+        1: "1 task"
+        n: "$1 tasks"
+      # $1 = run count
+      summaryRuns:
+        0: "0 runs"
+        1: "1 run"
+        n: "$1 runs"
+      summaryTasksRulesOnly: "rules only"
+      # $1 = API key count
+      summaryCredApiKeys:
+        0: "0 API keys"
+        1: "1 API key"
+        n: "$1 API keys"
+      # $1 = OAuth count
+      summaryCredOAuth: "$1 OAuth"
+      summaryCredOAuthExcluded: "OAuth excluded"
+      # $1 = custom header count
+      summaryCredHeaders:
+        0: "0 custom headers"
+        1: "1 custom header"
+        n: "$1 custom headers"
+      # $1 = MCP secret count
+      summaryCredMcp: "$1 MCP"
+      summaryCredWebdav: "WebDAV"
+      summaryCredEmpty: "No stored credentials"
+      summaryCredLegacy: "API keys, headers, tokens, or WebDAV"
+      credentialsNotice: "API keys, custom headers, MCP secrets, and WebDAV work right away. OAuth tokens (Copilot / Codex) and QwenNote MCP may need re-login in a new browser."
       apply: "Restore"
       confirmReplaceTitle: "Replace local data?"
       confirmReplaceBody: "Replace mode wipes the selected categories before restoring. This cannot be undone"

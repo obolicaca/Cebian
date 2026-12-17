@@ -18,6 +18,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### 变更 / Changed
+
+- 优化本地与 WebDAV 备份恢复体系：将悬浮球停靠位置与浏览器 MCP（WebMCP 开关/允许站点白名单与扩展 MCP 源）纳入普通设置迁移；自动省略未改动的内置默认技能并在恢复时防止旧备份反向降级新版默认技能，同时在覆写技能时撤销本机旧权限授权。
+- 精简备份包体积并清理跨环境脏数据：工作区备份严格过滤已删会话的孤儿目录与内部 `.context-archive` 压缩归档；自动任务支持选择是否附带历史执行记录（「完整备份」默认仅留任务规则），导出阶段自动清理孤儿草稿确认、过期一次性调度与运行态字段；导出与恢复双端清洗 `memorySettings.followUpEpoch` 及会话网页记录中的旧 `tabId` / `boundTabId`。
+- 升级「创建备份」与「恢复预览」弹窗：支持在自定义备份中按需选择是否包含 OAuth 登录 Token，清晰区分「导入即用」的长期凭据与「可能需重登」的 OAuth / 会话级凭据；恢复预览补齐资料库、自动任务、工作区文件与非敏感凭据分类统计。
+
+- Improved local and WebDAV backup/restore for seamless upgrades and cross-browser migration: included floating ball position and Browser MCP configuration (WebMCP toggle/allowed origins and extension MCP sources) in general settings; automatically omit unmodified built-in skills on export, prevent older backups from downgrading newer built-in skills on restore, and revoke stale local skill grants when skill files are replaced.
+- Reduced backup bloat and stripped environment-specific state: filtered deleted sessions' orphaned workspaces and internal `.context-archive` dumps from workspace backups; made automatic task run history optional (full backup now keeps task rules cleanly by default) while pruning orphaned draft confirmations, expired one-time schedules, and transient run fields; scrubbed `memorySettings.followUpEpoch` and stale session `webPages` `tabId` / `boundTabId` on both export and restore.
+- Upgraded Create Backup and Restore Preview dialogs: added an optional toggle for OAuth login tokens with clear messaging distinguishing ready-to-use long-lived credentials from OAuth / session-scoped logins, and added full category statistics (Library, automatic tasks, workspace files, and non-sensitive credential breakdowns) to the restore preview.
+
 ## 1.12.2 - 2026-12-17
 
 ### 新增 / Added

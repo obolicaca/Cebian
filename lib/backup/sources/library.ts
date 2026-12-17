@@ -1,5 +1,6 @@
+import { db } from '@/lib/persistence/db';
 import { isSafeRelPath, vfs } from '@/lib/persistence/vfs';
-import { UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
+import { isContextArchivePath, UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
 import { collectLibraryFavorites, restoreLibraryFavorites } from '@/lib/library/favorites';
 import { validateFavorites, type BackupFavorite } from '@/lib/library/favorite-backup';
 import { isVfsKey, vfsPathToKey, vfsKeyToPath } from '../payload-format';
@@ -12,12 +13,23 @@ type LibraryBackup = {
   workspaceDirectories?: string[];
 };
 
-async function collectTree(root: string) {
+interface CollectTreeOptions {
+  /** 仅采集根目录下一级子名在此集合内的子树（用于过滤已删会话的孤儿工作区）。 */
+  allowedTopSegments?: ReadonlySet<string>;
+  /** 返回 true 时跳过该文件或整个子目录（用于裁剪 `.context-archive` 内部归档）。 */
+  shouldSkip?: (absPath: string) => boolean;
+}
+
+async function collectTree(root: string, options?: CollectTreeOptions) {
   const directories: string[] = [];
   const tree: CollectedVfs = { files: {}, index: {} };
   async function visit(parent: string): Promise<void> {
     for (const name of await vfs.readdir(parent)) {
+      if (parent === root && options?.allowedTopSegments && !options.allowedTopSegments.has(name)) {
+        continue;
+      }
       const path = `${parent}/${name}`;
+      if (options?.shouldSkip?.(path)) continue;
       const node = await vfs.lstat(path);
       if (node.isDirectory()) {
         directories.push(path);
@@ -33,10 +45,32 @@ async function collectTree(root: string) {
   return { directories, ...tree };
 }
 
-async function collectLibrary(includeWorkspaces: boolean) {
+/** 计算允许纳入备份的工作区顶层目录集合：存活会话 ID ∪ 资料库文件收藏引用的工作区目录。 */
+async function resolveAllowedWorkspaceIds(
+  favorites: readonly BackupFavorite[],
+  activeSessionIds?: readonly string[],
+): Promise<Set<string>> {
+  const allowed = new Set<string>(
+    activeSessionIds ?? (await db.sessions.toCollection().primaryKeys()),
+  );
+  for (const { favorite } of favorites) {
+    if (favorite.kind !== 'file') continue;
+    if (!favorite.path.startsWith(`${WORKSPACES_ROOT}/`)) continue;
+    const segment = favorite.path.split('/')[2];
+    if (segment) allowed.add(segment);
+  }
+  return allowed;
+}
+
+async function collectLibrary(includeWorkspaces: boolean, activeSessionIds?: readonly string[]) {
   const { records: favorites, files } = await collectLibraryFavorites();
   const uploads = await collectTree(UPLOADS_ROOT);
-  const workspaces = includeWorkspaces ? await collectTree(WORKSPACES_ROOT) : undefined;
+  const workspaces = includeWorkspaces
+    ? await collectTree(WORKSPACES_ROOT, {
+        allowedTopSegments: await resolveAllowedWorkspaceIds(favorites, activeSessionIds),
+        shouldSkip: isContextArchivePath,
+      })
+    : undefined;
   const data: LibraryBackup = {
     favorites, uploadDirectories: uploads.directories,
     ...(workspaces && { workspaceDirectories: workspaces.directories }),

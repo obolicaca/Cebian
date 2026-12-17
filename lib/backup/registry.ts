@@ -6,7 +6,7 @@
 // （见 lib/backup/registry.test.ts）。
 
 import type { WxtStorageItem } from 'wxt/utils/storage';
-import type { RestoreStrategy } from './types';
+import type { CredentialsCategorySummary, RestoreStrategy } from './types';
 import type { PageActionsConfig } from '@/lib/page-actions/types';
 import type { SearchEnginesConfig } from '@/lib/search/types';
 import { magpieThinkingCatalog, mobileEmulatedTabs } from '@/lib/persistence/session-storage';
@@ -40,9 +40,11 @@ import {
   pageActionsConfig,
   searchEnginesConfig,
   floatingBallPosition,
+  resolveFloatingBallPosition,
   recorderOptions,
   pendingSidePanelHandoff,
   type MCPServerConfig,
+  type MemorySettings,
   type ProviderCredentials,
   type WebDavConfig,
   type CustomProviderConfig,
@@ -64,9 +66,19 @@ export type StorageClass = 'settings' | 'credentials' | 'exclude';
  * 须声明；settings 类的列表项（customProviders / mcpServers）可选声明以获得「按 id
  * 补缺」；未声明的标量 settings 项在 merge 下仅在本地从未写过时从备份补入，否则保留本地。
  */
+/** 导出清洗钩子可用的选项。 */
+export interface StorageExportOptions {
+  /** 是否包含易过期的 OAuth 登录令牌（仅对凭据项生效，默认 true）。 */
+  includeOAuthTokens?: boolean;
+}
+
 export interface BackupEntry<T> {
   item: WxtStorageItem<T, any>;
   storageClass: StorageClass;
+  /** 导出前清洗：剥离内部运行态字段、按选项过滤或归一化，不修改入参。 */
+  sanitizeExport?: (value: T, options?: StorageExportOptions) => T;
+  /** 恢复写回前清洗不可信备份值（同时兼容旧版未清洗备份），不修改入参。 */
+  sanitizeRestore?: (backup: T, local: T) => T;
   /** 把值拆成无密钥的 `safe` 与抽离出的 `secret`。仅混合 item 需要。 */
   splitSecret?: (value: T) => { safe: T; secret: unknown };
   /**
@@ -271,6 +283,117 @@ function fillMissingById<T>(local: T[], backup: T[], idOf: (item: T) => string):
   return out;
 }
 
+// ─── 导出/恢复清洗与凭据摘要助手 ───
+
+const DANGEROUS_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** 导出 memorySettings 时剥离仅属本机的内部缓存失效令牌 `followUpEpoch`。 */
+export function sanitizeMemorySettingsExport(value: MemorySettings): MemorySettings {
+  if (!isPlainObject(value)) return { enabled: false };
+  const { followUpEpoch: _epoch, ...portable } = value as MemorySettings;
+  return { ...portable, enabled: portable.enabled === true };
+}
+
+/** 恢复 memorySettings 时剥离备份中可能残留的 `followUpEpoch`，保留本机 epoch（从启用变为关闭时轮换）。 */
+export function sanitizeMemorySettingsRestore(
+  backup: MemorySettings,
+  local: MemorySettings,
+): MemorySettings {
+  const safeBackup = isPlainObject(backup) ? (backup as MemorySettings) : { enabled: false };
+  const safeLocal = isPlainObject(local) ? (local as MemorySettings) : { enabled: false };
+  const { followUpEpoch: _epoch, ...clean } = safeBackup;
+  const enabled = clean.enabled === true;
+  const nextEpoch =
+    !enabled && safeLocal.enabled
+      ? crypto.randomUUID()
+      : safeLocal.followUpEpoch;
+  return {
+    ...clean,
+    enabled,
+    ...(nextEpoch ? { followUpEpoch: nextEpoch } : {}),
+  };
+}
+
+/** 过滤并清洗 providerCredentials：拦截非纯对象与原型污染键，并按选项决定是否保留 OAuth Token。 */
+export function filterProviderCredentialsForExport(
+  credentials: ProviderCredentials,
+  includeOAuthTokens = true,
+): ProviderCredentials {
+  if (!isPlainObject(credentials)) return {};
+  const filtered: ProviderCredentials = {};
+  for (const [provider, cred] of Object.entries(credentials)) {
+    if (DANGEROUS_RECORD_KEYS.has(provider) || !isPlainObject(cred)) continue;
+    const authType = (cred as { authType?: unknown }).authType;
+    if (authType !== 'apiKey' && authType !== 'oauth') continue;
+    if (!includeOAuthTokens && authType === 'oauth') continue;
+    filtered[provider] = cred as ProviderCredentials[string];
+  }
+  return filtered;
+}
+
+/** 恢复 providerCredentials 前清洗不可信输入，防止畸形类型或原型污染键写入存储。 */
+export function sanitizeProviderCredentialsRestore(backup: ProviderCredentials): ProviderCredentials {
+  return filterProviderCredentialsForExport(backup, true);
+}
+
+/**
+ * 计算待打包 credentials 字典的非敏感分类摘要（仅计数与存在性布尔，绝不含明文密钥或厂商名），
+ * 写入明文 manifest 供恢复预览弹窗展示。
+ */
+export function summarizeCredentials(
+  credentials: Record<string, unknown>,
+  includeOAuthTokens = true,
+): Omit<CredentialsCategorySummary, 'included'> {
+  const rawProviders = credentials[providerCredentials.key];
+  let apiKeyCount = 0;
+  let oauthCount = 0;
+  if (isPlainObject(rawProviders)) {
+    for (const [provider, cred] of Object.entries(rawProviders)) {
+      if (DANGEROUS_RECORD_KEYS.has(provider) || !isPlainObject(cred)) continue;
+      const authType = cred.authType;
+      if (authType === 'apiKey') apiKeyCount++;
+      else if (authType === 'oauth') oauthCount++;
+    }
+  }
+  const rawCustom = credentials[customProviders.key];
+  let customHeaderCount = 0;
+  if (isPlainObject(rawCustom)) {
+    for (const entry of Object.values(rawCustom)) {
+      if (isPlainObject(entry) && isPlainObject(entry.headers) && Object.keys(entry.headers).length > 0) {
+        customHeaderCount++;
+      }
+    }
+  }
+  const rawMcp = credentials[mcpServers.key];
+  let mcpSecretCount = 0;
+  if (isPlainObject(rawMcp)) {
+    for (const entry of Object.values(rawMcp)) {
+      if (!isPlainObject(entry)) continue;
+      const hasToken = typeof entry.token === 'string' && entry.token.length > 0;
+      const hasHeaders = isPlainObject(entry.headers) && Object.keys(entry.headers).length > 0;
+      if (hasToken || hasHeaders) mcpSecretCount++;
+    }
+  }
+  const rawWebdav = credentials[webdavConfig.key];
+  const hasWebdav = !!(
+    isPlainObject(rawWebdav) &&
+    typeof rawWebdav.url === 'string' &&
+    rawWebdav.url.trim() !== ''
+  );
+  return {
+    apiKeyCount,
+    oauthCount,
+    customHeaderCount,
+    mcpSecretCount,
+    hasWebdav,
+    includesOAuth: includeOAuthTokens,
+  };
+}
+
 // ─── 注册表 ───
 
 /**
@@ -332,6 +455,10 @@ export const BACKUP_REGISTRY: BackupEntry<any>[] = [
   entry({
     item: providerCredentials,
     storageClass: 'credentials',
+    sanitizeExport: (value: ProviderCredentials, opts) =>
+      filterProviderCredentialsForExport(value, opts?.includeOAuthTokens !== false),
+    sanitizeRestore: (backup: ProviderCredentials) =>
+      sanitizeProviderCredentialsRestore(backup),
     // 补缺：逐 provider 填缺。展开 backup 打底、local 覆盖 → 本地已有的
     // provider 保留本地，本地缺的从备份补入。
     fillMissing: (local: ProviderCredentials, backup: ProviderCredentials) => ({
@@ -346,8 +473,13 @@ export const BACKUP_REGISTRY: BackupEntry<any>[] = [
     fillMissing: (local: WebDavConfig | null, backup: WebDavConfig | null) =>
       local ?? backup,
   }),
-  // 记忆系统设置（仅开关，无密钥）。无 fillMissing：merge 恢复时本地设置过则保留本地开关状态。
-  entry({ item: memorySettings, storageClass: 'settings' }),
+  // 记忆系统设置（仅开关与整理偏好，无密钥）。剥离仅属本机的内部字段 followUpEpoch。
+  entry({
+    item: memorySettings,
+    storageClass: 'settings',
+    sanitizeExport: sanitizeMemorySettingsExport,
+    sanitizeRestore: sanitizeMemorySettingsRestore,
+  }),
   entry({ item: memoryOrganizeState, storageClass: 'exclude' }),
   // 页面交互设置（悬浮球 / 划词工具条开关 + 工具条模型 + 翻译目标 + 页面生效范围；无密钥）。
   entry({ item: pageInteractionSettings, storageClass: 'settings' }),
@@ -384,8 +516,13 @@ export const BACKUP_REGISTRY: BackupEntry<any>[] = [
       };
     },
   }),
-  // 悬浮球位置（设备本地 UI 状态）。
-  entry({ item: floatingBallPosition, storageClass: 'exclude' }),
+  // 悬浮球停靠侧边与高度比例（相对视口 0–1 比例，跨分辨率稳定，直接影响日常手感）。
+  entry({
+    item: floatingBallPosition,
+    storageClass: 'settings',
+    sanitizeExport: resolveFloatingBallPosition,
+    sanitizeRestore: (backup) => resolveFloatingBallPosition(backup),
+  }),
   // 手机模拟中的标签页（随调试连接存在的运行时状态）。
   entry({ item: mobileEmulatedTabs, storageClass: 'exclude' }),
   entry({ item: magpieThinkingCatalog, storageClass: 'exclude' }),

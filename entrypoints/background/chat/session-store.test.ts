@@ -1,6 +1,7 @@
 // fake-indexeddb 必须先于任何 Dexie 使用注入全局 indexedDB
 import 'fake-indexeddb/auto';
 import { afterEach, describe, it, expect, vi } from 'vitest';
+import { UNBOUND_TAB_ID } from '@/lib/agent/conversation-pages';
 import Dexie from 'dexie';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import {
@@ -223,7 +224,12 @@ it('restores a reopened webpage and merges a separate local page without replaci
     const restored = await getSession(id);
     expect(restored?.title).toBe('Local title');
     expect(restored?.webPages).toHaveLength(2);
-    expect(restored?.webPages).toContainEqual({ ...home, boundTabId: 23, status: 'failed' });
+    expect(restored?.webPages).toContainEqual({
+      ...home,
+      tabId: UNBOUND_TAB_ID,
+      status: 'failed',
+    });
+    expect(restored?.webPages?.find((p) => p.url === home.url)?.boundTabId).toBeUndefined();
   } finally {
     flush.mockRestore();
     await sessionStore.delete(id);

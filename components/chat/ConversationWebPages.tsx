@@ -75,6 +75,10 @@ function PageRow({ page, sessionId, bookmarks, onOpenLibrary, onPageSelected, ru
   const afterMenuClose = useRef<(() => void) | undefined>(undefined);
   const id = page.boundTabId ?? page.tabId;
   useEffect(() => {
+    if (id < 0) {
+      setTab(null);
+      return;
+    }
     let current = true, revision = 0;
     const updated = (tabId: number, _change: chrome.tabs.OnUpdatedInfo, value: chrome.tabs.Tab) => {
       if (id === tabId) { revision++; setTab(value); }

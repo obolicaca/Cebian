@@ -714,7 +714,7 @@ export const searchEnginesConfig = storage.defineItem<SearchEnginesConfig>(
 
 /**
  * 悬浮球的位置（拖拽后记住）：贴哪侧边 + 垂直位置比例（0-1，相对视口高，跨
- * 分辨率 / 缩放稳定）。设备本地 UI 状态，备份无意义（exclude）。
+ * 分辨率 / 缩放稳定）。随普通设置参与备份恢复，读取 / 恢复走 {@link resolveFloatingBallPosition}。
  */
 export interface FloatingBallPosition {
   side: 'left' | 'right';
@@ -726,6 +726,19 @@ export const DEFAULT_FLOATING_BALL_POSITION: FloatingBallPosition = {
   side: 'right',
   topRatio: 0.62,
 };
+
+/** 归一化悬浮球停靠侧边与高度比例：防损坏 / 手改备份把悬浮球放到视口之外。 */
+export function resolveFloatingBallPosition(
+  pos: Partial<FloatingBallPosition> | null | undefined,
+): FloatingBallPosition {
+  const side: FloatingBallPosition['side'] = pos?.side === 'left' ? 'left' : 'right';
+  const rawRatio = pos?.topRatio;
+  const topRatio =
+    typeof rawRatio === 'number' && Number.isFinite(rawRatio)
+      ? Math.min(1, Math.max(0, rawRatio))
+      : DEFAULT_FLOATING_BALL_POSITION.topRatio;
+  return { side, topRatio };
+}
 
 export const floatingBallPosition = storage.defineItem<FloatingBallPosition>(
   'local:floatingBallPosition',

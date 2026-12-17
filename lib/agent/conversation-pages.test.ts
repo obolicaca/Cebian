@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { approvalPage, livePageStatuses, rankConversationPages, type ConversationPage } from './conversation-pages';
+import {
+  approvalPage,
+  livePageStatuses,
+  mergePageHistory,
+  rankConversationPages,
+  restorePages,
+  sanitizePagesForBackup,
+  UNBOUND_TAB_ID,
+  type ConversationPage,
+} from './conversation-pages';
 
 function page(tabId: number, started: number, status: ConversationPage['status']): ConversationPage {
   return { tabId, started, status, title: String(tabId), url: `https://example.com/${tabId}`, operation: 'read_page', callId: String(tabId) };
@@ -37,5 +46,39 @@ describe('conversation page priority on expansion', () => {
   it('puts the last added page first when only untimed references are available', () => {
     const refs = [page(1, 0, 'referenced'), page(2, 0, 'referenced')];
     expect(rankConversationPages(refs, false).map(p => p.tabId)).toEqual([2, 1]);
+  });
+
+  it('sanitizePagesForBackup 与 restorePages 剥离 boundTabId、置空 tabId、降级 active 并按 URL 去重', () => {
+    const raw: ConversationPage[] = [
+      { ...page(10, 100, 'active'), boundTabId: 99, url: 'https://example.com/a' },
+      { ...page(11, 50, 'done'), url: 'https://example.com/a' },
+      { ...page(12, 80, 'referenced'), url: 'https://example.com/b' },
+    ];
+    const sanitized = sanitizePagesForBackup(raw);
+    expect(sanitized).toHaveLength(2);
+    const a = sanitized.find((p) => p.url === 'https://example.com/a')!;
+    expect(a.tabId).toBe(UNBOUND_TAB_ID);
+    expect(a.boundTabId).toBeUndefined();
+    expect(a.status).toBe('failed');
+
+    const restored = restorePages(raw);
+    expect(restored).toEqual(sanitized);
+  });
+
+  it('mergePageHistory 合并来自备份的解绑网页记录时复用本地同 URL 条目而不产生重复', () => {
+    const local: ConversationPage[] = [
+      { ...page(42, 100, 'done'), boundTabId: 77, url: 'https://example.com/a' },
+    ];
+    const fromBackup: ConversationPage[] = [
+      { ...page(UNBOUND_TAB_ID, 120, 'done'), url: 'https://example.com/a', title: 'Updated' },
+      { ...page(UNBOUND_TAB_ID, 60, 'referenced'), url: 'https://example.com/new', title: 'New' },
+    ];
+    const merged = mergePageHistory(local, fromBackup);
+    expect(merged).toHaveLength(2);
+    const existing = merged.find((p) => p.url === 'https://example.com/a')!;
+    expect(existing.tabId).toBe(42);
+    expect(existing.boundTabId).toBe(77);
+    expect(existing.title).toBe('Updated');
+    expect(merged.find((p) => p.url === 'https://example.com/new')?.tabId).toBe(UNBOUND_TAB_ID);
   });
 });

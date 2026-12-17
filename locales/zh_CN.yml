@@ -1045,8 +1045,8 @@ settings:
       bearerTokenPlaceholder: "粘贴 bearer token"
       headers: "自定义 Headers"
   backup:
-    catLibrary: "资料库（文件目录和收藏）"
-    catTasks: "自动任务和执行记录"
+    catLibrary: "资料库"
+    catTasks: "自动任务"
     title: "备份与恢复"
     local:
       title: "本地备份"
@@ -1065,21 +1065,33 @@ settings:
       descriptionPlaceholder: "可选的描述信息…"
       mode: "备份模式"
       modeFull: "完整备份"
-      modeFullHint: "历史记录、自动任务、资料库、设置、技能与提示词、记忆和密钥"
+      modeFullHint: "会话与工作区产出、习惯设置、技能与提示词、记忆、资料库、任务规则和密钥"
+      modeFullAutoClean: "自动排除本地缓存、已删会话的孤儿工作区、.context-archive 压缩归档、未改动内置技能、瞬时运行态与高危授权。"
       modePartial: "部分备份"
-      modePartialHint: "自定义选择要备份的内容"
+      modePartialHint: "自定义选择分类并精细调整可选内容"
       catSessions: "会话记录"
-      catWorkspaces: "一并备份工作区文件"
+      catSessionsHint: "对话历史、分支、置顶、归档、书签与单会话模型配置"
+      catWorkspaces: "一并备份工作区产出文件"
+      catWorkspacesHint: "自动跳过已删会话的孤儿目录与 .context-archive 压缩归档"
       catSettings: "普通设置"
+      catSettingsHint: "主题外观、模型与自定义提供商、MCP / WebMCP、搜索引擎、悬浮球与划词交互"
       catSkillsPrompts: "技能与提示词"
+      catSkillsPromptsHint: "自定义提示词与技能、已修改的内置技能（未改动内置技能自动保持最新版）"
       catMemories: "记忆"
+      catMemoriesHint: "跨对话记忆文件与索引"
+      catLibraryHint: "收藏内容、对话快照与手动上传文件"
+      catTasksHint: "定时与网页触发的自动任务规则"
+      catTaskRuns: "附带历史执行记录"
+      catTaskRunsHint: "默认不勾选以控制体积；勾选后一并保留历史运行日志与附件快照"
       catCredentials: "密钥信息"
-      catCredentialsHint: "包含 API Key、OAuth token 等"
+      catCredentialsHint: "API Key（含百炼已发现模型）、自定义头、MCP 密钥与 WebDAV 导入即用"
+      catOAuthTokens: "包含 OAuth 登录 Token"
+      catOAuthTokensHint: "GitHub Copilot / OpenAI Codex Token；换浏览器或轮换后可能过期需重新登录"
       encrypt: "加密备份"
       passwordPlaceholder: "口令"
       passwordHint: "口令一旦遗忘将无法恢复"
-      bannerInfo: "备份不含浏览器 Cookie 与登录态；部分供应商在新设备恢复后可能需要重新登录"
-      bannerWarning: "此备份包含 API Key、OAuth token 等敏感凭证，请勿分享给他人，建议开启加密"
+      bannerInfo: "不备份浏览器 Cookie、千问听记会话 Token、付费翻译临时密钥与本机高危授权；部分 OAuth 服务换浏览器后可能需要重新登录。"
+      bannerWarning: "此备份包含 API Key、自定义头、Token 或 WebDAV 密码等敏感凭证，请勿分享给他人，建议开启加密。"
       atLeastOne: "请至少选择一个要备份的分类"
       success: "备份已创建"
       failed: "备份失败"
@@ -1102,6 +1114,64 @@ settings:
       catSkillsPrompts: "技能与提示词"
       catMemories: "记忆"
       catCredentials: "密钥信息"
+      # $1 = session count
+      summarySessions:
+        0: "0 个会话"
+        1: "1 个会话"
+        n: "$1 个会话"
+      # $1 = workspace file count
+      summaryWorkspaces:
+        0: "0 个工作区文件"
+        1: "1 个工作区文件"
+        n: "$1 个工作区文件"
+      summarySettingsWithBrowserMcp: "主题外观、模型、MCP / WebMCP、交互习惯"
+      summarySettingsBasic: "主题外观、模型、MCP、交互习惯"
+      # $1 = file count
+      summaryFiles:
+        0: "0 个文件"
+        1: "1 个文件"
+        n: "$1 个文件"
+      summaryDefaultSkillsKept: "自动保留当前内置技能"
+      # $1 = favorite count
+      summaryFavorites:
+        0: "0 条收藏"
+        1: "1 条收藏"
+        n: "$1 条收藏"
+      # $1 = uploaded file count
+      summaryUploads:
+        0: "0 个上传文件"
+        1: "1 个上传文件"
+        n: "$1 个上传文件"
+      # $1 = task count
+      summaryTasks:
+        0: "0 个任务"
+        1: "1 个任务"
+        n: "$1 个任务"
+      # $1 = run count
+      summaryRuns:
+        0: "0 条执行记录"
+        1: "1 条执行记录"
+        n: "$1 条执行记录"
+      summaryTasksRulesOnly: "仅规则定义"
+      # $1 = API key count
+      summaryCredApiKeys:
+        0: "0 个 API Key"
+        1: "1 个 API Key"
+        n: "$1 个 API Key"
+      # $1 = OAuth count
+      summaryCredOAuth: "$1 个 OAuth"
+      summaryCredOAuthExcluded: "不含 OAuth"
+      # $1 = custom header count
+      summaryCredHeaders:
+        0: "0 个自定义头"
+        1: "1 个自定义头"
+        n: "$1 个自定义头"
+      # $1 = MCP secret count
+      summaryCredMcp: "$1 个 MCP"
+      summaryCredWebdav: "WebDAV"
+      summaryCredEmpty: "无已保存密钥"
+      summaryCredLegacy: "含 API Key、请求头、Token 或 WebDAV"
+      credentialsNotice: "API Key、自定义头、MCP 密钥与 WebDAV 导入后即可使用；OAuth Token（Copilot / Codex）与千问听记 MCP 换浏览器后若失效需重新登录。"
       apply: "恢复"
       confirmReplaceTitle: "替换本地数据？"
       confirmReplaceBody: "替换模式会先清空所选分类再还原，此操作不可撤销"
