@@ -20,7 +20,7 @@
   --hljs-attr: #1f5599;
   --hljs-string: #1a6646;
   --hljs-builtin: #a64b12;
-  --hljs-comment: #766f68;
+  --hljs-comment: #5c5650;
   --hljs-name: #1b6b45;
   --hljs-section: #1f5599;
   --hljs-bullet: #855c0e;
@@ -38,7 +38,7 @@
   --hljs-attr: #7fb2e8;
   --hljs-string: #7ccca3;
   --hljs-builtin: #e3a268;
-  --hljs-comment: #9c958e;
+  --hljs-comment: #aba49c;
   --hljs-name: #72c79a;
   --hljs-section: #7fb2e8;
   --hljs-bullet: #e0bd66;
@@ -56,7 +56,7 @@
   --hljs-attr: #255084;
   --hljs-string: #1a6b4d;
   --hljs-builtin: #7c4d24;
-  --hljs-comment: #6c6c72;
+  --hljs-comment: #55555b;
   --hljs-name: #1f6b4b;
   --hljs-section: #255084;
   --hljs-bullet: #7d5714;
@@ -72,7 +72,7 @@
   --hljs-attr: #8eb7e4;
   --hljs-string: #79caa4;
   --hljs-builtin: #d6a574;
-  --hljs-comment: #929298;
+  --hljs-comment: #a4a4ac;
   --hljs-name: #76c8a2;
   --hljs-section: #8eb7e4;
   --hljs-bullet: #d9b462;
@@ -90,7 +90,7 @@
   --hljs-attr: #2e597a;
   --hljs-string: #336944;
   --hljs-builtin: #945622;
-  --hljs-comment: #766959;
+  --hljs-comment: #5e5143;
   --hljs-name: #336944;
   --hljs-section: #2e597a;
   --hljs-bullet: #825b14;
@@ -106,7 +106,7 @@
   --hljs-attr: #8cb5d6;
   --hljs-string: #90c29a;
   --hljs-builtin: #d6a572;
-  --hljs-comment: #a19281;
+  --hljs-comment: #b2a492;
   --hljs-name: #8dc097;
   --hljs-section: #8cb5d6;
   --hljs-bullet: #dbb864;
@@ -124,7 +124,7 @@
   --hljs-attr: #265094;
   --hljs-string: #126b4e;
   --hljs-builtin: #82501e;
-  --hljs-comment: #525d6c;
+  --hljs-comment: #434d5b;
   --hljs-name: #166e52;
   --hljs-section: #265094;
   --hljs-bullet: #7d5612;
@@ -140,7 +140,7 @@
   --hljs-attr: #85aef2;
   --hljs-string: #72cfa7;
   --hljs-builtin: #dfb074;
-  --hljs-comment: #9da9b8;
+  --hljs-comment: #a8b4c4;
   --hljs-name: #6ecba4;
   --hljs-section: #85aef2;
   --hljs-bullet: #deb862;
@@ -158,7 +158,7 @@
   --hljs-attr: #275296;
   --hljs-string: #176c54;
   --hljs-builtin: #845322;
-  --hljs-comment: #586a7d;
+  --hljs-comment: #475769;
   --hljs-name: #186f56;
   --hljs-section: #275296;
   --hljs-bullet: #825914;
@@ -174,7 +174,7 @@
   --hljs-attr: #83acee;
   --hljs-string: #72c9a8;
   --hljs-builtin: #d9ad72;
-  --hljs-comment: #8e9fb2;
+  --hljs-comment: #9eb0c2;
   --hljs-name: #6ec6a5;
   --hljs-section: #83acee;
   --hljs-bullet: #dbb662;
@@ -192,7 +192,7 @@
   --hljs-attr: #29598a;
   --hljs-string: #156e54;
   --hljs-builtin: #835521;
-  --hljs-comment: #5b6c60;
+  --hljs-comment: #48584d;
   --hljs-name: #166f55;
   --hljs-section: #29598a;
   --hljs-bullet: #805914;
@@ -208,7 +208,7 @@
   --hljs-attr: #81b2de;
   --hljs-string: #66cca4;
   --hljs-builtin: #d7ad71;
-  --hljs-comment: #8f9f95;
+  --hljs-comment: #9fb0a5;
   --hljs-name: #63c9a1;
   --hljs-section: #81b2de;
   --hljs-bullet: #dab764;

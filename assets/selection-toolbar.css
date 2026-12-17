@@ -6,7 +6,7 @@
   --st-border: #d6d3d1;
   --st-hover: #e7e5e4;
   --st-ring: #bf4205;
-  --st-muted: #6e6761;
+  --st-muted: #57514c;
   --st-rim: transparent;
   color-scheme: light;
   position: fixed;
@@ -40,7 +40,7 @@
   --st-border: #3b3632;
   --st-hover: #332f2c;
   --st-ring: #f2a068;
-  --st-muted: #9c958e;
+  --st-muted: #b0a9a1;
   box-shadow: 0 6px 18px rgb(0 0 0 / 42%), 0 2px 4px rgb(0 0 0 / 24%);
 }
 
@@ -52,7 +52,7 @@
   --st-border: #d2d2d7;
   --st-hover: #e8e8ed;
   --st-ring: #1d1d1f;
-  --st-muted: #646469;
+  --st-muted: #515157;
 }
 :root[data-theme='dark'][data-theme-preset='apple'] .cebian-selection-toolbar,
 .cebian-selection-toolbar[data-theme='dark'][data-theme-preset='apple'] {
@@ -61,7 +61,7 @@
   --st-border: #323236;
   --st-hover: #2c2c31;
   --st-ring: #c8c8ce;
-  --st-muted: #9a9aa0;
+  --st-muted: #aeaeb5;
 }
 
 /* Warm Parchment */
@@ -72,7 +72,7 @@
   --st-border: #d8ccb7;
   --st-hover: #e5dac5;
   --st-ring: #85512c;
-  --st-muted: #6d5f4f;
+  --st-muted: #574b3d;
 }
 :root[data-theme='dark'][data-theme-preset='parchment'] .cebian-selection-toolbar,
 .cebian-selection-toolbar[data-theme='dark'][data-theme-preset='parchment'] {
@@ -81,7 +81,7 @@
   --st-border: #3d332a;
   --st-hover: #362c23;
   --st-ring: #c99460;
-  --st-muted: #a49584;
+  --st-muted: #b6a897;
 }
 
 /* Frosted Glass */
@@ -92,7 +92,7 @@
   --st-border: rgba(98, 108, 124, 0.25);
   --st-hover: rgba(213, 219, 229, 0.78);
   --st-ring: #33485f;
-  --st-muted: #4e5866;
+  --st-muted: #3f4856;
   --st-rim: rgba(255, 255, 255, 0.68);
   backdrop-filter: blur(20px) saturate(145%);
   -webkit-backdrop-filter: blur(20px) saturate(145%);
@@ -105,7 +105,7 @@
   --st-border: rgba(255, 255, 255, 0.16);
   --st-hover: rgba(58, 68, 84, 0.76);
   --st-ring: #a1b8d1;
-  --st-muted: #a1adbc;
+  --st-muted: #b0bccb;
   --st-rim: rgba(255, 255, 255, 0.14);
   box-shadow: inset 0 1px 0 var(--st-rim), 0 10px 28px rgb(0 0 0 / 40%);
 }
@@ -134,7 +134,7 @@
   --st-border: #cdd9e5;
   --st-hover: #dde6f0;
   --st-ring: #3a5773;
-  --st-muted: #56677a;
+  --st-muted: #445364;
 }
 :root[data-theme='dark'][data-theme-preset='slate'] .cebian-selection-toolbar,
 .cebian-selection-toolbar[data-theme='dark'][data-theme-preset='slate'] {
@@ -143,7 +143,7 @@
   --st-border: #2b3849;
   --st-hover: #263445;
   --st-ring: #8daac7;
-  --st-muted: #8c9eb0;
+  --st-muted: #a1b2c4;
 }
 
 /* Sage Botanical */
@@ -154,7 +154,7 @@
   --st-border: #cddad0;
   --st-hover: #dde6df;
   --st-ring: #486653;
-  --st-muted: #58685d;
+  --st-muted: #445449;
 }
 :root[data-theme='dark'][data-theme-preset='sage'] .cebian-selection-toolbar,
 .cebian-selection-toolbar[data-theme='dark'][data-theme-preset='sage'] {
@@ -163,7 +163,7 @@
   --st-border: #2c3a32;
   --st-hover: #27352d;
   --st-ring: #96b59f;
-  --st-muted: #8e9f94;
+  --st-muted: #a3b4a9;
 }
 
 .cebian-selection-toolbar > .cebian-toolbar-button {

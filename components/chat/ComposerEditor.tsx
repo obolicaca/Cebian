@@ -585,7 +585,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
           backgroundColor: 'color-mix(in srgb, var(--color-foreground) 22%, transparent)',
         },
         '.cm-line': { padding: '0' },
-        '.cm-placeholder': { color: 'var(--color-muted-foreground, #888)', opacity: '0.5', maxWidth: '100%', overflowWrap: 'anywhere' },
+        '.cm-placeholder': { color: 'var(--color-muted-foreground, #888)', opacity: '0.72', maxWidth: '100%', overflowWrap: 'anywhere' },
       }),
       EditorView.contentAttributes.of({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': placeholder }),
       Prec.highest(EditorView.domEventHandlers({

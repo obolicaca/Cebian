@@ -103,7 +103,7 @@ const transformErrorStyle: CSSProperties = {
   marginTop: 8,
   paddingTop: 6,
   borderTop: '1px solid var(--line, rgba(0, 0, 0, 0.06))',
-  color: 'var(--chat-muted, #8a8d9b)',
+  color: 'var(--chat-muted, #57514c)',
   fontSize: 11,
 };
 
@@ -148,45 +148,45 @@ export interface SelectionLines {
 const CHAT_WIDTH = 480;
 const selectionChatCss = `
   .cebian-selection-chat { --surface: #fff; --ink: #1c1917; --line: #d6d3d1; --subtle: #f5f5f4;
-    --chat-muted: #6e6761; --accent: #bf4205; --accent-fg: #fff; --send-bg: #bf4205; --send-fg: #fff;
+    --chat-muted: #57514c; --accent: #bf4205; --accent-fg: #fff; --send-bg: #bf4205; --send-fg: #fff;
     --link-color: #255ed1; --err-color: #c82828; --tip-bg: #1c1917; --tip-fg: #fafaf9; --brand-bg: #fff;
     --card-shadow: 0 8px 28px rgb(0 0 0 / 16%); color-scheme: light; }
   .cebian-selection-chat[data-theme='dark'] { --surface: #22201e; --ink: #eeece9; --line: #3b3632; --subtle: #292624;
-    --chat-muted: #9c958e; --accent: #eb7b34; --accent-fg: #1a0b02; --send-bg: #eb7b34; --send-fg: #1a0b02;
+    --chat-muted: #b0a9a1; --accent: #eb7b34; --accent-fg: #1a0b02; --send-bg: #eb7b34; --send-fg: #1a0b02;
     --link-color: #6fa5ec; --err-color: #ec7772; --tip-bg: #eeece9; --tip-fg: #111010; --brand-bg: rgba(238,236,233,.90);
     --card-shadow: 0 10px 32px rgb(0 0 0 / 44%); color-scheme: dark; }
   .cebian-selection-chat[data-theme-preset='apple'] { --surface: #fff; --ink: #1d1d1f; --line: #d2d2d7; --subtle: #f0f0f3;
-    --chat-muted: #646469; --accent: #1d1d1f; --accent-fg: #fff; --send-bg: #1d1d1f; --send-fg: #fff;
+    --chat-muted: #515157; --accent: #1d1d1f; --accent-fg: #fff; --send-bg: #1d1d1f; --send-fg: #fff;
     --link-color: #28599c; --err-color: #c42e2e; --tip-bg: #1d1d1f; --tip-fg: #f5f5f7; --brand-bg: #fff; }
   .cebian-selection-chat[data-theme='dark'][data-theme-preset='apple'] { --surface: #1e1e21; --ink: #f5f5f7; --line: #323236; --subtle: #222226;
-    --chat-muted: #9a9aa0; --accent: #e6e6eb; --accent-fg: #0c0c0e; --send-bg: #e6e6eb; --send-fg: #0c0c0e;
+    --chat-muted: #aeaeb5; --accent: #e6e6eb; --accent-fg: #0c0c0e; --send-bg: #e6e6eb; --send-fg: #0c0c0e;
     --link-color: #7cb0e6; --err-color: #ea7373; --tip-bg: #f5f5f7; --tip-fg: #0c0c0e; --brand-bg: rgba(245,245,247,.90); }
   .cebian-selection-chat[data-theme-preset='parchment'] { --surface: #fdfbf5; --ink: #2f261d; --line: #d8ccb7; --subtle: #eee7d7;
-    --chat-muted: #6d5f4f; --accent: #85512c; --accent-fg: #fdfaf4; --send-bg: #85512c; --send-fg: #fdfaf4;
+    --chat-muted: #574b3d; --accent: #85512c; --accent-fg: #fdfaf4; --send-bg: #85512c; --send-fg: #fdfaf4;
     --link-color: #315b80; --err-color: #aa3a30; --tip-bg: #2f261d; --tip-fg: #fbf8f0; --brand-bg: #fdfbf5; }
   .cebian-selection-chat[data-theme='dark'][data-theme-preset='parchment'] { --surface: #2a231c; --ink: #e9dfd1; --line: #3d332a; --subtle: #332a22;
-    --chat-muted: #a49584; --accent: #c99460; --accent-fg: #1b130c; --send-bg: #c99460; --send-fg: #1b130c;
+    --chat-muted: #b6a897; --accent: #c99460; --accent-fg: #1b130c; --send-bg: #c99460; --send-fg: #1b130c;
     --link-color: #8ab0cc; --err-color: #e27f74; --tip-bg: #e9dfd1; --tip-fg: #17130f; --brand-bg: rgba(233,223,209,.88); }
   .cebian-selection-chat[data-theme-preset='frosted'] { --surface: rgba(244,246,249,.90); --ink: #171c24; --line: rgba(98,108,124,.25); --subtle: rgba(223,228,235,.72);
-    --chat-muted: #4e5866; --accent: #33485f; --accent-fg: #f7f9fc; --send-bg: #33485f; --send-fg: #f7f9fc;
+    --chat-muted: #3f4856; --accent: #33485f; --accent-fg: #f7f9fc; --send-bg: #33485f; --send-fg: #f7f9fc;
     --link-color: #2b4eb0; --err-color: #bd3336; --tip-bg: #171c24; --tip-fg: #f5f7fa; --brand-bg: rgba(255,255,255,.92);
     --card-shadow: inset 0 1px 0 rgba(255,255,255,.72), 0 10px 28px rgb(15 23 42 / 15%); --picker-blur: blur(22px) saturate(145%);
     backdrop-filter: blur(22px) saturate(145%); -webkit-backdrop-filter: blur(22px) saturate(145%); }
   .cebian-selection-chat[data-theme='dark'][data-theme-preset='frosted'] { --surface: rgba(24,29,37,.90); --ink: #eef2f7; --line: rgba(255,255,255,.16); --subtle: rgba(39,46,57,.72);
-    --chat-muted: #a1adbc; --accent: #a1b8d1; --accent-fg: #0e141c; --send-bg: #a1b8d1; --send-fg: #0e141c;
+    --chat-muted: #b0bccb; --accent: #a1b8d1; --accent-fg: #0e141c; --send-bg: #a1b8d1; --send-fg: #0e141c;
     --link-color: #829ff2; --err-color: #ec7a7a; --tip-bg: #eef2f7; --tip-fg: #101318; --brand-bg: rgba(238,242,247,.90);
     --card-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 12px 32px rgb(0 0 0 / 44%); }
   .cebian-selection-chat[data-theme-preset='slate'] { --surface: #fbfdff; --ink: #1b2633; --line: #cdd9e5; --subtle: #eaf0f6;
-    --chat-muted: #56677a; --accent: #3a5773; --accent-fg: #fff; --send-bg: #3a5773; --send-fg: #fff;
+    --chat-muted: #445364; --accent: #3a5773; --accent-fg: #fff; --send-bg: #3a5773; --send-fg: #fff;
     --link-color: #2d50b2; --err-color: #bc383f; --tip-bg: #1b2633; --tip-fg: #f5f8fb; --brand-bg: #fff; }
   .cebian-selection-chat[data-theme='dark'][data-theme-preset='slate'] { --surface: #1c2530; --ink: #e4ebf2; --line: #2b3849; --subtle: #24303f;
-    --chat-muted: #8c9eb0; --accent: #8daac7; --accent-fg: #0d141d; --send-bg: #8daac7; --send-fg: #0d141d;
+    --chat-muted: #a1b2c4; --accent: #8daac7; --accent-fg: #0d141d; --send-bg: #8daac7; --send-fg: #0d141d;
     --link-color: #82a0f2; --err-color: #e67d83; --tip-bg: #e4ebf2; --tip-fg: #0e1319; --brand-bg: rgba(228,235,242,.90); }
   .cebian-selection-chat[data-theme-preset='sage'] { --surface: #fafcfa; --ink: #1d2721; --line: #cddad0; --subtle: #eaf0eb;
-    --chat-muted: #58685d; --accent: #486653; --accent-fg: #fff; --send-bg: #486653; --send-fg: #fff;
+    --chat-muted: #445449; --accent: #486653; --accent-fg: #fff; --send-bg: #486653; --send-fg: #fff;
     --link-color: #2a5c8f; --err-color: #b53b3b; --tip-bg: #1d2721; --tip-fg: #f5f8f5; --brand-bg: #fff; }
   .cebian-selection-chat[data-theme='dark'][data-theme-preset='sage'] { --surface: #1e2722; --ink: #e4ece6; --line: #2c3a32; --subtle: #243029;
-    --chat-muted: #8e9f94; --accent: #96b59f; --accent-fg: #0d1611; --send-bg: #96b59f; --send-fg: #0d1611;
+    --chat-muted: #a3b4a9; --accent: #96b59f; --accent-fg: #0d1611; --send-bg: #96b59f; --send-fg: #0d1611;
     --link-color: #78b0e2; --err-color: #e27f7b; --tip-bg: #e4ece6; --tip-fg: #0f1411; --brand-bg: rgba(228,236,230,.90); }
   .cebian-selection-chat.sidebar { --surface: var(--popover); --ink: var(--popover-foreground);
     --line: var(--border); --subtle: var(--muted); --chat-muted: var(--muted-foreground);
@@ -767,9 +767,9 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
             {shown}
           </span>
         ) : status === 'streaming' ? (
-          <span style={{ color: 'var(--chat-muted, #8a8d9b)' }}>{t('pageActions.result.loading')}</span>
+          <span style={{ color: 'var(--chat-muted, #57514c)' }}>{t('pageActions.result.loading')}</span>
         ) : (
-          <span style={{ color: 'var(--chat-muted, #8a8d9b)' }}>{t('pageActions.result.empty')}</span>
+          <span style={{ color: 'var(--chat-muted, #57514c)' }}>{t('pageActions.result.empty')}</span>
         )}
         {transformError !== null && (
           <div style={transformErrorStyle}>

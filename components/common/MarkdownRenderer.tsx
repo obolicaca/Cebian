@@ -72,7 +72,7 @@ function CodeBlock({ node, children }: { node?: HastElement; children?: ReactNod
 
   return (
     <div className="my-2 overflow-hidden rounded-md border border-border/75 bg-card/85">
-      <div data-copy-ignore className="flex items-center justify-between bg-muted/50 pl-3 pr-1 py-0.5 text-xs text-muted-foreground border-b border-border/60">
+      <div data-copy-ignore className="flex items-center justify-between bg-muted/50 pl-3 pr-1 py-0.5 text-xs text-foreground/75 border-b border-border/60">
         <span className="font-mono">{lang || t('common.code')}</span>
         <CopyButton text={text} />
       </div>
@@ -717,7 +717,7 @@ const components: Components = {
 
   // Blockquote
   blockquote: ({ children, ...props }) => (
-    <blockquote className="border-l-2 border-border pl-3 my-2 text-muted-foreground italic" {...props}>{children}</blockquote>
+    <blockquote className="border-l-2 border-border pl-3 my-2 text-foreground/80 italic" {...props}>{children}</blockquote>
   ),
 
   // Code blocks with header (language + copy button).
