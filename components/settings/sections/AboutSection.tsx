@@ -71,12 +71,7 @@ export function AboutSection() {
             draggable={false}
           />
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-baseline gap-2">
-              <p className="text-sm font-semibold">Cebian</p>
-              <span className="rounded-[5px] border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
-                v{current}
-              </span>
-            </div>
+            <p className="text-sm font-semibold">Cebian v{current}</p>
             <p className="text-xs leading-relaxed text-muted-foreground">{t('settings.about.tagline')}</p>
             <div className="flex flex-wrap gap-2 pt-1.5 text-xs text-muted-foreground">
               <a
