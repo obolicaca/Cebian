@@ -28,7 +28,7 @@ const PRESET_SWATCHES: Record<ThemePreset, Record<ResolvedTheme, PresetPreviewPa
       border: '#d6d3d1',
       ink: '#1c1917',
       muted: '#57514c',
-      primary: '#bf4205',
+      primary: '#e95a0e',
       primaryFg: '#ffffff',
       success: '#0c7652',
       info: '#255ed1',

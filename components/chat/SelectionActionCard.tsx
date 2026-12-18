@@ -148,7 +148,7 @@ export interface SelectionLines {
 const CHAT_WIDTH = 480;
 const selectionChatCss = `
   .cebian-selection-chat { --surface: #fff; --ink: #1c1917; --line: #d6d3d1; --subtle: #f5f5f4;
-    --chat-muted: #57514c; --accent: #bf4205; --accent-fg: #fff; --send-bg: #bf4205; --send-fg: #fff;
+    --chat-muted: #57514c; --accent: #e95a0e; --accent-fg: #fff; --send-bg: #e95a0e; --send-fg: #fff;
     --link-color: #255ed1; --err-color: #c82828; --tip-bg: #1c1917; --tip-fg: #fafaf9; --brand-bg: #fff;
     --card-shadow: 0 8px 28px rgb(0 0 0 / 16%); color-scheme: light; }
   .cebian-selection-chat[data-theme='dark'] { --surface: #22201e; --ink: #eeece9; --line: #3b3632; --subtle: #292624;

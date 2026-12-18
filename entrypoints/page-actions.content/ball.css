@@ -58,9 +58,9 @@ button[data-dragging] #cb-task-status {
   --cb-icon: #57514c;
   --cb-value: #46403b;
   --cb-hover: #f9ede6;
-  --cb-accent: #bf4205;
+  --cb-accent: #e95a0e;
   --cb-accent-fg: #ffffff;
-  --cb-accent-border: rgba(191, 66, 5, 0.38);
+  --cb-accent-border: rgba(233, 90, 14, 0.38);
   --cb-hint: #8f3407;
   --cb-ring-track: #dedad7;
   --cb-switch-track: #aaa49e;

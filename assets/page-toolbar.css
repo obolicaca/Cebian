@@ -51,7 +51,7 @@
   background: var(--pt-hover, var(--accent, #e7e5e4));
 }
 .cebian-toolbar-row .cebian-toolbar-button:focus-visible {
-  outline: 2px solid var(--pt-ring, var(--ring, #bf4205));
+  outline: 2px solid var(--pt-ring, var(--ring, #e95a0e));
   outline-offset: -2px;
 }
 .cebian-toolbar-row .cebian-toolbar-button:disabled {

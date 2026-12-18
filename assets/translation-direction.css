@@ -3,7 +3,7 @@
   --direction-soft: var(--cb-soft, var(--accent, #f5f5f4));
   --direction-bg: var(--cb-bg, var(--popover, #ffffff));
   --direction-text: var(--cb-icon, var(--muted-foreground, #6e6761));
-  --direction-active: var(--cb-accent, var(--primary, #bf4205));
+  --direction-active: var(--cb-accent, var(--primary, #e95a0e));
   display: flex;
   align-items: end;
   gap: 10px;
