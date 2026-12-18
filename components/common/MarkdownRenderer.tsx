@@ -664,7 +664,7 @@ function MarkdownLink({ href, children, node, className, title, ...props }: Reac
         {filePath && <WorkspaceIcon key={filePath} path={filePath} complete={chips === 'complete'} />}
         {website && linkStyle !== 'outline' && <WebsiteLinkIcon key={website.href} href={website.href} enabled={chips === 'complete'} />}
         {fileLabel ? <FileLinkLabel name={fileLabel} className={labelClass} /> : (
-          <span className={`${labelClass} text-[0.92em]`}>
+          <span className={labelClass}>
             {bareUrl ? children.replace(/^https?:\/\//i, '') : children}
           </span>
         )}

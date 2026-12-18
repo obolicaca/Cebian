@@ -2322,8 +2322,8 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         />
 
         {/* Bottom row: actions */}
-        {!initialDraft && <div className="@container/composer flex flex-wrap items-center gap-1 px-2 pb-1.5">
-          <div className={`flex min-w-0 max-w-full flex-[1_1_11rem] items-center gap-0.5 ${isDispatching ? 'pointer-events-none opacity-60' : ''}`}>
+        {!initialDraft && <div className="@container/composer flex flex-nowrap items-center gap-1 px-2 pb-1.5">
+          <div className={`flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden ${isDispatching ? 'pointer-events-none opacity-60' : ''}`}>
             <div className="flex min-w-0 [&>button]:min-w-0 [&>button]:shrink">
               <ModelSelector
                 activeModel={currentModel}
@@ -2342,7 +2342,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
             )}
           </div>
 
-          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
+          <div className="ml-auto flex shrink-0 items-center justify-end gap-1">
             <ApprovalPolicySelector
               policy={approvalPolicy}
               onSelect={policy => onApprovalPolicyChange?.(policy)}

@@ -54,7 +54,7 @@ export function FileLinkLabel({ name, className }: { name: string; className: st
 
   // 让原文决定自然宽度，实际显示的文字单独裁切。两者都随字体和侧栏宽度变化。
   return (
-    <span className="grid min-w-0 grid-cols-[minmax(0,1fr)] overflow-x-clip whitespace-nowrap text-[0.92em]">
+    <span className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-center overflow-x-clip whitespace-nowrap">
       <span ref={full} aria-hidden="true" data-copy-ignore data-name={name}
         className="invisible col-start-1 row-start-1 h-0 w-max before:content-[attr(data-name)]" />
       <span ref={ref} className={`col-start-1 row-start-1 ${className}`}>{label}</span>

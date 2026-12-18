@@ -62,7 +62,7 @@ export function FileLinkIcon({ kind }: { kind: LinkKind }) {
   const style = useContext(FileIconStyleContext);
   return (
     <svg
-      aria-hidden="true" data-copy-ignore className="size-[1em] shrink-0"
+      aria-hidden="true" data-copy-ignore className="block size-[1em] shrink-0"
       viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
       strokeLinecap="round" strokeLinejoin="round"
     >

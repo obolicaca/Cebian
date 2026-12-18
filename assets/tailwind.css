@@ -909,25 +909,17 @@
 
 @utility chat-web-link {
   position: relative;
+  font-family: inherit;
+  font-size: inherit;
   min-block-size: 1.45em;
   vertical-align: middle;
-  inset-block-start: -0.135em;
-
-  @supports (text-box: trim-both cap alphabetic) {
-    /* middle uses the surrounding x-height. Move from its center to the cap-height center. */
-    inset-block-start: calc((1ex - 1cap) / 2);
-  }
+  inset-block-start: -0.06em;
 }
 
 @utility chat-web-link-label {
   overflow: hidden;
-  /* Ellipsize long labels horizontally while allowing descenders and underlines to paint. */
+  /* 保持长标签水平省略的同时允许下划线与字符降部完整绘制，不再按拉丁字形裁切行盒，避免中文与图标错位。 */
   overflow: clip visible;
-
-  @supports (text-box: trim-both cap alphabetic) {
-    /* Center the glyphs, not the font's line box. */
-    text-box: trim-both cap alphabetic;
-  }
 }
 
 @utility chat-menu-text {

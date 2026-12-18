@@ -39,9 +39,14 @@ export function ThinkingLevelSelector({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="xs" className="text-xs h-7">
-          {t('chat.thinking.label', [currentLabel])}
-          <ChevronDown data-icon />
+        <Button
+          variant="ghost"
+          size="xs"
+          title={t('chat.thinking.label', [currentLabel])}
+          className="h-7 min-w-0 shrink text-xs"
+        >
+          <span className="min-w-0 truncate">{t('chat.thinking.label', [currentLabel])}</span>
+          <ChevronDown data-icon className="shrink-0" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="action-menu-surface" align="start">

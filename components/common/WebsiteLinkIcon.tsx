@@ -63,7 +63,7 @@ export function WebsiteLinkIcon({ href, enabled }: { href: string; enabled: bool
   }, [href, enabled]);
 
   return (
-    <span aria-hidden="true" data-copy-ignore className="size-[1em] shrink-0">
+    <span aria-hidden="true" data-copy-ignore className="inline-flex size-[1em] shrink-0 items-center justify-center">
       {enabled && src
         ? <img key={src} src={src} alt="" className={cn('size-full rounded-sm object-contain', faviconToneClass(tone))} onLoad={event => onIconLoad(event.currentTarget)} onError={() => setSrc(undefined)} />
         : <Globe className="size-full" strokeWidth={1.7} />}
