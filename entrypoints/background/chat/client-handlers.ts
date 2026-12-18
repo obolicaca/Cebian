@@ -192,6 +192,7 @@ const chatClientHandlers: ClientHandlerMap = {
     const update = { type: 'approval_policy_updated' as const, sessionId, requestId, approvalPolicy };
     try {
       if (await sessionStore.setApprovalPolicy(sessionId, approvalPolicy)) {
+        sessionManager.applyApprovalPolicy(sessionId, approvalPolicy);
         broadcastToViewers(sessionId, update);
         // The initiating port may have changed views during the write.
         if (!isViewing(port, sessionId)) post(port, update);

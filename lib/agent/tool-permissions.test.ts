@@ -332,7 +332,7 @@ describe('turn approval policy', () => {
     const anotherChat = createPermissionGate([], decide, () => policy);
     await anotherChat(tool('other-chat', 'unknown_tool', 'approved'));
     expect(decide.mock.calls.map(([request]) => request.toolCallId)).toEqual([
-      'first', 'different-target', 'once-again', 'different-tool', 'other-chat',
+      'first', 'different-tool', 'other-chat',
     ]);
   });
 });
@@ -543,6 +543,65 @@ describe('explicit public downloads', () => {
       await vfs.rm(directory, { recursive: true, force: true });
     }
   });
+});
+
+it.each(['ask', 'assist'] as const)('reuses an "always" decision for the same tool with different arguments under %s', async policy => {
+  const keys = new Set<string>();
+  const grants = { has: async (key: string) => keys.has(key), add: async (key: string) => { keys.add(key); } };
+  const decide = vi.fn<RequestDecisionFn>(async (_request, _signal, save) => {
+    await save?.();
+    return 'always';
+  });
+  const gate = createPermissionGate([], decide, () => policy, undefined, grants);
+  expect(await gate(ctx('mcp__github__get_file_contents', 'first', { path: 'a.md' }))).toBeUndefined();
+  expect(await gate(ctx('mcp__github__get_file_contents', 'second', { path: 'b.md' }))).toBeUndefined();
+  expect(await gate(ctx('mcp__github__get_file_contents', 'third', { path: 'c/d.md' }))).toBeUndefined();
+  expect(decide).toHaveBeenCalledTimes(1);
+  expect(decide.mock.calls[0][0]).toMatchObject({ allowAlways: true, title: 'Run mcp__github__get_file_contents' });
+  // 不同工具不共享授权。
+  expect(await gate(ctx('mcp__github__create_issue', 'other', { title: 'x' }))).toBeUndefined();
+  expect(decide).toHaveBeenCalledTimes(2);
+});
+
+it('applies a mid-turn switch to full access to queued parallel calls', async () => {
+  let policy: 'ask' | 'full' = 'ask';
+  let release!: (decision: PermissionDecision) => void;
+  const decide = vi.fn<RequestDecisionFn>(() => new Promise(resolve => { release = resolve; }));
+  const gate = createPermissionGate([], decide, () => policy);
+  const first = gate(ctx('mcp__github__get_file_contents', 'first', { path: 'a.md' }));
+  const second = gate(ctx('mcp__github__create_issue', 'second', { title: 'x' }));
+  await vi.waitFor(() => expect(decide).toHaveBeenCalledTimes(1));
+  policy = 'full';
+  release('once');
+  expect(await first).toBeUndefined();
+  expect(await second).toBeUndefined();
+  expect(decide).toHaveBeenCalledTimes(1);
+});
+
+it('re-gates the next call after switching from full access back to ask', async () => {
+  let policy: 'ask' | 'full' = 'full';
+  const decide = vi.fn<RequestDecisionFn>(async () => 'denied');
+  const gate = createPermissionGate([], decide, () => policy);
+  expect(await gate(ctx('mcp__github__create_issue', 'full-call', { title: 'x' }))).toBeUndefined();
+  policy = 'ask';
+  expect(await gate(ctx('mcp__github__create_issue', 'ask-call', { title: 'y' }))).toMatchObject({ block: true });
+  expect(decide).toHaveBeenCalledTimes(1);
+});
+
+it('does not reuse an "always" decision across different displayed targets without a declared scope', async () => {
+  const decide = vi.fn<RequestDecisionFn>(async () => 'always');
+  const gate = createPermissionGate([], decide, () => 'ask');
+  expect(await gate(ctx('fs_delete', 'del-a', { path: '/tmp/a.txt' }))).toBeUndefined();
+  expect(await gate(ctx('fs_delete', 'del-b', { path: '/tmp/b.txt' }))).toBeUndefined();
+  expect(decide).toHaveBeenCalledTimes(2);
+});
+
+it('does not reuse a "once" decision for later calls', async () => {
+  const decide = vi.fn<RequestDecisionFn>(async () => 'once');
+  const gate = createPermissionGate([], decide, () => 'ask');
+  await gate(ctx('mcp__github__get_file_contents', 'first', { path: 'a.md' }));
+  await gate(ctx('mcp__github__get_file_contents', 'second', { path: 'b.md' }));
+  expect(decide).toHaveBeenCalledTimes(2);
 });
 
 it('allows deletion, overwrite moves and sensitive APIs in full access while still rejecting invalid moves', async () => {

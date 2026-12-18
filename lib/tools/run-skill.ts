@@ -119,6 +119,8 @@ export function createSessionRunSkill(sessionId: string) {
         title: `Run ${language} Skill ${approvalLabel(skill + '/' + resolved.entry)}`,
         permissions: scriptApprovalPermissions(language, capabilities, resolved.mixed),
         grantScope: [skill, resolved.entry, snapshot.digest, tabId],
+        // 「总是允许」按技能入口 + 代码摘要 + 原始能力声明（含具体 bgFetch 主机）复用；技能代码变更或换技能须重新确认。
+        conversationScope: [skill, resolved.entry, snapshot.digest, ...capabilities],
       };
     },
     approveExecution(id, signal, authorize) {

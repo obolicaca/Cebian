@@ -3749,6 +3749,21 @@ class SessionManager {
     agentSession.permissionBridge.resolve(decision);
   }
 
+  /**
+   * 运行中切换审批档位后立即同步到活会话：门禁每次工具调用都读 `agentSession.approvalPolicy`，
+   * 只落库不改内存会让本轮剩余调用继续按旧档位弹卡。切到「完全访问」时，正等待的审批卡
+   * 按「仅本次允许」放行（完全访问下所有非阻断操作本就无需审批；阻断类操作不会生成审批卡）。
+   */
+  applyApprovalPolicy(sessionId: string, policy: ApprovalPolicy): void {
+    const agentSession = this.sessions.get(sessionId);
+    if (!agentSession) return;
+    agentSession.approvalPolicy = policy;
+    if (policy !== 'full') return;
+    if (agentSession.permissionBridge.getPending()) {
+      agentSession.permissionBridge.resolve('once');
+    }
+  }
+
   /** Get current state for a session (for reconnecting clients).
    *
    *  `isRunning` is the sidepanel's "busy" signal: true while the session

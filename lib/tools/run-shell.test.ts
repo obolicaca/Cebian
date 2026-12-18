@@ -334,7 +334,7 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       expect(otherChat.requestDecision).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps manual destructive commands single-use on once and never cross-reuses different destructive commands on always', async () => {
+    it('keeps manual destructive commands single-use on once and reuses always for the same displayed action', async () => {
       const { shell, requestDecision, beforeToolCall } = createHarness('assist', 'once');
 
       // once 授权后，再次执行完全相同的删除命令仍须重新确认
@@ -344,15 +344,15 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       await shell.tool.execute('rm-once-2', { command: 'rm -f del1.txt' });
       expect(requestDecision).toHaveBeenCalledTimes(2);
 
-      // 即使对某条 destructive 命令选 always，另一条不同的 destructive 命令仍须单独审批（无 conversationScope）
+      // 对 destructive 命令选 always 后，本会话内同一目录下的同类 destructive 命令不再重复审批；越界/联网等阻断规则不受影响
       const alwaysHarness = createHarness('assist', 'always');
       expect(await alwaysHarness.beforeToolCall(makeCall('rm-d1', { command: 'rm del2.txt' }))).toBeUndefined();
       await alwaysHarness.shell.tool.execute('rm-d1', { command: 'rm del2.txt' });
       expect(await alwaysHarness.beforeToolCall(makeCall('rm-d2', { command: 'eval "echo dynamic"' }))).toBeUndefined();
       await alwaysHarness.shell.tool.execute('rm-d2', { command: 'eval "echo dynamic"' });
-      expect(alwaysHarness.requestDecision).toHaveBeenCalledTimes(2);
+      expect(alwaysHarness.requestDecision).toHaveBeenCalledTimes(1);
       expect(alwaysHarness.requestDecision.mock.calls[0][0].alwaysScope).toBeUndefined();
-      expect(alwaysHarness.requestDecision.mock.calls[1][0].alwaysScope).toBeUndefined();
+      expect(await alwaysHarness.beforeToolCall(makeCall('rm-d3', { command: 'cat ../../escape.txt' }))).toMatchObject({ block: true });
     });
 
     it('sanitizes BiDi/control characters and truncates >4 KiB sourceCode in approval requests, and supports legacy gate.check', async () => {

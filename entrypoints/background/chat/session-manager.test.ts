@@ -402,6 +402,22 @@ describe('approval policy on public prompt operations', () => {
     expect(session.approvalPolicy).toBe('full');
   });
 
+  it('applies a live policy switch to the running turn and releases a pending card on full access', () => {
+    const session = fakeSession('running', true);
+    const resolve = vi.fn();
+    session.permissionBridge.getPending.mockReturnValue({ toolCallId: 'c1', request: {} });
+    (session.permissionBridge as unknown as { resolve: typeof resolve }).resolve = resolve;
+    install(session);
+
+    sessionManager.applyApprovalPolicy(SID, 'assist');
+    expect(session.approvalPolicy).toBe('assist');
+    expect(resolve).not.toHaveBeenCalled();
+
+    sessionManager.applyApprovalPolicy(SID, 'full');
+    expect(session.approvalPolicy).toBe('full');
+    expect(resolve).toHaveBeenCalledWith('once');
+  });
+
   it('keeps a pending approval active when another message arrives', async () => {
     const session = fakeSession('running', true);
     session.permissionBridge.getPending.mockReturnValue({});

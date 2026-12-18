@@ -175,6 +175,8 @@ export function createSessionRunCode(sessionId = '') {
         grantScope: run.kind === 'project'
           ? [run.root, run.entry, run.digest, input.tabId]
           : [run.language, run.source],
+        // 带能力的工作区项目代码可被 agent 改写：按入口 + 代码摘要 + 原始能力复用，改了代码须重新确认。
+        ...(run.kind === 'project' ? { conversationScope: [run.root, run.entry, run.digest, ...capabilities] } : {}),
       };
     },
     async check(args, toolCallId, messages = []) {

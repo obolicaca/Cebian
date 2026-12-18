@@ -501,7 +501,8 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
       const label = name.startsWith('mcp__') && tool ? tool.label : name;
       const action = manual(`Run ${approvalLabel(label)}`, ...(name.startsWith('mcp__') ? ['MCP', ...(Object.keys(args).length ? ['Tool arguments'] : [])] : []));
       const scope = tool && mcpApprovalScopes.get(tool);
-      return { action: scope ? { ...action, grantScope: [args, scope] } : action, documentId: boundPage(tool)?.documentId };
+      // 「总是允许」按 MCP 服务器配置 + 工具身份复用：同一工具换参数不再重复审批，服务器配置变更后自动失效。
+      return { action: scope ? { ...action, grantScope: [args, scope], conversationScope: [JSON.stringify(scope)] } : action, documentId: boundPage(tool)?.documentId };
     }
   }
 

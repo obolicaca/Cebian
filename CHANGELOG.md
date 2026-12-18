@@ -53,8 +53,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### 修复 / Fixed
 
 - 修复在对话表格中划词点击「引用」「复制 Markdown」或「收藏」时因缺少表头行而输出原始 `<table class="...">` HTML/CSS 代码的问题：单格划词直接输出干净文本与行内 Markdown，跨格/多行局部划词输出规范 Markdown 表格行，完整选中含表头表格输出标准 GFM Markdown 表格；同时清理 Markdown 渲染表格/列表等元素上泄露的 `node="[object Object]"` DOM 属性。
+- 修复权限卡点击「总是允许」后，同一工具（含 MCP 工具，如 `github / get_file_contents`）换个参数仍反复弹出相同审批的问题：现在在「请求批准」「帮我批准」下点一次「总是允许」，本对话内同一个 MCP 工具的后续调用、以及同一目标（同一路径 / 站点 / 标签页 / 工作目录）下的同类操作都会自动放行（不同目标、改动过的技能或项目代码仍会重新确认，越界路径、联网等安全阻断规则不受影响）。
+- 修复任务运行中切换到「完全访问」不立即生效、本轮剩余工具调用仍弹审批的问题：切换后后续审批判定立即按新档位执行，已在等待的审批卡自动放行；仅 AI 主动向你提问的卡片仍会等待回答。
 
 - Fixed quoting, copying as Markdown, or favoriting selections inside Markdown tables emitting raw `<table class="...">` HTML/CSS when the table header was not included: single-cell selections now output clean text/inline Markdown, partial multi-cell/multi-row selections output clean Markdown table rows, and full tables with headers output standard GFM Markdown tables; also stopped leaking react-markdown's `node="[object Object]"` prop onto rendered DOM elements.
+- Fixed permission cards reappearing for the same tool (including MCP tools such as `github / get_file_contents`) after choosing "Always allow" whenever the arguments changed: one "Always allow" under Ask or Assist now approves later calls of the same MCP tool and similar operations on the same target (same path, site, tab, or working directory) for the rest of the conversation (different targets and edited skill or project code still ask again, and security blocks such as out-of-bounds paths and network commands still apply).
+- Fixed switching to Full access mid-turn not taking effect until the next message: subsequent approval checks now use the new policy immediately and any waiting approval card is released; only questions the AI asks you still wait for an answer.
 
 ## 1.12.2 - 2026-12-17
 

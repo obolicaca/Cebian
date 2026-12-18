@@ -300,19 +300,25 @@ function createPermissionGate(
     const { id: toolCallId, name: toolName } = context.toolCall;
     const gate = byName.get(context.toolCall.name);
     if (getPolicy) {
-      const policy = normalizeApprovalPolicy(getPolicy());
+      // 每次审批决策都实时读取档位：运行中切换档位后，排队中的并行调用与嵌套动作也按新档位判定。
+      const currentPolicy = () => normalizeApprovalPolicy(getPolicy());
+      const policy = currentPolicy();
       const decide = async (action: ApprovalAction, scope: readonly unknown[], requestSignal?: AbortSignal,
         revalidateBeforeGrant?: () => Promise<void>, documentId?: string) => {
         requestSignal?.throwIfAborted();
         if (action.kind === 'blocked') return action.reason;
-        if (!requiresApproval(action, policy)) return undefined;
+        if (!requiresApproval(action, currentPolicy())) return undefined;
 
         const decision = pending.then(async () => {
           requestSignal?.throwIfAborted();
+          if (!requiresApproval(action, currentPolicy())) return 'once';
           const exactKey = await conversationGrantKey([toolName, action.kind, action.title, action.permissions, scope]);
-          // 只有显式定义了权限范围的顶层操作可跨参数复用。旧授权仍按原范围查找。
-          const reusableScope = scope[0] === 'tool' ? action.conversationScope : undefined;
-          const pageInteraction = !!reusableScope && action.conversationFamily === 'page-interaction';
+          // 顶层操作的「总是允许」在本会话内复用：工具显式声明 conversationScope 时按其范围复用；
+          // 未声明时按审批卡展示的同一操作（标题已含目标，如路径 / 站点 / 标签页 / 方法）复用，
+          // 避免同一张卡换个参数就重复弹出，同时不把授权扩散到不同目标。嵌套动作仍按精确身份匹配。
+          const declaredScope = scope[0] === 'tool' ? action.conversationScope : undefined;
+          const reusableScope = scope[0] === 'tool' ? (declaredScope ?? ['same-action', action.title]) : undefined;
+          const pageInteraction = !!declaredScope && action.conversationFamily === 'page-interaction';
           const scopedKey = (kind: typeof action.kind) =>
             conversationGrantKey(['conversation-scope', toolName, kind, action.permissions, reusableScope]);
           const key = pageInteraction
@@ -336,7 +342,7 @@ function createPermissionGate(
             ...(action.sourceCode !== undefined ? { sourceCode: action.sourceCode } : {}),
             allowAlways: true,
             alwaysInConversation: true,
-            ...(reusableScope ? { alwaysScope: pageInteraction ? 'page-interaction' : 'related' } : {}),
+            ...(declaredScope ? { alwaysScope: pageInteraction ? 'page-interaction' : 'related' } : {}),
           };
           const validateGrant = async () => {
             await revalidateBeforeGrant?.();
