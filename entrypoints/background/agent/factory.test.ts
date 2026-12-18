@@ -20,7 +20,7 @@ import { resolveModel } from '@/lib/providers/resolve-model';
 import { clampChatThinkingLevel, getChatThinkingLevels } from '@/lib/providers/thinking-levels';
 import { readMagpieThinking } from '@/lib/providers/magpie-thinking';
 import { createCebianAgent, type AgentPreamble } from './factory';
-import { DEFAULT_SYSTEM_PROMPT, NO_TOOLS_NOTE } from './system-prompt';
+import { DEFAULT_SYSTEM_PROMPT, NO_TOOLS_NOTE, RUN_CODE_NOTE, RUN_SHELL_NOTE } from './system-prompt';
 
 const model: Model<Api> = {
   id: 'test-model',
@@ -738,4 +738,103 @@ it('excludes ask_user from automatic task tools on creation and refresh, while k
     translate.mockRestore();
     await taskDb.runs.delete(runId);
   }
+});
+
+describe('createCebianAgent & buildSessionToolArray · virtual shell toggle & <shell-execution> sync', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+  });
+
+  it('toggles run_shell declaration and <shell-execution> prompt in lockstep across Chrome and Firefox tool sets', async () => {
+    const { buildSessionToolArray, createSessionTools } = await import('@/lib/tools');
+    const { getMCPManager } = await import('@/lib/mcp/manager');
+    const { virtualShellSettings } = await import('@/lib/persistence/storage');
+    const { TOOL_RUN_CODE, TOOL_RUN_SHELL } = await import('@/lib/tools/names');
+    const translate = vi.spyOn(fakeBrowser.i18n, 'getMessage').mockImplementation(key => key);
+    const discover = vi.spyOn(getMCPManager(), 'getAllTools').mockResolvedValue([]);
+
+    try {
+      // 1. 默认启用（Chrome 视图：同时声明 run_shell 与 run_code，并同步注入两段系统提示词）
+      const chromeSession = await createSessionTools('00000000-0000-4000-8000-000000000101');
+      try {
+        expect(chromeSession.tools.map(t => t.name)).toContain(TOOL_RUN_SHELL);
+        expect(chromeSession.tools.map(t => t.name)).toContain(TOOL_RUN_CODE);
+
+        const chromePreamble: AgentPreamble = {
+          systemPrompt: DEFAULT_SYSTEM_PROMPT,
+          tools: chromeSession.tools,
+        };
+        const chromeAgent = createCebianAgent({ model, preamble: chromePreamble, thinkingLevel: 'off' });
+        const { requests: chromeReqs, streamFn: chromeStream } = scriptedStream([]);
+        chromeAgent.streamFunction = chromeStream;
+
+        await chromeAgent.prompt('Analyze logs');
+        expect(toolNames(chromeReqs[0][0])).toContain(TOOL_RUN_SHELL);
+        expect(chromeReqs[0][0]).toMatchObject({
+          role: 'system',
+          content: expect.stringContaining(RUN_SHELL_NOTE),
+        });
+        expect(chromeReqs[0][0]).toMatchObject({
+          content: expect.stringContaining(RUN_CODE_NOTE),
+        });
+
+        // 2. 关闭虚拟 Shell 开关 → buildSessionToolArray 与 <shell-execution> 同步消失
+        await virtualShellSettings.setValue({ enabled: false, strictReadOnly: false });
+        const disabledTools = await buildSessionToolArray(chromeSession.ctx);
+        expect(disabledTools.map(t => t.name)).not.toContain(TOOL_RUN_SHELL);
+        chromePreamble.tools = disabledTools;
+
+        await chromeAgent.prompt('Analyze logs after disabling');
+        expect(toolNames(chromeReqs[1][0])).not.toContain(TOOL_RUN_SHELL);
+        expect((chromeReqs[1][0] as { content: string }).content).not.toContain('<shell-execution>');
+
+        // 3. 重新开启并启用严格只读（strictReadOnly=true），同时在 Firefox 等价上下文（runCode=undefined）下验证：
+        //    strictReadOnly 下 run_shell 与 <shell-execution> 仍保持声明与注入；无 run_code 与 <code-execution>
+        await virtualShellSettings.setValue({ enabled: true, strictReadOnly: true });
+        const firefoxCtx = Object.assign(
+          Object.create(Object.getPrototypeOf(chromeSession.ctx)),
+          chromeSession.ctx,
+          { runCode: undefined },
+        );
+        const firefoxTools = await buildSessionToolArray(firefoxCtx);
+        expect(firefoxTools.map(t => t.name)).toContain(TOOL_RUN_SHELL);
+        expect(firefoxTools.map(t => t.name)).not.toContain(TOOL_RUN_CODE);
+
+        const firefoxAgent = createCebianAgent({
+          model,
+          preamble: { systemPrompt: DEFAULT_SYSTEM_PROMPT, tools: firefoxTools },
+          thinkingLevel: 'off',
+        });
+        const { requests: ffReqs, streamFn: ffStream } = scriptedStream([]);
+        firefoxAgent.streamFunction = ffStream;
+
+        await firefoxAgent.prompt('Run grep on Firefox');
+        expect(toolNames(ffReqs[0][0])).toContain(TOOL_RUN_SHELL);
+        expect(toolNames(ffReqs[0][0])).not.toContain(TOOL_RUN_CODE);
+        const ffSystem = (ffReqs[0][0] as { content: string }).content;
+        expect(ffSystem).toContain(RUN_SHELL_NOTE);
+        expect(ffSystem).not.toContain('<code-execution>');
+
+        // 4. 不支持工具调用的模型绝不注入 <shell-execution>
+        const chatOnlyModel: Model<Api> = Object.assign({ ...model }, { toolCalling: false });
+        const chatOnlyAgent = createCebianAgent({
+          model: chatOnlyModel,
+          preamble: { systemPrompt: DEFAULT_SYSTEM_PROMPT, tools: firefoxTools },
+          thinkingLevel: 'off',
+        });
+        const { requests: plainReqs, streamFn: plainStream } = scriptedStream([]);
+        chatOnlyAgent.streamFunction = plainStream;
+        await chatOnlyAgent.prompt('Plain chat');
+        expect(toolNames(plainReqs[0][0])).toEqual([]);
+        const plainSystem = (plainReqs[0][0] as { content: string }).content;
+        expect(plainSystem).toContain(NO_TOOLS_NOTE);
+        expect(plainSystem).not.toContain('<shell-execution>');
+      } finally {
+        chromeSession.ctx.dispose();
+      }
+    } finally {
+      discover.mockRestore();
+      translate.mockRestore();
+    }
+  });
 });

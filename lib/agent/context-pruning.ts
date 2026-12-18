@@ -27,6 +27,7 @@ import {
   TOOL_READ_PAGE,
   TOOL_RUN_CODE,
   TOOL_RUN_PYTHON,
+  TOOL_RUN_SHELL,
   TOOL_RUN_SKILL,
   TOOL_TAB,
   TOOL_WEB_SEARCH,
@@ -84,6 +85,7 @@ const MUTATING_STATE_TOOLS = new Set<string>([
   TOOL_RUN_SKILL,
   TOOL_RUN_PYTHON,
   TOOL_RUN_CODE,
+  TOOL_RUN_SHELL,
 ]);
 
 interface ToolCallMeta {

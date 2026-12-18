@@ -20,6 +20,7 @@ import { sessionManager } from './session-manager';
 import { sessionStore, type LoadedSession } from './session-store';
 import { isExtensionPageSender } from '@/lib/ipc/sender';
 import type { SessionSnapshot } from '@/lib/ipc/protocol';
+import type { ShellUndoResult } from '@/lib/shell/types';
 import { setViewing, stopViewing, isViewing, hasViewer, broadcastToViewers } from './viewers';
 import { flushStreamOps } from './stream-broadcast';
 import { registerClientHandlers, type ClientHandlerMap } from '../ipc/client-router';
@@ -89,7 +90,7 @@ function postPromptError(port: chrome.runtime.Port, sessionId: string, err: unkn
     type: 'error',
     sessionId,
     error: err instanceof Error ? err.message : String(err),
-    ...(sessionManager.isBusy(sessionId) ? { runContinues: true as const } : {}),
+    ...(sessionManager.hasActiveTurn(sessionId) ? { runContinues: true as const } : {}),
   });
 }
 
@@ -366,6 +367,45 @@ const chatClientHandlers: ClientHandlerMap = {
     sessionManager.cancelTool(msg.sessionId, msg.toolName);
   },
 
+  async shell_undo(port, msg) {
+    if (!port.sender || !isExtensionPageSender(port.sender)) return;
+    const { sessionId, checkpointId, requestId } = msg;
+    const force = msg.force === true;
+    const reply = (result: ShellUndoResult) =>
+      post(port, {
+        type: 'shell_undo_result',
+        sessionId,
+        checkpointId,
+        ...(requestId !== undefined ? { requestId } : {}),
+        result,
+      });
+
+    if (
+      !isValidSessionId(sessionId)
+      || typeof checkpointId !== 'string'
+      || !checkpointId
+      || !isViewing(port, sessionId)
+    ) {
+      reply({ ok: false, reason: 'not_found' });
+      return;
+    }
+    try {
+      if (await isTaskSessionOccupied(sessionId)) {
+        reply({ ok: false, reason: 'busy' });
+        return;
+      }
+      const result = await sessionManager.undoShellCheckpoint(sessionId, checkpointId, force);
+      reply(result);
+    } catch (err) {
+      console.warn(`[shell_undo] failed for ${sessionId}/${checkpointId}:`, err);
+      reply({
+        ok: false,
+        reason: 'error',
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  },
+
   resolve_permission(port, msg) {
     if (!port.sender || !isExtensionPageSender(port.sender) || !isViewing(port, msg.sessionId)) return;
     void controlChatPermission(msg.sessionId, msg.toolCallId, msg.decision, msg.requestId).catch(console.error);
@@ -463,6 +503,14 @@ const chatClientHandlers: ClientHandlerMap = {
         }
         // Cancel any pending grace timer — the session is going away.
         cancelGrace(sessionId);
+        // 先同步销毁活跃会话（中止在途 agent / 压缩 / shell_undo，置位 undoStore disposed），
+        // 再移除工作区目录，防止在途 shell_undo 在 vfs.rm 之后继续写回并复活 /workspaces/<sessionId>。
+        // 内存态清理单独隔离，免得它出错把一次真实的删除误报成失败。
+        try {
+          sessionManager.destroySession(sessionId);
+        } catch (err) {
+          console.warn(`[session_delete] failed to tear down agent for ${sessionId}:`, err);
+        }
         // Best-effort workspace cleanup. `vfs.rm({force:true})` already
         // tolerates ENOENT, so no exists pre-check is needed. Tolerate any
         // other VFS error and continue with DB deletion — a leaked workspace
@@ -476,13 +524,6 @@ const chatClientHandlers: ClientHandlerMap = {
         }
         await sessionStore.delete(sessionId);
         deleted.push(sessionId);
-        // 库里已经删掉了 = 这条就算删成功。内存态清理单独隔离，免得它出错把一次
-        // 真实的删除误报成失败（下面会据 deleted / failed 分别广播与回报）。
-        try {
-          sessionManager.destroySession(sessionId);
-        } catch (err) {
-          console.warn(`[session_delete] failed to tear down agent for ${sessionId}:`, err);
-        }
       } catch (err) {
         console.warn(`[session_delete] failed to delete ${sessionId}:`, err);
         failed.push(sessionId);

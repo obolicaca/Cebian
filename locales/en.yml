@@ -658,6 +658,7 @@ settings:
     groups:
       compaction: "Context compaction"
       behavior: "Conversation & assistance"
+      virtualShell: "Virtual shell sandbox"
     instructions:
       label: "Custom instructions"
       hint: "Appended after the default rules. Use it to adjust language, tone, or persona. Cannot override tool protocols or safety rules."
@@ -699,6 +700,33 @@ settings:
       hint: "Choose what the send button does while a task runs. Enter always queues the message. Use ⌘+Shift+Enter on Mac or Ctrl+Shift+Enter on other platforms to steer."
       queue: "Queue"
       steer: "Steer"
+    virtualShell:
+      enabled:
+        label: "Enable virtual shell sandbox"
+        hint: "Let the AI run offline Unix commands (grep, rg, jq, awk, sed, diff, and more) inside this conversation's virtual workspace to filter files and process text locally."
+      mode:
+        label: "Execution mode"
+        readwrite: "Read & write"
+        strictReadOnly: "Strict read-only"
+        readwriteHint: "Read-only pipelines run under a read-only workspace lock; write and delete commands follow your conversation approval policy."
+        strictReadOnlyHint: "Permanently blocks all write, delete, and dynamic commands. Only read-only analysis commands are allowed."
+      reference:
+        toggle: "Privacy boundary & built-in commands"
+        privacyTitle: "Safety & privacy boundary"
+        privacyWorkspace: "Runs strictly inside the current conversation's browser virtual workspace (VFS) with an ephemeral in-memory /tmp."
+        privacyNoHost: "Zero access to your computer's real hard drive, local files, or operating system processes."
+        privacyOffline: "100% offline — no network requests, no curl or wget, and no remote code loading."
+        privacyProtected: "Protected directories (~/.cebian memories, skills, prompts) and other conversations' workspaces are isolated and blocked."
+        commandsTitle: "Built-in offline commands"
+        groups:
+          search: "Search & diff"
+          transform: "JSON & text transform"
+          inspect: "Sort, count & inspect"
+          files: "Workspace files"
+          encode: "Compression & hashing"
+          utilities: "Shell utilities"
+          cebian: "Documents & output"
+        syntaxNote: "Supports pipes (|), redirections (> / >> / 2>), logical operators (&& / ||), loops, and globs. Native host binaries such as git or docker are not available in this browser sandbox."
     search:
       title: "Web search"
       hint: "Set the order in which search engines are tried; the first enabled engine is preferred. The AI may pick another engine first based on its best-for hint. When a search is blocked, returns nothing, or fails, Cebian tries the remaining enabled engines in order."
@@ -1691,6 +1719,7 @@ chat:
     allowOnce: "Allow once"
     runPython: "Run this Python code?"
     runCode: "Run $1 with $2?"
+    runShell: "Run this shell command?"
     allowPythonAlways: "Always allow"
     allowAlways: "Always allow this skill"
     allowConversationAlways: "Always allow"
@@ -1705,6 +1734,9 @@ chat:
       pythonOffline: "Run this Python script offline in an isolated browser worker"
       javascriptOffline: "Run this JavaScript in an isolated browser worker"
       codeCrossLanguage: "Run Python and JavaScript entry files from this project"
+      shellReadonly: "Run read-only shell commands offline in this conversation's virtual workspace"
+      shellWrite: "Create or modify files in this conversation's virtual workspace via shell commands"
+      shellDestructive: "Run shell commands that delete files or evaluate dynamic commands in this conversation's virtual workspace"
       pageExecuteJs: "Run scripts in your web pages — read and change page content, and act through your logged-in sessions"
       vfsRead: "Read files in this skill's own workspace folder"
       vfsWrite: "Read and write files in this skill's own workspace folder"
@@ -1753,6 +1785,40 @@ chat:
   tool:
     args: "Arguments"
     result: "Result"
+  shell:
+    command: "Command"
+    stdout: "stdout"
+    stderr: "stderr"
+    # $1 = numeric exit code
+    exitCode: "exit $1"
+    copyCommand: "Copy command"
+    copyOutput: "Copy stdout"
+    copyStderr: "Copy stderr"
+    noOutput: "No output"
+    truncated: "Output truncated."
+    truncatedWithSpill: "Output truncated. View or download the full log above."
+    fullOutputLog: "Full output log"
+    error: "Error"
+    # $1 = count of created files
+    changedCreated: "+$1 created"
+    # $1 = count of modified files
+    changedModified: "~$1 modified"
+    # $1 = count of deleted files
+    changedDeleted: "-$1 deleted"
+    # $1 = count of additional changed files not yet shown
+    moreFiles: "+$1 more"
+    showLessFiles: "Show less"
+    undo: "Undo changes"
+    undoing: "Undoing…"
+    undone: "Undone"
+    undoSuccess: "Workspace changes undone"
+    undoExpired: "Undo checkpoint expired"
+    alreadyUndone: "Changes were already undone"
+    undoBusy: "Wait for the current turn to finish before undoing changes."
+    undoFailed: "Failed to undo workspace changes."
+    undoConflictTitle: "These files changed after this command. Overwrite anyway?"
+    undoOverwrite: "Overwrite anyway"
+    openInTerminal: "Open in workspace terminal"
   mcpApp:
     # Shown while the MCP App's HTML is being fetched from the server.
     loading: "Loading interactive view…"
@@ -1999,9 +2065,12 @@ tools:
     unknown: "pdf: $1"
   # $1 = search query (truncated)
   webSearch: "Searching the web for \"$1\""
-  # $1 = skill name
   runPython: "Running Python"
   runCode: "Running code"
+  runShell: "Running shell command"
+  # $1 = single-line shell command summary
+  runShellCommand: "Running shell: $1"
+  # $1 = skill name
   runSkill: "Running skill script $1"
   # $1 = MCP server slug (display form), $2 = remote tool name
   browserMcpCall: "Calling browser MCP tool $1"
@@ -2239,6 +2308,29 @@ vfs:
   untitledSession: "Untitled conversation"
   # $1 = formatted date
   workspaceCreated: "Created $1"
+  terminal:
+    toggle: "Terminal"
+    title: "Workspace terminal"
+    clear: "Clear"
+    reset: "Reset sandbox"
+    resetSuccess: "Sandbox state reset"
+    resetFailed: "Failed to reset sandbox."
+    close: "Close terminal"
+    run: "Run command"
+    stop: "Stop command"
+    running: "Running…"
+    cancelled: "Cancelled"
+    placeholder: "Enter a command (Tab to complete, ↑/↓ for history)…"
+    emptyHint: "Run offline Unix commands inside this conversation's workspace. Try:"
+    strictReadOnly: "Strict read-only"
+    disabled: "Disabled"
+    disabledHint: "Virtual shell sandbox is disabled in Settings."
+    securityBlocked: "Blocked by sandbox policy"
+    spillLog: "Full output log"
+    resize: "Resize terminal panel"
+    requestFailed: "Failed to communicate with the shell sandbox."
+    # $1 = count of additional completion candidates
+    moreCandidates: "+$1 more"
 
 # ─── Standalone user-permission page (entrypoints/user-permission) ───
 permission:
@@ -2288,6 +2380,7 @@ errors:
   pageActionGone: "This action no longer exists."
   pageActionSaveFailed: "Could not save the action."
   compactionSettingsSaveFailed: "Could not save the compaction settings. Try again."
+  virtualShellSettingsSaveFailed: "Could not save the virtual shell settings. Try again."
   followUpSettingSaveFailed: "Could not save the \"Sending while a task runs\" setting. Try again."
   queuedMessageGone: "This message is no longer in the queue — it may have been sent or removed in another window."
   appearanceSaveFailed: "Could not save the appearance settings. Try again."

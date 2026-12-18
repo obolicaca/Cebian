@@ -183,6 +183,24 @@ describe('pruneOldToolResults (Layer 1 Observation Masking)', () => {
     expect(result.supersededCount).toBe(0);
   });
 
+  it('跨过 run_shell 调用的前后相同 fs_read_file 绝不误判为 superseded', async () => {
+    const messages: AgentMessage[] = [
+      user('先读文件，再跑 shell 改写，再重读'),
+      caller('r1', 'fs_read_file', { path: '/workspaces/s1/data.csv' }),
+      toolText('r1', 'fs_read_file', 'before\n'.repeat(150)),
+      caller('sh1', 'run_shell', { command: 'sed -i "s/before/after/g" data.csv' }),
+      toolText('sh1', 'run_shell', 'Exit code: 0\nWorking directory: /workspaces/s1\nDuration: 5ms\n\n(no output)'),
+      caller('r2', 'fs_read_file', { path: '/workspaces/s1/data.csv' }),
+      toolText('r2', 'fs_read_file', 'after\n'.repeat(150)),
+      assistantText('已完成更新'),
+    ];
+
+    const result = await pruneOldToolResults(messages);
+    expect(result.supersededCount).toBe(0);
+    expect(result.messages[2]).toBe(messages[2]);
+    expect(result.messages[6]).toBe(messages[6]);
+  });
+
   it('短报错（无法净减 token）不调用 archiveWriter，估算与实际零分歧；AbortSignal 立即中止写盘', async () => {
     const shortError = 'Error detail line\n'.repeat(35); // ~630 chars <= 180 + 600 + 40
     const messages: AgentMessage[] = [

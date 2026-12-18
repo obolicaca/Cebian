@@ -16,6 +16,7 @@ import { setupMobileEmulation } from './mobile-emulation';
 import { setupMcpOriginRules } from './mcp/origin-rules';
 import { seedDevStorage } from './providers/dev-seed';
 import { registerBackupHandler } from './chat/backup-handler';
+import { registerShellTerminalHandler } from './shell-terminal';
 import { setupBall } from './page-actions/ball';
 import { BallTaskStatus } from './page-actions/ball-task-status';
 import { taskActivity } from '@/lib/agent/task-activity';
@@ -65,6 +66,8 @@ export default defineBackground(() => {
 
   // 注册备份 IPC 响应器（会话采集 / 写回；Dexie 唯一写者经此转发）。
   registerBackupHandler();
+  // 注册 VFS 工作区终端 IPC 响应器（把 just-bash 隔离在 background，并与活会话共享沙箱状态）。
+  registerShellTerminalHandler();
 
   // 注册页面交互（悬浮球 / 划词工具条）的 runtime 消息处理器。
   setupBall();

@@ -42,6 +42,7 @@ import {
   floatingBallPosition,
   recorderOptions,
   pendingSidePanelHandoff,
+  virtualShellSettings,
   type MCPServerConfig,
   type ProviderCredentials,
   type WebDavConfig,
@@ -349,6 +350,8 @@ export const BACKUP_REGISTRY: BackupEntry<any>[] = [
   // 记忆系统设置（仅开关，无密钥）。无 fillMissing：merge 恢复时本地设置过则保留本地开关状态。
   entry({ item: memorySettings, storageClass: 'settings' }),
   entry({ item: memoryOrganizeState, storageClass: 'exclude' }),
+  // 虚拟 Shell 沙箱设置（仅开关，无密钥）。无 fillMissing：merge 恢复时本地设置过则保留本地开关状态。
+  entry({ item: virtualShellSettings, storageClass: 'settings' }),
   // 页面交互设置（悬浮球 / 划词工具条开关 + 工具条模型 + 翻译目标 + 页面生效范围；无密钥）。
   entry({ item: pageInteractionSettings, storageClass: 'settings' }),
   // 划词动作配置（内置覆盖层 + 自定义动作；提示词与后处理脚本均非密钥）。

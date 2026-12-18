@@ -9,12 +9,19 @@ import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { RecordingAttachment } from '@/lib/agent/attachments';
 import type { QueuedPrompt } from '@/lib/ipc/protocol';
 import { quoteToken } from '@/lib/agent/quote-tokens';
+import { t } from '@/lib/i18n';
 import { vfs } from '@/lib/persistence/vfs';
 import { taskDb } from '@/lib/persistence/task-db';
 import { createSessionTools } from '@/lib/tools';
-import { TOOL_ASK_USER, TOOL_MCP_SETUP } from '@/lib/tools/names';
+import { TOOL_ASK_USER, TOOL_MCP_SETUP, TOOL_RUN_SHELL } from '@/lib/tools/names';
+import { virtualShellSettings } from '@/lib/persistence/storage';
+import { getMCPManager } from '@/lib/mcp/manager';
+import { requestPreamble } from '../agent/factory';
+import { RUN_SHELL_NOTE } from '../agent/system-prompt';
+import { chatClientHandlers } from './client-handlers';
 import { sessionManager } from './session-manager';
 import { appendSessionMessage, sessionStore } from './session-store';
+import { setViewing, stopViewing } from './viewers';
 import { composeSystemPrompt, composeUserMessage } from '../agent/prompt-composer';
 
 vi.mock('../agent/prompt-composer', () => ({
@@ -43,6 +50,7 @@ function fakeSession(phase: 'idle' | 'running' | 'preparing', isStreaming = fals
     sessionCreated: true,
     approvalPolicy: 'ask' as ApprovalPolicy,
     phase: phase as string,
+    compactingInTurn: false,
     modelKey: 'p/m',
     preamble: { systemPrompt: '', tools: [] },
     agent: {
@@ -631,6 +639,1234 @@ describe('clearSession & compact controls', () => {
     } finally {
       sessionManager.destroySession(pruneId);
       await sessionStore.delete(pruneId);
+    }
+  });
+
+  it('clearSession removes .shell-outputs/ and resets live runShell /tmp while preserving user workspace files', async () => {
+    const clearShellId = '00000000-0000-4000-8000-0000000000cd';
+    const spillFile = `/workspaces/${clearShellId}/.shell-outputs/call-1.log`;
+    const userFile = `/workspaces/${clearShellId}/report.md`;
+    await vfs.writeFile(spillFile, 'spilled output');
+    await vfs.writeFile(userFile, '# Report');
+    await sessionStore.createWithMessages(
+      { id: clearShellId, title: 'Clear Shell Test', provider: 'p', model: 'm', userInstructions: '', thinkingLevel: 'off' },
+      [{ role: 'user', content: [{ type: 'text', text: 'hi' }], timestamp: 1 } as AgentMessage],
+    );
+    const opened = await sessionStore.open(clearShellId);
+    const { ctx } = await createSessionTools(clearShellId, false);
+    const session = Object.assign(fakeSession('idle'), {
+      sessionId: clearShellId,
+      sessionCreated: true,
+      tree: opened!.tree,
+      treeChain: Promise.resolve(),
+      committedCount: opened!.record.messages.length,
+      entryIds: [...opened!.entryIds],
+      toolCtx: ctx,
+      permissionBridge: { getPending: () => undefined, cancel: vi.fn() },
+    });
+    (session.agent.state as { messages: AgentMessage[] }).messages = [...opened!.record.messages];
+    internals.sessions.set(clearShellId, session);
+    try {
+      // 先在真实 runShell 的内存 /tmp、cwd 与 export 变量中写入会话上下文
+      await vfs.mkdir(`/workspaces/${clearShellId}/sub`);
+      const seedStateArgs = { command: 'cd sub && export REGION=east && echo temp-data > /tmp/scratch.txt' };
+      await ctx.runShell.gate.classify(seedStateArgs, 'seed-tmp', []);
+      ctx.runShell.gate.approveExecution('seed-tmp');
+      await ctx.runShell.tool.execute('seed-tmp', seedStateArgs);
+
+      expect(sessionManager.getShellSandboxState(clearShellId)).toEqual({
+        workspaceRoot: `/workspaces/${clearShellId}`,
+        cwd: `/workspaces/${clearShellId}/sub`,
+        relativeCwd: 'sub',
+        envKeys: ['REGION'],
+      });
+      expect(sessionManager.getShellSandboxState('../bad')).toBeNull();
+
+      // 运行中会话拒绝 resetShellSandbox；空闲后可单独重置上下文而不删持久文件
+      session.phase = 'running';
+      expect(sessionManager.resetShellSandbox(clearShellId)).toBe(false);
+      session.phase = 'idle';
+      expect(sessionManager.resetShellSandbox(clearShellId)).toBe(true);
+      expect(sessionManager.getShellSandboxState(clearShellId)).toEqual({
+        workspaceRoot: `/workspaces/${clearShellId}`,
+        cwd: `/workspaces/${clearShellId}`,
+        relativeCwd: '',
+        envKeys: [],
+      });
+
+      // 重新写入状态后再测 clearSession 一并清空 .shell-outputs/ 与 Shell 上下文
+      await ctx.runShell.gate.classify(seedStateArgs, 'seed-tmp-2', []);
+      ctx.runShell.gate.approveExecution('seed-tmp-2');
+      await ctx.runShell.tool.execute('seed-tmp-2', seedStateArgs);
+
+      await sessionManager.clearSession(clearShellId);
+
+      // 断言 .shell-outputs/ 已删除、持久工作区文件保留、内存 /tmp 与 cwd/env 已清空
+      expect(await vfs.exists(spillFile)).toBe(false);
+      expect(await vfs.exists(`/workspaces/${clearShellId}/.shell-outputs`)).toBe(false);
+      expect(await vfs.readFile(userFile, 'utf8')).toBe('# Report');
+      expect(sessionManager.getShellSandboxState(clearShellId)).toEqual({
+        workspaceRoot: `/workspaces/${clearShellId}`,
+        cwd: `/workspaces/${clearShellId}`,
+        relativeCwd: '',
+        envKeys: [],
+      });
+
+      const checkTmpArgs = { command: 'test ! -e /tmp/scratch.txt && test -z "${REGION:-}" && cat report.md' };
+      await ctx.runShell.gate.classify(checkTmpArgs, 'check-tmp', []);
+      ctx.runShell.gate.approveExecution('check-tmp');
+      const checkRes = await ctx.runShell.tool.execute('check-tmp', checkTmpArgs);
+      expect(checkRes.details.exitCode).toBe(0);
+      expect(checkRes.details.stdout).toBe('# Report');
+    } finally {
+      sessionManager.destroySession(clearShellId);
+      await sessionStore.delete(clearShellId);
+      await vfs.rm(`/workspaces/${clearShellId}`, { recursive: true, force: true });
+    }
+  });
+
+  it('undoShellCheckpoint delegates to live runShell, refuses busy sessions, and clears checkpoints on clearSession/destroySession', async () => {
+    const undoSessionId = '00000000-0000-4000-8000-0000000000cf';
+    const targetFile = `/workspaces/${undoSessionId}/draft.txt`;
+    await vfs.writeFile(targetFile, 'original-v0\n');
+    await sessionStore.createWithMessages(
+      { id: undoSessionId, title: 'Undo Shell Test', provider: 'p', model: 'm', userInstructions: '', thinkingLevel: 'off' },
+      [{ role: 'user', content: [{ type: 'text', text: 'hi' }], timestamp: 1 } as AgentMessage],
+    );
+    const opened = await sessionStore.open(undoSessionId);
+    const { ctx } = await createSessionTools(undoSessionId, false);
+    const session = Object.assign(fakeSession('idle'), {
+      sessionId: undoSessionId,
+      sessionCreated: true,
+      tree: opened!.tree,
+      treeChain: Promise.resolve(),
+      committedCount: opened!.record.messages.length,
+      entryIds: [...opened!.entryIds],
+      toolCtx: ctx,
+      permissionBridge: { getPending: () => undefined, cancel: vi.fn() },
+    });
+    (session.agent.state as { messages: AgentMessage[] }).messages = [...opened!.record.messages];
+    internals.sessions.set(undoSessionId, session);
+
+    try {
+      // 1. 非活跃会话或非法 ID 返回 not_found
+      expect(await sessionManager.undoShellCheckpoint('00000000-0000-4000-8000-00000000dead', 'cp-1'))
+        .toEqual({ ok: false, reason: 'not_found' });
+      expect(await sessionManager.undoShellCheckpoint('not-a-uuid', 'cp-1'))
+        .toEqual({ ok: false, reason: 'not_found' });
+
+      // 2. 通过真实 runShell 修改工作区文件并拿到检查点
+      const editArgs = { command: 'echo edited-v1 > draft.txt' };
+      await ctx.runShell.gate.classify(editArgs, 'undo-1', []);
+      ctx.runShell.gate.approveExecution('undo-1');
+      const editRes = await ctx.runShell.tool.execute('undo-1', editArgs);
+      const cp1 = editRes.details.undoCheckpointId!;
+      expect(cp1).toBeTruthy();
+      expect(await vfs.readFile(targetFile, 'utf8')).toBe('edited-v1\n');
+
+      // 3. 会话运行中（busy）拒绝撤销且不改写工作区
+      session.phase = 'running';
+      expect(await sessionManager.undoShellCheckpoint(undoSessionId, cp1)).toEqual({
+        ok: false,
+        reason: 'busy',
+      });
+      expect(await vfs.readFile(targetFile, 'utf8')).toBe('edited-v1\n');
+
+      // 4. 空闲后撤销成功并还原文件
+      session.phase = 'idle';
+      const undone = await sessionManager.undoShellCheckpoint(undoSessionId, cp1);
+      expect(undone).toEqual({
+        ok: true,
+        restored: [{ path: targetFile, kind: 'modified' }],
+      });
+      expect(await vfs.readFile(targetFile, 'utf8')).toBe('original-v0\n');
+      expect(await sessionManager.undoShellCheckpoint(undoSessionId, cp1)).toEqual({
+        ok: false,
+        reason: 'already_undone',
+      });
+
+      // 5. clearSession 清空检查点
+      const edit2Args = { command: 'echo edited-v2 > draft.txt' };
+      await ctx.runShell.gate.classify(edit2Args, 'undo-2', []);
+      ctx.runShell.gate.approveExecution('undo-2');
+      const edit2Res = await ctx.runShell.tool.execute('undo-2', edit2Args);
+      const cp2 = edit2Res.details.undoCheckpointId!;
+
+      // 通过真实 IPC handler `chatClientHandlers.shell_undo` 验证端口校验、冲突检测与 force 覆盖
+      const extUrl = fakeBrowser.runtime.getURL('sidepanel.html');
+      const posted: unknown[] = [];
+      const extPort = {
+        sender: { id: fakeBrowser.runtime.id, url: extUrl },
+        postMessage: vi.fn((m: unknown) => { posted.push(m); }),
+      } as unknown as chrome.runtime.Port;
+      const untrustedPort = {
+        sender: { id: fakeBrowser.runtime.id, url: 'https://evil.example/' },
+        postMessage: vi.fn(),
+      } as unknown as chrome.runtime.Port;
+
+      // 非扩展页面来源被直接忽略
+      await chatClientHandlers.shell_undo!(untrustedPort, {
+        type: 'shell_undo',
+        sessionId: undoSessionId,
+        checkpointId: cp2,
+      });
+      expect(untrustedPort.postMessage).not.toHaveBeenCalled();
+
+      // 未订阅该会话的扩展端口返回 not_found（不会挂起前端 Promise）
+      await chatClientHandlers.shell_undo!(extPort, {
+        type: 'shell_undo',
+        sessionId: undoSessionId,
+        checkpointId: cp2,
+      });
+      expect(posted.at(-1)).toEqual({
+        type: 'shell_undo_result',
+        sessionId: undoSessionId,
+        checkpointId: cp2,
+        result: { ok: false, reason: 'not_found' },
+      });
+
+      setViewing(extPort, undoSessionId);
+      try {
+        // 后续改写文件后经 IPC 撤销应返回 conflict，带 force: true 则成功覆盖还原
+        await vfs.writeFile(targetFile, 'external-edit\n');
+        await chatClientHandlers.shell_undo!(extPort, {
+          type: 'shell_undo',
+          sessionId: undoSessionId,
+          checkpointId: cp2,
+        });
+        expect(posted.at(-1)).toEqual({
+          type: 'shell_undo_result',
+          sessionId: undoSessionId,
+          checkpointId: cp2,
+          result: { ok: false, reason: 'conflict', conflicts: [targetFile] },
+        });
+        expect(await vfs.readFile(targetFile, 'utf8')).toBe('external-edit\n');
+
+        await chatClientHandlers.shell_undo!(extPort, {
+          type: 'shell_undo',
+          sessionId: undoSessionId,
+          checkpointId: cp2,
+          requestId: 'req-force-1',
+          force: true,
+        });
+        expect(posted.at(-1)).toEqual({
+          type: 'shell_undo_result',
+          sessionId: undoSessionId,
+          checkpointId: cp2,
+          requestId: 'req-force-1',
+          result: { ok: true, restored: [{ path: targetFile, kind: 'modified' }] },
+        });
+        expect(await vfs.readFile(targetFile, 'utf8')).toBe('original-v0\n');
+      } finally {
+        stopViewing(extPort);
+      }
+
+      const editClearArgs = { command: 'echo edited-before-clear > draft.txt' };
+      await ctx.runShell.gate.classify(editClearArgs, 'undo-clear', []);
+      ctx.runShell.gate.approveExecution('undo-clear');
+      const editClearRes = await ctx.runShell.tool.execute('undo-clear', editClearArgs);
+      const cpClear = editClearRes.details.undoCheckpointId!;
+      await sessionManager.clearSession(undoSessionId);
+      expect(await sessionManager.undoShellCheckpoint(undoSessionId, cpClear)).toEqual({
+        ok: false,
+        reason: 'not_found',
+      });
+
+      // 6. destroySession 清空检查点
+      const edit3Args = { command: 'echo edited-v3 > draft.txt' };
+      await ctx.runShell.gate.classify(edit3Args, 'undo-3', []);
+      ctx.runShell.gate.approveExecution('undo-3');
+      const edit3Res = await ctx.runShell.tool.execute('undo-3', edit3Args);
+      const cp3 = edit3Res.details.undoCheckpointId!;
+      sessionManager.destroySession(undoSessionId);
+      expect(await sessionManager.undoShellCheckpoint(undoSessionId, cp3)).toEqual({
+        ok: false,
+        reason: 'not_found',
+      });
+    } finally {
+      sessionManager.destroySession(undoSessionId);
+      await sessionStore.delete(undoSessionId);
+      await vfs.rm(`/workspaces/${undoSessionId}`, { recursive: true, force: true });
+    }
+  });
+
+  it('queues normal prompts arriving mid-shell-undo and blocks undo during active transcript edits', async () => {
+    const raceSessionId = '00000000-0000-4000-8000-0000000000d2';
+    const targetFile = `/workspaces/${raceSessionId}/work.txt`;
+    await vfs.writeFile(targetFile, 'base\n');
+    await sessionStore.createWithMessages(
+      { id: raceSessionId, title: 'Undo Concurrency Test', provider: 'p', model: 'm', userInstructions: '', thinkingLevel: 'off' },
+      [{ role: 'user', content: [{ type: 'text', text: 'hi' }], timestamp: 1 } as AgentMessage],
+    );
+    const opened = await sessionStore.open(raceSessionId);
+    const { ctx } = await createSessionTools(raceSessionId, false);
+    const session = Object.assign(fakeSession('idle'), {
+      sessionId: raceSessionId,
+      sessionCreated: true,
+      tree: opened!.tree,
+      treeChain: Promise.resolve(),
+      committedCount: opened!.record.messages.length,
+      entryIds: [...opened!.entryIds],
+      toolCtx: ctx,
+      permissionBridge: { getPending: () => undefined, cancel: vi.fn() },
+    });
+    (session.agent.state as { messages: AgentMessage[] }).messages = [...opened!.record.messages];
+    internals.sessions.set(raceSessionId, session);
+
+    const startPromptSpy = vi.spyOn(
+      sessionManager as unknown as { startPrompt: (...args: unknown[]) => Promise<boolean> },
+      'startPrompt',
+    ).mockResolvedValue(true);
+
+    try {
+      const editArgs = { command: 'echo changed > work.txt' };
+      await ctx.runShell.gate.classify(editArgs, 'race-1', []);
+      ctx.runShell.gate.approveExecution('race-1');
+      const editRes = await ctx.runShell.tool.execute('race-1', editArgs);
+      const cpId = editRes.details.undoCheckpointId!;
+
+      // 1. 挂起 undoCheckpoint，并在撤销进行中发起普通 prompt（不带 delivery）
+      const gate = Promise.withResolvers<void>();
+      const origUndo = ctx.runShell.undoCheckpoint.bind(ctx.runShell);
+      vi.spyOn(ctx.runShell, 'undoCheckpoint').mockImplementationOnce(async (id, opts) => {
+        await gate.promise;
+        return origUndo(id, opts);
+      });
+
+      const undoPromise = sessionManager.undoShellCheckpoint(raceSessionId, cpId);
+      expect(sessionManager.isBusy(raceSessionId)).toBe(true);
+
+      // 普通发送（delivery === undefined）不得绕过 shellUndoInFlight 并发进入 startPrompt
+      const accepted = await sessionManager.prompt(raceSessionId, 'follow up during undo');
+      expect(accepted).toBe(true);
+      expect(startPromptSpy).not.toHaveBeenCalled();
+      expect(sessionManager.getQueueState(raceSessionId).queue).toHaveLength(1);
+
+      // 撤销结束后必须自动排空队列中的消息
+      gate.resolve();
+      expect((await undoPromise).ok).toBe(true);
+      await vi.waitFor(() => {
+        expect(startPromptSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(sessionManager.getQueueState(raceSessionId).queue).toHaveLength(0);
+
+      // 2. 转录编辑（如 clearSession）进行中时，undoShellCheckpoint 必须返回 busy 而非竞态执行
+      const transcriptEdits = (sessionManager as unknown as { transcriptEdits: Map<string, Promise<unknown>> }).transcriptEdits;
+      transcriptEdits.set(raceSessionId, Promise.resolve());
+      try {
+        expect(await sessionManager.undoShellCheckpoint(raceSessionId, 'any-cp')).toEqual({
+          ok: false,
+          reason: 'busy',
+        });
+      } finally {
+        transcriptEdits.delete(raceSessionId);
+      }
+    } finally {
+      startPromptSpy.mockRestore();
+      sessionManager.destroySession(raceSessionId);
+      await sessionStore.delete(raceSessionId);
+      await vfs.rm(`/workspaces/${raceSessionId}`, { recursive: true, force: true });
+    }
+  });
+
+  it('destroys session before removing workspace on session_delete so an in-flight shell_undo cannot resurrect it', async () => {
+    const delRaceId = '00000000-0000-4000-8000-0000000000d3';
+    const workspaceRoot = `/workspaces/${delRaceId}`;
+    const fileA = `${workspaceRoot}/a.txt`;
+    const fileB = `${workspaceRoot}/b.txt`;
+    await vfs.writeFile(fileA, 'orig-a\n');
+    await vfs.writeFile(fileB, 'orig-b\n');
+    await sessionStore.createWithMessages(
+      { id: delRaceId, title: 'Delete Race Test', provider: 'p', model: 'm', userInstructions: '', thinkingLevel: 'off' },
+      [{ role: 'user', content: [{ type: 'text', text: 'hi' }], timestamp: 1 } as AgentMessage],
+    );
+    const opened = await sessionStore.open(delRaceId);
+    const { ctx } = await createSessionTools(delRaceId, false);
+    const session = Object.assign(fakeSession('idle'), {
+      sessionId: delRaceId,
+      sessionCreated: true,
+      tree: opened!.tree,
+      treeChain: Promise.resolve(),
+      committedCount: opened!.record.messages.length,
+      entryIds: [...opened!.entryIds],
+      toolCtx: ctx,
+      permissionBridge: { getPending: () => undefined, cancel: vi.fn() },
+    });
+    (session.agent.state as { messages: AgentMessage[] }).messages = [...opened!.record.messages];
+    internals.sessions.set(delRaceId, session);
+
+    const extPort = {
+      sender: { id: fakeBrowser.runtime.id, url: fakeBrowser.runtime.getURL('sidepanel.html') },
+      postMessage: vi.fn(),
+    } as unknown as chrome.runtime.Port;
+
+    try {
+      const editArgs = { command: 'echo mod-a > a.txt && echo mod-b > b.txt' };
+      await ctx.runShell.gate.classify(editArgs, 'del-race-1', []);
+      ctx.runShell.gate.approveExecution('del-race-1');
+      const editRes = await ctx.runShell.tool.execute('del-race-1', editArgs);
+      const cpId = editRes.details.undoCheckpointId!;
+      expect(cpId).toBeTruthy();
+
+      // 在 Stage 3 还原第一个文件（a.txt）完成后、尚未写 b.txt 前，并发触发真实 chatClientHandlers.session_delete，
+      // 并将 sessionStore.delete 门控到 undoCheckpointInternal 恢复执行之后：
+      // 若 destroySession 放在 vfs.rm 之后，undo 会在 vfs.rm 结束后继续写 b.txt 复活工作区；
+      // 正确顺序（destroySession 先于 vfs.rm）则令 undo 立即以 not_found 退出且工作区彻底消失。
+      const origWriteFile = vfs.writeFile.bind(vfs);
+      const origRm = vfs.rm.bind(vfs);
+      const origStoreDelete = sessionStore.delete.bind(sessionStore);
+      const rmFinished = Promise.withResolvers<void>();
+      const allowDbDelete = Promise.withResolvers<void>();
+      let deletePromise: Promise<void> | undefined;
+
+      const rmSpy = vi.spyOn(vfs, 'rm').mockImplementation(async (p, opts) => {
+        const res = await origRm(p, opts);
+        if (p === workspaceRoot) {
+          rmFinished.resolve();
+        }
+        return res;
+      });
+      const storeDeleteSpy = vi.spyOn(sessionStore, 'delete').mockImplementation(async (id) => {
+        if (id === delRaceId) {
+          await allowDbDelete.promise;
+        }
+        return origStoreDelete(id);
+      });
+      const writeSpy = vi.spyOn(vfs, 'writeFile').mockImplementation(async (p, data, opts, check) => {
+        const out = await origWriteFile(p, data, opts, check);
+        if (!deletePromise && p === fileA) {
+          deletePromise = Promise.resolve(
+            chatClientHandlers.session_delete!(extPort, {
+              type: 'session_delete',
+              sessionIds: [delRaceId],
+            }),
+          );
+          await rmFinished.promise;
+        }
+        return out;
+      });
+      try {
+        const undoResult = await sessionManager.undoShellCheckpoint(delRaceId, cpId);
+        expect(deletePromise).toBeDefined();
+        allowDbDelete.resolve();
+        await deletePromise;
+        expect(undoResult).toEqual({ ok: false, reason: 'not_found' });
+      } finally {
+        allowDbDelete.resolve();
+        writeSpy.mockRestore();
+        rmSpy.mockRestore();
+        storeDeleteSpy.mockRestore();
+      }
+
+      expect(await vfs.exists(workspaceRoot)).toBe(false);
+      await expect(vfs.lstat(workspaceRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(await sessionStore.load(delRaceId)).toBeUndefined();
+      expect(sessionManager.isBusy(delRaceId)).toBe(false);
+      expect(sessionManager.hasActiveSession()).toBe(false);
+
+      // 2. 冲突预检的非串行只读阶段（vfs.readFile 即将读取文件）并发触发真实 session_delete：
+      //    真实 vfs.rm 在脚下删掉工作区，底层 LightningFS 抛出真实 ENOENT，
+      //    undoCheckpointInternal 的 catch(isStale()) 必须将其收敛为 not_found 而非向外抛错。
+      const delReadId = '00000000-0000-4000-8000-0000000000d6';
+      const readRoot = `/workspaces/${delReadId}`;
+      const readTarget = `${readRoot}/target.txt`;
+      await vfs.writeFile(readTarget, 'before\n');
+      await sessionStore.createWithMessages(
+        { id: delReadId, title: 'Delete Read Race', provider: 'p', model: 'm', userInstructions: '', thinkingLevel: 'off' },
+        [{ role: 'user', content: [{ type: 'text', text: 'hi' }], timestamp: 1 } as AgentMessage],
+      );
+      const openedRead = await sessionStore.open(delReadId);
+      const { ctx: readCtx } = await createSessionTools(delReadId, false);
+      const readSession = Object.assign(fakeSession('idle'), {
+        sessionId: delReadId,
+        sessionCreated: true,
+        tree: openedRead!.tree,
+        treeChain: Promise.resolve(),
+        committedCount: openedRead!.record.messages.length,
+        entryIds: [...openedRead!.entryIds],
+        toolCtx: readCtx,
+        permissionBridge: { getPending: () => undefined, cancel: vi.fn() },
+      });
+      (readSession.agent.state as { messages: AgentMessage[] }).messages = [...openedRead!.record.messages];
+      internals.sessions.set(delReadId, readSession);
+
+      try {
+        const readEditArgs = { command: 'echo after > target.txt' };
+        await readCtx.runShell.gate.classify(readEditArgs, 'del-read-1', []);
+        readCtx.runShell.gate.approveExecution('del-read-1');
+        const readEditRes = await readCtx.runShell.tool.execute('del-read-1', readEditArgs);
+        const readCpId = readEditRes.details.undoCheckpointId!;
+
+        const origReadFile = vfs.readFile.bind(vfs);
+        let readDeletePromise: Promise<void> | undefined;
+        let sawRealEnoent = false;
+        const readSpy = vi.spyOn(vfs, 'readFile').mockImplementation(async (p, opts) => {
+          if (!readDeletePromise && p === readTarget) {
+            readDeletePromise = Promise.resolve(
+              chatClientHandlers.session_delete!(extPort, {
+                type: 'session_delete',
+                sessionIds: [delReadId],
+              }),
+            );
+            await readDeletePromise;
+            try {
+              return await origReadFile(p, opts as undefined);
+            } catch (err) {
+              if ((err as { code?: string })?.code === 'ENOENT') {
+                sawRealEnoent = true;
+              }
+              throw err;
+            }
+          }
+          return origReadFile(p, opts as undefined);
+        });
+        try {
+          const readUndoResult = await sessionManager.undoShellCheckpoint(delReadId, readCpId);
+          expect(sawRealEnoent).toBe(true);
+          expect(readUndoResult).toEqual({ ok: false, reason: 'not_found' });
+        } finally {
+          readSpy.mockRestore();
+        }
+        expect(await vfs.exists(readRoot)).toBe(false);
+        expect(await sessionStore.load(delReadId)).toBeUndefined();
+      } finally {
+        sessionManager.destroySession(delReadId);
+        await sessionStore.delete(delReadId);
+        await vfs.rm(readRoot, { recursive: true, force: true });
+      }
+    } finally {
+      sessionManager.destroySession(delRaceId);
+      await sessionStore.delete(delRaceId);
+      await vfs.rm(workspaceRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('blocks compact() and reports hasActiveSession() while shellUndoInFlight is active', async () => {
+    const compactRaceId = '00000000-0000-4000-8000-0000000000d4';
+    const translate = vi.spyOn(fakeBrowser.i18n, 'getMessage').mockImplementation((key) => key);
+    const targetFile = `/workspaces/${compactRaceId}/doc.txt`;
+    await vfs.writeFile(targetFile, 'v0\n');
+    await sessionStore.createWithMessages(
+      { id: compactRaceId, title: 'Undo Compact Gate', provider: 'p', model: 'm', userInstructions: '', thinkingLevel: 'off' },
+      [{ role: 'user', content: [{ type: 'text', text: 'hi' }], timestamp: 1 } as AgentMessage],
+    );
+    const opened = await sessionStore.open(compactRaceId);
+    const { ctx } = await createSessionTools(compactRaceId, false);
+    const session = Object.assign(fakeSession('idle'), {
+      sessionId: compactRaceId,
+      sessionCreated: true,
+      tree: opened!.tree,
+      treeChain: Promise.resolve(),
+      committedCount: opened!.record.messages.length,
+      entryIds: [...opened!.entryIds],
+      toolCtx: ctx,
+      permissionBridge: { getPending: () => undefined, cancel: vi.fn() },
+    });
+    (session.agent.state as { messages: AgentMessage[] }).messages = [...opened!.record.messages];
+    internals.sessions.set(compactRaceId, session);
+
+    try {
+      const editArgs = { command: 'echo v1 > doc.txt' };
+      await ctx.runShell.gate.classify(editArgs, 'compact-gate-1', []);
+      ctx.runShell.gate.approveExecution('compact-gate-1');
+      const editRes = await ctx.runShell.tool.execute('compact-gate-1', editArgs);
+      const cpId = editRes.details.undoCheckpointId!;
+
+      const gate = Promise.withResolvers<void>();
+      const origUndo = ctx.runShell.undoCheckpoint.bind(ctx.runShell);
+      vi.spyOn(ctx.runShell, 'undoCheckpoint').mockImplementationOnce(async (id, opts) => {
+        await gate.promise;
+        return origUndo(id, opts);
+      });
+
+      expect(sessionManager.hasActiveSession()).toBe(false);
+      const undoPromise = sessionManager.undoShellCheckpoint(compactRaceId, cpId);
+      expect(sessionManager.hasActiveSession()).toBe(true);
+      expect(sessionManager.isBusy(compactRaceId)).toBe(true);
+      expect(sessionManager.hasActiveTurn(compactRaceId)).toBe(false);
+
+      await expect(
+        sessionManager.compact(compactRaceId, { explicit: true }),
+      ).rejects.toThrow(t('errors.compactionBusy'));
+      // 非显式压缩在 shellUndoInFlight 期间静默跳过
+      await expect(sessionManager.compact(compactRaceId)).resolves.toBeUndefined();
+
+      gate.resolve();
+      expect((await undoPromise).ok).toBe(true);
+      expect(sessionManager.hasActiveSession()).toBe(false);
+    } finally {
+      translate.mockRestore();
+      sessionManager.destroySession(compactRaceId);
+      await sessionStore.delete(compactRaceId);
+      await vfs.rm(`/workspaces/${compactRaceId}`, { recursive: true, force: true });
+    }
+  });
+
+  it('unpauses a paused queue on normal prompt during shell_undo and omits runContinues on prepare errors', async () => {
+    const uiRaceId = '00000000-0000-4000-8000-0000000000d5';
+    const targetFile = `/workspaces/${uiRaceId}/state.txt`;
+    await vfs.writeFile(targetFile, 'init\n');
+    await sessionStore.createWithMessages(
+      { id: uiRaceId, title: 'Undo UI Stranding Guard', provider: 'p', model: 'm', userInstructions: '', thinkingLevel: 'off' },
+      [{ role: 'user', content: [{ type: 'text', text: 'hi' }], timestamp: 1 } as AgentMessage],
+    );
+    const opened = await sessionStore.open(uiRaceId);
+    const { ctx } = await createSessionTools(uiRaceId, false);
+    const session = Object.assign(fakeSession('idle'), {
+      sessionId: uiRaceId,
+      sessionCreated: true,
+      tree: opened!.tree,
+      treeChain: Promise.resolve(),
+      committedCount: opened!.record.messages.length,
+      entryIds: [...opened!.entryIds],
+      toolCtx: ctx,
+      permissionBridge: { getPending: () => undefined, cancel: vi.fn() },
+    });
+    (session.agent.state as { messages: AgentMessage[] }).messages = [...opened!.record.messages];
+    internals.sessions.set(uiRaceId, session);
+
+    const startPromptSpy = vi.spyOn(
+      sessionManager as unknown as { startPrompt: (...args: unknown[]) => Promise<boolean> },
+      'startPrompt',
+    );
+    const posted: Array<Record<string, unknown>> = [];
+    const extPort = {
+      sender: { id: fakeBrowser.runtime.id, url: fakeBrowser.runtime.getURL('sidepanel.html') },
+      postMessage: vi.fn((m: Record<string, unknown>) => { posted.push(m); }),
+    } as unknown as chrome.runtime.Port;
+
+    try {
+      const editArgs = { command: 'echo next > state.txt' };
+      await ctx.runShell.gate.classify(editArgs, 'ui-race-1', []);
+      ctx.runShell.gate.approveExecution('ui-race-1');
+      const editRes = await ctx.runShell.tool.execute('ui-race-1', editArgs);
+      const cpId = editRes.details.undoCheckpointId!;
+
+      // 先通过一次失败的首轮构造「存在待发消息且处于 paused=true 的队列」
+      const failGate = Promise.withResolvers<boolean>();
+      startPromptSpy.mockReturnValueOnce(failGate.promise);
+      const failedRun = sessionManager.prompt(uiRaceId, 'will-fail');
+      await vi.waitFor(() => expect(startPromptSpy).toHaveBeenCalledTimes(1));
+      await sessionManager.prompt(uiRaceId, 'earlier-queued');
+      failGate.reject(new Error('transient upstream failure'));
+      await expect(failedRun).rejects.toThrow('transient upstream failure');
+      expect(sessionManager.getQueueState(uiRaceId)).toMatchObject({
+        paused: true,
+        queue: [{ text: 'earlier-queued' }],
+      });
+
+      startPromptSpy.mockClear();
+      startPromptSpy.mockResolvedValue(true);
+
+      // 挂起 shell_undo
+      const undoGate = Promise.withResolvers<void>();
+      const origUndo = ctx.runShell.undoCheckpoint.bind(ctx.runShell);
+      vi.spyOn(ctx.runShell, 'undoCheckpoint').mockImplementationOnce(async (id, opts) => {
+        await undoGate.promise;
+        return origUndo(id, opts);
+      });
+      const undoPromise = sessionManager.undoShellCheckpoint(uiRaceId, cpId);
+
+      // (b) shell_undo 在途且无活跃对话轮时，prompt 准备阶段失败不得附带 runContinues: true
+      chatClientHandlers.prompt!(extPort, {
+        type: 'prompt',
+        sessionId: uiRaceId,
+        text: 'bad skill during undo',
+        requestId: 'req-prep-fail-undo',
+        selectedSkills: [{ name: 'missing-skill', filePath: '/home/user/.cebian/skills/missing-skill/SKILL.md' }],
+      });
+      await vi.waitFor(() => {
+        expect(posted.some((m) => m.type === 'error' && m.sessionId === uiRaceId)).toBe(true);
+      });
+      const errorMsg = posted.find((m) => m.type === 'error' && m.sessionId === uiRaceId)!;
+      expect(errorMsg.runContinues).toBeUndefined();
+      // 准备失败不应误解除原本暂停的队列
+      expect(sessionManager.getQueueState(uiRaceId).paused).toBe(true);
+
+      // (a) 正常发送普通 prompt（delivery === undefined）进入排队时，必须解除暂停并在撤销结束后自动排空拉起
+      const accepted = await sessionManager.prompt(uiRaceId, 'normal-during-undo');
+      expect(accepted).toBe(true);
+      expect(startPromptSpy).not.toHaveBeenCalled();
+      expect(sessionManager.getQueueState(uiRaceId)).toMatchObject({
+        paused: false,
+        queue: [{ text: 'earlier-queued' }, { text: 'normal-during-undo' }],
+      });
+
+      undoGate.resolve();
+      expect((await undoPromise).ok).toBe(true);
+      await vi.waitFor(() => {
+        expect(startPromptSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(startPromptSpy.mock.calls[0][1]).toBe('earlier-queued');
+      expect(sessionManager.getQueueState(uiRaceId).queue.map((item) => item.text)).toEqual(['normal-during-undo']);
+
+      // 对照验证：真有活跃对话轮（phase === 'running'）时，prompt 准备失败仍附带 runContinues: true
+      posted.length = 0;
+      session.phase = 'running';
+      chatClientHandlers.prompt!(extPort, {
+        type: 'prompt',
+        sessionId: uiRaceId,
+        text: 'bad skill during running turn',
+        requestId: 'req-prep-fail-running',
+        delivery: 'queue',
+        selectedSkills: [{ name: 'missing-skill', filePath: '/home/user/.cebian/skills/missing-skill/SKILL.md' }],
+      });
+      await vi.waitFor(() => {
+        expect(posted.some((m) => m.type === 'error' && m.sessionId === uiRaceId)).toBe(true);
+      });
+      const runningErrorMsg = posted.find((m) => m.type === 'error' && m.sessionId === uiRaceId)!;
+      expect(runningErrorMsg.runContinues).toBe(true);
+    } finally {
+      stopViewing(extPort);
+      startPromptSpy.mockRestore();
+      sessionManager.destroySession(uiRaceId);
+      await sessionStore.delete(uiRaceId);
+      await vfs.rm(`/workspaces/${uiRaceId}`, { recursive: true, force: true });
+    }
+  });
+
+  it('broadcasts authoritative session_state to revert optimistic retry() and editMessage() during shell_undo', async () => {
+    const rewindRaceId = '00000000-0000-4000-8000-0000000000d7';
+    const targetFile = `/workspaces/${rewindRaceId}/note.txt`;
+    await vfs.writeFile(targetFile, 'v0\n');
+    const initialMessages: AgentMessage[] = [
+      { role: 'user', content: [{ type: 'text', text: 'first question' }], timestamp: 1 } as AgentMessage,
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'first reply' }],
+        timestamp: 2,
+        stopReason: 'stop',
+        usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15 },
+      } as unknown as AgentMessage,
+    ];
+    await sessionStore.createWithMessages(
+      { id: rewindRaceId, title: 'Undo Rewind Reconciliation', provider: 'p', model: 'm', userInstructions: '', thinkingLevel: 'off' },
+      initialMessages,
+    );
+    const opened = await sessionStore.open(rewindRaceId);
+    const { ctx } = await createSessionTools(rewindRaceId, false);
+    const session = Object.assign(fakeSession('idle'), {
+      sessionId: rewindRaceId,
+      sessionCreated: true,
+      compactingInTurn: false,
+      tree: opened!.tree,
+      treeChain: Promise.resolve(),
+      committedCount: opened!.record.messages.length,
+      entryIds: [...opened!.entryIds],
+      toolCtx: ctx,
+      permissionBridge: { getPending: () => undefined, cancel: vi.fn() },
+    });
+    (session.agent.state as { messages: AgentMessage[] }).messages = [...opened!.record.messages];
+    internals.sessions.set(rewindRaceId, session);
+
+    const posted: Array<Record<string, unknown>> = [];
+    const extPort = {
+      sender: { id: fakeBrowser.runtime.id, url: fakeBrowser.runtime.getURL('sidepanel.html') },
+      postMessage: vi.fn((m: Record<string, unknown>) => { posted.push(m); }),
+    } as unknown as chrome.runtime.Port;
+    const secondPosted: Array<Record<string, unknown>> = [];
+    const secondPort = {
+      sender: { id: fakeBrowser.runtime.id, url: fakeBrowser.runtime.getURL('sidepanel.html') },
+      postMessage: vi.fn((m: Record<string, unknown>) => { secondPosted.push(m); }),
+    } as unknown as chrome.runtime.Port;
+    setViewing(extPort, rewindRaceId);
+    setViewing(secondPort, rewindRaceId);
+
+    const undoGate = Promise.withResolvers<void>();
+    let undoPromise: Promise<unknown> | undefined;
+    try {
+      const editArgs = { command: 'echo v1 > note.txt' };
+      await ctx.runShell.gate.classify(editArgs, 'rewind-undo-1', []);
+      ctx.runShell.gate.approveExecution('rewind-undo-1');
+      const editRes = await ctx.runShell.tool.execute('rewind-undo-1', editArgs);
+      const cpId = editRes.details.undoCheckpointId!;
+
+      const origUndo = ctx.runShell.undoCheckpoint.bind(ctx.runShell);
+      vi.spyOn(ctx.runShell, 'undoCheckpoint').mockImplementationOnce(async (id, opts) => {
+        await undoGate.promise;
+        return origUndo(id, opts);
+      });
+
+      undoPromise = sessionManager.undoShellCheckpoint(rewindRaceId, cpId);
+      expect(sessionManager.isBusy(rewindRaceId)).toBe(true);
+      expect(sessionManager.hasActiveTurn(rewindRaceId)).toBe(false);
+
+      // 1. retry()（含最后一轮与指定 entryId 重试）撞上 shell_undo：
+      //    向所有订阅窗口广播权威 session_state(isRunning: false) 原子回滚前端乐观截断
+      posted.length = 0;
+      secondPosted.length = 0;
+      await sessionManager.retry(rewindRaceId);
+      const retryStates = posted.filter((m) => m.type === 'session_state' && m.sessionId === rewindRaceId);
+      const secondRetryStates = secondPosted.filter((m) => m.type === 'session_state' && m.sessionId === rewindRaceId);
+      expect(retryStates).toHaveLength(1);
+      expect(secondRetryStates).toHaveLength(1);
+      expect(retryStates[0]).toMatchObject({
+        type: 'session_state',
+        sessionId: rewindRaceId,
+        isRunning: false,
+        isCompacting: false,
+        pendingTools: [],
+        pendingPermissions: [],
+      });
+      expect(retryStates[0].messages).toEqual([
+        expect.objectContaining({ role: 'user', entryId: opened!.entryIds[0] }),
+        expect.objectContaining({ role: 'assistant', entryId: opened!.entryIds[1] }),
+      ]);
+      expect(secondRetryStates[0]).toEqual(retryStates[0]);
+
+      posted.length = 0;
+      await sessionManager.retry(rewindRaceId, undefined, opened!.entryIds[0]);
+      const targetedRetryStates = posted.filter((m) => m.type === 'session_state' && m.sessionId === rewindRaceId);
+      expect(targetedRetryStates).toHaveLength(1);
+      expect(targetedRetryStates[0]).toMatchObject({
+        type: 'session_state',
+        sessionId: rewindRaceId,
+        isRunning: false,
+        isCompacting: false,
+        pendingTools: [],
+        pendingPermissions: [],
+      });
+
+      // 2. editMessage() 撞上 shell_undo：同样向全部订阅窗口广播权威 session_state(isRunning: false) 保留原始消息
+      posted.length = 0;
+      secondPosted.length = 0;
+      await sessionManager.editMessage(rewindRaceId, opened!.entryIds[0], { text: 'edited question' });
+      const editStates = posted.filter((m) => m.type === 'session_state' && m.sessionId === rewindRaceId);
+      const secondEditStates = secondPosted.filter((m) => m.type === 'session_state' && m.sessionId === rewindRaceId);
+      expect(editStates).toHaveLength(1);
+      expect(secondEditStates).toHaveLength(1);
+      expect(editStates[0]).toMatchObject({
+        type: 'session_state',
+        sessionId: rewindRaceId,
+        isRunning: false,
+        isCompacting: false,
+        pendingTools: [],
+        pendingPermissions: [],
+      });
+      expect(editStates[0].messages).toEqual([
+        expect.objectContaining({
+          role: 'user',
+          content: [{ type: 'text', text: 'first question' }],
+          entryId: opened!.entryIds[0],
+        }),
+        expect.objectContaining({
+          role: 'assistant',
+          content: [{ type: 'text', text: 'first reply' }],
+          entryId: opened!.entryIds[1],
+        }),
+      ]);
+      expect(secondEditStates[0]).toEqual(editStates[0]);
+      expect(session.agent.state.messages).toHaveLength(2);
+
+      // 3. 对照验证：若真有活跃对话轮（phase === 'running' 或 pendingStarts 持有），busy 拒绝不得额外广播 session_state
+      posted.length = 0;
+      session.phase = 'running';
+      await sessionManager.retry(rewindRaceId);
+      await sessionManager.editMessage(rewindRaceId, opened!.entryIds[0], { text: 'edited while running' });
+      expect(posted.filter((m) => m.type === 'session_state')).toHaveLength(0);
+      session.phase = 'idle';
+
+      const pendingStarts = (sessionManager as unknown as { pendingStarts: Map<string, object> }).pendingStarts;
+      pendingStarts.set(rewindRaceId, {});
+      try {
+        posted.length = 0;
+        await sessionManager.retry(rewindRaceId);
+        await sessionManager.editMessage(rewindRaceId, opened!.entryIds[0], { text: 'edited while pendingStart' });
+        expect(posted.filter((m) => m.type === 'session_state')).toHaveLength(0);
+      } finally {
+        pendingStarts.delete(rewindRaceId);
+      }
+
+      // 4. 边界保护：若 shellUndoInFlight 尚未退出但会话已被移除（如并发删除），if (live) 安全空操作且不抛错
+      internals.sessions.delete(rewindRaceId);
+      posted.length = 0;
+      await expect(sessionManager.retry(rewindRaceId)).resolves.toBeUndefined();
+      await expect(sessionManager.editMessage(rewindRaceId, opened!.entryIds[0], { text: 'after delete' })).resolves.toBeUndefined();
+      expect(posted.filter((m) => m.type === 'session_state')).toHaveLength(0);
+      internals.sessions.set(rewindRaceId, session);
+
+      undoGate.resolve();
+      expect(await undoPromise).toMatchObject({ ok: true });
+    } finally {
+      undoGate.resolve();
+      await undoPromise?.catch(() => undefined);
+      stopViewing(extPort);
+      stopViewing(secondPort);
+      sessionManager.destroySession(rewindRaceId);
+      await sessionStore.delete(rewindRaceId);
+      await vfs.rm(`/workspaces/${rewindRaceId}`, { recursive: true, force: true });
+    }
+  });
+
+  it('reconciles optimistic normal prompt during shell_undo so removeQueued and takeQueued leave UI unstranded', async () => {
+    const promptRaceId = '00000000-0000-4000-8000-0000000000d8';
+    const targetFile = `/workspaces/${promptRaceId}/work.txt`;
+    await vfs.writeFile(targetFile, 'v0\n');
+    const initialMessages: AgentMessage[] = [
+      { role: 'user', content: [{ type: 'text', text: 'initial question' }], timestamp: 1 } as AgentMessage,
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'initial reply' }],
+        timestamp: 2,
+        stopReason: 'stop',
+        usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15 },
+      } as unknown as AgentMessage,
+    ];
+    await sessionStore.createWithMessages(
+      { id: promptRaceId, title: 'Undo Prompt Queue Reconciliation', provider: 'p', model: 'm', userInstructions: '', thinkingLevel: 'off' },
+      initialMessages,
+    );
+    const opened = await sessionStore.open(promptRaceId);
+    const { ctx } = await createSessionTools(promptRaceId, false);
+    const session = Object.assign(fakeSession('idle'), {
+      sessionId: promptRaceId,
+      sessionCreated: true,
+      compactingInTurn: false,
+      tree: opened!.tree,
+      treeChain: Promise.resolve(),
+      committedCount: opened!.record.messages.length,
+      entryIds: [...opened!.entryIds],
+      toolCtx: ctx,
+      permissionBridge: { getPending: () => undefined, cancel: vi.fn() },
+    });
+    (session.agent.state as { messages: AgentMessage[] }).messages = [...opened!.record.messages];
+    internals.sessions.set(promptRaceId, session);
+
+    const startPromptSpy = vi.spyOn(
+      sessionManager as unknown as { startPrompt: (...args: unknown[]) => Promise<boolean> },
+      'startPrompt',
+    ).mockResolvedValue(true);
+
+    const posted: Array<Record<string, unknown>> = [];
+    const extPort = {
+      sender: { id: fakeBrowser.runtime.id, url: fakeBrowser.runtime.getURL('sidepanel.html') },
+      postMessage: vi.fn((m: Record<string, unknown>) => { posted.push(m); }),
+    } as unknown as chrome.runtime.Port;
+    setViewing(extPort, promptRaceId);
+
+    const openGates: Array<() => void> = [];
+    const pendingUndos: Array<Promise<unknown>> = [];
+    const startHungUndo = async (callId: string, version: string) => {
+      const args = { command: `echo ${version} > work.txt` };
+      await ctx.runShell.gate.classify(args, callId, []);
+      ctx.runShell.gate.approveExecution(callId);
+      const res = await ctx.runShell.tool.execute(callId, args);
+      const cpId = res.details.undoCheckpointId!;
+
+      const gate = Promise.withResolvers<void>();
+      openGates.push(() => gate.resolve());
+      const origUndo = ctx.runShell.undoCheckpoint.bind(ctx.runShell);
+      vi.spyOn(ctx.runShell, 'undoCheckpoint').mockImplementationOnce(async (id, opts) => {
+        await gate.promise;
+        return origUndo(id, opts);
+      });
+      const promise = sessionManager.undoShellCheckpoint(promptRaceId, cpId);
+      pendingUndos.push(promise);
+      return { gate, promise };
+    };
+
+    try {
+      // 1. 普通 prompt（delivery === undefined）在 shell_undo 在途入队，随后在撤销结束前被 removeQueued 删除
+      const undo1 = await startHungUndo('prompt-undo-1', 'v1');
+      posted.length = 0;
+      await expect(sessionManager.prompt(promptRaceId, 'queued then removed')).resolves.toBe(true);
+      expect(startPromptSpy).not.toHaveBeenCalled();
+
+      const stateIdx1 = posted.findIndex((m) => m.type === 'session_state' && m.sessionId === promptRaceId);
+      const queueIdx1 = posted.findIndex((m) => m.type === 'queue_updated' && m.sessionId === promptRaceId);
+      expect(stateIdx1).toBeGreaterThanOrEqual(0);
+      expect(queueIdx1).toBeGreaterThan(stateIdx1);
+      expect(posted[stateIdx1]).toMatchObject({
+        type: 'session_state',
+        sessionId: promptRaceId,
+        isRunning: false,
+        isCompacting: false,
+        pendingTools: [],
+        pendingPermissions: [],
+      });
+      expect(posted[stateIdx1].messages).toEqual([
+        expect.objectContaining({ role: 'user', entryId: opened!.entryIds[0] }),
+        expect.objectContaining({ role: 'assistant', entryId: opened!.entryIds[1] }),
+      ]);
+      expect(posted[queueIdx1]).toMatchObject({
+        type: 'queue_updated',
+        sessionId: promptRaceId,
+        paused: false,
+        queue: [expect.objectContaining({ text: 'queued then removed' })],
+      });
+
+      const [queuedToRemove] = sessionManager.getQueueState(promptRaceId).queue;
+      expect(queuedToRemove?.text).toBe('queued then removed');
+      sessionManager.removeQueued(promptRaceId, queuedToRemove.id);
+      expect(sessionManager.getQueueState(promptRaceId).queue).toHaveLength(0);
+      expect(posted.at(-1)).toMatchObject({
+        type: 'queue_updated',
+        sessionId: promptRaceId,
+        paused: false,
+        queue: [],
+      });
+
+      undo1.gate.resolve();
+      expect(await undo1.promise).toMatchObject({ ok: true });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(startPromptSpy).not.toHaveBeenCalled();
+      expect(sessionManager.isBusy(promptRaceId)).toBe(false);
+      expect(sessionManager.hasActiveTurn(promptRaceId)).toBe(false);
+      expect(posted.some((m) => m.type === 'agent_start')).toBe(false);
+
+      // 2. 普通 prompt 在 shell_undo 在途入队，随后在撤销结束前被 takeQueued 取回编辑
+      const undo2 = await startHungUndo('prompt-undo-2', 'v2');
+      posted.length = 0;
+      await expect(sessionManager.prompt(promptRaceId, 'queued then taken')).resolves.toBe(true);
+      expect(startPromptSpy).not.toHaveBeenCalled();
+
+      const stateIdx2 = posted.findIndex((m) => m.type === 'session_state' && m.sessionId === promptRaceId);
+      const queueIdx2 = posted.findIndex((m) => m.type === 'queue_updated' && m.sessionId === promptRaceId);
+      expect(stateIdx2).toBeGreaterThanOrEqual(0);
+      expect(queueIdx2).toBeGreaterThan(stateIdx2);
+      expect(posted[stateIdx2]).toMatchObject({
+        type: 'session_state',
+        sessionId: promptRaceId,
+        isRunning: false,
+        isCompacting: false,
+        pendingTools: [],
+        pendingPermissions: [],
+      });
+      expect(posted[stateIdx2].messages).toHaveLength(2);
+      expect(posted[queueIdx2]).toMatchObject({
+        type: 'queue_updated',
+        sessionId: promptRaceId,
+        paused: false,
+        queue: [expect.objectContaining({ text: 'queued then taken' })],
+      });
+
+      const [queuedToTake] = sessionManager.getQueueState(promptRaceId).queue;
+      expect(queuedToTake?.text).toBe('queued then taken');
+      const taken = sessionManager.takeQueued(promptRaceId, queuedToTake.id);
+      expect(taken?.text).toBe('queued then taken');
+      expect(sessionManager.getQueueState(promptRaceId).queue).toHaveLength(0);
+      expect(posted.at(-1)).toMatchObject({
+        type: 'queue_updated',
+        sessionId: promptRaceId,
+        paused: false,
+        queue: [],
+      });
+
+      undo2.gate.resolve();
+      expect(await undo2.promise).toMatchObject({ ok: true });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(startPromptSpy).not.toHaveBeenCalled();
+      expect(sessionManager.isBusy(promptRaceId)).toBe(false);
+      expect(sessionManager.hasActiveTurn(promptRaceId)).toBe(false);
+      expect(posted.some((m) => m.type === 'agent_start')).toBe(false);
+
+      // 3. 对照与竞态保护：
+      //    (a) 显式 delivery: 'queue' 不会产生前端乐观气泡，不广播多余 session_state；
+      //    (b) 普通 prompt 在 prepare 悬挂期间若撤销已结束且新一轮已拉起（pendingStarts 持有），
+      //        不得补发 isRunning: false 冲掉新轮状态；
+      //    (c) 普通 prompt 在 prepare 悬挂期间若撤销已结束且队列为空（无活跃轮），
+      //        仍应先推权威快照清乐观气泡，并经由 enqueueFollowUp 立即排空派发而不滞留队中。
+      const undo3 = await startHungUndo('prompt-undo-3', 'v3');
+      posted.length = 0;
+      await expect(
+        sessionManager.prompt(promptRaceId, 'earlier-queued', [], undefined, undefined, 'queue'),
+      ).resolves.toBe(true);
+      expect(posted.some((m) => m.type === 'session_state')).toBe(false);
+
+      const prepareEntered = Promise.withResolvers<void>();
+      const prepareGate = Promise.withResolvers<void>();
+      const turnGate = Promise.withResolvers<boolean>();
+      openGates.push(() => prepareGate.resolve());
+      openGates.push(() => turnGate.resolve(true));
+      startPromptSpy.mockReturnValueOnce(turnGate.promise);
+
+      const slowPromptPromise = sessionManager.prompt(
+        promptRaceId,
+        'slow-prepare',
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          prepare: async () => {
+            prepareEntered.resolve();
+            await prepareGate.promise;
+            return { text: 'slow-prepare', attachments: [], webMcpPage: undefined };
+          },
+        },
+      );
+      await prepareEntered.promise;
+
+      // 撤销结束触发 drainIdleQueue 拉起 earlier-queued，此时 pendingStarts 有效但 phase 仍为 idle
+      undo3.gate.resolve();
+      expect(await undo3.promise).toMatchObject({ ok: true });
+      await vi.waitFor(() => {
+        expect(startPromptSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(startPromptSpy.mock.calls[0][1]).toBe('earlier-queued');
+      expect(sessionManager.hasActiveTurn(promptRaceId)).toBe(true);
+
+      posted.length = 0;
+      prepareGate.resolve();
+      await expect(slowPromptPromise).resolves.toBe(true);
+      expect(posted.some((m) => m.type === 'session_state')).toBe(false);
+      expect(sessionManager.getQueueState(promptRaceId).queue.map((item) => item.text)).toEqual(['slow-prepare']);
+
+      turnGate.resolve(true);
+      await vi.waitFor(() => {
+        expect(sessionManager.hasActiveTurn(promptRaceId)).toBe(false);
+      });
+      for (const item of sessionManager.getQueueState(promptRaceId).queue) {
+        sessionManager.removeQueued(promptRaceId, item.id);
+      }
+
+      // (c) 空队列场景：撤销在 prepare 悬挂期间完成，prepare 返回后广播 session_state 并立即排空启动
+      startPromptSpy.mockClear();
+      const undo4 = await startHungUndo('prompt-undo-4', 'v4');
+      const emptyPrepEntered = Promise.withResolvers<void>();
+      const emptyPrepGate = Promise.withResolvers<void>();
+      openGates.push(() => emptyPrepGate.resolve());
+
+      const emptySlowPromise = sessionManager.prompt(
+        promptRaceId,
+        'slow-empty-queue',
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          prepare: async () => {
+            emptyPrepEntered.resolve();
+            await emptyPrepGate.promise;
+            return { text: 'slow-empty-queue', attachments: [], webMcpPage: undefined };
+          },
+        },
+      );
+      await emptyPrepEntered.promise;
+
+      undo4.gate.resolve();
+      expect(await undo4.promise).toMatchObject({ ok: true });
+      expect(sessionManager.isBusy(promptRaceId)).toBe(false);
+
+      posted.length = 0;
+      emptyPrepGate.resolve();
+      await expect(emptySlowPromise).resolves.toBe(true);
+      const stateIdx4 = posted.findIndex((m) => m.type === 'session_state' && m.sessionId === promptRaceId);
+      const queueIdx4 = posted.findIndex((m) => m.type === 'queue_updated' && m.sessionId === promptRaceId);
+      expect(stateIdx4).toBeGreaterThanOrEqual(0);
+      expect(queueIdx4).toBeGreaterThan(stateIdx4);
+      expect(posted[stateIdx4]).toMatchObject({ isRunning: false, isCompacting: false });
+      await vi.waitFor(() => {
+        expect(startPromptSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(startPromptSpy.mock.calls[0][1]).toBe('slow-empty-queue');
+      expect(sessionManager.getQueueState(promptRaceId).queue).toHaveLength(0);
+    } finally {
+      for (const resolve of openGates) resolve();
+      await Promise.allSettled(pendingUndos);
+      stopViewing(extPort);
+      for (const item of sessionManager.getQueueState(promptRaceId).queue) {
+        sessionManager.removeQueued(promptRaceId, item.id);
+      }
+      startPromptSpy.mockRestore();
+      sessionManager.destroySession(promptRaceId);
+      await sessionStore.delete(promptRaceId);
+      await vfs.rm(`/workspaces/${promptRaceId}`, { recursive: true, force: true });
+    }
+  });
+
+  it('watchToolConfig propagates virtualShellSettings toggles to live preamble.tools and <shell-execution> in order', async () => {
+    const watchShellId = '00000000-0000-4000-8000-0000000000ce';
+    const translate = vi.spyOn(fakeBrowser.i18n, 'getMessage').mockImplementation((key) => key);
+    const discover = vi.spyOn(getMCPManager(), 'getAllTools').mockResolvedValue([]);
+    const testModel = {
+      id: 'watch-model',
+      name: 'Watch',
+      api: 'openai-completions',
+      provider: 'openai',
+      baseUrl: 'https://example.invalid',
+      reasoning: false,
+      input: ['text'],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 100_000,
+      maxTokens: 1_000,
+    } as const;
+
+    const { tools, ctx } = await createSessionTools(watchShellId);
+    const session = Object.assign(fakeSession('idle'), {
+      sessionId: watchShellId,
+      toolsDeferred: false,
+      preamble: { systemPrompt: 'Base prompt', tools },
+      toolCtx: ctx,
+    });
+    internals.sessions.set(watchShellId, session);
+    sessionManager.watchToolConfig();
+
+    const waitForToolPresence = async (expected: boolean) => {
+      await vi.waitFor(() => {
+        expect(session.preamble.tools.some((tool: { name: string }) => tool.name === TOOL_RUN_SHELL)).toBe(expected);
+      });
+    };
+
+    try {
+      expect(session.preamble.tools.some((tool: { name: string }) => tool.name === TOOL_RUN_SHELL)).toBe(true);
+      expect(requestPreamble(session.preamble, testModel as any).systemPrompt).toContain(RUN_SHELL_NOTE);
+
+      // 1. 关闭开关 → watchToolConfig 触发刷新，从活跃会话 preamble 移除 run_shell 与 <shell-execution>
+      await virtualShellSettings.setValue({ enabled: false, strictReadOnly: false });
+      await waitForToolPresence(false);
+      expect(requestPreamble(session.preamble, testModel as any).systemPrompt).not.toContain('<shell-execution>');
+
+      // 2. 模拟快速连切且较早一次刷新更慢返回：后发的新状态（enabled=true）必须胜出
+      const firstSlow = Promise.withResolvers<Awaited<ReturnType<ReturnType<typeof getMCPManager>['getAllTools']>>>();
+      let calls = 0;
+      discover.mockImplementation(async () => {
+        calls += 1;
+        if (calls === 1) return firstSlow.promise;
+        return [];
+      });
+      await virtualShellSettings.setValue({ enabled: false, strictReadOnly: true });
+      await virtualShellSettings.setValue({ enabled: true, strictReadOnly: false });
+      await waitForToolPresence(true);
+      firstSlow.resolve([]);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(session.preamble.tools.some((tool: { name: string }) => tool.name === TOOL_RUN_SHELL)).toBe(true);
+      expect(requestPreamble(session.preamble, testModel as any).systemPrompt).toContain(RUN_SHELL_NOTE);
+    } finally {
+      const watchers = sessionManager as unknown as {
+        unwatchFollowUps?: () => void;
+        mcpUnsubscribe?: () => void;
+        browserMcpUnsubscribe?: () => void;
+        searchEnginesUnwatch?: () => void;
+        virtualShellSettingsUnwatch?: () => void;
+        compactionSettingsUnwatch?: () => void;
+      };
+      watchers.virtualShellSettingsUnwatch?.();
+      watchers.virtualShellSettingsUnwatch = undefined;
+      watchers.searchEnginesUnwatch?.();
+      watchers.searchEnginesUnwatch = undefined;
+      watchers.compactionSettingsUnwatch?.();
+      watchers.compactionSettingsUnwatch = undefined;
+      watchers.mcpUnsubscribe?.();
+      watchers.mcpUnsubscribe = undefined;
+      watchers.browserMcpUnsubscribe?.();
+      watchers.browserMcpUnsubscribe = undefined;
+      watchers.unwatchFollowUps?.();
+      watchers.unwatchFollowUps = undefined;
+      sessionManager.destroySession(watchShellId);
+      await Promise.resolve();
+      await virtualShellSettings.setValue({ enabled: true, strictReadOnly: false });
+      discover.mockRestore();
+      translate.mockRestore();
     }
   });
 

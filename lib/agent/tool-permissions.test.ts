@@ -7,6 +7,7 @@ import { vfs } from '@/lib/persistence/vfs';
 import { createSessionRunCode } from '@/lib/tools/run-code';
 import { createSessionAskUserTool } from '@/lib/tools/ask-user';
 import { pythonAlwaysAllow } from '@/lib/persistence/storage';
+import { sanitizeApprovalCode } from '@/lib/agent/approval-policy';
 import {
   createPermissionGate,
   describePermission,
@@ -240,6 +241,18 @@ describe('describePermission — 权限 token → 人话路由', () => {
     expect(describePermission('vfs.read')).toBe('chat.permission.perm.vfsRead');
     expect(describePermission('vfs.write')).toBe('chat.permission.perm.vfsWrite');
     expect(describePermission('bgFetch')).toBe('chat.permission.perm.bgFetchAny');
+    expect(describePermission('shell.readonly')).toBe('chat.permission.perm.shellReadonly');
+    expect(describePermission('shell.write')).toBe('chat.permission.perm.shellWrite');
+    expect(describePermission('shell.destructive')).toBe('chat.permission.perm.shellDestructive');
+  });
+
+  it('sanitizeApprovalCode strips control/BiDi chars, keeps \\n/\\t, and truncates safely at 4 KiB UTF-8', () => {
+    expect(sanitizeApprovalCode('echo "a\u202e\x1b[31m\rb"\n\techo ok')).toBe('echo "a[31mb"\n\techo ok');
+    const longEmoji = '🔥'.repeat(1200);
+    const truncated = sanitizeApprovalCode(longEmoji);
+    expect(truncated.endsWith('…')).toBe(true);
+    expect(truncated.isWellFormed()).toBe(true);
+    expect(new TextEncoder().encode(truncated).byteLength).toBeLessThanOrEqual(4096);
   });
 
   it('11 个白名单 chrome namespace 各有专属 key（由白名单驱动，穷举）', () => {

@@ -180,6 +180,9 @@ export default defineConfig({
         // TextEncoder/TextDecoder — the upstream package crashes in Chrome
         // service worker strict mode (fast-text-encoding scope detection bug).
         'isomorphic-textencoder': path.resolve(__dirname, 'lib/shims/isomorphic-textencoder.js'),
+        // just-bash/browser 的 gzip/gunzip/zcat 与 rg -z 静态导入 node:zlib；
+        // 映射到基于 pako 的浏览器 shim，避免产物残余未处理的 node:* 导入。
+        'node:zlib': path.resolve(__dirname, 'lib/shims/node-zlib.ts'),
       },
     },
   }),

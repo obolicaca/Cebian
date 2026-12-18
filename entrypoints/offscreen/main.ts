@@ -8,6 +8,7 @@ import { parseOfficeDocument } from '@/lib/content/parse-office-document';
 import { readDocumentRange, type DocumentReadRange } from '@/lib/content/office-read-range';
 import { MAX_OFFICE_BYTES } from '@/lib/content/office-formats';
 import { vfs } from '@/lib/persistence/vfs';
+import { extractWorkspaceDocumentDirect } from '@/lib/shell/extractors-direct';
 import { runScriptHookInFreshSandbox, type ScriptHook } from './transform-sandbox';
 import { cancelPythonSkill, packageSkillInPython, runPythonSkill } from './python-skill';
 import { MAX_PYTHON_SOURCE_LENGTH } from '@/lib/tools/python-skill-protocol';
@@ -35,6 +36,8 @@ export type OffscreenRequest =
   | { type: 'crop-image'; imageData: string; crop: { x: number; y: number; width: number; height: number } }
   | { type: 'office-read'; id: string; path: string; range: DocumentReadRange; maxChars: number }
   | { type: 'office-cancel'; id: string }
+  | { type: 'shell-extract-document'; id: string; kind: 'office' | 'pdf'; path: string; pageRange?: string; maxChars: number }
+  | { type: 'shell-extract-cancel'; id: string }
   | { type: 'pdf-info'; url: string; approvedTargetOnly?: boolean }
   | { type: 'pdf-text'; url: string; approvedTargetOnly?: boolean; pageRange?: string; maxChars?: number }
   | {
@@ -151,6 +154,56 @@ async function cropImage(
 // ─── Message listener ───
 
 const officeReads = new Map<string, AbortController>();
+const shellExtracts = new Map<string, AbortController>();
+
+function isValidShellExtractId(id: unknown): id is string {
+  return typeof id === 'string' && id.length > 0 && id.length <= 128;
+}
+
+function handleShellExtractRequest(
+  req: { type: 'shell-extract-document' | 'shell-extract-cancel'; id?: unknown; kind?: unknown; path?: unknown; pageRange?: unknown; maxChars?: unknown },
+  sendResponse: (response: OffscreenResponse) => void,
+): boolean {
+  if (!isValidShellExtractId(req.id)) {
+    return false;
+  }
+  if (req.type === 'shell-extract-cancel') {
+    shellExtracts.get(req.id)?.abort();
+    return false;
+  }
+  if (
+    (req.kind !== 'office' && req.kind !== 'pdf')
+    || typeof req.path !== 'string'
+    || typeof req.maxChars !== 'number'
+    || !Number.isFinite(req.maxChars)
+    || req.maxChars < 1
+    || (req.pageRange !== undefined && typeof req.pageRange !== 'string')
+  ) {
+    sendResponse({ error: 'Invalid shell document extraction request.' } satisfies OffscreenResponse);
+    return false;
+  }
+  const requestId = req.id;
+  shellExtracts.get(requestId)?.abort();
+  const controller = new AbortController();
+  shellExtracts.set(requestId, controller);
+  void extractWorkspaceDocumentDirect({
+    kind: req.kind,
+    path: req.path,
+    pageRange: req.pageRange,
+    maxChars: req.maxChars,
+    signal: controller.signal,
+  }).then((result) => {
+    sendResponse({ result } satisfies OffscreenResponse);
+  }).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : 'Document extraction failed.';
+    sendResponse({ error: message } satisfies OffscreenResponse);
+  }).finally(() => {
+    if (shellExtracts.get(requestId) === controller) {
+      shellExtracts.delete(requestId);
+    }
+  });
+  return true;
+}
 
 chrome.runtime.onMessage.addListener(
   (message: OffscreenRequest | SandboxRelayMessage, sender, sendResponse) => {
@@ -204,6 +257,16 @@ chrome.runtime.onMessage.addListener(
           : reason === 'encrypted' ? 'The file is encrypted.' : reason });
       }).finally(() => officeReads.delete(req.id));
       return true;
+    }
+    if (req.type === 'shell-extract-document' || req.type === 'shell-extract-cancel') {
+      if (
+        sender.id !== chrome.runtime.id
+        || sender.url !== chrome.runtime.getURL('background.js')
+        || sender.tab
+      ) {
+        return false;
+      }
+      return handleShellExtractRequest(req, sendResponse);
     }
     if (req.type === 'code:run' || req.type === 'code:cancel') {
       if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('background.js') ||
@@ -317,10 +380,43 @@ function ensureSandboxFrame(): void {
   document.body.appendChild(sandboxFrame);
 }
 
-// Relay messages from sandbox iframe → background
+// Relay messages from sandbox iframe → background, plus Firefox MV2 parent-frame shell extraction
 window.addEventListener('message', (event) => {
   const msg = event.data;
   if (!msg || typeof msg.type !== 'string') return;
+
+  // Firefox MV2 后台页内嵌同源 offscreen.html iframe 时的文档提取通道（Chrome MV3 下 window.parent === window，此分支永不触发）
+  if (
+    window.parent !== window
+    && window.location.origin !== 'null'
+    && event.origin === window.location.origin
+    && event.source === window.parent
+    && (msg.type === 'shell-extract-document' || msg.type === 'shell-extract-cancel')
+  ) {
+    if (msg.type === 'shell-extract-cancel') {
+      handleShellExtractRequest(msg, () => {});
+      return;
+    }
+    const replyPort = event.ports[0];
+    if (!replyPort) return;
+    if (!isValidShellExtractId(msg.id)) {
+      try {
+        replyPort.postMessage({ error: 'Invalid shell document extraction request.' } satisfies OffscreenResponse);
+      } finally {
+        replyPort.close();
+      }
+      return;
+    }
+    handleShellExtractRequest(msg, (response) => {
+      try {
+        replyPort.postMessage(response);
+      } finally {
+        replyPort.close();
+      }
+    });
+    return;
+  }
+
   // 只中继共享 skill 沙箱那一个实例的消息：用白名单而不是「排除一次性沙箱」，否则
   // 它的后代 iframe、弹出窗口或销毁后迟到的消息都会漏进来，被按 run id 转发给
   // background 并撞进别人的 pendingRuns 授权。
@@ -341,3 +437,8 @@ window.addEventListener('message', (event) => {
     chrome.runtime.sendMessage(msg).catch(() => {});
   }
 });
+
+// Firefox MV2 后台页将 offscreen.html 作为隐藏同源 iframe 挂载时，通知父窗口宿主已就绪。
+if (window.parent !== window && window.location.origin !== 'null') {
+  window.parent.postMessage({ type: 'shell-extract-host-ready' }, window.location.origin);
+}

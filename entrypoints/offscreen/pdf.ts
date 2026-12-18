@@ -10,6 +10,7 @@
 
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { loadPdfJs } from '@/lib/content/pdf-loader';
+import { parsePageRange } from '@/lib/content/pdf-page-range';
 import { escapeRegExp } from '@/lib/utils';
 
 /** Structural slice of pdf.js's `TextItem` covering only the fields we
@@ -212,40 +213,6 @@ async function fetchPdf(url: string, approvedTargetOnly: boolean): Promise<Array
     );
   }
   return buf;
-}
-
-// ─── Page range parsing ───
-
-/** Resolve a `pageRange` spec ("1-3,7,10-12" / "5" / undefined) into a
- *  sorted, unique, 1-based page-number list clamped to `[1, pageCount]`.
- *  `undefined` / empty input returns all pages. Throws on syntactic
- *  garbage; returns `[]` if the spec is well-formed but matches no pages. */
-export function parsePageRange(spec: string | undefined, pageCount: number): number[] {
-  if (!spec || !spec.trim()) {
-    return Array.from({ length: pageCount }, (_, i) => i + 1);
-  }
-  const out = new Set<number>();
-  const parts = spec.split(',').map(s => s.trim()).filter(Boolean);
-  for (const part of parts) {
-    const m = part.match(/^(\d+)\s*-\s*(\d+)$/);
-    if (m) {
-      // 正则已保证 m[1] / m[2] 是纯数字，不需 isFinite 象征性检查。
-      let a = parseInt(m[1], 10);
-      let b = parseInt(m[2], 10);
-      if (a > b) [a, b] = [b, a];
-      a = Math.max(1, a);
-      b = Math.min(pageCount, b);
-      for (let i = a; i <= b; i++) out.add(i);
-      continue;
-    }
-    if (/^\d+$/.test(part)) {
-      const n = parseInt(part, 10);
-      if (n >= 1 && n <= pageCount) out.add(n);
-      continue;
-    }
-    throw new Error(`Invalid page range part: "${part}"`);
-  }
-  return Array.from(out).sort((a, b) => a - b);
 }
 
 // ─── Page text extraction ───

@@ -22,6 +22,7 @@ import {
   type SessionSnapshot,
   type TurnSettings,
 } from '@/lib/ipc/protocol';
+import type { ShellUndoResult } from '@/lib/shell/types';
 import { buildTextPrefix, type Attachment } from '@/lib/agent/attachments';
 import type { FollowUpDelivery } from '@/lib/persistence/storage';
 import { buildSlashPromptBlock, type SlashPrompt } from '@/lib/ai-config/slash-prompt';
@@ -174,6 +175,19 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     promise: Promise<QueueTakeResult>;
     resolve: (result: QueueTakeResult) => void;
   }>>(new Map());
+  /** 在途的虚拟 Shell 检查点撤销请求：按 checkpointId 去重，并按 requestId 精确匹配后台 `shell_undo_result`。 */
+  const shellUndoRequestsRef = useRef<Map<string, {
+    sessionId: string;
+    requestId: string;
+    promise: Promise<ShellUndoResult>;
+    resolve: (result: ShellUndoResult) => void;
+  }>>(new Map());
+  const settleShellUndoWaiters = useCallback((fallback?: ShellUndoResult) => {
+    const requests = Array.from(shellUndoRequestsRef.current.values());
+    shellUndoRequestsRef.current.clear();
+    const result: ShellUndoResult = fallback ?? { ok: false, reason: 'error', error: t('chat.session.notConnected') };
+    for (const request of requests) request.resolve(result);
+  }, []);
   // 本次 subscribe 之后收到的当前会话改名。冷加载快照（session_loaded / 首帧 session_state）
   // 是后台在收到 subscribe 时读的行，若别的窗口在这之后改了名，广播先到、快照后到，快照里的
   // 旧标题会把新名盖回去——快照到达时若已有更新的改名，以改名为准。
@@ -405,6 +419,19 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           });
           break;
 
+        case 'shell_undo_result': {
+          const request = shellUndoRequestsRef.current.get(msg.checkpointId);
+          if (
+            request
+            && request.sessionId === msg.sessionId
+            && request.requestId === msg.requestId
+          ) {
+            shellUndoRequestsRef.current.delete(msg.checkpointId);
+            request.resolve(msg.result);
+          }
+          break;
+        }
+
         case 'session_created':
           if (!isCurrentSession(msg.sessionId)) break;
           announcedSessionIdRef.current = msg.sessionId;
@@ -610,6 +637,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           forkPendingRef.current = false;
           resetFollowUp();
           settleTakeWaiters();
+          settleShellUndoWaiters();
           if (settlePromptAcks()) toast.error(t('chat.session.promptUnconfirmed'));
           approvalWriteRef.current = null;
           setState(prev => ({ ...prev, connected: false, approvalPolicySaving: false }));
@@ -652,6 +680,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       for (const resolve of waiters) resolve(false);
       resetFollowUp();
       settleTakeWaiters();
+      settleShellUndoWaiters({ ok: false, reason: 'cancelled' });
       settlePromptAcks();
       portRef.current?.disconnect();
       portRef.current = null;
@@ -660,7 +689,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       sessionListChannel.setPort(null);
       publishTasks([]);
     };
-  }, [settlePromptAcks, resetFollowUp]);
+  }, [settlePromptAcks, resetFollowUp, settleShellUndoWaiters]);
 
   // ─── Actions ───
 
@@ -731,6 +760,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
         }
         if (settlePromptAcks()) toast.error(t('chat.session.promptUnconfirmed'));
         resetFollowUp();
+        settleShellUndoWaiters();
         portRef.current = null;
         recorderChannel.setPort(null);
         mcpAppResourceChannel.setPort(null);
@@ -780,7 +810,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       };
     });
     return true;
-  }, [settlePromptAcks, resetFollowUp]);
+  }, [settlePromptAcks, resetFollowUp, settleShellUndoWaiters]);
 
   const send = useCallback(async (
     text: string,
@@ -1104,6 +1134,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     const isSessionChange = sessionIdRef.current !== sessionId;
     if (isSessionChange) {
       resetFollowUp();
+      settleShellUndoWaiters({ ok: false, reason: 'cancelled' });
       approvalWriteRef.current = null;
       confirmedApprovalPolicy.current = 'ask';
       setPendingTools(new Map());
@@ -1130,10 +1161,11 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
         }
       : { ...prev, sessionId });
     postMessage({ type: 'subscribe', sessionId });
-  }, [postMessage, resetFollowUp]);
+  }, [postMessage, resetFollowUp, settleShellUndoWaiters]);
 
   const unsubscribe = useCallback(() => {
     resetFollowUp();
+    settleShellUndoWaiters({ ok: false, reason: 'cancelled' });
     sessionIdRef.current = null;
     approvalSnapshotRef.current = null;
     approvalWriteRef.current = null;
@@ -1157,7 +1189,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     setPendingTools(new Map());
     setPendingPermissions(new Map());
     postMessage({ type: 'unsubscribe' });
-  }, [postMessage, resetFollowUp]);
+  }, [postMessage, resetFollowUp, settleShellUndoWaiters]);
 
   const resolveTool = useCallback((toolName: string, response: any) => {
     const sessionId = sessionIdRef.current;
@@ -1201,6 +1233,41 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     [postMessage],
   );
 
+  const undoShellCheckpoint = useCallback(
+    (checkpointId: string, force = false): Promise<ShellUndoResult> => {
+      const sessionId = sessionIdRef.current;
+      if (!sessionId || !checkpointId) {
+        return Promise.resolve({ ok: false, reason: 'not_found' });
+      }
+      const existing = shellUndoRequestsRef.current.get(checkpointId);
+      if (existing && existing.sessionId === sessionId) {
+        return existing.promise;
+      }
+      const port = portRef.current;
+      if (!port) {
+        return Promise.resolve({ ok: false, reason: 'error', error: t('chat.session.notConnected') });
+      }
+      const requestId = crypto.randomUUID();
+      let resolve!: (result: ShellUndoResult) => void;
+      const promise = new Promise<ShellUndoResult>((r) => { resolve = r; });
+      shellUndoRequestsRef.current.set(checkpointId, { sessionId, requestId, promise, resolve });
+      try {
+        port.postMessage({
+          type: 'shell_undo',
+          sessionId,
+          checkpointId,
+          requestId,
+          ...(force ? { force: true } : {}),
+        } satisfies ClientMessage);
+      } catch {
+        shellUndoRequestsRef.current.delete(checkpointId);
+        return Promise.resolve({ ok: false, reason: 'error', error: t('chat.session.notConnected') });
+      }
+      return promise;
+    },
+    [],
+  );
+
   const selectConversationPage = useCallback((sessionId: string | null | undefined, page: { url: string; title: string; tabId: number }, reboundFrom?: number) => {
     if (sessionId && sessionId === sessionIdRef.current) postMessage({ type: 'conversation_page_selected', sessionId, url: page.url, title: page.title, tabId: page.tabId, reboundFrom });
   }, [postMessage]);
@@ -1231,6 +1298,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     resolveTool,
     cancelTool,
     resolvePermission,
+    undoShellCheckpoint,
     setApprovalPolicy,
   };
 }

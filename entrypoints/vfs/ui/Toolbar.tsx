@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { LibraryUpload, viewSavedItem } from '@/components/layout/LibraryUpload';
 import { UPLOADS_ROOT } from '@/lib/persistence/vfs-paths';
-import { BookmarkPlus, Code, Download, Eye, Link, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { BookmarkPlus, Code, Download, Eye, Link, Loader2, ShieldAlert, ShieldCheck, Terminal } from 'lucide-react';
 import { toast } from 'sonner';
 import { CopyButton } from '@/components/common/CopyButton';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { copyText } from '@/lib/ui/clipboard';
 import { t } from '@/lib/i18n';
 import { languageName } from '../lib/highlight';
+import { sessionUuidOf } from '../lib/path-utils';
 import { formatBytes } from '@/lib/utils';
 import { supportsHtmlPreviewScripts } from '../lib/preview-capabilities';
 import type { FileMedia, ViewMode, ViewState } from '../types';
@@ -21,6 +22,8 @@ interface ToolbarProps {
   onModeChange: (mode: ViewMode) => void;
   isDownloading: boolean;
   onDownload: () => void;
+  terminalOpen?: boolean;
+  onToggleTerminal?: () => void;
 }
 
 function ModeButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
@@ -128,13 +131,22 @@ function attachmentDescription(view: ViewState, name: string) {
  *  加载中路径已知，所以「复制路径」保持挂载；元信息 / 切换 / 复制内容 / 下载要等内容
  *  到了才知道该不该显示。下载中即使 view 已切到 loading 也保持按钮挂载，否则用户会
  *  失去忙碌指示。复制内容始终复制源码（与模式无关），那才是用户要贴到别处的东西。 */
-function Toolbar({ view, mode, onModeChange, isDownloading, onDownload }: ToolbarProps) {
+function Toolbar({
+  view,
+  mode,
+  onModeChange,
+  isDownloading,
+  onDownload,
+  terminalOpen = false,
+  onToggleTerminal,
+}: ToolbarProps) {
   const [savingSignal, setSavingSignal] = useState<AbortSignal>();
   const source = view.local?.file ?? view.local?.root;
   const saveLabel = t(view.local?.root ? 'vfs.library.saveFolder' : 'vfs.library.saveAttachment');
   const meta = describe(view, mode);
   // error 态也保留「复制路径」：用户要把打不开的路径贴出去反馈时正需要它。
   const path = view.path;
+  const canToggleTerminal = !view.local && sessionUuidOf(path) !== null && Boolean(onToggleTerminal);
   const loaded = view.local ? !!view.local.file : view.kind === 'dir' || view.kind === 'file';
   const media = view.kind === 'file' ? view.media : undefined;
   const textContent = media && 'content' in media ? media.content
@@ -165,6 +177,30 @@ function Toolbar({ view, mode, onModeChange, isDownloading, onDownload }: Toolba
           <ModeButton active={mode === 'preview'} onClick={() => onModeChange('preview')} icon={<Eye className="size-3.5" />} label={t('vfs.preview')} />
           <ModeButton active={mode === 'source'} onClick={() => onModeChange('source')} icon={<Code className="size-3.5" />} label={t('vfs.source')} />
         </div>
+      )}
+
+      {canToggleTerminal && onToggleTerminal && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant={terminalOpen ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-pressed={terminalOpen}
+              aria-label={t('vfs.terminal.toggle')}
+              data-testid="vfs-toolbar-terminal-toggle"
+              className={
+                'h-7 gap-1.5 px-2 text-xs ' +
+                (terminalOpen ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')
+              }
+              onClick={onToggleTerminal}
+            >
+              <Terminal className="size-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{t('vfs.terminal.toggle')}</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{t('vfs.terminal.toggle')}</TooltipContent>
+        </Tooltip>
       )}
 
       {!view.local && (

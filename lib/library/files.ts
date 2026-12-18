@@ -1,8 +1,8 @@
 import { isLibraryImportSnapshotPath } from '@/lib/agent/folder-attachment';
 import Dexie, { type EntityTable } from 'dexie';
 import { getSessionLabels } from '@/lib/persistence/db';
-import { isSafeRelPath, normalizePath, vfs, VfsTargetChanged, type VfsDirectoryIdentity } from '@/lib/persistence/vfs';
-import { isContextArchivePath, UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
+import { isSafeRelPath, vfs, VfsTargetChanged, type VfsDirectoryIdentity } from '@/lib/persistence/vfs';
+import { isContextArchivePath, isShellOutputsPath, normalizePath, UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
 
 interface LibraryFileEntry {
   path: string;
@@ -91,7 +91,7 @@ function workspaceIdForPath(path: string) {
 }
 
 function toLibraryEntry(path: string, info: Awaited<ReturnType<typeof vfs.lstat>>): LibraryFileEntry | undefined {
-  if (isContextArchivePath(path)) return;
+  if (isContextArchivePath(path) || isShellOutputsPath(path)) return;
   if (!info.isDirectory() && !info.isFile()) return;
   const sessionId = workspaceIdForPath(path);
   return {
@@ -166,7 +166,7 @@ async function listLibraryDirectory(path: string, scope?: 'latest'): Promise<Lib
     }));
     return roots.filter(entry => entry !== undefined);
   }
-  if (!libraryRootForPath(directory) || isContextArchivePath(directory)) return [];
+  if (!libraryRootForPath(directory) || isContextArchivePath(directory) || isShellOutputsPath(directory)) return [];
   return labelEntries(forScope(await readEntries(directory), scope));
 }
 

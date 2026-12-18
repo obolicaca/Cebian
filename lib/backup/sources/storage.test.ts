@@ -10,6 +10,8 @@ import {
   pageInteractionSettings,
   resolvePageInteractionSettings,
   userInstructions,
+  virtualShellSettings,
+  resolveVirtualShellSettings,
   customProviders,
   mcpServers,
   providerCredentials,
@@ -46,6 +48,37 @@ beforeEach(() => {
 });
 
 describe('collectStorage', () => {
+  it('虚拟 Shell 沙箱设置随普通设置备份恢复（replace 覆盖、merge 仅本地缺失时补入、绝不落入 credentials）', async () => {
+    await virtualShellSettings.setValue({ enabled: false, strictReadOnly: true });
+    const data = await collectStorage({ settings: true, credentials: true });
+    expect(data.config?.['local:virtualShellSettings']).toEqual({ enabled: false, strictReadOnly: true });
+    expect(data.credentials?.['local:virtualShellSettings']).toBeUndefined();
+
+    // replace 恢复
+    await virtualShellSettings.removeValue();
+    await restoreStorage(data, { strategy: 'replace', settings: true, credentials: false });
+    expect(resolveVirtualShellSettings(await virtualShellSettings.getValue())).toEqual({
+      enabled: false,
+      strictReadOnly: true,
+    });
+
+    // merge：本地已有设置时保留本地
+    await virtualShellSettings.setValue({ enabled: true, strictReadOnly: false });
+    await restoreStorage(data, { strategy: 'merge', settings: true, credentials: false });
+    expect(resolveVirtualShellSettings(await virtualShellSettings.getValue())).toEqual({
+      enabled: true,
+      strictReadOnly: false,
+    });
+
+    // merge：本地未设置时从备份补入
+    await virtualShellSettings.removeValue();
+    await restoreStorage(data, { strategy: 'merge', settings: true, credentials: false });
+    expect(resolveVirtualShellSettings(await virtualShellSettings.getValue())).toEqual({
+      enabled: false,
+      strictReadOnly: true,
+    });
+  });
+
   it('悬浮球任务提示偏好随普通设置备份恢复', async () => {
     const settings = resolvePageInteractionSettings(undefined);
     settings.ball.showTaskStatus = false;

@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { toast } from 'sonner';
 import { mimeFromPath } from '@/lib/content/mime';
 import { watchAttachmentPreview, type AttachmentFolder } from '@/lib/ui/attachment-preview';
@@ -9,7 +9,17 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
 import { Spinner } from '@/components/ui/spinner';
 import { t } from '@/lib/i18n';
-import { dualViewTypeOf, getHashPath, navigateTo, sessionUuidOf, workspaceUuidOf } from './lib/path-utils';
+import {
+  readTerminalLaunchParams,
+  type TerminalLaunchParams,
+} from '@/lib/shell/terminal-protocol';
+import {
+  dualViewTypeOf,
+  getHashPath,
+  navigateTo,
+  sessionUuidOf,
+  workspaceUuidOf,
+} from './lib/path-utils';
 import { zipDirectory, zipNameFor } from '@/lib/persistence/vfs-download';
 import { lookupAttachment } from './lib/attachment-folder';
 import { attachmentCrumbs, buildCrumbs, type Crumb } from './lib/breadcrumb';
@@ -17,6 +27,7 @@ import { loadView, releaseView } from './lib/load-view';
 import { Breadcrumbs } from './ui/Breadcrumbs';
 import { DirView } from './ui/DirView';
 import { FileView } from './ui/FileView';
+import { TerminalDrawer } from './ui/TerminalDrawer';
 import { Toolbar } from './ui/Toolbar';
 import type { DualViewType, ViewMode, ViewState } from './types';
 
@@ -28,12 +39,81 @@ export default function App() {
   const [view, setView] = useState<ViewState>(() => location.hash.startsWith(ATTACHMENT_PREFIX)
     ? { kind: 'loading', path: '', local: {} }
     : { kind: 'loading', path: getHashPath() });
+  const [refreshVersion, setRefreshVersion] = useState(0);
   // 下载忙碌标志放在 `view` 之外：在 `/prompts` 上发起的打包即使用户中途导航走了也
   // 必须继续（显式下载不打断）。handler 在点击时从闭包捕获目标路径，与后续 view 无关。
   const [isDownloading, setIsDownloading] = useState(false);
   const [mode, setMode] = useState<ViewMode>('preview');
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [terminalPrefill, setTerminalPrefill] = useState<{
+    sessionId: string;
+    command?: string;
+    cwd?: string;
+    nonce: number;
+  } | null>(null);
 
   const main = useRef<HTMLElement>(null);
+  const refreshViewRef = useRef<(() => void) | null>(null);
+  const pendingReleaseRef = useRef<ViewState[]>([]);
+  const pendingLaunchRef = useRef<TerminalLaunchParams | null>(
+    readTerminalLaunchParams(window.location.search),
+  );
+  const activeSessionId = !view.local ? sessionUuidOf(view.path) : null;
+
+  // 静默刷新替换掉的旧视图资源（blob URL / pdf.js 文档）延迟到新视图 commit 之后释放，
+  // 避免旧 FileView / PdfView 尚未卸载前底层句柄已被销毁。
+  useEffect(() => {
+    if (pendingReleaseRef.current.length === 0) return;
+    const stale = pendingReleaseRef.current.splice(0);
+    for (const item of stale) {
+      releaseView(item);
+    }
+  }, [view]);
+
+  // 进入合法会话工作区时消费一次 `?terminal=1&cmd=...&cwd=...` 启动参数并清理查询串；
+  // 离开会话工作区时收起终端抽屉并清空预填状态。
+  useEffect(() => {
+    if (!activeSessionId) {
+      pendingLaunchRef.current = null;
+      setTerminalOpen(false);
+      setTerminalPrefill(null);
+      return;
+    }
+    const launch = pendingLaunchRef.current;
+    if (launch?.openTerminal) {
+      pendingLaunchRef.current = null;
+      setTerminalOpen(true);
+      if (launch.command || launch.cwd) {
+        setTerminalPrefill((prev) => ({
+          sessionId: activeSessionId,
+          command: launch.command,
+          cwd: launch.cwd,
+          nonce: (prev?.nonce ?? 0) + 1,
+        }));
+      }
+      if (window.location.search) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+      }
+    }
+  }, [activeSessionId]);
+
+  const handleWorkspaceMutated = useCallback(() => {
+    refreshViewRef.current?.();
+  }, []);
+
+  const handleCloseTerminal = useCallback(() => {
+    setTerminalOpen(false);
+    setTerminalPrefill(null);
+  }, []);
+
+  const handleToggleTerminal = useCallback(() => {
+    setTerminalOpen((prev) => !prev);
+    setTerminalPrefill(null);
+  }, []);
+
+  const handlePrefillConsumed = useCallback(() => {
+    setTerminalPrefill((prev) => (prev?.sessionId === activeSessionId ? null : prev));
+  }, [activeSessionId]);
   useLayoutEffect(() => {
     if (main.current && view.local) main.current.scrollTop = view.local.folder?.scrollTop ?? 0;
   }, [view]);
@@ -53,6 +133,11 @@ export default function App() {
         pending?.abort();
         if (held) releaseView(held);
         held = undefined;
+        if (pendingReleaseRef.current.length > 0) {
+          for (const stale of pendingReleaseRef.current.splice(0)) {
+            releaseView(stale);
+          }
+        }
       }
 
       release = () => {
@@ -61,15 +146,30 @@ export default function App() {
         clearView();
       };
 
-      async function render(source: File | string, extracted?: string, member?: Pick<ViewState, 'path' | 'local'>) {
+      async function render(
+        source: File | string,
+        extracted?: string,
+        member?: Pick<ViewState, 'path' | 'local'>,
+        preservePrevious = false,
+      ) {
         const request = new AbortController();
         pending = request;
         const next = await loadView(source, request.signal, extracted);
         // 切换标签内容或草稿失效后，迟到的解析结果只能释放。
-        if (request.signal.aborted) return releaseView(next);
+        if (request.signal.aborted || signal.aborted) return releaseView(next);
+        const prevHeld = preservePrevious ? held : undefined;
         held = member ? { ...next, path: member.path, local: { ...next.local, ...member.local } } : next;
+        if (prevHeld) pendingReleaseRef.current.push(prevHeld);
+        if (preservePrevious) setRefreshVersion((v) => v + 1);
         setView(held);
       }
+
+      // 终端执行写命令后在原地静默刷新当前目录/文件视图：保留旧视图直至新视图就绪，不闪烁 loading。
+      refreshViewRef.current = () => {
+        if (signal.aborted || location.hash.startsWith(ATTACHMENT_PREFIX)) return;
+        pending?.abort();
+        void render(getHashPath(), undefined, undefined, true);
+      };
 
       function browse(snapshot: AttachmentFolder) {
         const { name, files } = snapshot;
@@ -121,6 +221,7 @@ export default function App() {
     loadPath();
     window.addEventListener('hashchange', loadPath);
     return () => {
+      refreshViewRef.current = null;
       release();
       window.removeEventListener('hashchange', loadPath);
     };
@@ -191,6 +292,8 @@ export default function App() {
             onModeChange={setMode}
             isDownloading={isDownloading}
             onDownload={handleDownload}
+            terminalOpen={Boolean(activeSessionId && terminalOpen)}
+            onToggleTerminal={activeSessionId ? handleToggleTerminal : undefined}
           />
         </header>
 
@@ -213,7 +316,14 @@ export default function App() {
             </div>
           )}
 
-          {view.kind === 'file' && <FileView path={view.path} media={view.media} mode={mode} />}
+          {view.kind === 'file' && (
+            <FileView
+              key={view.media.type === 'pdf' || view.media.type === 'spreadsheet' ? refreshVersion : undefined}
+              path={view.path}
+              media={view.media}
+              mode={mode}
+            />
+          )}
 
           {view.kind === 'error' && (
             <div className="flex flex-col items-center justify-center py-20 gap-3">
@@ -232,6 +342,20 @@ export default function App() {
             </div>
           )}
         </main>
+
+        {activeSessionId && terminalOpen && (
+          <TerminalDrawer
+            key={activeSessionId}
+            sessionId={activeSessionId}
+            onClose={handleCloseTerminal}
+            onNavigate={navigateTo}
+            onWorkspaceMutated={handleWorkspaceMutated}
+            prefillCommand={terminalPrefill?.sessionId === activeSessionId ? terminalPrefill.command : undefined}
+            prefillCwd={terminalPrefill?.sessionId === activeSessionId ? terminalPrefill.cwd : undefined}
+            prefillNonce={terminalPrefill?.sessionId === activeSessionId ? terminalPrefill.nonce : undefined}
+            onPrefillConsumed={handlePrefillConsumed}
+          />
+        )}
         <Toaster theme={resolved} />
       </div>
     </TooltipProvider>

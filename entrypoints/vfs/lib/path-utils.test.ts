@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { classifyFile, codeLanguageOf, dualViewTypeOf, sessionUuidOf, workspaceUuidOf } from '@/entrypoints/vfs/lib/path-utils';
+import {
+  classifyFile,
+  codeLanguageOf,
+  dualViewTypeOf,
+  sessionUuidOf,
+  workspaceUuidOf,
+} from '@/entrypoints/vfs/lib/path-utils';
 import type { FileMedia } from '@/entrypoints/vfs/types';
 
 const UUID = '3f2a9c1e-7b4d-4e8a-9f0c-1a2b3c4d5e6f';

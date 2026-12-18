@@ -2,11 +2,10 @@ import type { AuthorizeAction } from '@/lib/agent/tool-permissions';
 import type { AgentTool, BeforeToolCallContext } from '@earendil-works/pi-agent-core';
 import { getRawUserText } from '@/lib/agent/message-helpers';
 import { approvalLabel, approvalOrigin, type ApprovalAction, type ApprovalPolicy } from '@/lib/agent/approval-policy';
-import { isProtectedVfsRoot, normalizePath, vfs } from '@/lib/persistence/vfs';
-import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
+import { isProtectedVfsRoot, vfs } from '@/lib/persistence/vfs';
+import { isWorkspacePathForSession, normalizePath } from '@/lib/persistence/vfs-paths';
 import { assertFileAccess } from '@/lib/browser/file-access';
 import { isInjectablePage } from '@/lib/browser/tab-actions';
-import { isValidSessionId } from '@/lib/utils';
 import { isChromeCallAllowed } from './chrome-api-whitelist';
 import { bindReloadTarget, boundPage } from './page-target';
 import { grantsPageExec, parsePermission } from './permissions';
@@ -100,11 +99,6 @@ function pathTarget(value: unknown): string {
 
 function isHttpUrl(value: unknown): value is string {
   return typeof value === 'string' && /^https?:\/\//u.test(approvalOrigin(value));
-}
-
-function isWorkspacePath(path: string, sessionId?: string): boolean {
-  return Boolean(sessionId && isValidSessionId(sessionId) &&
-    normalizePath(path).startsWith(workspaceRootForSession(sessionId) + '/'));
 }
 
 function assertValidMove(source: string, destination: string): void {
@@ -349,7 +343,7 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
         await targetPath.check();
         for (const otherPath of otherPaths) await otherPath.check();
       };
-      const workspace = isWorkspacePath(target, sessionId);
+      const workspace = isWorkspacePathForSession(target, sessionId);
       let action: ApprovalAction;
       switch (name) {
         case tools.TOOL_FS_CREATE_FILE:
@@ -369,7 +363,7 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
           break;
         case tools.TOOL_FS_RENAME:
           action = {
-            kind: workspace && targetPath.stat && isWorkspacePath(paths[1] as string, sessionId) &&
+            kind: workspace && targetPath.stat && isWorkspacePathForSession(paths[1] as string, sessionId) &&
               !otherPaths[0].stat ? 'workspaceEdit' : 'manual',
             title: `Move ${pathTarget(path)} to ${pathTarget(args.new_path)}`, permissions: ['vfs.write'],
           };
@@ -535,7 +529,7 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
   const path = typeof args.outputPath === 'string' && args.outputPath ? args.outputPath : undefined;
   if (path && (path.includes('\0') || isProtectedVfsRoot(path))) return { action: blocked('The VFS target is protected.') };
   const output = path ? await identifyVfsPath(path) : undefined;
-  const requireWriteApproval = path && (!isWorkspacePath(path, sessionId) || output?.stat);
+  const requireWriteApproval = path && (!isWorkspacePathForSession(path, sessionId) || output?.stat);
   const requirePageApproval = name === tools.TOOL_INTERACT && !isRoutinePageInteraction(args);
   const classify = requireWriteApproval || requirePageApproval ? manual
     : name === tools.TOOL_EXECUTE_JS && !path ? pageScriptAction : browserAction;

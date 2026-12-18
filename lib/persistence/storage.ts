@@ -757,3 +757,39 @@ export const pendingSidePanelHandoff = storage.defineItem<SidePanelHandoff | nul
 
 /** One-time schedules and their local execution summaries belong to this device. */
 export const onceTasks = storage.defineItem<OnceTask[]>('local:onceTasks', { fallback: [] });
+
+// ─── 虚拟 Shell 沙箱（virtual shell） ───
+
+/**
+ * 浏览器内虚拟 Shell 沙箱（`run_shell`）的持久设置：
+ * - `enabled`：总开关。关闭后会话不再向模型声明 `run_shell`，也不注入 `<shell-execution>` 提示词。默认 `true`。
+ * - `strictReadOnly`：严格只读模式。开启后永久禁止写/删/动态命令，且运行期适配器强制锁定 `readonly`。默认 `false`。
+ */
+export interface VirtualShellSettings {
+  enabled: boolean;
+  strictReadOnly: boolean;
+}
+
+const DEFAULT_VIRTUAL_SHELL: VirtualShellSettings = {
+  enabled: true,
+  strictReadOnly: false,
+};
+
+/**
+ * 取规范的虚拟 Shell 设置：缺字段或非布尔脏值（如备份导入/手改 JSON）一律回落默认。
+ * 所有读取虚拟 Shell 设置的地方都走这里。
+ */
+export function resolveVirtualShellSettings(
+  s: Partial<VirtualShellSettings> | null | undefined,
+): VirtualShellSettings {
+  return {
+    enabled: typeof s?.enabled === 'boolean' ? s.enabled : DEFAULT_VIRTUAL_SHELL.enabled,
+    strictReadOnly:
+      typeof s?.strictReadOnly === 'boolean' ? s.strictReadOnly : DEFAULT_VIRTUAL_SHELL.strictReadOnly,
+  };
+}
+
+export const virtualShellSettings = storage.defineItem<VirtualShellSettings>(
+  'local:virtualShellSettings',
+  { fallback: { ...DEFAULT_VIRTUAL_SHELL } },
+);

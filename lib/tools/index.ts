@@ -27,7 +27,12 @@ import { SessionToolContext } from './session-context';
 import { TOOL_ASK_USER, TOOL_MCP_SETUP } from '@/lib/tools/names';
 import { getMCPManager } from '@/lib/mcp/manager';
 import { createMCPAgentTool } from './mcp-tool';
-import { resolveSearchEnginesConfig, searchEnginesConfig } from '@/lib/persistence/storage';
+import {
+  resolveSearchEnginesConfig,
+  resolveVirtualShellSettings,
+  searchEnginesConfig,
+  virtualShellSettings,
+} from '@/lib/persistence/storage';
 import { activeTaskRunForSession } from '@/lib/persistence/task-db';
 import { enabledSearchEngines } from '@/lib/search/engines';
 
@@ -90,13 +95,18 @@ export async function discoverMCPTools(): Promise<AgentTool<any>[]> {
 export async function buildSessionToolArray(
   ctx: SessionToolContext,
 ): Promise<AgentTool<any>[]> {
-  const [mcpTools, searchConfig] = await Promise.all([discoverMCPTools(), searchEnginesConfig.getValue()]);
+  const [mcpTools, searchConfig, shellConfig] = await Promise.all([
+    discoverMCPTools(),
+    searchEnginesConfig.getValue(),
+    virtualShellSettings.getValue(),
+  ]);
   const runSkill = ctx.runSkill.tool;
   const webSearch = createWebSearchTool(enabledSearchEngines(resolveSearchEnginesConfig(searchConfig)));
+  const shellTools = resolveVirtualShellSettings(shellConfig).enabled ? [ctx.runShell.tool] : [];
   const pythonTools = ctx.runCode ? [ctx.runCode.tool, createPackageBrowserTabsTool(ctx.sessionId)] : [];
   return [...ctx.getInteractiveTools(), ...sharedTools.map(tool => trackPageTool(ctx.sessionId, tool)), createFsReadFileTool(ctx.sessionId), createOfficeFileTool(ctx.sessionId),
     ...(!unattendedContexts.has(ctx) && import.meta.env.CHROME ? [requestMcpConnection] : []),
-    createDraftTaskTool(ctx.sessionId), runSkill, ...pythonTools, webSearch, ...mcpTools];
+    createDraftTaskTool(ctx.sessionId), runSkill, ...shellTools, ...pythonTools, webSearch, ...mcpTools];
 }
 
 // Only task-created contexts can be missing this bridge. Ordinary turns reuse their registered bridge.

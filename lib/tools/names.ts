@@ -48,6 +48,8 @@ export const TOOL_RUN_SKILL = 'run_skill' as const;
 /** Tool that runs approved Python source in the offline browser sandbox */
 export const TOOL_RUN_PYTHON = 'run_python' as const;
 export const TOOL_RUN_CODE = 'run_code' as const;
+/** 离线虚拟 Shell 沙箱：在当前会话工作区内执行 Unix 文本与文件批处理管道 */
+export const TOOL_RUN_SHELL = 'run_shell' as const;
 /** Tool that calls Chrome browser APIs directly via structured parameters */
 export const TOOL_CHROME_API = 'chrome_api' as const;
 /** 联网搜索：按用户配置的引擎顺序在后台标签页里搜索并返回结构化结果 */

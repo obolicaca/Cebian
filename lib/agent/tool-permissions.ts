@@ -158,6 +158,9 @@ function describePermission(permission: string): string {
   if (permission === 'python.offline') return t('chat.permission.perm.pythonOffline');
   if (permission === 'javascript.offline') return t('chat.permission.perm.javascriptOffline');
   if (permission === 'code.crossLanguage') return t('chat.permission.perm.codeCrossLanguage');
+  if (permission === 'shell.readonly') return t('chat.permission.perm.shellReadonly');
+  if (permission === 'shell.write') return t('chat.permission.perm.shellWrite');
+  if (permission === 'shell.destructive') return t('chat.permission.perm.shellDestructive');
   const perm = parsePermission(permission);
   if (!perm) return permission;
 
@@ -230,6 +233,8 @@ interface ToolGate {
   ): Promise<ApprovalAction>;
   /** 用户选「始终允许」时持久化授权。`once` / `denied` / `dismissed` 不调用。 */
   persistGrant?(args: unknown, toolCallId: string): Promise<void>;
+  /** 审批落地与执行前复核前置条件（如开关 / 只读模式是否变更）；不满足时抛错以阻止持久化过期授权与执行。 */
+  revalidate?(toolCallId: string, signal?: AbortSignal): Promise<void>;
   /** 将已获授权的调用与本次执行绑定，包括复用已有授权的调用。 */
   approveExecution?(toolCallId: string, signal?: AbortSignal, authorize?: AuthorizeAction): void;
   /** 授权未放行时清理由 check 为该次调用保留的临时状态。 */
@@ -328,12 +333,13 @@ function createPermissionGate(
             title: action.title,
             permissions: action.permissions,
             requestId: crypto.randomUUID(),
+            ...(action.sourceCode !== undefined ? { sourceCode: action.sourceCode } : {}),
             allowAlways: true,
             alwaysInConversation: true,
             ...(reusableScope ? { alwaysScope: pageInteraction ? 'page-interaction' : 'related' } : {}),
           };
           const validateGrant = async () => {
-            if (reusableScope) await revalidateBeforeGrant?.();
+            await revalidateBeforeGrant?.();
             requestSignal?.throwIfAborted();
           };
           const tabId = pageTarget(toolName, context.args, context.context.tools);
@@ -364,7 +370,10 @@ function createPermissionGate(
         signal?.throwIfAborted();
         const signature = JSON.stringify(context.args);
         const approval = gate?.classify
-          ? { action: await gate.classify(context.args, toolCallId, context.context.messages, signal), revalidate: undefined }
+          ? {
+            action: await gate.classify(context.args, toolCallId, context.context.messages, signal),
+            revalidate: gate.revalidate ? () => gate.revalidate!(toolCallId, signal) : undefined,
+          }
           : await classifyToolCall(context, workspaceSessionId, policy);
         const invocation = approval.action.kind === 'blocked'
           ? [signature]
@@ -413,6 +422,7 @@ function createPermissionGate(
 
       signal?.throwIfAborted();
       if (decision === 'always' && details?.allowAlways !== false && gate.persistGrant) {
+        await gate.revalidate?.(toolCallId, signal);
         await gate.persistGrant(context.args, toolCallId);
       } else if (decision !== 'once') {
         gate.discard?.(toolCallId);
@@ -423,6 +433,7 @@ function createPermissionGate(
       }
 
       signal?.throwIfAborted();
+      await gate.revalidate?.(toolCallId, signal);
       gate.approveExecution?.(toolCallId, signal);
       return undefined;
     } catch (err) {

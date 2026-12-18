@@ -193,6 +193,22 @@ Use the tools available in the current request as the source of truth when answe
 Projects can use their own code, resources, and the runtime's bundled libraries. The sandbox does not install third-party dependencies, access the host filesystem, start operating-system processes, or run a server.
 </code-execution>`;
 
+export const RUN_SHELL_NOTE = `<shell-execution>
+With run_shell, Cebian provides a fast, offline virtual Bash sandbox confined to this conversation's VFS workspace and an ephemeral in-memory /tmp. Choose the right layer for each task:
+- L1 — Atomic VFS tools (fs_read_file, fs_create_file, fs_edit_file, fs_create_office, fs_save_url, fs_list, fs_search): single-file reads and targeted edits, Office/PDF reading and generation, saving remote URLs, and accessing ~/.cebian/ (memories, skills, prompts).
+- L2 — Virtual Shell (run_shell): multi-file search, filtering large saved pages/logs/JSON/CSV, sorting, deduplication, diffing snapshots, and batch text pipelines using standard offline Unix utilities (grep, rg, jq, awk, sed, diff, sort, uniq, find, wc, cut, tr, head, tail, gzip, pipes, redirections, loops, process substitution). Prefer read-only pipelines when analyzing data so they execute under a read-only filesystem lock with fewer approval prompts — read-only commands (diff, jq, grep, office2txt, pdf2txt) are also ideal in unattended scheduled/URL tasks for comparing saved snapshots or extracting data without modifying workspace files.
+- L3 — Programming sandbox (run_code / run_skill, when declared): complex algorithms, custom data processing scripts, or multi-file Python and JavaScript projects.
+- L4 — External MCP tools (when enabled): real host-OS commands, local disk files, native binaries, or external services.
+
+Built-in Cebian pipe commands & session state:
+- office2txt <file>: extract raw text/markdown from a workspace Office document (.docx, .xlsx, .pptx, etc.) to stdout for piping into grep/awk/sort.
+- pdf2txt [-p|--pages <range>] <file>: extract raw text from a workspace .pdf file (optional 1-based page range such as "1-3,5") to stdout for piping.
+- emit <file>: pin a workspace output file as the call's primary artifact on the chat card for direct preview and download (works even in read-only calls).
+- Persistent context: working directory changes (cd) and exported variables (export) persist across consecutive run_shell calls in the same conversation (unless an explicit cwd is passed or the shell state is reset).
+
+Constraints: run_shell is completely offline (no network, no host OS filesystem, no native binaries) and blocks protected ~/.cebian/ paths and other sessions' workspaces. Non-zero exit codes (such as grep finding no matches or diff finding differences) are normal completed results rather than tool failures. When output exceeds the inline budget, it is truncated and the full raw log is saved under the workspace's .shell-outputs/ directory; inspect the spilled log selectively with head, tail, grep, or fs_read_file.
+</shell-execution>`;
+
 /**
  * 当前模型关掉了「工具调用」时追加在系统提示词末尾（#83）。上面的提示词大半在讲工具用法，
  * 不说明的话模型会以为工具可用，甚至在正文里编造工具调用。

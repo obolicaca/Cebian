@@ -29,10 +29,11 @@ import {
   TOOL_RUN_SKILL,
   TOOL_RUN_PYTHON,
   TOOL_RUN_CODE,
+  TOOL_RUN_SHELL,
   TOOL_CHROME_API,
   TOOL_WEB_SEARCH,
 } from '@/lib/tools/names';
-import { truncate } from '@/lib/utils';
+import { oneLine, truncate } from '@/lib/utils';
 
 /** 记忆根目录的归一形式（/home/user/.cebian/memories），供工具卡标签判定记忆操作。 */
 const MEMORY_ROOT = normalizePath(CEBIAN_MEMORIES_DIR);
@@ -106,6 +107,12 @@ export function getToolLabel(name: string, args: Record<string, any> = {}): stri
       return t('tools.runPython');
     case TOOL_RUN_CODE:
       return t('tools.runCode');
+    case TOOL_RUN_SHELL: {
+      const command = typeof args?.command === 'string' ? oneLine(args.command) : '';
+      return command
+        ? t('tools.runShellCommand', [truncate(command, 50)])
+        : t('tools.runShell');
+    }
     case TOOL_RUN_SKILL:
       return t('tools.runSkill', [args.skill ?? '']);
     case TOOL_CHROME_API:

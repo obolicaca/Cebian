@@ -15,8 +15,15 @@
  */
 
 import { FOLDER_UPLOAD_DIR } from '@/lib/agent/folder-attachment';
-import { normalizePath } from '@/lib/persistence/vfs';
-import { CONTEXT_ARCHIVE_DIR, workspaceRootForSession } from '@/lib/persistence/vfs-paths';
+import {
+  CONTEXT_ARCHIVE_DIR,
+  escapesRootViaDotDot,
+  hasForbiddenPathSegment,
+  isWithinPath,
+  normalizePath,
+  SHELL_OUTPUTS_DIR,
+  workspaceRootForSession,
+} from '@/lib/persistence/vfs-paths';
 import { isValidSessionId } from '@/lib/utils';
 import { parsePermission } from './permissions';
 
@@ -33,9 +40,6 @@ export const VFS_WRITE_METHODS = new Set([
 ]);
 
 // ─── Path security helpers ───
-
-/** Prototype-pollution guard for method names and skill segments. */
-const FORBIDDEN_PARTS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
  * Validate a skill folder name for the purpose of **path construction**.
@@ -55,7 +59,7 @@ const FORBIDDEN_PARTS = new Set(['__proto__', 'constructor', 'prototype']);
  */
 export function isValidSkillName(skill: string): boolean {
   if (!skill || typeof skill !== 'string') return false;
-  if (FORBIDDEN_PARTS.has(skill)) return false;
+  if (hasForbiddenPathSegment(skill)) return false;
   if (skill === '.' || skill === '..') return false;
   // 任何路径分隔符 / 控制字符都不允许 —— 一旦放行就会破坏 normalizePath 的不变量。
   if (/[\u0000-\u001f\/\\]/.test(skill)) return false;
@@ -82,6 +86,9 @@ export function sessionSkillRoot(sessionId: string, skill: string): string {
   if (skill === CONTEXT_ARCHIVE_DIR) {
     throw new Error('This workspace subdirectory is reserved for context archives.');
   }
+  if (skill === SHELL_OUTPUTS_DIR) {
+    throw new Error('This workspace subdirectory is reserved for shell outputs.');
+  }
   return normalizePath(`${workspaceRootForSession(sessionId)}/${skill}`);
 }
 
@@ -99,7 +106,7 @@ export function sessionSkillRoot(sessionId: string, skill: string): string {
  */
 export function isVfsCallAllowed(method: string, permissions: string[]): boolean {
   if (typeof method !== 'string') return false;
-  if (FORBIDDEN_PARTS.has(method)) return false;
+  if (hasForbiddenPathSegment(method)) return false;
   if (method.includes('.')) return false;
   // 认 token 统一走沙箱能力词汇（lib/tools/permissions），不在这里重复比字符串。
   const hasWrite = permissions.some((p) => parsePermission(p)?.kind === 'vfsWrite');
@@ -128,13 +135,20 @@ export function resolveScopedPath(rel: unknown, root: string): string {
   if (typeof rel !== 'string') {
     throw new Error('vfs path must be a string');
   }
+  if (rel.includes('\0') || hasForbiddenPathSegment(rel)) {
+    throw new Error(`vfs path contains invalid segment: ${rel}`);
+  }
   // 拒绝绝对路径 / ~ 起手 —— skill 只能传相对路径。
   if (rel.startsWith('/') || rel === '~' || rel.startsWith('~/') || rel.startsWith('~\\')) {
     throw new Error(`vfs path must be relative to skill workspace, got: ${rel}`);
   }
+  // 拒绝在解析中途通过 `..` 弹出 skill 根目录再绕回的变体（如 `../<skill>/file`）。
+  if (escapesRootViaDotDot(rel, root, 0)) {
+    throw new Error(`vfs path escapes skill workspace: ${rel}`);
+  }
   const candidate = normalizePath(`${root}/${rel}`);
   // candidate === root 是合法情况（如 readdir('.')）；只拦实际越界。
-  if (candidate !== root && !candidate.startsWith(root + '/')) {
+  if (!isWithinPath(candidate, root)) {
     throw new Error(`vfs path escapes skill workspace: ${rel}`);
   }
   return candidate;

@@ -187,7 +187,7 @@ function RunDetails({ run, task, canRerun, onOpenSession, onClose }: {
             {!!request.permissions.length && <ul className="list-disc pl-4">
               {request.permissions.map(value => <li key={value}>{describePermission(value)}</li>)}
             </ul>}
-            {request.sourceCode && <pre className="max-h-48 overflow-auto rounded-md border border-border/60 bg-background/40 p-2 text-xs"><code>{request.sourceCode}</code></pre>}
+            {request.sourceCode && <pre dir="ltr" className="max-h-48 overflow-auto rounded-md border border-border/60 bg-background/40 p-2 text-xs"><code>{request.sourceCode}</code></pre>}
           </>}
         </section>}
         {run.sessionId && <RunSteps run={run} conversation={conversation} failed={failed} />}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { ChevronRight, ShieldCheck } from 'lucide-react';
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Slider } from '@/components/ui/slider';
@@ -37,7 +38,12 @@ import {
   userInstructions as userInstructionsStorage,
   searchEnginesConfig,
   resolveSearchEnginesConfig,
+  virtualShellSettings,
+  resolveVirtualShellSettings,
+  type VirtualShellSettings,
 } from '@/lib/persistence/storage';
+import { SHELL_COMMAND_GROUPS, type ShellCommandGroupId } from '@/lib/shell/command-reference';
+import { assertNever } from '@/lib/utils';
 import {
   deleteCustomSearchEngine,
   moveSearchEngine,
@@ -308,12 +314,208 @@ function FollowUpDeliveryPanel() {
   );
 }
 
+type VirtualShellMode = 'readwrite' | 'strictReadOnly';
+
+const VIRTUAL_SHELL_MODE_OPTIONS: RadioOption<VirtualShellMode>[] = [
+  { value: 'readwrite', getLabel: () => t('settings.chat.virtualShell.mode.readwrite') },
+  { value: 'strictReadOnly', getLabel: () => t('settings.chat.virtualShell.mode.strictReadOnly') },
+];
+
+function shellCommandGroupLabel(id: ShellCommandGroupId): string {
+  switch (id) {
+    case 'search':
+      return t('settings.chat.virtualShell.reference.groups.search');
+    case 'transform':
+      return t('settings.chat.virtualShell.reference.groups.transform');
+    case 'inspect':
+      return t('settings.chat.virtualShell.reference.groups.inspect');
+    case 'files':
+      return t('settings.chat.virtualShell.reference.groups.files');
+    case 'encode':
+      return t('settings.chat.virtualShell.reference.groups.encode');
+    case 'utilities':
+      return t('settings.chat.virtualShell.reference.groups.utilities');
+    case 'cebian':
+      return t('settings.chat.virtualShell.reference.groups.cebian');
+    default:
+      return assertNever(id);
+  }
+}
+
+/**
+ * 「虚拟 Shell 沙箱」区块：总开关 + 运行模式（读写 / 严格只读）+ 可展开的隐私边界与内置离线命令速查。
+ *
+ * 沿用 `CompactionPanel` 的水合守卫与直接写入模式：读取完成前禁用交互，写入直达 storage 并由 watch
+ * 推回真实持久化值，避免写失败时界面停留在假状态。命令速查引用纯静态清单 `SHELL_COMMAND_GROUPS`，
+ * 不引入 `just-bash/browser`，防止设置页打包体积膨胀。
+ */
+function VirtualShellPanel() {
+  const modeLabelId = useId();
+  const modeHintId = useId();
+  const referenceBodyId = useId();
+  const [stored] = useStorageItem(virtualShellSettings, undefined);
+  const loaded = stored !== undefined;
+  const settings = resolveVirtualShellSettings(stored);
+  const [referenceOpen, setReferenceOpen] = useState(false);
+  const mountedRef = useRef(true);
+  const writeChainRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // 串行读改写，防止连续快速切换模式与总开关（或跨窗口并发写入）彼此覆盖，且卸载后不弹残留 toast。
+  const write = (patch: Partial<VirtualShellSettings>) => {
+    if (!loaded) return;
+    const save = async () => {
+      const current = resolveVirtualShellSettings(await virtualShellSettings.getValue());
+      const next: VirtualShellSettings = {
+        enabled: patch.enabled ?? current.enabled,
+        strictReadOnly: patch.strictReadOnly ?? current.strictReadOnly,
+      };
+      await virtualShellSettings.setValue(next);
+    };
+    const task = writeChainRef.current.then(async () => {
+      const locks = globalThis.navigator?.locks;
+      if (locks) {
+        await locks.request('cebian:virtual-shell-settings', save);
+      } else {
+        await save();
+      }
+    });
+    writeChainRef.current = task.catch(() => {});
+    void task.catch((err) => {
+      console.warn('[virtual-shell] update settings failed:', err);
+      if (mountedRef.current) {
+        toast.error(t('errors.virtualShellSettingsSaveFailed'));
+      }
+    });
+  };
+
+  return (
+    <SettingsGroup
+      title={t('settings.chat.groups.virtualShell')}
+      id="virtual-shell-settings"
+    >
+      <SettingsCard>
+        <SettingsRow
+          htmlFor="virtual-shell-enabled"
+          title={t('settings.chat.virtualShell.enabled.label')}
+          description={t('settings.chat.virtualShell.enabled.hint')}
+          control={
+            <Switch
+              id="virtual-shell-enabled"
+              checked={settings.enabled}
+              disabled={!loaded}
+              onCheckedChange={(enabled) => write({ enabled })}
+            />
+          }
+        />
+        {loaded && settings.enabled && (
+          <SettingsRow
+            layout="stack"
+            labelId={modeLabelId}
+            title={t('settings.chat.virtualShell.mode.label')}
+            description={
+              settings.strictReadOnly
+                ? t('settings.chat.virtualShell.mode.strictReadOnlyHint')
+                : t('settings.chat.virtualShell.mode.readwriteHint')
+            }
+            descriptionId={modeHintId}
+          >
+            <SettingsChipRadioGroup
+              value={settings.strictReadOnly ? 'strictReadOnly' : 'readwrite'}
+              options={VIRTUAL_SHELL_MODE_OPTIONS}
+              onChange={(mode) => write({ strictReadOnly: mode === 'strictReadOnly' })}
+              labelId={modeLabelId}
+              describedBy={modeHintId}
+            />
+          </SettingsRow>
+        )}
+        <div className="p-3.5">
+          <button
+            type="button"
+            aria-expanded={referenceOpen}
+            aria-controls={referenceOpen ? referenceBodyId : undefined}
+            data-testid="virtual-shell-reference-toggle"
+            onClick={() => setReferenceOpen((open) => !open)}
+            className="flex w-full items-center justify-between gap-2 rounded-sm text-left text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+          >
+            <span className="flex items-center gap-1.5">
+              <ShieldCheck className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+              <span>{t('settings.chat.virtualShell.reference.toggle')}</span>
+            </span>
+            <ChevronRight
+              className={`size-3.5 shrink-0 text-muted-foreground/60 transition-transform duration-150 ${referenceOpen ? 'rotate-90' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+
+          {referenceOpen && (
+            <div
+              id={referenceBodyId}
+              data-testid="virtual-shell-reference-body"
+              className="mt-3 space-y-3 border-t border-border/60 pt-3 text-xs"
+            >
+              <div className="space-y-1.5">
+                <div className="font-medium text-foreground">
+                  {t('settings.chat.virtualShell.reference.privacyTitle')}
+                </div>
+                <ul className="list-disc space-y-1 pl-4 leading-relaxed text-muted-foreground">
+                  <li>{t('settings.chat.virtualShell.reference.privacyWorkspace')}</li>
+                  <li>{t('settings.chat.virtualShell.reference.privacyNoHost')}</li>
+                  <li>{t('settings.chat.virtualShell.reference.privacyOffline')}</li>
+                  <li>{t('settings.chat.virtualShell.reference.privacyProtected')}</li>
+                </ul>
+              </div>
+
+              <div className="space-y-2">
+                <div className="font-medium text-foreground">
+                  {t('settings.chat.virtualShell.reference.commandsTitle')}
+                </div>
+                <div className="grid gap-2 @min-[30rem]:grid-cols-2">
+                  {SHELL_COMMAND_GROUPS.map((group) => (
+                    <div
+                      key={group.id}
+                      className="space-y-1.5 rounded-md border border-border/60 bg-muted/35 p-2.5"
+                    >
+                      <div className="text-[0.72rem] font-medium text-foreground/90">
+                        {shellCommandGroupLabel(group.id)}
+                      </div>
+                      <div dir="ltr" className="flex flex-wrap gap-1">
+                        {group.commands.map((cmd) => (
+                          <code
+                            key={cmd}
+                            className="rounded border border-border/60 bg-background/70 px-1.5 py-px font-mono text-[0.68rem] text-muted-foreground"
+                          >
+                            {cmd}
+                          </code>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[0.72rem] leading-relaxed text-muted-foreground">
+                  {t('settings.chat.virtualShell.reference.syntaxNote')}
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      </SettingsCard>
+    </SettingsGroup>
+  );
+}
+
 /**
  * 「对话」主面板：每次对话怎么运作。五块内容都只影响对话本身，故合为一节：
  * - 自定义指引：追加到系统提示词末尾的用户规则。
  * - 上下文压缩：总开关 + 触发阈值 + 压缩专用模型，见 `CompactionPanel`。
- * - 自动标题：首轮结束后用一次短补全替换默认标题（可关；model null = 跟随对话主模型）。
- * - 任务运行中发送消息：发送按钮默认排队还是插话，见 `FollowUpDeliveryPanel`。
+ * - 自动标题 / 追问建议 / 任务运行中发送消息：见对话与辅助分组。
+ * - 虚拟 Shell 沙箱：总开关、读写/严格只读模式与隐私边界/命令速查，见 `VirtualShellPanel`。
  * - 联网搜索：`web_search` 工具用哪些引擎、按什么顺序回退。
  */
 function ChatPanel({ onEditEngine }: { onEditEngine: (id: string) => void }) {
@@ -413,6 +615,8 @@ function ChatPanel({ onEditEngine }: { onEditEngine: (id: string) => void }) {
           <FollowUpDeliveryPanel />
         </SettingsCard>
       </SettingsGroup>
+
+      <VirtualShellPanel />
 
       <SearchEnginesPanel onEditEngine={onEditEngine} />
     </SettingsPage>

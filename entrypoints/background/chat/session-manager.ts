@@ -51,6 +51,10 @@ import {
   archiveToolOutput,
   clearContextArchive,
 } from '@/lib/agent/context-archive';
+import { clearShellOutputs, type SessionShellRunner } from '@/lib/shell/runner';
+import type { ShellSessionState, ShellUndoResult } from '@/lib/shell/types';
+import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
+import { isValidSessionId } from '@/lib/utils';
 import { serializeForArchive } from '@/lib/agent/compaction-serializer';
 import { estimateContextTokens } from '@/lib/agent/context-tokens';
 import { usableModelTarget, type ModelTarget } from '@/lib/providers/model-target';
@@ -121,6 +125,7 @@ import {
   userInstructions as userInstructionsStorage,
   memorySettings,
   searchEnginesConfig,
+  virtualShellSettings,
   type FollowUpDelivery,
   type ModelIdentity,
   type ThinkingLevel,
@@ -324,6 +329,12 @@ class SessionManager {
    * `prompt()` 收尾时清掉自己那一枚。
    */
   private pendingStarts = new Map<string, PendingStart>();
+  /** 正在执行虚拟 Shell 撤销还原的会话集合（期间视为忙，防止与新发送或清空并发改写工作区）。 */
+  private shellUndoInFlight = new Set<string>();
+  /** 独立终端执行器交接回调：当历史会话在 Chat 加载为活会话时接管既有独立 runner，消除状态分裂。 */
+  private standaloneShellRunnerProvider?: (sessionId: string) => SessionShellRunner | undefined;
+  /** 会话级虚拟 Shell 生命周期订阅者（`reset` / `destroyed`），供后台终端处理器同步清理独立 runner。 */
+  private shellLifecycleListeners = new Set<(event: 'reset' | 'destroyed', sessionId: string) => void>();
   private resumeAfterStop = new Set<string>();
   /** 本会话用户点「暂不压缩」时记录的估算 token；清除或完成压缩后移除。 */
   private dismissedCompactionPrompt = new Map<string, number>();
@@ -335,8 +346,12 @@ class SessionManager {
   private browserMcpUnsubscribe?: () => void;
   /** 搜索引擎配置的 storage watch；变更后重建各会话的 `web_search`（描述里列的引擎会变）。 */
   private searchEnginesUnwatch?: () => void;
+  /** 虚拟 Shell 配置的 storage watch；开关变更后同步刷新各会话的 `run_shell` 工具声明。 */
+  private virtualShellSettingsUnwatch?: () => void;
   /** 压缩配置的 storage watch；变更后即时刷新活跃会话的占用指示与 80% 提醒状态。 */
   private compactionSettingsUnwatch?: () => void;
+  /** 单调递增的工具刷新版本号：避免快速连切配置时较慢的旧刷新反过来覆盖较新结果。 */
+  private toolRefreshVersion = 0;
 
   /**
    * 订阅会影响工具集的配置变更（MCP 服务端、搜索引擎），把刷新后的工具集推给所有活跃
@@ -358,6 +373,11 @@ class SessionManager {
     });
     if (!this.searchEnginesUnwatch) {
       this.searchEnginesUnwatch = searchEnginesConfig.watch(() => {
+        void this.refreshAllSessionTools();
+      });
+    }
+    if (!this.virtualShellSettingsUnwatch) {
+      this.virtualShellSettingsUnwatch = virtualShellSettings.watch(() => {
         void this.refreshAllSessionTools();
       });
     }
@@ -607,6 +627,9 @@ class SessionManager {
       }
       if (all.length === 0) {
         await clearContextArchive(sessionId);
+        await clearShellOutputs(sessionId);
+        live?.toolCtx.runShell?.reset();
+        this.emitShellLifecycle('reset', sessionId);
         await this.publishTranscriptEdit(sessionId, tree, live, all);
         return false;
       }
@@ -614,6 +637,9 @@ class SessionManager {
       const entryIds = all.map(entry => entry.id);
       await sessionStore.deleteEntries(sessionId, entryIds, undefined);
       await clearContextArchive(sessionId);
+      await clearShellOutputs(sessionId);
+      live?.toolCtx.runShell?.reset();
+      this.emitShellLifecycle('reset', sessionId);
       await this.publishTranscriptEdit(sessionId, tree, live);
       return true;
     }) ?? false;
@@ -755,12 +781,20 @@ class SessionManager {
    * Sessions refresh in parallel; manager-level dedup prevents fan-out reconnects.
    */
   private async refreshAllSessionTools(): Promise<void> {
+    const version = ++this.toolRefreshVersion;
     if (this.sessions.size === 0) return;
     await Promise.allSettled(
       Array.from(this.sessions.values()).map(async (agentSession) => {
         if (agentSession.toolsDeferred) return;
         try {
           const tools = await buildSessionToolArray(agentSession.toolCtx);
+          if (
+            version !== this.toolRefreshVersion
+            || this.sessions.get(agentSession.sessionId) !== agentSession
+            || agentSession.toolsDeferred
+          ) {
+            return;
+          }
           const browserTools = existingBrowserMcpTools(agentSession.preamble.tools);
           agentSession.preamble.tools = [...tools, ...browserTools];
         } catch (err) {
@@ -793,7 +827,7 @@ class SessionManager {
    * stomping each other.
    */
   private updateKeepAlive(): void {
-    const hasActive = [...this.sessions.values()].some(s => s.phase !== 'idle');
+    const hasActive = this.hasActiveSession();
     if (hasActive && !this.keepAliveHeld) {
       this.keepAliveHeld = true;
       acquireKeepAlive();
@@ -803,9 +837,9 @@ class SessionManager {
     }
   }
 
-  /** 是否有任一会话非 idle。供自动整理调度的 idle 门控：有活跃对话则不自动整理。 */
+  /** 是否有任一会话非 idle（含在途 shell 撤销）。供自动整理调度的 idle 门控：有活跃操作则不自动整理。 */
   hasActiveSession(): boolean {
-    return [...this.sessions.values()].some((s) => s.phase !== 'idle');
+    return this.shellUndoInFlight.size > 0 || [...this.sessions.values()].some((s) => s.phase !== 'idle');
   }
 
   /**
@@ -1062,7 +1096,12 @@ class SessionManager {
     // 这里不构成与 agent / AgentSession 的循环依赖。
     const permissionBridge = createInteractiveBridge<PermissionRequest, PermissionDecision>();
     const beforeToolCall = createPermissionGate(
-      [toolCtx.runSkill.gate, toolCtx.mcpSetup.gate, ...(toolCtx.runCode ? [toolCtx.runCode.gate] : [])],
+      [
+        toolCtx.runSkill.gate,
+        toolCtx.mcpSetup.gate,
+        toolCtx.runShell.gate,
+        ...(toolCtx.runCode ? [toolCtx.runCode.gate] : []),
+      ],
       (request, signal, saveGrant, tabId, documentId) =>
         this.requestPermissionDecision(sessionId, request, signal, saveGrant, tabId, documentId),
       () => normalizeApprovalPolicy(this.sessions.get(sessionId)?.approvalPolicy),
@@ -1128,6 +1167,11 @@ class SessionManager {
     };
     this.wireSubscriptions(agentSession);
     this.sessions.set(sessionId, agentSession);
+    // 若该会话在加载前已由 VFS 终端抽屉创建过独立 runner，无缝接管其 cwd / export / /tmp 状态。
+    const externalRunner = this.standaloneShellRunnerProvider?.(sessionId);
+    if (externalRunner && !toolCtx.runShell.adoptRunner(externalRunner)) {
+      externalRunner.dispose();
+    }
     return agentSession;
   }
 
@@ -1463,15 +1507,26 @@ class SessionManager {
     // 不带 delivery 却撞上一轮正在准备（典型：自动出队刚取走最后一条，页面看着空闲）：
     // 普通发送此刻必然与它撞车，改为排队。
     const selectionRunning = this.selectionTurns.has(sessionId);
+    const undoRunning = this.shellUndoInFlight.has(sessionId);
     const awaitingApproval = Boolean(this.sessions.get(sessionId)?.permissionBridge.getPending());
-    if (selectionRunning || awaitingApproval || this.sessions.get(sessionId)?.stopping ||
+    if (selectionRunning || undoRunning || awaitingApproval || this.sessions.get(sessionId)?.stopping ||
         (delivery && this.isBusy(sessionId)) || (!delivery && this.pendingStarts.has(sessionId))) {
       const approvalPolicy = await this.captureApprovalPolicy(sessionId, turn);
       if (selectedSkills?.length) await resolveSelectedSkills(selectedSkills);
       if (options?.prepare) ({ text, attachments, webMcpPage } = await options.prepare());
       const prompt: QueuedPrompt = { id: crypto.randomUUID(), text, attachments, slashPrompts, selectedSkills, composerDisplay, webMcpPage, turn: { ...turn, approvalPolicy } };
       for (const page of referencedPages(text)) await recordConversationPage(sessionId, page);
-      await this.acceptFollowUp(sessionId, prompt, selectionRunning || awaitingApproval ? 'queue' : delivery ?? 'queue');
+      // 普通发送在 shell_undo 在途时转入排队：若队列此前处于暂停态，解除暂停，
+      // 并在入队前推权威快照（仅当无活跃对话轮），原子清掉前端乐观气泡与 isAgentRunning: true，
+      // 避免用户在撤销完成前编辑或删除排队项后界面滞留在运行态。
+      if (undoRunning && !delivery) {
+        this.resumeQueue(sessionId);
+        if (!this.hasActiveTurn(sessionId)) {
+          const live = this.sessions.get(sessionId);
+          if (live) this.broadcastSessionSnapshot(live);
+        }
+      }
+      await this.acceptFollowUp(sessionId, prompt, selectionRunning || undoRunning || awaitingApproval ? 'queue' : delivery ?? 'queue');
       onAccepted?.();
       return true;
     }
@@ -1811,13 +1866,21 @@ class SessionManager {
 
   // ─── 运行中发送的消息队列（issue #96）───
 
-  /** 会话是否正忙、收不了一次普通发送（也供 IPC 层判断出错时那一轮是否还在跑）：有一轮在准备（还没 agent_start）、在跑，或 pi 还没
-   *  收掉刚结束的那一轮（agent_end 收尾窗口：phase 已回 idle，直接 prompt 会抛 already
-   *  processing）。 */
-  isBusy(sessionId: string): boolean {
-    if (this.selectionTurns.has(sessionId) || this.pendingStarts.has(sessionId)) return true;
+  /** 会话是否真有一轮对话或准备过程在进行（不含 `shellUndoInFlight`）：
+   *  供 IPC 层 `postPromptError` 决定是否附带 `runContinues: true`，
+   *  避免仅因 shell 撤销在途而让页面滞留在 `isAgentRunning: true`。 */
+  hasActiveTurn(sessionId: string): boolean {
+    if (this.selectionTurns.has(sessionId) || this.pendingStarts.has(sessionId)) {
+      return true;
+    }
     const live = this.sessions.get(sessionId);
     return !!live && (live.stopping || live.phase !== 'idle' || live.agent.state.isStreaming);
+  }
+
+  /** 会话是否正忙、收不了一次普通发送：有一轮在准备（还没 agent_start）、在跑、
+   *  pi 还没收掉刚结束的那一轮（agent_end 收尾窗口），或正在执行 shell 撤销。 */
+  isBusy(sessionId: string): boolean {
+    return this.shellUndoInFlight.has(sessionId) || this.hasActiveTurn(sessionId);
   }
 
   /** 能否把消息插进这一轮：agent 在跑、没被停止、仍是会话当前的那个。 */
@@ -2276,10 +2339,10 @@ class SessionManager {
     await this.flushTree(agentSession);
     const pendingEdit = this.transcriptEdits.get(sessionId);
     if (pendingEdit) await pendingEdit.catch(() => undefined);
-    // 等待期间会话可能已被销毁 / 同 id 重建，或又启动了新的转录编辑
+    // 等待期间会话可能已被销毁 / 同 id 重建，或又启动了新的转录编辑 / shell 撤销
     if (this.sessions.get(sessionId) !== agentSession) return;
-    if (agentSession.phase !== 'idle' || this.transcriptEdits.has(sessionId)) {
-      console.debug('[session-manager] compact: phase not idle, ignored', sessionId, agentSession.phase);
+    if (this.isBusy(sessionId) || this.transcriptEdits.has(sessionId)) {
+      console.debug('[session-manager] compact: session busy, ignored', sessionId, agentSession.phase);
       if (explicit) throw new Error(t('errors.compactionBusy'));
       return;
     }
@@ -3017,7 +3080,15 @@ class SessionManager {
     page: PageTarget | Promise<PageTarget | undefined> | undefined,
     selection: SelectionTurn | undefined,
   ) {
-    if (!selection && this.isBusy(sessionId)) return;
+    if (!selection && this.isBusy(sessionId)) {
+      // shell_undo 在途且无活跃对话轮时，前端对 retry / editMessage 做了乐观截断并置
+      // isAgentRunning: true；静默 return 会让页面永久卡在运行态，推权威快照原子回滚。
+      if (this.shellUndoInFlight.has(sessionId) && !this.hasActiveTurn(sessionId)) {
+        const live = this.sessions.get(sessionId);
+        if (live) this.broadcastSessionSnapshot(live);
+      }
+      return;
+    }
     selection?.signal.throwIfAborted();
     this.changeFollowUpSource(sessionId);
     const token: PendingStart = {};
@@ -3533,6 +3604,125 @@ class SessionManager {
     if (advancing) void this.drainIdleQueue(sessionId);
   }
 
+  /** 撤销活跃会话内指定虚拟 Shell 检查点；运行中或转录编辑中拒绝，非活跃会话或过期检查点返回 `not_found`。 */
+  async undoShellCheckpoint(
+    sessionId: string,
+    checkpointId: string,
+    force = false,
+  ): Promise<ShellUndoResult> {
+    if (!isValidSessionId(sessionId) || typeof checkpointId !== 'string' || !checkpointId) {
+      return { ok: false, reason: 'not_found' };
+    }
+    if (this.isBusy(sessionId) || this.transcriptEdits.has(sessionId)) {
+      return { ok: false, reason: 'busy' };
+    }
+    const live = this.sessions.get(sessionId);
+    if (!live) {
+      return { ok: false, reason: 'not_found' };
+    }
+    this.shellUndoInFlight.add(sessionId);
+    this.updateKeepAlive();
+    try {
+      return await live.toolCtx.runShell.undoCheckpoint(checkpointId, { force });
+    } finally {
+      this.shellUndoInFlight.delete(sessionId);
+      this.updateKeepAlive();
+      void this.drainIdleQueue(sessionId);
+    }
+  }
+
+  private emitShellLifecycle(event: 'reset' | 'destroyed', sessionId: string): void {
+    for (const listener of this.shellLifecycleListeners) {
+      try {
+        listener(event, sessionId);
+      } catch (err) {
+        console.warn(`[shell] lifecycle listener failed (${event}, ${sessionId}):`, err);
+      }
+    }
+  }
+
+  /** 注册独立终端 runner 的交接提供器（由后台 VFS 终端处理器在启动时挂载）。 */
+  setStandaloneShellRunnerProvider(
+    provider: ((sessionId: string) => SessionShellRunner | undefined) | undefined,
+  ): void {
+    this.standaloneShellRunnerProvider = provider;
+  }
+
+  /** 订阅会话虚拟 Shell 生命周期事件（清空/重置/销毁），返回取消订阅函数。 */
+  onShellSessionLifecycle(
+    listener: (event: 'reset' | 'destroyed', sessionId: string) => void,
+  ): () => void {
+    this.shellLifecycleListeners.add(listener);
+    return () => {
+      this.shellLifecycleListeners.delete(listener);
+    };
+  }
+
+  /**
+   * 获取活跃 Chat 会话持有的 `SessionShellRunner`（供 VFS 终端共享同一份活沙箱状态）。
+   * - `create: false` 时仅返回已创建的 runner，不触发惰性分配；
+   * - 会话未加载、正在停止或已被销毁时返回 `null`。
+   */
+  getLiveShellRunner(
+    sessionId: string,
+    options?: { create?: boolean },
+  ): SessionShellRunner | null {
+    if (!isValidSessionId(sessionId)) return null;
+    const live = this.sessions.get(sessionId);
+    if (!live || live.stopping || !live.toolCtx?.runShell) return null;
+    if (options?.create === false) {
+      return live.toolCtx.runShell.getExistingRunner?.() ?? null;
+    }
+    try {
+      return live.toolCtx.runShell.getRunner?.() ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 判断指定会话当前是否作为活跃 Chat 会话挂载在内存中（且未进入停止拆除态）。 */
+  hasLiveSession(sessionId: string): boolean {
+    if (!isValidSessionId(sessionId)) return false;
+    const live = this.sessions.get(sessionId);
+    return Boolean(live && !live.stopping);
+  }
+
+  /** 读取指定会话的虚拟 Shell 持久化上下文状态（未活跃会话返回默认工作区根空状态；非法 sessionId 返回 `null`）。 */
+  getShellSandboxState(sessionId: string): ShellSessionState | null {
+    if (!isValidSessionId(sessionId)) return null;
+    const live = this.sessions.get(sessionId);
+    if (live && !live.stopping && live.toolCtx?.runShell) {
+      return live.toolCtx.runShell.getShellState();
+    }
+    const workspaceRoot = workspaceRootForSession(sessionId);
+    return { workspaceRoot, cwd: workspaceRoot, relativeCwd: '', envKeys: [] };
+  }
+
+  /** 重置指定会话的虚拟 Shell 上下文状态（清空持久化 `cwd` / `export` 变量 / `/tmp` / 撤销点，保留工作区持久文件）。 */
+  resetShellSandbox(sessionId: string): boolean {
+    if (!isValidSessionId(sessionId)) return false;
+    if (this.isBusy(sessionId) || this.transcriptEdits.has(sessionId)) return false;
+    const live = this.sessions.get(sessionId);
+    if (live && !live.stopping && live.toolCtx?.runShell) {
+      live.toolCtx.runShell.reset();
+    }
+    this.emitShellLifecycle('reset', sessionId);
+    return true;
+  }
+
+  /**
+   * 仅重置活跃 Chat 会话的 `runShell`（递进代数、清在途审批并重置底层 runner），
+   * 不触发外部 shell lifecycle 广播（供后台 VFS 终端控制器调用，避免重入）。
+   */
+  resetLiveShell(sessionId: string): 'reset' | 'busy' | 'none' {
+    if (!isValidSessionId(sessionId)) return 'none';
+    if (this.isBusy(sessionId) || this.transcriptEdits.has(sessionId)) return 'busy';
+    const live = this.sessions.get(sessionId);
+    if (!live || live.stopping || !live.toolCtx?.runShell) return 'none';
+    live.toolCtx.runShell.reset();
+    return 'reset';
+  }
+
   /** Resolve an interactive tool's pending request */
   resolveTool(sessionId: string, toolName: string, response: any): void {
     const agentSession = this.sessions.get(sessionId);
@@ -3606,6 +3796,7 @@ class SessionManager {
 
   /** Destroy an `AgentSession` entirely */
   destroySession(sessionId: string): void {
+    this.emitShellLifecycle('destroyed', sessionId);
     this.changeFollowUpSource(sessionId);
     this.resumeAfterStop.delete(sessionId);
     this.dismissedCompactionPrompt.delete(sessionId);

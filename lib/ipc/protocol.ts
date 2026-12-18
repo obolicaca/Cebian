@@ -31,6 +31,7 @@ import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { PermissionRequest } from '@/lib/agent/tool-permissions';
 import type { CompactionStrategy, ContextUsage } from '@/lib/agent/compaction';
 import type { BranchEntryInfo } from '@/lib/agent/session-projection';
+import type { ShellUndoResult } from '@/lib/shell/types';
 
 // ─── Port name ───
 
@@ -162,6 +163,8 @@ export type ClientMessage =
   | { type: 'dismiss_compaction_prompt'; sessionId: string }
   | { type: 'resolve_tool'; sessionId: string; toolName: string; response: any }
   | { type: 'cancel_tool'; sessionId: string; toolName: string }
+  /** 撤销某次虚拟 Shell 写型命令的写时复制检查点；后台仅回发起端口 `shell_undo_result`。 */
+  | { type: 'shell_undo'; sessionId: string; checkpointId: string; force?: boolean; requestId?: string }
   /** User's decision on a tool's pre-execution permission prompt, keyed by
    *  `toolCallId`. Only the three explicit allow/deny choices travel here;
    *  an implicit "dismissed" (the user sent a new message instead) is handled
@@ -230,6 +233,7 @@ export const CLIENT_MESSAGE_TYPES = [
   'edit_message',
   'resolve_tool',
   'cancel_tool',
+  'shell_undo',
   'resolve_permission',
   'switch_branch',
   'reveal_source',
@@ -381,6 +385,8 @@ export type ServerMessage =
   | { type: 'error'; sessionId: string | null; error: string; runContinues?: true }
   | { type: 'tool_pending'; sessionId: string; toolName: string; toolCallId: string; args: any }
   | { type: 'tool_resolved'; sessionId: string; toolName: string }
+  /** `shell_undo` 的回复，只回发起端口：返回还原结果、后续修改冲突清单或失效原因。 */
+  | { type: 'shell_undo_result'; sessionId: string; checkpointId: string; requestId?: string; result: ShellUndoResult }
   | { type: 'session_loaded'; sessionId: string; session: SessionSnapshot | null }
   | { type: 'session_list_result'; sessions: SessionMeta[] }
   /** `session_list` 失败。刻意不复用通用 `error`：那条会被聊天视图当成本轮对话出错，

@@ -257,6 +257,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
     unsubscribe: portUnsubscribe,
     resolveTool,
     resolvePermission,
+    undoShellCheckpoint,
     setApprovalPolicy,
   } = useBackgroundAgent({
     onSessionCreated: useCallback((sessionId: string, title: string) => {
@@ -633,6 +634,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
             live={{
               branchInfo, effectiveRunning, isAgentRunning, isCompacting, pendingPermissions, pendingTools,
               quoteMessage, messageActions, handleEdit, handleRetry, handleFork, handleSwitchBranch, resolvePermission, resolveTool,
+              undoShellCheckpoint,
               handleRecompact: (entryId, focusText) => compact({
                 strategy: 'full',
                 focus: focusText || undefined,

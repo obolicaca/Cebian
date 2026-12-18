@@ -1,50 +1,275 @@
-// ─── VFS paths ───
+// ─── VFS paths & shared path boundary guards ───
+
+import { isValidSessionId } from '@/lib/utils';
 
 /** Absolute VFS base path for Cebian user config. */
-export const CEBIAN_HOME = '/home/user/.cebian';
+const CEBIAN_HOME = '/home/user/.cebian';
 
 /** 各会话工作区目录的公共父目录（`/workspaces/{sessionId}/`）。是 VFS 的结构性
  *  根之一——作单一事实源，供 vfs 的受保护根清单与备份布局共用。 */
-export const WORKSPACES_ROOT = '/workspaces';
+const WORKSPACES_ROOT = '/workspaces';
 
 /** 本地上传文件的结构性根目录。 */
-export const UPLOADS_ROOT = '/uploads';
+const UPLOADS_ROOT = '/uploads';
 
 /** Tilde-prefixed path to prompts directory (used by scanner / agent). */
-export const CEBIAN_PROMPTS_DIR = '~/.cebian/prompts';
+const CEBIAN_PROMPTS_DIR = '~/.cebian/prompts';
 
 /** Tilde-prefixed path to skills directory (used by scanner / agent). */
-export const CEBIAN_SKILLS_DIR = '~/.cebian/skills';
+const CEBIAN_SKILLS_DIR = '~/.cebian/skills';
 
 /** 记忆系统根目录的 tilde 路径（scanner / agent / 设置页共用）。 */
-export const CEBIAN_MEMORIES_DIR = '~/.cebian/memories';
+const CEBIAN_MEMORIES_DIR = '~/.cebian/memories';
 
 /** 记忆整理的 staging 副本目录：整理 agent 只在此操作，live 不受影响（见整理事务设计）。 */
-export const CEBIAN_MEMORIES_STAGING_DIR = '~/.cebian/.memories-organizing';
+const CEBIAN_MEMORIES_STAGING_DIR = '~/.cebian/.memories-organizing';
 
 /** 整理提交的「committing」标记文件：存在 = 上次崩在「staging→live 替换」中途，启动时幂等重做。 */
-export const CEBIAN_MEMORIES_COMMIT_MARKER = '~/.cebian/.memories-committing';
+const CEBIAN_MEMORIES_COMMIT_MARKER = '~/.cebian/.memories-committing';
 
 /** Standard entry file for a skill package. */
-export const SKILL_ENTRY_FILE = 'SKILL.md';
+const SKILL_ENTRY_FILE = 'SKILL.md';
+
+/** 会话上下文归档子目录名（点号开头，与普通产出物隔离，随会话删除/分叉自动清理或继承）。 */
+const CONTEXT_ARCHIVE_DIR = '.context-archive';
+
+/** 虚拟 Shell 超长输出自动溢写子目录名（点号开头，与普通产出物隔离，随会话删除自动清理）。 */
+const SHELL_OUTPUTS_DIR = '.shell-outputs';
+
+/** 原型链污染关键字集合：禁止出现在任何受控路径段或方法名中。 */
+const FORBIDDEN_PATH_SEGMENTS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+/**
+ * 规范化虚拟路径：展开 `~` / `~/` 到 `/home/user`，归约 `.` / `..`，
+ * 合并多余斜杠，去掉尾斜杠，确保返回以 `/` 开头的绝对路径。
+ */
+function normalizePath(p: string): string {
+  if (p === '~') p = '/home/user';
+  else if (p.startsWith('~/')) p = '/home/user/' + p.slice(2);
+  if (!p || p[0] !== '/') p = '/' + p;
+  const parts = p.split('/');
+  const resolved: string[] = [];
+  for (const seg of parts) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') { resolved.pop(); continue; }
+    resolved.push(seg);
+  }
+  return '/' + resolved.join('/');
+}
 
 /** 某个会话的工作区目录（`/workspaces/{sessionId}`）。会话删除 / 分叉 / 备份采集
  *  共用，避免各处手拼路径漂移。 */
-export function workspaceRootForSession(sessionId: string): string {
+function workspaceRootForSession(sessionId: string): string {
   return `${WORKSPACES_ROOT}/${sessionId}`;
 }
 
-/** 会话上下文归档子目录名（点号开头，与普通产出物隔离，随会话删除/分叉自动清理或继承）。 */
-export const CONTEXT_ARCHIVE_DIR = '.context-archive';
-
 /** 某个会话的上下文无损归档目录（`/workspaces/{sessionId}/.context-archive`）。 */
-export function contextArchiveDirForSession(sessionId: string): string {
+function contextArchiveDirForSession(sessionId: string): string {
   return `${workspaceRootForSession(sessionId)}/${CONTEXT_ARCHIVE_DIR}`;
 }
 
 /** 判断规范化后的 VFS 路径是否落在任意会话的上下文归档目录内（资料库据此过滤内部归档）。 */
-export function isContextArchivePath(path: string): boolean {
-  if (!path.startsWith(`${WORKSPACES_ROOT}/`)) return false;
-  const parts = path.split('/');
+function isContextArchivePath(path: string): boolean {
+  const norm = normalizePath(path);
+  if (!norm.startsWith(`${WORKSPACES_ROOT}/`)) return false;
+  const parts = norm.split('/');
   return parts[3] === CONTEXT_ARCHIVE_DIR;
 }
+
+/** 某个会话的 Shell 输出溢写目录（`/workspaces/{sessionId}/.shell-outputs`）。 */
+function shellOutputsDirForSession(sessionId: string): string {
+  return `${workspaceRootForSession(sessionId)}/${SHELL_OUTPUTS_DIR}`;
+}
+
+/** 判断规范化后的 VFS 路径是否落在任意会话的 Shell 溢写输出目录内（资料库据此过滤内部日志）。 */
+function isShellOutputsPath(path: string): boolean {
+  const norm = normalizePath(path);
+  if (!norm.startsWith(`${WORKSPACES_ROOT}/`)) return false;
+  const parts = norm.split('/');
+  return parts[3] === SHELL_OUTPUTS_DIR;
+}
+
+/** 判断 `targetPath` 规范化后是否位于 `rootPath` 目录本身或其子孙路径内。 */
+function isWithinPath(targetPath: string, rootPath: string): boolean {
+  if (targetPath.includes('\0') || rootPath.includes('\0')) return false;
+  const target = normalizePath(targetPath);
+  const root = normalizePath(rootPath);
+  if (root === '/') return true;
+  return target === root || target.startsWith(`${root}/`);
+}
+
+/** 判断路径（或单个路径段）是否包含原型链污染敏感段（`__proto__` / `constructor` / `prototype`）。 */
+function hasForbiddenPathSegment(path: string): boolean {
+  if (!path) return false;
+  return path.split(/[\\/]/).some((segment) => FORBIDDEN_PATH_SEGMENTS.has(segment));
+}
+
+/** 判断路径是否命中 Cebian 全局受保护目录 `~/.cebian`（含 memories / skills / prompts 等子目录）。 */
+function isProtectedCebianPath(path: string): boolean {
+  if (path.includes('\0')) return false;
+  return isWithinPath(path, CEBIAN_HOME);
+}
+
+/**
+ * 判断路径是否属于指定会话的工作区。
+ *
+ * 默认仅匹配工作区内部子路径（`/workspaces/{sessionId}/...`，与审批策略保持一致，避免将工作区根目录本身视作普通文件编辑）；
+ * 传入 `{ allowRoot: true }` 时同时允许工作区根目录本身。
+ */
+function isWorkspacePathForSession(
+  path: string,
+  sessionId?: string,
+  options?: { allowRoot?: boolean },
+): boolean {
+  if (!sessionId || !isValidSessionId(sessionId)) return false;
+  if (path.includes('\0') || hasForbiddenPathSegment(path)) return false;
+  const norm = normalizePath(path);
+  const root = workspaceRootForSession(sessionId);
+  if (options?.allowRoot && norm === root) return true;
+  return norm.startsWith(`${root}/`);
+}
+
+/** 检查从 `initialDepth` 出发按段遍历时，是否存在 `..` 弹出根边界（深度跌破 0）的越界穿越。 */
+function escapesRootDuringTraversal(rawSegments: string[], initialDepth: number): boolean {
+  let depth = initialDepth;
+  for (const segment of rawSegments) {
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') {
+      depth -= 1;
+      if (depth < 0) return true;
+      continue;
+    }
+    depth += 1;
+  }
+  return false;
+}
+
+/**
+ * 逐段检查 `rawPath` 是否通过 `..` 越出（或在进入前穿过）`root` 边界
+ * （同时拦截 `/workspaces/<sid>/../<sid>/a`、`/workspaces/<other>/../<sid>/a`、
+ * `~/.cebian/../../../workspaces/<sid>/a` 等绕出/绕回变体）。
+ */
+function escapesRootViaDotDot(rawPath: string, root: string, baseDepth = 0): boolean {
+  const isAbsolute = rawPath.startsWith('/') || rawPath === '~' || rawPath.startsWith('~/');
+  if (!isAbsolute) {
+    return escapesRootDuringTraversal(rawPath.split('/'), baseDepth);
+  }
+  const normRoot = normalizePath(root);
+  const expanded = rawPath === '~'
+    ? '/home/user'
+    : rawPath.startsWith('~/')
+      ? `/home/user/${rawPath.slice(2)}`
+      : rawPath;
+  const resolved: string[] = [];
+  let enteredRoot = normRoot === '/';
+  for (const segment of expanded.split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') {
+      if (!enteredRoot) return true;
+      resolved.pop();
+    } else {
+      resolved.push(segment);
+    }
+    const current = '/' + resolved.join('/');
+    if (current === normRoot) {
+      enteredRoot = true;
+    } else if (enteredRoot && normRoot !== '/' && !current.startsWith(`${normRoot}/`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 将相对或绝对路径解析为指定会话工作区内的规范绝对路径。
+ *
+ * 拒绝非法 `sessionId`、`NUL` 字节、原型链污染段、`~` 越界、中间 `..` 弹出工作区根、
+ * 以及任何落在 `/workspaces/{sessionId}` 之外的目标路径。
+ */
+function resolveSessionWorkspacePath(
+  sessionId: string,
+  rawPath: string,
+  baseDir?: string,
+): string {
+  if (!isValidSessionId(sessionId)) {
+    throw new Error(`Invalid sessionId: ${sessionId}`);
+  }
+  if (typeof rawPath !== 'string') {
+    throw new Error('Workspace path must be a string.');
+  }
+  if (rawPath.includes('\0') || hasForbiddenPathSegment(rawPath)) {
+    throw new Error(`Invalid workspace path: ${rawPath}`);
+  }
+  if (rawPath.startsWith('~\\')) {
+    throw new Error(`Path escapes session workspace: ${rawPath}`);
+  }
+
+  const workspaceRoot = workspaceRootForSession(sessionId);
+  let effectiveBase = workspaceRoot;
+
+  if (baseDir !== undefined && baseDir !== '') {
+    if (baseDir.includes('\0') || hasForbiddenPathSegment(baseDir) || baseDir.startsWith('~\\')) {
+      throw new Error(`Invalid workspace base directory: ${baseDir}`);
+    }
+    if (escapesRootViaDotDot(baseDir, workspaceRoot, 0)) {
+      throw new Error(`Base directory escapes session workspace: ${baseDir}`);
+    }
+    const baseIsAbsolute = baseDir.startsWith('/') || baseDir === '~' || baseDir.startsWith('~/');
+    effectiveBase = baseIsAbsolute ? normalizePath(baseDir) : normalizePath(`${workspaceRoot}/${baseDir}`);
+    if (!isWithinPath(effectiveBase, workspaceRoot) || hasForbiddenPathSegment(effectiveBase)) {
+      throw new Error(`Base directory escapes session workspace: ${baseDir}`);
+    }
+  }
+
+  const baseDepth = effectiveBase === workspaceRoot
+    ? 0
+    : effectiveBase.slice(workspaceRoot.length + 1).split('/').length;
+
+  if (escapesRootViaDotDot(rawPath, workspaceRoot, baseDepth)) {
+    throw new Error(`Path escapes session workspace: ${rawPath}`);
+  }
+
+  let candidate: string;
+  if (rawPath === '' || rawPath === '.') {
+    candidate = effectiveBase;
+  } else if (rawPath.startsWith('/') || rawPath === '~' || rawPath.startsWith('~/')) {
+    candidate = normalizePath(rawPath);
+  } else {
+    candidate = normalizePath(`${effectiveBase}/${rawPath}`);
+  }
+
+  if (!isWithinPath(candidate, workspaceRoot) || hasForbiddenPathSegment(candidate)) {
+    throw new Error(`Path escapes session workspace: ${rawPath}`);
+  }
+  return candidate;
+}
+
+export {
+  CEBIAN_HOME,
+  CEBIAN_MEMORIES_COMMIT_MARKER,
+  CEBIAN_MEMORIES_DIR,
+  CEBIAN_MEMORIES_STAGING_DIR,
+  CEBIAN_PROMPTS_DIR,
+  CEBIAN_SKILLS_DIR,
+  CONTEXT_ARCHIVE_DIR,
+  SHELL_OUTPUTS_DIR,
+  SKILL_ENTRY_FILE,
+  UPLOADS_ROOT,
+  WORKSPACES_ROOT,
+  contextArchiveDirForSession,
+  escapesRootViaDotDot,
+  hasForbiddenPathSegment,
+  isContextArchivePath,
+  isProtectedCebianPath,
+  isShellOutputsPath,
+  isWithinPath,
+  isWorkspacePathForSession,
+  normalizePath,
+  resolveSessionWorkspacePath,
+  shellOutputsDirForSession,
+  workspaceRootForSession,
+};

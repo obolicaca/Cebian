@@ -5,6 +5,7 @@
 
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { createSessionRunCode } from './run-code';
+import { createSessionRunShell } from './run-shell';
 import { createSessionRunSkill } from './run-skill';
 import { createSessionMcpSetup } from './mcp-setup';
 import type { InteractiveBridge, PendingRequest } from './interactive-bridge';
@@ -26,6 +27,7 @@ export class SessionToolContext {
    *  字段；它存在的代价就是 SessionToolContext 不再是纯接线板，而是携带身份。 */
   readonly sessionId: string;
   readonly runCode: ReturnType<typeof createSessionRunCode> | undefined;
+  readonly runShell: ReturnType<typeof createSessionRunShell>;
   readonly runSkill: ReturnType<typeof createSessionRunSkill>;
   readonly mcpSetup: ReturnType<typeof createSessionMcpSetup>;
 
@@ -33,6 +35,7 @@ export class SessionToolContext {
     this.sessionId = sessionId;
     this.runSkill = createSessionRunSkill(sessionId);
     this.mcpSetup = createSessionMcpSetup(sessionId);
+    this.runShell = createSessionRunShell(sessionId);
     this.runCode = import.meta.env.CHROME ? createSessionRunCode(sessionId) : undefined;
   }
 
@@ -124,8 +127,9 @@ export class SessionToolContext {
     return () => this.listeners.delete(cb);
   }
 
-  /** Clean up all bridge subscriptions. */
+  /** Clean up all bridge subscriptions and per-session tool runtimes. */
   dispose(): void {
+    this.runShell.dispose();
     for (const unsub of this.bridgeUnsubs) unsub();
     this.bridgeUnsubs = [];
     this.listeners.clear();

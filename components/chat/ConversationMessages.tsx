@@ -8,18 +8,20 @@ import { isCompactionSummary } from '@/lib/agent/compaction-summary';
 import { findToolResult, getAssistantCompletionTime, getAssistantText, getThinkingBlocks, getToolCalls } from '@/lib/agent/message-helpers';
 import { isPermissionRequest } from '@/lib/agent/tool-permissions';
 import { t } from '@/lib/i18n';
-import { readFileOutput } from '@/lib/tools/file-output';
+import { readFileOutput, readShellSpillOutput } from '@/lib/tools/file-output';
 import { getToolLabel } from '@/lib/tools/labels';
 import { isMcpAppResult } from '@/lib/tools/mcp-tool';
-import { TOOL_DRAFT_TASK, TOOL_RUN_CODE, TOOL_RUN_PYTHON } from '@/lib/tools/names';
+import { TOOL_DRAFT_TASK, TOOL_RUN_CODE, TOOL_RUN_PYTHON, TOOL_RUN_SHELL } from '@/lib/tools/names';
 import { uiToolRegistry } from '@/lib/tools/ui-registry';
 import { AgentMessage, AgentTextBlock, PermissionRequestBlock, ThinkingBlock, UserMessageBubble } from './Message';
 import { CompactionReportCard } from './CompactionReportCard';
+import { ShellToolCard, parseRunShellDetails } from './ShellToolCard';
 import { ToolCard } from './ToolCard';
 import { ToolCardWithUI } from './ToolCardWithUI';
 
 type BackgroundAgent = ReturnType<typeof useBackgroundAgent>;
 type LiveConversation = Pick<BackgroundAgent, 'pendingTools' | 'pendingPermissions' | 'resolveTool' | 'resolvePermission'> &
+  Partial<Pick<BackgroundAgent, 'undoShellCheckpoint'>> &
   Pick<BackgroundAgent['state'], 'branchInfo' | 'isAgentRunning' | 'isCompacting'> & {
   effectiveRunning: boolean;
   quoteMessage: (text: string) => void;
@@ -425,19 +427,42 @@ function ConversationMessages({
             const status = toolResult
               ? (toolResult.isError ? 'error' : 'done')
               : (isAborted || !live ? 'cancelled' : 'running');
-            const label = getToolLabel(tc.name, tc.arguments);
-            const argsStr = JSON.stringify(tc.arguments, null, 2);
             const resultText = toolResult
               ? toolResult.content
                   .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
                   .map(b => b.text)
                   .join('\n') || undefined
               : undefined;
+            const outputPath = activeSessionId && toolResult ? readFileOutput(toolResult, activeSessionId) : undefined;
+            const resolvedOutputPath = outputPath && (archivedFilePaths ? archivedFilePaths[outputPath] : outputPath);
+
+            if (tc.name === TOOL_RUN_SHELL) {
+              const shellDetails = parseRunShellDetails(toolResult?.details);
+              const spillPath = activeSessionId && toolResult ? readShellSpillOutput(toolResult, activeSessionId) : undefined;
+              const resolvedSpillPath = spillPath && (archivedFilePaths ? archivedFilePaths[spillPath] : spillPath);
+              const handleUndo = !archivedFilePaths && !originalTaskTurn ? live?.undoShellCheckpoint : undefined;
+              return renderTool(
+                <ShellToolCard
+                  key={`tool-${tc.id}`}
+                  status={status}
+                  args={tc.arguments ?? {}}
+                  details={shellDetails}
+                  result={resultText}
+                  outputFilePath={resolvedOutputPath}
+                  spillPath={resolvedSpillPath}
+                  sessionId={activeSessionId}
+                  archivedFilePaths={archivedFilePaths}
+                  onUndo={handleUndo}
+                />
+              );
+            }
+
+            const label = getToolLabel(tc.name, tc.arguments);
+            const argsStr = JSON.stringify(tc.arguments, null, 2);
             const resultImages = toolResult
               ? toolResult.content
                   .filter((b): b is { type: 'image'; data: string; mimeType: string } => b.type === 'image')
               : undefined;
-            const outputPath = activeSessionId && toolResult ? readFileOutput(toolResult, activeSessionId) : undefined;
             return renderTool(
               <ToolCard
                 key={`tool-${tc.id}`}
@@ -446,7 +471,7 @@ function ConversationMessages({
                 args={argsStr}
                 result={resultText}
                 images={resultImages}
-                outputFilePath={outputPath && (archivedFilePaths ? archivedFilePaths[outputPath] : outputPath)}
+                outputFilePath={resolvedOutputPath}
               />
             );
           })}

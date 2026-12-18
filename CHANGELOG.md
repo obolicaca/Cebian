@@ -18,6 +18,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### 新增 / Added
+
+- 新增内置离线虚拟 Shell 沙箱（`run_shell`），在 Chrome、Edge 与 Firefox 三端均可在当前对话的虚拟工作区（`/workspaces/<sessionId>`）与独立内存 `/tmp` 中运行 `grep`、`rg`、`jq`、`awk`、`sed`、`diff`、`sort`、`uniq`、`find`、`gzip` 等 Unix 管道与文本批处理命令；全程离线、零宿主机或网络访问且不新增扩展权限，基于 AST 接入三档审批策略（`ask`、`assist`、`full`）并在只读通道强制启用底层只读锁，硬隔离 `~/.cebian/` 受保护目录及其他会话工作区，非 0 退出码正常返回，超长输出自动溢写至工作区 `.shell-outputs/` 日志。
+- 为对话中的 `run_shell` 新增专属终端工具卡片：折叠态展示状态、`$ <命令>`、非 0 退出码徽章与耗时，展开后分区展示命令、工作目录、`stdout` 与高亮 `stderr` 并支持一键复制；卡片下方提供产物预览与下载栏、工作区变更文件徽章（`+` 新增、`~` 修改、`-` 删除）及写时复制「一键撤销」检查点（支持后续改动冲突检测与覆盖确认）。
+- 新增 Cebian 专属内置管道命令（`office2txt`、`pdf2txt`、`emit`）与会话级 Shell 上下文持久化：可在管道中直接提取工作区 Office 与 PDF 文档文本并置顶关键产物文件，同一对话连续调用自动保持 `cwd` 目录与 `export` 环境变量，并可在工作区终端中一键重置沙箱状态。
+- 无人值守定时任务与 URL 自动任务支持在既有任务审批策略下调用只读 `run_shell`（如 `diff`、`jq`、`grep`）进行网页快照对比与提取分析，写或删命令继续按审批策略拦截并展示清晰命令预览。
+- 在 VFS 文件管理器查看会话工作区时新增底部可拖拽高度的「工作区终端抽屉」（支持工具栏开关、上下键命令历史、工作区 Tab 路径补全、`Ctrl+C` 中止、一键重置沙箱、输出中的可点击工作区路径链接以及写操作后自动刷新文件列表），同时在对话终端卡片新增「在工作区终端打开」跳转按钮并自动预填命令。
+- 在「设置 → 对话」新增「虚拟 Shell 沙箱」分组，可一键开关沙箱（同步控制工具声明与系统提示词）、切换「读写模式」或「严格只读模式」，并展开查看隐私边界与离线命令速查；配置纳入备份与恢复，提供简体中文、繁体中文与英文三语文案。
+
+- Added a built-in offline virtual Bash sandbox (`run_shell`) across Chrome, Edge, and Firefox, confined to the current conversation's virtual workspace (`/workspaces/<sessionId>`) and an ephemeral in-memory `/tmp`, supporting Unix pipelines and text utilities (`grep`, `rg`, `jq`, `awk`, `sed`, `diff`, `sort`, `uniq`, `find`, `gzip`, and more); runs 100% offline with zero host-OS or network access and no new permissions, integrates AST-based three-tier approval (`ask`, `assist`, `full`) with a runtime read-only filesystem lock, isolates protected `~/.cebian/` directories and other sessions, returns non-zero exit codes normally, and automatically spills oversized output to `.shell-outputs/` logs.
+- Added a dedicated terminal tool card for `run_shell` in chat: the collapsed header shows status, `$ <command>`, non-zero exit badge, and duration, while expanding reveals the command, working directory, `stdout`, and highlighted `stderr` with one-click copy; the card also displays an artifact preview and download bar, workspace changed-file badges (`+` created, `~` modified, `-` deleted), and one-click Copy-on-Write undo checkpoints with conflict detection and overwrite confirmation.
+- Added Cebian built-in pipe commands (`office2txt`, `pdf2txt`, `emit`) and persistent session shell context: pipe extracted text from workspace Office and PDF files directly into Unix commands, pin key output files to chat cards, preserve `cwd` and `export` environment variables across consecutive calls in the same conversation, and reset sandbox state in one click from the workspace terminal.
+- Enabled read-only `run_shell` snapshot analysis (`diff`, `jq`, `grep`) in unattended scheduled and URL automatic tasks under existing task approval policies, while keeping mutating commands gated by approval with clear command previews.
+- Added a resizable Workspace Terminal Drawer to the VFS File Manager when viewing a conversation workspace (toolbar toggle, command history via arrow keys, Tab path completion, `Ctrl+C` cancel, one-click sandbox reset, clickable workspace path links, and automatic file-view refresh on workspace mutations), plus an "Open in workspace terminal" handoff button on chat `run_shell` cards that opens the drawer with the command pre-filled.
+- Added a Virtual shell sandbox panel under Settings → Chat to toggle the sandbox on or off (keeping tool declarations and system prompt guidance in sync), switch between Read & write and Strict read-only modes, and expand the privacy boundary and offline command reference; settings participate in backup and restore with English, Simplified Chinese, and Traditional Chinese localization.
+
 ## 1.12.2 - 2026-12-17
 
 ### 新增 / Added

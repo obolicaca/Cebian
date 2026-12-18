@@ -39,8 +39,8 @@ import {
 import { extractUserText, sanitizeAgentMessages, stripComposerDisplayFromMessage } from '@/lib/agent/message-helpers';
 import { supportsToolCalling } from '@/lib/providers/custom-models';
 import { toPlainChat } from './plain-chat';
-import { NO_TOOLS_NOTE, RUN_CODE_NOTE } from './system-prompt';
-import { TOOL_RUN_CODE } from '@/lib/tools/names';
+import { NO_TOOLS_NOTE, RUN_CODE_NOTE, RUN_SHELL_NOTE } from './system-prompt';
+import { TOOL_RUN_CODE, TOOL_RUN_SHELL } from '@/lib/tools/names';
 
 // ─── System 头 ───
 
@@ -124,8 +124,11 @@ function requestPreamble(preamble: AgentPreamble, model: Model<Api>): AgentPream
     return { systemPrompt: `${preamble.systemPrompt}\n\n${NO_TOOLS_NOTE}`, tools: [] };
   }
   const tools = uniqueByName(preamble.tools);
-  const systemPrompt = tools.some(tool => tool.name === TOOL_RUN_CODE)
-    ? `${preamble.systemPrompt}\n\n${RUN_CODE_NOTE}`
+  const notes: string[] = [];
+  if (tools.some(tool => tool.name === TOOL_RUN_CODE)) notes.push(RUN_CODE_NOTE);
+  if (tools.some(tool => tool.name === TOOL_RUN_SHELL)) notes.push(RUN_SHELL_NOTE);
+  const systemPrompt = notes.length > 0
+    ? `${preamble.systemPrompt}\n\n${notes.join('\n\n')}`
     : preamble.systemPrompt;
   return { systemPrompt, tools };
 }

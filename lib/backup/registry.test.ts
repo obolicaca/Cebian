@@ -55,6 +55,14 @@ describe('BACKUP_REGISTRY 覆盖性', () => {
       }
     }
   });
+
+  it('virtualShellSettings 已登记为 settings 类别（无密钥拆分）', () => {
+    const shellEntry = BACKUP_REGISTRY.find((e) => e.item.key === 'local:virtualShellSettings');
+    expect(shellEntry).toBeDefined();
+    expect(shellEntry!.storageClass).toBe('settings');
+    expect(shellEntry!.splitSecret).toBeUndefined();
+    expect(shellEntry!.restoreSecret).toBeUndefined();
+  });
 });
 
 describe('mcpServers 密钥拆分 / 恢复', () => {

@@ -653,6 +653,7 @@ settings:
     groups:
       compaction: "上下文压缩"
       behavior: "对话与辅助"
+      virtualShell: "虚拟 Shell 沙箱"
     instructions:
       label: "自定义指引"
       hint: "追加到默认规则之后，用于调整回复语言、风格或角色。无法覆盖工具协议和安全规则。"
@@ -694,6 +695,33 @@ settings:
       hint: "设置任务运行时发送按钮是排队还是插话。按 Enter 始终排队。Mac 上按 ⌘+Shift+Enter 插话，其他平台按 Ctrl+Shift+Enter 插话。"
       queue: "排队"
       steer: "插话"
+    virtualShell:
+      enabled:
+        label: "启用虚拟 Shell 沙箱"
+        hint: "允许 AI 在当前对话的虚拟工作区中离线运行常见 Unix 命令（grep、rg、jq、awk、sed、diff 等），在本地快速筛选文件与处理文本。"
+      mode:
+        label: "运行模式"
+        readwrite: "读写模式"
+        strictReadOnly: "严格只读模式"
+        readwriteHint: "只读分析命令在只读锁下执行；涉及写入或删除工作区文件的命令按当前对话的审批策略处理。"
+        strictReadOnlyHint: "永久禁止一切写入、删除与动态求值命令，仅允许只读分析命令。"
+      reference:
+        toggle: "隐私边界与内置命令速查"
+        privacyTitle: "安全与隐私边界"
+        privacyWorkspace: "仅在当前对话的浏览器虚拟工作区（VFS）与纯内存临时目录 /tmp 中运行。"
+        privacyNoHost: "无法访问你电脑的真实硬盘、本地文件或操作系统进程。"
+        privacyOffline: "纯离线运行 —— 不发起网络请求，不提供 curl 或 wget，也不加载远程代码。"
+        privacyProtected: "受保护的全局目录（~/.cebian 记忆、技能、提示词）及其他对话的工作区均严格隔离并拦截。"
+        commandsTitle: "内置离线命令"
+        groups:
+          search: "搜索与对比"
+          transform: "JSON 与文本处理"
+          inspect: "排序、统计与查看"
+          files: "工作区文件"
+          encode: "压缩与编码校验"
+          utilities: "常用辅助"
+          cebian: "文档解析与输出"
+        syntaxNote: "支持管道（|）、重定向（> / >> / 2>）、逻辑串联（&& / ||）、循环与通配符。不包含宿主机原生二进制程序（如 git、docker）。"
     search:
       title: "联网搜索"
       hint: "设置搜索引擎的尝试顺序，第一个启用的引擎为首选。AI 可根据适用场景优先选择其他引擎；搜索被拦截、没有结果或执行失败时，Cebian 会按顺序尝试其余已启用的引擎。"
@@ -1686,6 +1714,7 @@ chat:
     allowOnce: "仅本次允许"
     runPython: "运行以下 Python 代码？"
     runCode: "使用 $2 运行 $1？"
+    runShell: "运行以下 Shell 命令？"
     allowPythonAlways: "总是允许"
     allowAlways: "始终允许此技能"
     allowConversationAlways: "总是允许"
@@ -1699,6 +1728,9 @@ chat:
       pythonOffline: "在隔离的浏览器 Worker 中离线执行此 Python 脚本"
       javascriptOffline: "在隔离的浏览器 Worker 中执行此 JavaScript 脚本"
       codeCrossLanguage: "运行此项目内的 Python 和 JavaScript 入口文件"
+      shellReadonly: "在当前对话的虚拟工作区中离线执行只读 Shell 命令"
+      shellWrite: "通过 Shell 命令在当前对话的虚拟工作区中创建或修改文件"
+      shellDestructive: "在当前对话的虚拟工作区中执行删除文件或动态求值的 Shell 命令"
       pageExecuteJs: "在你的网页中执行脚本 —— 读取和修改页面内容，并借助你的登录态进行操作"
       vfsRead: "读取该技能自己工作区文件夹中的文件"
       vfsWrite: "读写该技能自己工作区文件夹中的文件"
@@ -1747,6 +1779,40 @@ chat:
   tool:
     args: "参数"
     result: "结果"
+  shell:
+    command: "命令"
+    stdout: "stdout"
+    stderr: "stderr"
+    # $1 = 数字退出码
+    exitCode: "退出码 $1"
+    copyCommand: "复制命令"
+    copyOutput: "复制 stdout"
+    copyStderr: "复制 stderr"
+    noOutput: "无输出"
+    truncated: "输出已截断。"
+    truncatedWithSpill: "输出已截断，可在上方查看或下载完整日志。"
+    fullOutputLog: "完整输出日志"
+    error: "错误"
+    # $1 = 新增文件数量
+    changedCreated: "+$1 新增"
+    # $1 = 修改文件数量
+    changedModified: "~$1 修改"
+    # $1 = 删除文件数量
+    changedDeleted: "-$1 删除"
+    # $1 = 折叠隐藏的其余变更文件数量
+    moreFiles: "另有 $1 个"
+    showLessFiles: "收起"
+    undo: "撤销本次改动"
+    undoing: "撤销中…"
+    undone: "已撤销"
+    undoSuccess: "已撤销本次工作区改动"
+    undoExpired: "撤销快照已过期"
+    alreadyUndone: "该次改动已撤销"
+    undoBusy: "请等待当前一轮结束后再撤销改动。"
+    undoFailed: "撤销工作区改动失败。"
+    undoConflictTitle: "以下文件在此命令后被再次修改，仍要覆盖还原吗？"
+    undoOverwrite: "仍要覆盖还原"
+    openInTerminal: "在工作区终端打开"
   mcpApp:
     # MCP App HTML 拉取中显示
     loading: "加载交互视图中…"
@@ -1984,9 +2050,12 @@ tools:
     unknown: "pdf: $1"
   # $1 = 搜索词（截断）
   webSearch: "正在联网搜索「$1」"
-  # $1 = 技能名称
   runPython: "正在运行 Python"
   runCode: "正在运行代码"
+  runShell: "正在执行 Shell 命令"
+  # $1 = 单行 Shell 命令摘要
+  runShellCommand: "正在执行 Shell：$1"
+  # $1 = 技能名称
   runSkill: "正在执行技能脚本 $1"
   # $1 = MCP 服务器 slug（展示形式），$2 = 远端工具名
   browserMcpCall: "正在调用浏览器 MCP 工具 $1"
@@ -2225,6 +2294,29 @@ vfs:
   untitledSession: "未命名会话"
   # $1 = 格式化后的日期
   workspaceCreated: "创建于 $1"
+  terminal:
+    toggle: "终端"
+    title: "工作区终端"
+    clear: "清屏"
+    reset: "重置沙箱"
+    resetSuccess: "沙箱状态已重置"
+    resetFailed: "重置沙箱失败。"
+    close: "关闭终端"
+    run: "执行命令"
+    stop: "停止命令"
+    running: "执行中…"
+    cancelled: "已取消"
+    placeholder: "输入命令（Tab 自动补全，↑/↓ 翻阅历史）…"
+    emptyHint: "在当前会话工作区内运行离线 Unix 命令，例如："
+    strictReadOnly: "严格只读"
+    disabled: "已停用"
+    disabledHint: "虚拟 Shell 沙箱已在设置中停用。"
+    securityBlocked: "已被沙箱安全策略拦截"
+    spillLog: "完整输出日志"
+    resize: "调整终端面板高度"
+    requestFailed: "与虚拟 Shell 沙箱通信失败。"
+    # $1 = 折叠隐藏的其余补全候选项数量
+    moreCandidates: "另有 $1 项"
 
 # ─── 独立授权页（entrypoints/user-permission）───
 permission:
@@ -2274,6 +2366,7 @@ errors:
   pageActionGone: "找不到该操作。"
   pageActionSaveFailed: "保存失败，请重试。"
   compactionSettingsSaveFailed: "保存上下文压缩设置失败，请重试。"
+  virtualShellSettingsSaveFailed: "保存虚拟 Shell 设置失败，请重试。"
   followUpSettingSaveFailed: "保存任务运行中发送消息的设置失败，请重试。"
   queuedMessageGone: "这条消息已不在队列中，可能已发出或在其他窗口被删除。"
   appearanceSaveFailed: "保存外观设置失败，请重试。"

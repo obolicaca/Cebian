@@ -653,6 +653,7 @@ settings:
     groups:
       compaction: "上下文壓縮"
       behavior: "對話與輔助"
+      virtualShell: "虛擬 Shell 沙箱"
     instructions:
       label: "自訂指引"
       hint: "追加在預設規則之後，用於調整回覆語言、風格或角色。無法覆蓋工具協定與安全規則。"
@@ -694,6 +695,33 @@ settings:
       hint: "設定任務執行時傳送按鈕要排隊還是插話。按 Enter 一律排隊。Mac 上按 ⌘+Shift+Enter 插話，其他平台按 Ctrl+Shift+Enter 插話。"
       queue: "排隊"
       steer: "插話"
+    virtualShell:
+      enabled:
+        label: "啟用虛擬 Shell 沙箱"
+        hint: "允許 AI 在目前對話的虛擬工作區中離線執行常見 Unix 指令（grep、rg、jq、awk、sed、diff 等），在本機快速篩選檔案與處理文字。"
+      mode:
+        label: "執行模式"
+        readwrite: "讀寫模式"
+        strictReadOnly: "嚴格唯讀模式"
+        readwriteHint: "唯讀分析指令會在唯讀鎖下執行；涉及寫入或刪除工作區檔案的指令則依目前對話的核准策略處理。"
+        strictReadOnlyHint: "永久禁止一切寫入、刪除與動態求值指令，僅允許唯讀分析指令。"
+      reference:
+        toggle: "隱私邊界與內建指令速查"
+        privacyTitle: "安全與隱私邊界"
+        privacyWorkspace: "僅在目前對話的瀏覽器虛擬工作區（VFS）與純記憶體暫存目錄 /tmp 中執行。"
+        privacyNoHost: "無法存取你電腦的真實硬碟、本機檔案或作業系統處理程序。"
+        privacyOffline: "純離線執行 —— 不發起網路請求，不提供 curl 或 wget，也不載入遠端程式碼。"
+        privacyProtected: "受保護的全域目錄（~/.cebian 記憶、技能、提示詞）及其他對話的工作區皆嚴格隔離並攔截。"
+        commandsTitle: "內建離線指令"
+        groups:
+          search: "搜尋與比對"
+          transform: "JSON 與文字處理"
+          inspect: "排序、統計與檢視"
+          files: "工作區檔案"
+          encode: "壓縮與雜湊編碼"
+          utilities: "常用工具"
+          cebian: "文件解析與輸出"
+        syntaxNote: "支援管線（|）、重新導向（> / >> / 2>）、邏輯串聯（&& / ||）、迴圈與萬用字元。不包含本機原生二進位程式（如 git、docker）。"
     search:
       title: "網路搜尋"
       hint: "設定搜尋引擎的嘗試順序，第一個啟用的引擎為首選。AI 可依適用情境優先選擇其他引擎；搜尋遭到攔截、沒有結果或執行失敗時，Cebian 會依序嘗試其餘已啟用的引擎。"
@@ -1686,6 +1714,7 @@ chat:
     allowOnce: "僅本次允許"
     runPython: "執行以下 Python 程式碼？"
     runCode: "使用 $2 執行 $1？"
+    runShell: "執行以下 Shell 指令？"
     allowPythonAlways: "總是允許"
     allowAlways: "永遠允許此技能"
     allowConversationAlways: "總是允許"
@@ -1699,6 +1728,9 @@ chat:
       pythonOffline: "在隔離的瀏覽器 Worker 中離線執行此 Python 腳本"
       javascriptOffline: "在隔離的瀏覽器 Worker 中執行此 JavaScript 指令稿"
       codeCrossLanguage: "執行此專案內的 Python 和 JavaScript 進入點檔案"
+      shellReadonly: "在目前對話的虛擬工作區中離線執行唯讀 Shell 指令"
+      shellWrite: "透過 Shell 指令在目前對話的虛擬工作區中建立或修改檔案"
+      shellDestructive: "在目前對話的虛擬工作區中執行刪除檔案或動態求值的 Shell 指令"
       pageExecuteJs: "在你的網頁中執行腳本 —— 讀取和變更頁面內容，並借助你的登入狀態進行操作"
       vfsRead: "讀取該技能自己工作區資料夾中的檔案"
       vfsWrite: "讀寫該技能自己工作區資料夾中的檔案"
@@ -1747,6 +1779,40 @@ chat:
   tool:
     args: "參數"
     result: "結果"
+  shell:
+    command: "指令"
+    stdout: "stdout"
+    stderr: "stderr"
+    # $1 = 數字結束碼
+    exitCode: "結束碼 $1"
+    copyCommand: "複製指令"
+    copyOutput: "複製 stdout"
+    copyStderr: "複製 stderr"
+    noOutput: "無輸出"
+    truncated: "輸出已截斷。"
+    truncatedWithSpill: "輸出已截斷，可在上方檢視或下載完整記錄檔。"
+    fullOutputLog: "完整輸出記錄"
+    error: "錯誤"
+    # $1 = 新增檔案數量
+    changedCreated: "+$1 新增"
+    # $1 = 修改檔案數量
+    changedModified: "~$1 修改"
+    # $1 = 刪除檔案數量
+    changedDeleted: "-$1 刪除"
+    # $1 = 摺疊隱藏的其餘變更檔案數量
+    moreFiles: "另有 $1 個"
+    showLessFiles: "收合"
+    undo: "復原本次變更"
+    undoing: "復原中…"
+    undone: "已復原"
+    undoSuccess: "已復原本次工作區變更"
+    undoExpired: "復原快照已過期"
+    alreadyUndone: "該次變更已復原"
+    undoBusy: "請等目前這一輪結束後再復原變更。"
+    undoFailed: "無法復原工作區變更。"
+    undoConflictTitle: "以下檔案在此指令後被再次修改，仍要覆寫還原嗎？"
+    undoOverwrite: "仍要覆寫還原"
+    openInTerminal: "在工作區終端機開啟"
   mcpApp:
     # MCP App HTML 抓取中顯示
     loading: "載入互動檢視中…"
@@ -1984,9 +2050,12 @@ tools:
     unknown: "pdf: $1"
   # $1 = 搜尋詞（截斷）
   webSearch: "正在進行網路搜尋「$1」"
-  # $1 = 技能名稱
   runPython: "正在執行 Python"
   runCode: "正在執行程式碼"
+  runShell: "正在執行 Shell 指令"
+  # $1 = 單行 Shell 指令摘要
+  runShellCommand: "正在執行 Shell：$1"
+  # $1 = 技能名稱
   runSkill: "正在執行技能腳本 $1"
   # $1 = MCP 伺服器 slug（展示形式），$2 = 遠端工具名
   browserMcpCall: "正在呼叫瀏覽器 MCP 工具 $1"
@@ -2224,6 +2293,29 @@ vfs:
   untitledSession: "未命名對話"
   # $1 = 格式化後的日期
   workspaceCreated: "建立於 $1"
+  terminal:
+    toggle: "終端機"
+    title: "工作區終端機"
+    clear: "清除"
+    reset: "重設沙箱"
+    resetSuccess: "沙箱狀態已重設"
+    resetFailed: "無法重設沙箱。"
+    close: "關閉終端機"
+    run: "執行指令"
+    stop: "停止指令"
+    running: "執行中…"
+    cancelled: "已取消"
+    placeholder: "輸入指令（Tab 自動補全，↑/↓ 瀏覽歷史）…"
+    emptyHint: "在目前對話工作區內執行離線 Unix 指令，例如："
+    strictReadOnly: "嚴格唯讀"
+    disabled: "已停用"
+    disabledHint: "虛擬 Shell 沙箱已在設定中停用。"
+    securityBlocked: "已遭沙箱安全策略攔截"
+    spillLog: "完整輸出記錄"
+    resize: "調整終端機面板高度"
+    requestFailed: "無法與虛擬 Shell 沙箱通訊。"
+    # $1 = 摺疊隱藏的其餘補全候選項目數量
+    moreCandidates: "另有 $1 項"
 
 # ─── 獨立授權頁（entrypoints/user-permission）───
 permission:
@@ -2273,6 +2365,7 @@ errors:
   pageActionGone: "找不到該操作。"
   pageActionSaveFailed: "儲存失敗，請重試。"
   compactionSettingsSaveFailed: "儲存上下文壓縮設定失敗，請重試。"
+  virtualShellSettingsSaveFailed: "儲存虛擬 Shell 設定失敗，請重試。"
   followUpSettingSaveFailed: "儲存任務執行中傳送訊息的設定失敗，請重試。"
   queuedMessageGone: "這則訊息已不在佇列中，可能已傳出或在其他視窗被刪除。"
   appearanceSaveFailed: "儲存外觀設定失敗，請重試。"

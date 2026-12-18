@@ -11,7 +11,9 @@
  */
 import FS from '@isomorphic-git/lightning-fs';
 import { VfsFileStore } from './vfs-file-store';
-import { CEBIAN_HOME, UPLOADS_ROOT, WORKSPACES_ROOT } from './vfs-paths';
+import { CEBIAN_HOME, normalizePath, UPLOADS_ROOT, WORKSPACES_ROOT } from './vfs-paths';
+
+export { normalizePath };
 
 const VFS_NAME = 'cebian-vfs';
 
@@ -116,26 +118,6 @@ function ensureDefaults(): Promise<void> {
 }
 
 // ─── Helpers ───
-
-/**
- * Normalize a virtual path: resolve `~` to `/home/user`, resolve `.` / `..`,
- * deduplicate slashes, strip trailing slash, ensure absolute.
- * Prevents path confusion from agent-generated inputs.
- */
-export function normalizePath(p: string): string {
-  // Resolve ~ and ~/ to /home/user
-  if (p === '~') p = '/home/user';
-  else if (p.startsWith('~/')) p = '/home/user/' + p.slice(2);
-  if (!p || p[0] !== '/') p = '/' + p;
-  const parts = p.split('/');
-  const resolved: string[] = [];
-  for (const seg of parts) {
-    if (seg === '' || seg === '.') continue;
-    if (seg === '..') { resolved.pop(); continue; }
-    resolved.push(seg);
-  }
-  return '/' + resolved.join('/');
-}
 
 /** Encode each `/`-separated segment with `encodeURIComponent` so `/` stays as
  *  a separator. Useful for embedding a relative VFS path in a URL fragment. */

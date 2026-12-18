@@ -1,8 +1,13 @@
 import { loadPdfJs } from './pdf-loader';
+import { parsePageRange, validatePageRangeSpec } from './pdf-page-range';
 
 /** PDF.js 将本地字节的所有权转给自己的 Worker，避免再进入 AnyDoc 的 WASM 内存。 */
-export async function readLocalPdf(file: Blob, signal: AbortSignal): Promise<string> {
+export async function readLocalPdf(file: Blob, signal: AbortSignal, pageRange?: string): Promise<string> {
   signal.throwIfAborted();
+  const normalizedRange = pageRange?.trim();
+  if (normalizedRange) {
+    validatePageRangeSpec(normalizedRange);
+  }
   const { getDocument } = await loadPdfJs();
   const data = new Uint8Array(await file.arrayBuffer());
   signal.throwIfAborted();
@@ -10,6 +15,7 @@ export async function readLocalPdf(file: Blob, signal: AbortSignal): Promise<str
   const stop = () => { void loading.destroy().catch(() => {}); };
   let rejectOnAbort: ((reason: unknown) => void) | undefined;
   const cancelled = new Promise<never>((_, reject) => { rejectOnAbort = reject; });
+  void cancelled.catch(() => {});
   const abort = () => {
     stop();
     rejectOnAbort?.(signal.reason);
@@ -17,9 +23,13 @@ export async function readLocalPdf(file: Blob, signal: AbortSignal): Promise<str
   signal.addEventListener('abort', abort, { once: true });
   try {
     const pdf = await Promise.race([loading.promise, cancelled]);
+    const pageNumbers = parsePageRange(normalizedRange, pdf.numPages);
+    if (normalizedRange && pageNumbers.length === 0) {
+      throw new Error(`Page range "${normalizedRange}" matched no pages (document has ${pdf.numPages} page(s)).`);
+    }
     const pages: string[] = [];
     let scanned = 0;
-    for (let number = 1; number <= pdf.numPages; number++) {
+    for (const number of pageNumbers) {
       signal.throwIfAborted();
       const page = await Promise.race([pdf.getPage(number), cancelled]);
       const content = await Promise.race([page.getTextContent(), cancelled]);
