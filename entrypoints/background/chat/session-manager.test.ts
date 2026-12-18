@@ -674,20 +674,21 @@ describe('clearSession & compact controls', () => {
       ctx.runShell.gate.approveExecution('seed-tmp');
       await ctx.runShell.tool.execute('seed-tmp', seedStateArgs);
 
-      expect(sessionManager.getShellSandboxState(clearShellId)).toEqual({
+      expect(sessionManager.getLiveShellRunner(clearShellId)?.getState()).toEqual({
         workspaceRoot: `/workspaces/${clearShellId}`,
         cwd: `/workspaces/${clearShellId}/sub`,
         relativeCwd: 'sub',
         envKeys: ['REGION'],
       });
-      expect(sessionManager.getShellSandboxState('../bad')).toBeNull();
+      expect(sessionManager.getLiveShellRunner('../bad')).toBeNull();
 
-      // 运行中会话拒绝 resetShellSandbox；空闲后可单独重置上下文而不删持久文件
+      // 运行中会话拒绝 resetLiveShell；空闲后可单独重置上下文而不删持久文件
       session.phase = 'running';
-      expect(sessionManager.resetShellSandbox(clearShellId)).toBe(false);
+      expect(sessionManager.resetLiveShell(clearShellId)).toBe('busy');
       session.phase = 'idle';
-      expect(sessionManager.resetShellSandbox(clearShellId)).toBe(true);
-      expect(sessionManager.getShellSandboxState(clearShellId)).toEqual({
+      expect(sessionManager.resetLiveShell(clearShellId)).toBe('reset');
+      expect(sessionManager.resetLiveShell('../bad')).toBe('none');
+      expect(sessionManager.getLiveShellRunner(clearShellId)?.getState()).toEqual({
         workspaceRoot: `/workspaces/${clearShellId}`,
         cwd: `/workspaces/${clearShellId}`,
         relativeCwd: '',
@@ -705,7 +706,7 @@ describe('clearSession & compact controls', () => {
       expect(await vfs.exists(spillFile)).toBe(false);
       expect(await vfs.exists(`/workspaces/${clearShellId}/.shell-outputs`)).toBe(false);
       expect(await vfs.readFile(userFile, 'utf8')).toBe('# Report');
-      expect(sessionManager.getShellSandboxState(clearShellId)).toEqual({
+      expect(sessionManager.getLiveShellRunner(clearShellId)?.getState()).toEqual({
         workspaceRoot: `/workspaces/${clearShellId}`,
         cwd: `/workspaces/${clearShellId}`,
         relativeCwd: '',

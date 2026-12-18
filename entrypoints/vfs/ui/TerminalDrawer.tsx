@@ -281,6 +281,7 @@ function TerminalDrawer({
   const workspaceRoot = workspaceRootForSession(sessionId);
 
   const [height, setHeight] = useState<number>(() => clampDrawerHeight(defaultHeight));
+  const [isResizing, setIsResizing] = useState(false);
   const [terminalState, setTerminalState] = useState<ShellTerminalState | null>(null);
   const [entries, setEntries] = useState<TerminalEntry[]>([]);
   const [input, setInput] = useState('');
@@ -467,6 +468,7 @@ function TerminalDrawer({
   ) => {
     dragCleanupRef.current?.();
     const startHeight = height;
+    setIsResizing(true);
     const previousUserSelect = typeof document !== 'undefined' ? document.body?.style.userSelect : undefined;
     if (typeof document !== 'undefined' && document.body) {
       document.body.style.userSelect = 'none';
@@ -528,6 +530,7 @@ function TerminalDrawer({
       if (typeof document !== 'undefined' && document.body && previousUserSelect !== undefined) {
         document.body.style.userSelect = previousUserSelect;
       }
+      setIsResizing(false);
       if (dragCleanupRef.current === cleanup) {
         dragCleanupRef.current = null;
       }
@@ -928,6 +931,14 @@ function TerminalDrawer({
       onKeyDown={handleContainerKeyDown}
       className="shrink-0 flex flex-col border-t border-border bg-card text-foreground select-text"
     >
+      {/* Transparent viewport shield prevents cross-origin sandboxed iframes (HtmlPreview) from stealing drag events */}
+      {isResizing && (
+        <div
+          data-testid="vfs-terminal-resize-shield"
+          className="fixed inset-0 z-50 cursor-ns-resize"
+          aria-hidden="true"
+        />
+      )}
       {/* Top resize drag handle */}
       <div
         role="separator"

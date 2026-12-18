@@ -1049,12 +1049,7 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
     it('keeps persisted cwd & export env consistent across classification, approval title, execution, fallback, and reset', async () => {
       const { shell, requestDecision, beforeToolCall } = createHarness('assist', 'once');
 
-      expect(shell.getShellState()).toEqual({
-        workspaceRoot: ROOT_MAIN,
-        cwd: ROOT_MAIN,
-        relativeCwd: '',
-        envKeys: [],
-      });
+      expect(shell.getExistingRunner()).toBeNull();
 
       // 1. cd sub && export REGION=east 在 assist 模式下零弹窗完成并持久化上下文
       const step1 = { command: 'cd sub && export REGION=east' };
@@ -1062,7 +1057,7 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       const res1 = await shell.tool.execute('p14-1', step1);
       expect(res1.details.exitCode).toBe(0);
       expect(requestDecision).not.toHaveBeenCalled();
-      expect(shell.getShellState()).toEqual({
+      expect(shell.getExistingRunner()?.getState()).toEqual({
         workspaceRoot: ROOT_MAIN,
         cwd: `${ROOT_MAIN}/sub`,
         relativeCwd: 'sub',
@@ -1102,7 +1097,7 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       // 5. reset() 清空 cwd、envKeys 与 /tmp，同时使挂起审批立即失效
       expect(await beforeToolCall(makeCall('p14-pending', { command: 'echo "$REGION"' }))).toBeUndefined();
       shell.reset();
-      expect(shell.getShellState()).toEqual({
+      expect(shell.getExistingRunner()?.getState()).toEqual({
         workspaceRoot: ROOT_MAIN,
         cwd: ROOT_MAIN,
         relativeCwd: '',

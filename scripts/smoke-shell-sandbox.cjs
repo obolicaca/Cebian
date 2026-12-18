@@ -6,6 +6,8 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const { Document, Packer, Paragraph } = require('docx');
+const XLSX = require('xlsx');
 
 const root = path.resolve(__dirname, '..');
 const extension = path.resolve(process.env.SHELL_EXTENSION_DIR || path.join(root, '.output/chrome-mv3'));
@@ -63,6 +65,37 @@ function buildMinimalTwoPagePdfBase64(page1Text, page2Text) {
 }
 
 const DEMO_PDF_BASE64 = buildMinimalTwoPagePdfBase64('hello-pdf-page-one', 'hello-pdf-page-two');
+let demoDocxBase64 = '';
+let demoXlsxBase64 = '';
+
+async function initBinaryOfficeFixtures() {
+  const doc = new Document({
+    sections: [{ children: [new Paragraph('hello-docx-wasm from mv3 offscreen')] }],
+  });
+  const docxBuf = await Packer.toBuffer(doc);
+  demoDocxBase64 = docxBuf.toString('base64');
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([
+    ['Region', 'Amount'],
+    ['East', 420],
+    ['West', 180],
+  ]);
+  XLSX.utils.book_append_sheet(wb, ws, 'Sales');
+  const xlsxBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx', compression: true });
+  demoXlsxBase64 = xlsxBuf.toString('base64');
+}
+
+const OFFICE2TXT_DOCX_COMMAND = 'office2txt demo.docx | grep "hello-docx-wasm"';
+const OFFICE2TXT_XLSX_COMMAND = 'office2txt demo.xlsx | grep -E "East|420"';
+const TASK_ASSIST_READONLY_COMMAND =
+  "diff -u <(printf 'old-v1\\nline2\\n') <(printf 'new-v2\\nline2\\n')";
+const TASK_ASSIST_WRITE_COMMAND = "printf 'task-approved-write\\n' > task-out.txt";
+const TASK_ASK_READONLY_COMMAND = "printf '{\"score\":99}\\n' | jq '.score'";
+const TASK_FULL_WRITE_COMMAND = "printf 'task-full-auto\\n' > full-out.txt";
+const PARALLEL_COW_CMD_1 = "sleep 0.08 && printf 'v1\\n' > parallel.txt";
+const PARALLEL_COW_CMD_2 = "printf 'v2\\n' > parallel.txt";
+const MULTILINE_CTX_COMMAND = "printf 'line1:%s\\n' \"$(pwd)\"\nprintf 'line2:%s\\n' \"$E2E_TAG\"";
 const COW_SETUP_COMMAND = "printf 'keep-me\\n' > obsolete.txt";
 const COW_UNDO_COMMAND = "printf '\\n- amended: yes\\n' >> report.md && printf 'draft note\\n' > draft.txt && rm obsolete.txt";
 const COW_CONFLICT_1_COMMAND = "printf 'v2\\n' > obsolete.txt";
@@ -192,6 +225,56 @@ const SCENARIOS = [
     command: CTX_VERIFY_COMMAND,
     doneText: 'DONE_CTX_VERIFY',
   },
+  {
+    marker: 'SMOKE_SCENARIO_DOCX_EXTRACT',
+    callId: 'shell_office2txt_docx_1',
+    command: OFFICE2TXT_DOCX_COMMAND,
+    doneText: 'DONE_DOCX_EXTRACT',
+  },
+  {
+    marker: 'SMOKE_SCENARIO_XLSX_EXTRACT',
+    callId: 'shell_office2txt_xlsx_1',
+    command: OFFICE2TXT_XLSX_COMMAND,
+    doneText: 'DONE_XLSX_EXTRACT',
+  },
+  {
+    marker: 'SMOKE_SCENARIO_MULTILINE_CTX',
+    callId: 'shell_multiline_ctx_1',
+    command: MULTILINE_CTX_COMMAND,
+    doneText: 'DONE_MULTILINE_CTX',
+  },
+  {
+    marker: 'SMOKE_SCENARIO_PARALLEL_COW',
+    toolCalls: [
+      { callId: 'shell_parallel_1', command: PARALLEL_COW_CMD_1 },
+      { callId: 'shell_parallel_2', command: PARALLEL_COW_CMD_2 },
+    ],
+    doneText: 'DONE_PARALLEL_COW',
+  },
+  {
+    marker: 'SMOKE_TASK_ASSIST_READONLY',
+    callId: 'shell_task_assist_ro_1',
+    command: TASK_ASSIST_READONLY_COMMAND,
+    doneText: 'DONE_TASK_ASSIST_READONLY',
+  },
+  {
+    marker: 'SMOKE_TASK_ASSIST_WRITE',
+    callId: 'shell_task_assist_rw_1',
+    command: TASK_ASSIST_WRITE_COMMAND,
+    doneText: 'DONE_TASK_ASSIST_WRITE',
+  },
+  {
+    marker: 'SMOKE_TASK_ASK_READONLY',
+    callId: 'shell_task_ask_ro_1',
+    command: TASK_ASK_READONLY_COMMAND,
+    doneText: 'DONE_TASK_ASK_READONLY',
+  },
+  {
+    marker: 'SMOKE_TASK_FULL_WRITE',
+    callId: 'shell_task_full_rw_1',
+    command: TASK_FULL_WRITE_COMMAND,
+    doneText: 'DONE_TASK_FULL_WRITE',
+  },
 ];
 
 const modelRequests = [];
@@ -235,27 +318,29 @@ function writeSse(res, chunks) {
   res.end('data: [DONE]\n\n');
 }
 
-function writeRunShellToolCall(res, callId, command) {
+function writeRunShellToolCalls(res, calls) {
   return writeSse(res, [
     [
       {
         role: 'assistant',
-        tool_calls: [
-          {
-            index: 0,
-            id: callId,
-            type: 'function',
-            function: {
-              name: 'run_shell',
-              arguments: JSON.stringify({ command }),
-            },
+        tool_calls: calls.map((item, index) => ({
+          index,
+          id: item.callId,
+          type: 'function',
+          function: {
+            name: 'run_shell',
+            arguments: JSON.stringify({ command: item.command }),
           },
-        ],
+        })),
       },
       null,
     ],
     [{}, 'tool_calls'],
   ]);
+}
+
+function writeRunShellToolCall(res, callId, command) {
+  return writeRunShellToolCalls(res, [{ callId, command }]);
 }
 
 function handleModelRequest(res, request) {
@@ -288,6 +373,19 @@ function handleModelRequest(res, request) {
         },
         null,
       ],
+      [{}, 'stop'],
+    ]);
+  }
+
+  if (Array.isArray(scenario.toolCalls) && scenario.toolCalls.length > 0) {
+    const anyCalled = messages
+      .slice(lastUserIndex + 1)
+      .some((msg) => msg.role === 'tool' && scenario.toolCalls.some((tc) => tc.callId === msg.tool_call_id));
+    if (!anyCalled && hasRunShell) {
+      return writeRunShellToolCalls(res, scenario.toolCalls);
+    }
+    return writeSse(res, [
+      [{ role: 'assistant', content: scenario.doneText }, null],
       [{}, 'stop'],
     ]);
   }
@@ -588,10 +686,53 @@ function getSystemPromptText(request) {
     : JSON.stringify(systemMsg.content);
 }
 
+async function readTaskRunFromIndexedDb(page, runId) {
+  return page.evaluate(async (id) => {
+    if (typeof indexedDB.databases === 'function') {
+      const existing = await indexedDB.databases();
+      if (!existing.some((info) => info.name === 'cebian-automatic-tasks')) return null;
+    }
+    const db = await new Promise((resolve, reject) => {
+      let abortedUpgrade = false;
+      const req = indexedDB.open('cebian-automatic-tasks');
+      req.onupgradeneeded = () => {
+        abortedUpgrade = true;
+        req.transaction?.abort();
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => (abortedUpgrade ? resolve(null) : reject(req.error));
+    });
+    if (!db) return null;
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('runs', 'readonly');
+        const req = tx.objectStore('runs').get(id);
+        req.onsuccess = () => resolve(req.result ?? null);
+        req.onerror = () => reject(req.error);
+      });
+    } finally {
+      db.close();
+    }
+  }, runId);
+}
+
+async function execTerminalIpc(page, sessionId, command, requestId = `smoke-ipc-${Date.now()}-${Math.random().toString(16).slice(2)}`) {
+  return page.evaluate(async ({ sid, cmd, rid }) => (
+    chrome.runtime.sendMessage({
+      kind: 'cebian:shell-terminal',
+      action: 'exec',
+      sessionId: sid,
+      requestId: rid,
+      command: cmd,
+    })
+  ), { sid: sessionId, cmd: command, rid: requestId });
+}
+
 async function run() {
   if (!fsSync.existsSync(path.join(extension, 'manifest.json'))) {
     throw new Error(`Missing built extension at ${extension}. Run "pnpm build" first.`);
   }
+  await initBinaryOfficeFixtures();
 
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'cebian-shell-smoke-'));
   const server = http.createServer(handleHttp);
@@ -1257,7 +1398,186 @@ async function run() {
       return rec.exists ? rec : null;
     }, 'cebian-vfs IndexedDB flush for summary.csv');
     assert.equal(idbSummaryCsv.text, 'k,v\na,1\n');
-    console.log('PASS [phase2-builtins]: real Chrome MV3 Offscreen office2txt, pdf2txt (-p 2), and emit summary.csv artifact bar verified');
+
+    // Seed real binary demo.docx (anydoc-wasm) and demo.xlsx (SheetJS) via shell-terminal IPC and verify real MV3 Offscreen extraction + abort recovery
+    const seedDocxRes = await execTerminalIpc(chat, sessionId, `printf '%s' '${demoDocxBase64}' | base64 -d > demo.docx`);
+    assert(seedDocxRes?.ok && seedDocxRes.result?.exitCode === 0, `Failed to seed demo.docx: ${JSON.stringify(seedDocxRes)}`);
+    const seedXlsxRes = await execTerminalIpc(chat, sessionId, `printf '%s' '${demoXlsxBase64}' | base64 -d > demo.xlsx`);
+    assert(seedXlsxRes?.ok && seedXlsxRes.result?.exitCode === 0, `Failed to seed demo.xlsx: ${JSON.stringify(seedXlsxRes)}`);
+
+    await sendPrompt(chat, 'SMOKE_SCENARIO_DOCX_EXTRACT: extract real binary demo.docx via MV3 offscreen anydoc-wasm');
+    await chat.getByText('DONE_DOCX_EXTRACT', { exact: true }).waitFor();
+    await waitForTurnIdle(chat);
+    assert.equal(await approvalCount(), 8, 'Readonly office2txt demo.docx must NOT trigger approval under assist');
+    const cardDocx = chat.getByTestId('shell-tool-card').last();
+    assert.equal(await cardDocx.getAttribute('data-status'), 'done');
+    assert.equal(await cardDocx.getAttribute('data-exit-code'), '0');
+    await cardDocx.getByTestId('shell-card-toggle').click();
+    const docxStdout = await cardDocx.getByTestId('shell-card-stdout').innerText();
+    assert(
+      docxStdout.includes('hello-docx-wasm from mv3 offscreen'),
+      `Expected real MV3 offscreen anydoc-wasm .docx stdout, got: ${docxStdout}`,
+    );
+
+    await sendPrompt(chat, 'SMOKE_SCENARIO_XLSX_EXTRACT: extract real binary demo.xlsx via MV3 offscreen SheetJS');
+    await chat.getByText('DONE_XLSX_EXTRACT', { exact: true }).waitFor();
+    await waitForTurnIdle(chat);
+    assert.equal(await approvalCount(), 8, 'Readonly office2txt demo.xlsx must NOT trigger approval under assist');
+    const cardXlsx = chat.getByTestId('shell-tool-card').last();
+    assert.equal(await cardXlsx.getAttribute('data-status'), 'done');
+    assert.equal(await cardXlsx.getAttribute('data-exit-code'), '0');
+    await cardXlsx.getByTestId('shell-card-toggle').click();
+    const xlsxStdout = await cardXlsx.getByTestId('shell-card-stdout').innerText();
+    assert(
+      xlsxStdout.includes('East') && xlsxStdout.includes('420'),
+      `Expected real MV3 offscreen .xlsx stdout with East & 420, got: ${xlsxStdout}`,
+    );
+
+    // Mid-extraction Abort + clean Offscreen worker recovery check
+    const abortProbe = await chat.evaluate(async (sid) => {
+      const rid = `smoke-abort-extract-${Date.now()}`;
+      const execPromise = chrome.runtime.sendMessage({
+        kind: 'cebian:shell-terminal',
+        action: 'exec',
+        sessionId: sid,
+        requestId: rid,
+        command: 'office2txt demo.docx',
+      });
+      const cancelRes = await chrome.runtime.sendMessage({
+        kind: 'cebian:shell-terminal',
+        action: 'cancel',
+        requestId: rid,
+      });
+      const execRes = await execPromise;
+      const recoveryRes = await chrome.runtime.sendMessage({
+        kind: 'cebian:shell-terminal',
+        action: 'exec',
+        sessionId: sid,
+        requestId: `${rid}-recover`,
+        command: 'office2txt demo.docx | grep "hello-docx-wasm"',
+      });
+      return { cancelRes, execRes, recoveryRes };
+    }, sessionId);
+    assert(abortProbe.cancelRes?.ok, `Expected cancel IPC ok: ${JSON.stringify(abortProbe.cancelRes)}`);
+    assert(
+      abortProbe.recoveryRes?.ok
+        && abortProbe.recoveryRes.result?.exitCode === 0
+        && abortProbe.recoveryRes.result?.stdout?.includes('hello-docx-wasm'),
+      `Expected clean Offscreen recovery after abort, got: ${JSON.stringify(abortProbe.recoveryRes)}`,
+    );
+    console.log('PASS [phase2-builtins]: real Chrome MV3 Offscreen office2txt (.ipynb/.docx anydoc-wasm/.xlsx SheetJS), pdf2txt (-p 2), abort recovery, and emit summary.csv verified');
+
+    // ─── [phase2-parallel-cow] Parallel readwrite run_shell calls in one turn (CoW FIFO isolation) ───
+    await chat.locator('button[data-slot="popover-trigger"][aria-label="Approve for me"]').click();
+    await chat.locator('button[data-composer-mode-option]', { hasText: 'Full access' }).click();
+    await chat.locator('button[data-slot="popover-trigger"][aria-label="Full access"]').waitFor({ state: 'visible' });
+
+    const cardsBeforeParallel = await chat.getByTestId('shell-tool-card').count();
+    await sendPrompt(chat, 'SMOKE_SCENARIO_PARALLEL_COW: run two overlapping readwrite run_shell calls in one turn');
+    await chat.getByText('DONE_PARALLEL_COW', { exact: true }).waitFor();
+    await waitForTurnIdle(chat);
+
+    const cardParallel1 = chat.getByTestId('shell-tool-card').nth(cardsBeforeParallel);
+    const cardParallel2 = chat.getByTestId('shell-tool-card').nth(cardsBeforeParallel + 1);
+    assert.equal(await cardParallel1.getAttribute('data-status'), 'done');
+    assert.equal(await cardParallel2.getAttribute('data-status'), 'done');
+    const idbParallel = await waitFor(async () => {
+      const rec = await readVfsFromIndexedDb(chat, `/workspaces/${sessionId}/parallel.txt`);
+      return rec.exists && rec.text === 'v2\n' ? rec : null;
+    }, 'cebian-vfs IndexedDB flush for parallel.txt=v2');
+    assert.equal(idbParallel.text, 'v2\n');
+
+    // Clicking Undo on Call 1 must detect conflict because Call 2 wrote v2 afterward
+    await cardParallel1.getByTestId('shell-card-undo').click();
+    await cardParallel1.getByTestId('shell-card-undo-conflict').waitFor({ state: 'visible' });
+    const parallelConflictText = await cardParallel1.getByTestId('shell-card-undo-conflict-files').innerText();
+    assert(parallelConflictText.includes('parallel.txt'), `Expected parallel.txt conflict, got: ${parallelConflictText}`);
+    await cardParallel1.getByTestId('shell-card-undo-cancel').click();
+    await cardParallel1.getByTestId('shell-card-undo-conflict').waitFor({ state: 'detached' });
+
+    // Switch back to Approve for me (assist)
+    await chat.locator('button[data-slot="popover-trigger"][aria-label="Full access"]').click();
+    await chat.locator('button[data-composer-mode-option]', { hasText: 'Approve for me' }).click();
+    await chat.locator('button[data-slot="popover-trigger"][aria-label="Approve for me"]').waitFor({ state: 'visible' });
+    console.log('PASS [phase2-parallel-cow]: parallel readwrite run_shell calls serialized with intact CoW conflict detection');
+
+    // ─── [phase2-auto-task] Real unattended automatic tasks across assist / ask / full policies ───
+    async function saveAndRunTask(name, instruction, approvalPolicy) {
+      const saveRes = await chat.evaluate(async (payload) => (
+        chrome.runtime.sendMessage({ kind: 'cebian:task-action', action: 'save', input: payload })
+      ), {
+        name,
+        instruction,
+        model: { provider: 'custom:shell-fixture', modelId: 'shell-fixture' },
+        schedule: { kind: 'interval', minutes: 60, anchor: Date.now() + 3_600_000, zone: 'UTC' },
+        approvalPolicy,
+      });
+      assert(saveRes?.ok && typeof saveRes.id === 'string', `Failed to save task ${name}: ${JSON.stringify(saveRes)}`);
+      const runRes = await chat.evaluate(async (id) => (
+        chrome.runtime.sendMessage({ kind: 'cebian:task-action', action: 'run', id })
+      ), saveRes.id);
+      assert(runRes?.ok && typeof runRes.id === 'string', `Failed to run task ${name}: ${JSON.stringify(runRes)}`);
+      return { taskId: saveRes.id, runId: runRes.id };
+    }
+
+    // 1. assist + readonly diff (exitCode 1) -> unattended success without waiting
+    const taskAssistRo = await saveAndRunTask('Smoke Assist RO', 'SMOKE_TASK_ASSIST_READONLY: diff snapshots', 'assist');
+    const runAssistRo = await waitFor(async () => {
+      const rec = await readTaskRunFromIndexedDb(chat, taskAssistRo.runId);
+      return rec && rec.status !== 'running' ? rec : null;
+    }, 'assist readonly task completion');
+    assert.equal(runAssistRo.status, 'success', `Expected assist readonly diff exitCode 1 task to succeed, got: ${JSON.stringify(runAssistRo)}`);
+    assert.equal(runAssistRo.result, 'DONE_TASK_ASSIST_READONLY');
+
+    // 2. assist + write -> enters waiting with permission -> approve -> success + VFS file written
+    const taskAssistRw = await saveAndRunTask('Smoke Assist RW', 'SMOKE_TASK_ASSIST_WRITE: write task-out.txt', 'assist');
+    const runAssistRwWaiting = await waitFor(async () => {
+      const rec = await readTaskRunFromIndexedDb(chat, taskAssistRw.runId);
+      return rec?.status === 'waiting' && rec.permission?.requestId ? rec : null;
+    }, 'assist write task to enter waiting approval state');
+    const approveAssistRw = await chat.evaluate(async ({ id, requestId }) => (
+      chrome.runtime.sendMessage({ kind: 'cebian:task-action', action: 'approve', id, requestId })
+    ), { id: taskAssistRw.runId, requestId: runAssistRwWaiting.permission.requestId });
+    assert(approveAssistRw?.ok, `Failed to approve assist write task: ${JSON.stringify(approveAssistRw)}`);
+    const runAssistRwDone = await waitFor(async () => {
+      const rec = await readTaskRunFromIndexedDb(chat, taskAssistRw.runId);
+      return rec && rec.status !== 'running' && rec.status !== 'waiting' ? rec : null;
+    }, 'assist write task completion after approval');
+    assert.equal(runAssistRwDone.status, 'success', `Expected assist write task success, got: ${JSON.stringify(runAssistRwDone)}`);
+    const idbTaskOut = await waitFor(async () => {
+      const rec = await readVfsFromIndexedDb(chat, `/workspaces/${runAssistRwDone.sessionId}/task-out.txt`);
+      return rec.exists ? rec : null;
+    }, 'assist write task-out.txt in cebian-vfs IDB');
+    assert.equal(idbTaskOut.text, 'task-approved-write\n');
+
+    // 3. ask + readonly -> enters waiting -> approve -> success
+    const taskAskRo = await saveAndRunTask('Smoke Ask RO', 'SMOKE_TASK_ASK_READONLY: jq readonly', 'ask');
+    const runAskRoWaiting = await waitFor(async () => {
+      const rec = await readTaskRunFromIndexedDb(chat, taskAskRo.runId);
+      return rec?.status === 'waiting' && rec.permission?.requestId ? rec : null;
+    }, 'ask readonly task to enter waiting approval state');
+    await chat.evaluate(async ({ id, requestId }) => (
+      chrome.runtime.sendMessage({ kind: 'cebian:task-action', action: 'approve', id, requestId })
+    ), { id: taskAskRo.runId, requestId: runAskRoWaiting.permission.requestId });
+    const runAskRoDone = await waitFor(async () => {
+      const rec = await readTaskRunFromIndexedDb(chat, taskAskRo.runId);
+      return rec && rec.status !== 'running' && rec.status !== 'waiting' ? rec : null;
+    }, 'ask readonly task completion after approval');
+    assert.equal(runAskRoDone.status, 'success', `Expected ask readonly task success, got: ${JSON.stringify(runAskRoDone)}`);
+
+    // 4. full + write -> unattended success + VFS file written
+    const taskFullRw = await saveAndRunTask('Smoke Full RW', 'SMOKE_TASK_FULL_WRITE: full auto write', 'full');
+    const runFullRwDone = await waitFor(async () => {
+      const rec = await readTaskRunFromIndexedDb(chat, taskFullRw.runId);
+      return rec && rec.status !== 'running' ? rec : null;
+    }, 'full write task unattended completion');
+    assert.equal(runFullRwDone.status, 'success', `Expected full write task success, got: ${JSON.stringify(runFullRwDone)}`);
+    const idbFullOut = await waitFor(async () => {
+      const rec = await readVfsFromIndexedDb(chat, `/workspaces/${runFullRwDone.sessionId}/full-out.txt`);
+      return rec.exists ? rec : null;
+    }, 'full write full-out.txt in cebian-vfs IDB');
+    assert.equal(idbFullOut.text, 'task-full-auto\n');
+    console.log('PASS [phase2-auto-task]: real unattended automatic tasks verified across assist (readonly exit 1 + write approval), ask (readonly approval), and full (unattended write)');
 
     // ─── [phase2-context] Persistent Session Context (cwd + export across calls) ───
     await sendPrompt(chat, 'SMOKE_SCENARIO_CTX_SETUP: create sub dir, cd into it, and export E2E_TAG');
@@ -1265,7 +1585,7 @@ async function run() {
     await chat.getByText('DONE_CTX_SETUP', { exact: true }).waitFor();
     await waitForTurnIdle(chat);
 
-    const cardCtxSetup = chat.getByTestId('shell-tool-card').nth(16);
+    const cardCtxSetup = chat.getByTestId('shell-tool-card').last();
     assert.equal(await cardCtxSetup.getAttribute('data-status'), 'done');
     assert.equal(await cardCtxSetup.getAttribute('data-exit-code'), '0');
 
@@ -1274,14 +1594,14 @@ async function run() {
     await waitForTurnIdle(chat);
     assert.equal(await approvalCount(), 9, 'Readonly pwd && echo "$E2E_TAG" must NOT trigger approval under assist');
 
-    const cardCtxVerify = chat.getByTestId('shell-tool-card').nth(17);
+    const cardCtxVerify = chat.getByTestId('shell-tool-card').last();
     assert.equal(await cardCtxVerify.getAttribute('data-status'), 'done');
     assert.equal(await cardCtxVerify.getAttribute('data-exit-code'), '0');
     await cardCtxVerify.getByTestId('shell-card-toggle').click();
     assert.equal((await cardCtxVerify.getByTestId('shell-card-cwd').innerText()).trim(), 'sub');
     const ctxStdout = await cardCtxVerify.getByTestId('shell-card-stdout').innerText();
     assert(
-      ctxStdout.includes(`/workspaces/${sessionId}/sub`) && ctxStdout.includes('/sub'),
+      ctxStdout.includes(`/workspaces/${sessionId}/sub`),
       `Expected persisted /sub in pwd output: ${ctxStdout}`,
     );
     assert(
@@ -1290,8 +1610,16 @@ async function run() {
     );
     console.log('PASS [phase2-context]: persistent session cwd (/sub) & export E2E_TAG=cebian-ok verified across consecutive run_shell calls');
 
-    // ─── [phase3-vfs-terminal] Chat Card Handoff + VFS TerminalDrawer Exec/Tab/History/Ctrl+C/Links/Toggle/Reset ───
-    const openTerminalLink = cardCtxVerify.getByTestId('shell-card-open-terminal');
+    // Run a multi-line readonly command in sub so Phase 3 handoff proves newline preservation + sub cwd persistence
+    await sendPrompt(chat, 'SMOKE_SCENARIO_MULTILINE_CTX: run multi-line readonly command in sub');
+    await chat.getByText('DONE_MULTILINE_CTX', { exact: true }).waitFor();
+    await waitForTurnIdle(chat);
+    const cardMultiline = chat.getByTestId('shell-tool-card').last();
+    assert.equal(await cardMultiline.getAttribute('data-status'), 'done');
+    await cardMultiline.getByTestId('shell-card-toggle').click();
+
+    // ─── [phase3-vfs-terminal] Chat Card Handoff + VFS TerminalDrawer Exec/Tab/History/Ctrl+C/Links/FileView/IframeResize/Toggle/Reset ───
+    const openTerminalLink = cardMultiline.getByTestId('shell-card-open-terminal');
     await openTerminalLink.waitFor({ state: 'visible' });
     const openTerminalHref = await openTerminalLink.getAttribute('href');
     assert(
@@ -1310,9 +1638,10 @@ async function run() {
     await drawer.waitFor({ state: 'visible' });
     const termInput = vfsTermPage.getByTestId('vfs-terminal-input');
     await waitFor(
-      async () => (await termInput.inputValue()) === CTX_VERIFY_COMMAND,
-      'TerminalDrawer to pre-fill command from chat card handoff',
+      async () => (await termInput.inputValue()) === MULTILINE_CTX_COMMAND,
+      'TerminalDrawer to pre-fill multi-line command with newlines intact from chat card handoff',
     );
+    assert((await termInput.inputValue()).includes('\n'), 'Multi-line handoff command must preserve newline characters in textarea');
     assert.equal(
       await vfsTermPage.evaluate(() => window.location.search),
       '',
@@ -1402,6 +1731,62 @@ async function run() {
       'Clicking terminal output workspace link to navigate VFS preview to terminal-created.txt',
     );
 
+    // Verify FileView live silent refresh when overwriting currently viewed terminal-created.txt from TerminalDrawer
+    await termInput.fill('printf "from-terminal-updated\\n" > terminal-created.txt');
+    await termInput.press('Enter');
+    await waitFor(
+      async () => (await vfsTermPage.locator('main').innerText()).includes('from-terminal-updated'),
+      'FileView to silently refresh when currently viewed file is overwritten from TerminalDrawer',
+    );
+
+    // Verify TerminalDrawer blocks escaping symlink creation (security boundary)
+    await termInput.fill('ln -s /home/user/.cebian/memories leak-mem');
+    await termInput.press('Enter');
+    await waitFor(async () => {
+      const last = vfsTermPage.getByTestId('vfs-terminal-entry').last();
+      return (await last.getAttribute('data-status')) === 'error';
+    }, 'TerminalDrawer to security-block escaping symlink creation');
+
+    // Verify quoted/space Tab completion AND symlink traversal refusal on Tab completion
+    await termInput.fill('printf "spaced ok\\n" > "my report.txt" && ln -s .. link-parent');
+    await termInput.press('Enter');
+    await waitFor(async () => {
+      const last = vfsTermPage.getByTestId('vfs-terminal-entry').last();
+      return (await last.getAttribute('data-status')) === 'done';
+    }, 'TerminalDrawer space-filename & in-workspace symlink setup completion');
+
+    await termInput.fill('cat "my r');
+    await termInput.press('Tab');
+    await waitFor(
+      async () => (await termInput.inputValue()) === 'cat "my report.txt" ',
+      'Tab completion inside quotes for filename containing spaces',
+    );
+    await termInput.fill('cat link-parent/');
+    await termInput.press('Tab');
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.equal(
+      await termInput.inputValue(),
+      'cat link-parent/',
+      'Tab completion must refuse symlink traversal',
+    );
+    assert.equal(
+      await vfsTermPage.getByTestId('vfs-terminal-candidates').count(),
+      0,
+      'Tab completion over symlink must expose zero candidates',
+    );
+
+    // Verify HtmlPreview iframe drag resize & clean document.body.style.userSelect restoration
+    await termInput.fill('printf "<!doctype html><html><body><h1>Iframe Resize Test</h1></body></html>\\n" > preview.html && ls preview.html');
+    await termInput.press('Enter');
+    await waitFor(async () => {
+      const last = vfsTermPage.getByTestId('vfs-terminal-entry').last();
+      return (await last.getAttribute('data-status')) === 'done';
+    }, 'TerminalDrawer preview.html creation completion');
+    const htmlLink = vfsTermPage.getByTestId('vfs-terminal-entry').last().getByTestId('terminal-output-link').first();
+    await htmlLink.waitFor({ state: 'visible' });
+    await htmlLink.click();
+    await vfsTermPage.locator('main iframe').waitFor({ state: 'visible' });
+
     // Click "Reset sandbox" and verify cwd resets from sub -> / and E2E_TAG is cleared
     assert.equal((await termCwdBadge.innerText()).trim(), 'sub', 'cwd must still be sub before Reset sandbox');
     const resetBtn = vfsTermPage.getByTestId('vfs-terminal-reset');
@@ -1417,20 +1802,20 @@ async function run() {
 
     await termInput.fill('pwd && echo "TAG=${E2E_TAG:-unset}"');
     await termInput.press('Enter');
-    const termEntry4 = vfsTermPage.getByTestId('vfs-terminal-entry').nth(4);
+    const termEntryPostReset = vfsTermPage.getByTestId('vfs-terminal-entry').last();
     await waitFor(
-      async () => (await termEntry4.getAttribute('data-status')) === 'done',
+      async () => (await termEntryPostReset.getAttribute('data-status')) === 'done',
       'TerminalDrawer post-reset verification command completion',
     );
-    assert.equal(await termEntry4.getByTestId('vfs-terminal-entry-exit').count(), 0, 'Expected exit 0 after reset');
-    const postResetStdout = await termEntry4.getByTestId('vfs-terminal-entry-stdout').innerText();
+    assert.equal(await termEntryPostReset.getByTestId('vfs-terminal-entry-exit').count(), 0, 'Expected exit 0 after reset');
+    const postResetStdout = await termEntryPostReset.getByTestId('vfs-terminal-entry-stdout').innerText();
     assert(
       postResetStdout.includes(`/workspaces/${sessionId}\n`) && !postResetStdout.includes(`/workspaces/${sessionId}/sub`),
       `Expected cwd reset to workspace root in stdout, got: ${postResetStdout}`,
     );
     assert(postResetStdout.includes('TAG=unset'), `Expected E2E_TAG cleared after reset, got: ${postResetStdout}`);
 
-    // Verify drag resize handle updates TerminalDrawer height cleanly via real PointerEvents
+    // Verify drag resize handle updates TerminalDrawer height cleanly over an open HtmlPreview iframe & restores userSelect
     const beforeResizeBox = await drawer.boundingBox();
     const resizeHandle = vfsTermPage.getByTestId('vfs-terminal-resize');
     const handleBox = await resizeHandle.boundingBox();
@@ -1444,7 +1829,12 @@ async function run() {
     await waitFor(async () => {
       const afterBox = await drawer.boundingBox();
       return Boolean(afterBox && afterBox.height >= beforeResizeBox.height + 40);
-    }, 'TerminalDrawer height to increase after dragging resize handle upward');
+    }, 'TerminalDrawer height to increase after dragging resize handle upward over HtmlPreview iframe');
+    assert.equal(
+      await vfsTermPage.evaluate(() => document.body.style.userSelect),
+      '',
+      'document.body.style.userSelect must be restored after iframe drag resize',
+    );
 
     // Move into a non-root directory before closing so toolbar reopen non-vacuously proves background cwd hydration
     await vfsTermPage.getByTestId('vfs-terminal-input').fill('cd sub');

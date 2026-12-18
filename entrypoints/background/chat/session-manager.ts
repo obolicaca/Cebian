@@ -52,8 +52,7 @@ import {
   clearContextArchive,
 } from '@/lib/agent/context-archive';
 import { clearShellOutputs, type SessionShellRunner } from '@/lib/shell/runner';
-import type { ShellSessionState, ShellUndoResult } from '@/lib/shell/types';
-import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
+import type { ShellUndoResult } from '@/lib/shell/types';
 import { isValidSessionId } from '@/lib/utils';
 import { serializeForArchive } from '@/lib/agent/compaction-serializer';
 import { estimateContextTokens } from '@/lib/agent/context-tokens';
@@ -3685,29 +3684,6 @@ class SessionManager {
     if (!isValidSessionId(sessionId)) return false;
     const live = this.sessions.get(sessionId);
     return Boolean(live && !live.stopping);
-  }
-
-  /** 读取指定会话的虚拟 Shell 持久化上下文状态（未活跃会话返回默认工作区根空状态；非法 sessionId 返回 `null`）。 */
-  getShellSandboxState(sessionId: string): ShellSessionState | null {
-    if (!isValidSessionId(sessionId)) return null;
-    const live = this.sessions.get(sessionId);
-    if (live && !live.stopping && live.toolCtx?.runShell) {
-      return live.toolCtx.runShell.getShellState();
-    }
-    const workspaceRoot = workspaceRootForSession(sessionId);
-    return { workspaceRoot, cwd: workspaceRoot, relativeCwd: '', envKeys: [] };
-  }
-
-  /** 重置指定会话的虚拟 Shell 上下文状态（清空持久化 `cwd` / `export` 变量 / `/tmp` / 撤销点，保留工作区持久文件）。 */
-  resetShellSandbox(sessionId: string): boolean {
-    if (!isValidSessionId(sessionId)) return false;
-    if (this.isBusy(sessionId) || this.transcriptEdits.has(sessionId)) return false;
-    const live = this.sessions.get(sessionId);
-    if (live && !live.stopping && live.toolCtx?.runShell) {
-      live.toolCtx.runShell.reset();
-    }
-    this.emitShellLifecycle('reset', sessionId);
-    return true;
   }
 
   /**

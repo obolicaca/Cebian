@@ -612,17 +612,22 @@ describe('TerminalDrawer interactive DOM behavior', () => {
     await act(async () => { pressKey(input, 'Enter'); });
     expect(onWorkspaceMutated).toHaveBeenCalledTimes(1);
 
-    // 5. Pointer 事件拖拽调高正常生效并恢复 body.style.userSelect
+    // 5. Pointer 事件拖拽调高正常生效、挂载防 iframe 抢事件遮罩并在松手后清理遮罩与 userSelect
     const drawer = document.querySelector<HTMLElement>('[data-testid="vfs-terminal-drawer"]')!;
     const handle = document.querySelector<HTMLElement>('[data-testid="vfs-terminal-resize"]')!;
+    expect(document.querySelector('[data-testid="vfs-terminal-resize-shield"]')).toBeNull();
     await act(async () => {
       handle.dispatchEvent(makeMouseEvent('pointerdown', { clientY: 500 }));
-      expect(document.body.style.userSelect).toBe('none');
+    });
+    expect(document.body.style.userSelect).toBe('none');
+    expect(document.querySelector('[data-testid="vfs-terminal-resize-shield"]')).not.toBeNull();
+    await act(async () => {
       window.dispatchEvent(makeMouseEvent('pointermove', { clientY: 400 }));
       window.dispatchEvent(makeMouseEvent('pointerup'));
     });
     expect(drawer.style.height).toBe('380px');
     expect(document.body.style.userSelect).toBe('');
+    expect(document.querySelector('[data-testid="vfs-terminal-resize-shield"]')).toBeNull();
 
     // 6. watch 先推送 enabled: false 后，迟到的初始 state 快照不得覆盖回 enabled: true
     await act(async () => {

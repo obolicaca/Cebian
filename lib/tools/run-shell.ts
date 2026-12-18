@@ -23,7 +23,6 @@ import type {
   ShellAccessMode,
   ShellDocumentExtractor,
   ShellRiskLevel,
-  ShellSessionState,
   ShellUndoOptions,
   ShellUndoResult,
 } from '@/lib/shell/types';
@@ -476,14 +475,6 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
     return true;
   }
 
-  function getShellState(): ShellSessionState {
-    const root = isValidSessionId(sessionId) ? workspaceRootForSession(sessionId) : '';
-    if (disposed || !runner) {
-      return { workspaceRoot: root, cwd: root, relativeCwd: '', envKeys: [] };
-    }
-    return runner.getState();
-  }
-
   function reset(): void {
     generation += 1;
     clearApprovals();
@@ -508,7 +499,6 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
     getExistingRunner,
     adoptRunner,
     undoCheckpoint,
-    getShellState,
     reset,
     dispose,
   };
