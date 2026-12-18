@@ -46,7 +46,7 @@ export function useSidePanelHandoff(
 
     const openSession: Parameters<typeof browser.runtime.onMessage.addListener>[0] = (message, _sender, respond) => {
       if (isOpenSidePanelSessionMessage(message) && message.windowId === windowId) {
-        deliver(message.sessionId, undefined, { coldOpen: !readyRef.current });
+        deliver(message.sessionId, { historyTab: null }, { coldOpen: !readyRef.current });
         respond(true);
       }
     };

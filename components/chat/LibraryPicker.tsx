@@ -108,18 +108,19 @@ function LibraryPicker({ onClose, onConfirm }: LibraryPickerProps) {
           <div className={grid}><div className="relative min-w-0"><Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"/><Input className="h-8 pl-8" type="search" value={query} onInput={e => setQuery(e.currentTarget.value)} aria-label={t('vfs.library.search')} placeholder={t('vfs.library.search')} /></div>
             <LibraryFilter aria-label={t('vfs.library.allTypes')} value={type} onChange={e=>setType(e.target.value)}><option value="">{t('vfs.library.allTypes')}</option>{types.map(v=><option key={v}>{v}</option>)}</LibraryFilter>
             <LibraryFilter aria-label={t('vfs.library.modifiedAt')} value={days} onChange={e=>setDays(e.target.value)}>{timeChoices().map(([v,label])=><option key={v} value={v}>{label}</option>)}</LibraryFilter></div>
-          {trail.length > 0 && <nav aria-label={t('vfs.library.path')} className="flex items-center gap-1 overflow-x-auto text-xs">
+          {trail.length > 0 && <nav aria-label={t('vfs.library.path')} className="flex shrink-0 items-center gap-1 overflow-x-auto text-xs">
             {[{ path: '', label: t(`vfs.library.tab.${tab}`) }, ...trail].map((c, i) => <span key={c.path} className="flex shrink-0 items-center gap-1">{i > 0 && <ChevronRight className="size-3"/>}<button type="button" className="max-w-40 truncate" onClick={() => navigate(trail.slice(0, i))}>{c.label}</button></span>)}
           </nav>}
-          <div role="tabpanel" className="min-h-0 max-h-[48dvh] overflow-auto border-b border-border divide-y">
-            <div className={`${grid} sticky top-0 z-10 bg-background pb-2 text-xs text-muted-foreground`}>{(['name','type','time'] as const).map(key=>{
+          <div role="tabpanel" className="flex min-h-0 max-h-[48dvh] flex-col border-b border-border">
+            <div className={`${grid} shrink-0 border-b border-border/70 pb-1.5 pr-1.5 text-xs text-muted-foreground`}>{(['name','type','time'] as const).map(key=>{
               const Glyph = key !== sort ? ArrowUpDown : asc ? ArrowUp : ArrowDown;
               return <Button key={key} size="xs" variant="ghost" className="min-w-0 justify-start px-0 text-start has-[>svg]:px-0" aria-pressed={key===sort} onClick={()=>{setAsc(key===sort ? !asc : key!=='time');setSort(key)}}>{t(key==='time'?'vfs.library.modifiedAt':`vfs.library.sort.${key}`)}<Glyph aria-hidden/></Button>;
             })}</div>
+            <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] divide-y">
             {items?.map(item => {
               const pick = item.pick, inherited = selection.some(i => covers(i, item)), checked = inherited || selection.some(i => i.id === item.id);
               const Icon = pick.kind === 'snippet' ? Bookmark : pick.kind === 'folder' ? Folder : pickFileIcon(fileExtension(pick.name));
-              return <div key={item.id} className={`${grid} py-1 hover:bg-muted/50`}><div className="flex min-w-0 items-center gap-2">
+              return <div key={item.id} className={`${grid} py-1 hover:bg-accent/60 dark:hover:bg-accent`}><div className="flex min-w-0 items-center gap-2">
                 {pick.kind !== 'snippet' && rootLabel(pick.path) ? <span className="w-4"/> : <Checkbox checked={checked} aria-label={item.label} disabled={inherited || (pick.kind === 'snippet' && !pick.text)}
                   onCheckedChange={() => setSelection(current => toggle(current, item))} />}
                 <Icon size={18} strokeWidth={1.5} className={`shrink-0 ${pick.kind === 'folder' ? 'text-primary/80' : 'text-muted-foreground'}`}/>
@@ -128,6 +129,7 @@ function LibraryPicker({ onClose, onConfirm }: LibraryPickerProps) {
               </div><span className="truncate text-xs text-muted-foreground">{typeLabel(pick)}</span><span className="truncate text-xs tabular-nums text-muted-foreground" title={item.time === undefined ? undefined : new Date(item.time).toLocaleString()}>{timeLabel(item.time)}</span></div>;
             })}
             {!items?.length && <p role="status" className="p-3 text-sm text-muted-foreground">{!items ? t('common.loading') : data?.failed ? t('vfs.library.actionFailed') : t('vfs.library.empty')}</p>}
+            </div>
           </div></>}
       </fieldset>
       {error && <p role="alert" className="max-h-16 overflow-auto break-words text-xs text-destructive">{error}</p>}

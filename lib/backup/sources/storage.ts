@@ -10,8 +10,8 @@
 // 二者解耦，故 credentials-only 恢复也能补回密钥。
 
 import { storage } from '#imports';
-import { BACKUP_REGISTRY } from '../registry';
-import type { RestoreStrategy } from '../types';
+import { BACKUP_REGISTRY, summarizeCredentials } from '../registry';
+import type { CredentialsCategorySummary, RestoreStrategy } from '../types';
 
 /** 采集结果。`config` / `credentials` 仅在对应分类被选时存在。 */
 export interface CollectedStorage {
@@ -19,6 +19,8 @@ export interface CollectedStorage {
   config?: Record<string, unknown>;
   /** 密钥信息。键是 storage key。 */
   credentials?: Record<string, unknown>;
+  /** 密钥信息的非敏感分类计数摘要（仅 credentials 被选时产出，用于明文 manifest）。 */
+  credentialSummary?: Omit<CredentialsCategorySummary, 'included'>;
 }
 
 /** 判断一个值是否「空」——用于 credentials 补缺时判断本地是否缺该项。 */
@@ -52,14 +54,19 @@ export interface StorageRestoreResult {
 export async function collectStorage(opts: {
   settings: boolean;
   credentials: boolean;
+  includeOAuthTokens?: boolean;
 }): Promise<CollectedStorage> {
+  const includeOAuthTokens = opts.includeOAuthTokens !== false;
   const config: Record<string, unknown> = {};
   const credentials: Record<string, unknown> = {};
 
   for (const entry of BACKUP_REGISTRY) {
     if (entry.storageClass === 'exclude') continue;
     const key = entry.item.key;
-    const value = await entry.item.getValue();
+    const rawValue = await entry.item.getValue();
+    const value = entry.sanitizeExport
+      ? entry.sanitizeExport(rawValue, { includeOAuthTokens })
+      : rawValue;
 
     if (entry.storageClass === 'settings') {
       if (entry.splitSecret) {
@@ -78,6 +85,7 @@ export async function collectStorage(opts: {
   return {
     config: opts.settings ? config : undefined,
     credentials: opts.credentials ? credentials : undefined,
+    credentialSummary: opts.credentials ? summarizeCredentials(credentials, includeOAuthTokens) : undefined,
   };
 }
 
@@ -121,19 +129,24 @@ export async function restoreStorage(
       if (entry.splitSecret) backupSafe = entry.splitSecret(backupSafe).safe;
 
       if (plan.strategy === 'replace') {
-        await entry.item.setValue(backupSafe);
+        const local = entry.sanitizeRestore ? await entry.item.getValue() : undefined;
+        const nextValue = entry.sanitizeRestore ? entry.sanitizeRestore(backupSafe, local) : backupSafe;
+        await entry.item.setValue(nextValue);
         settingsWritten++;
       } else if (entry.fillMissing) {
         // 合并：本地优先、按 id 补缺备份里多出来的。
         const local = await entry.item.getValue();
-        await entry.item.setValue(entry.fillMissing(local, backupSafe));
+        const sanitized = entry.sanitizeRestore ? entry.sanitizeRestore(backupSafe, local) : backupSafe;
+        await entry.item.setValue(entry.fillMissing(local, sanitized));
         settingsWritten++;
       } else if (backupSafe != null && (await storage.getItem(key)) === null) {
         // 标量补缺：不带 fallback 读原始值，null 即本地没有存值（从未写过，或本地被设为
         // null——WXT 写 null 等于删 key）。不能用 item.getValue() 判断——它会返回
         // fallback，分不清「没设置过」与「主动选了默认值」。备份值为 null 时写入等于删
         // key，是空操作，直接跳过。
-        await entry.item.setValue(backupSafe);
+        const local = entry.sanitizeRestore ? await entry.item.getValue() : undefined;
+        const nextValue = entry.sanitizeRestore ? entry.sanitizeRestore(backupSafe, local) : backupSafe;
+        await entry.item.setValue(nextValue);
         settingsWritten++;
       }
     }
@@ -157,13 +170,16 @@ export async function restoreStorage(
 
       // credentials-class item。
       if (!(key in credentials)) continue;
-      const backup = credentials[key];
+      const rawBackup = credentials[key];
       if (plan.strategy === 'replace') {
-        await entry.item.setValue(backup);
+        const local = entry.sanitizeRestore ? await entry.item.getValue() : undefined;
+        const nextValue = entry.sanitizeRestore ? entry.sanitizeRestore(rawBackup, local) : rawBackup;
+        await entry.item.setValue(nextValue);
       } else {
         // merge = 补缺。credentials-class entry 必须声明 fillMissing
         // （registry.test.ts 覆盖性测试强制），故此处直接调用，无静默兜底。
         const local = await entry.item.getValue();
+        const backup = entry.sanitizeRestore ? entry.sanitizeRestore(rawBackup, local) : rawBackup;
         await entry.item.setValue(entry.fillMissing!(local, backup));
       }
       credentialsWritten++;

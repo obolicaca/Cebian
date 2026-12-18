@@ -14,6 +14,8 @@ import {
   mcpServers,
   providerCredentials,
   webdavConfig,
+  floatingBallPosition,
+  memorySettings,
   type MCPServerConfig,
   type ProviderCredentials,
   type CustomProviderConfig,
@@ -474,4 +476,81 @@ it('round-trips a pending MCP record without exporting or installing a bearer to
   expect(restored).toMatchObject(pending);
   expect(restoredLegacy.pendingSetup).toBeUndefined();
   expect(restoredLegacy.enabled).toBe(false);
+});
+
+describe('习惯补齐、内部字段清洗与凭据分级导出', () => {
+  it('floatingBallPosition 随普通设置往返恢复，且越界值在恢复时被夹回合法范围', async () => {
+    await floatingBallPosition.setValue({ side: 'left', topRatio: 0.25 });
+    const data = await collectStorage({ settings: true, credentials: false });
+    expect(data.config?.['local:floatingBallPosition']).toEqual({ side: 'left', topRatio: 0.25 });
+
+    await floatingBallPosition.removeValue();
+    await restoreStorage(
+      { config: { 'local:floatingBallPosition': { side: 'left', topRatio: 4.5 } } },
+      { strategy: 'replace', settings: true, credentials: false },
+    );
+    expect(await floatingBallPosition.getValue()).toEqual({ side: 'left', topRatio: 1 });
+  });
+
+  it('memorySettings 导出剥离 followUpEpoch，旧备份残留 epoch 在恢复时同样被剥离', async () => {
+    await memorySettings.setValue({ enabled: true, followUpEpoch: 'source-epoch' });
+    const data = await collectStorage({ settings: true, credentials: false });
+    expect(data.config?.['local:memorySettings']).toEqual({ enabled: true });
+
+    await memorySettings.setValue({ enabled: true, followUpEpoch: 'target-epoch' });
+    await restoreStorage(
+      { config: { 'local:memorySettings': { enabled: false, followUpEpoch: 'leaked-epoch' } } },
+      { strategy: 'replace', settings: true, credentials: false },
+    );
+    const restored = await memorySettings.getValue();
+    expect(restored.enabled).toBe(false);
+    expect(restored.followUpEpoch).toBeTruthy();
+    expect(restored.followUpEpoch).not.toBe('leaked-epoch');
+    expect(restored.followUpEpoch).not.toBe('target-epoch');
+  });
+
+  it('includeOAuthTokens=false 时仅导出长期凭据并准确产出非敏感计数摘要', async () => {
+    await providerCredentials.setValue({
+      bailian: {
+        authType: 'apiKey',
+        apiKey: 'sk-bailian',
+        verified: true,
+        discoveredModels: [{ modelId: 'qwen-max', name: 'Qwen Max', reasoning: true }],
+      },
+      'openai-codex': {
+        authType: 'oauth',
+        accessToken: 'oa-access',
+        refreshToken: 'oa-refresh',
+        verified: true,
+      },
+    });
+    await mcpServers.setValue([bearerServer('s1', 'mcp-secret')]);
+    await webdavConfig.setValue({ url: 'https://dav.test', username: 'u', password: 'p', directory: '/b' });
+
+    const longTermOnly = await collectStorage({
+      settings: false,
+      credentials: true,
+      includeOAuthTokens: false,
+    });
+    const exportedCreds = longTermOnly.credentials?.['local:providerCredentials'] as ProviderCredentials;
+    expect(exportedCreds.bailian).toBeDefined();
+    expect((exportedCreds.bailian as { discoveredModels?: unknown[] }).discoveredModels).toHaveLength(1);
+    expect(exportedCreds['openai-codex']).toBeUndefined();
+    expect(longTermOnly.credentialSummary).toEqual({
+      apiKeyCount: 1,
+      oauthCount: 0,
+      customHeaderCount: 0,
+      mcpSecretCount: 1,
+      hasWebdav: true,
+      includesOAuth: false,
+    });
+
+    const allCreds = await collectStorage({
+      settings: false,
+      credentials: true,
+      includeOAuthTokens: true,
+    });
+    expect(allCreds.credentialSummary?.oauthCount).toBe(1);
+    expect(allCreds.credentialSummary?.includesOAuth).toBe(true);
+  });
 });

@@ -89,7 +89,7 @@ function mix(source: string, text: string, words: Candidate[], opts: Learning) {
   // vocabulary, so there are no original foreign tokens to align.
   if (!pairs.some(p => p.candidate) && words.length) {
     const limit = Math.round(words.length * opts.density / 100);
-    return { text, words: words.slice(0, Math.max(1, limit)) };
+    return { text, words: words.slice(0, Math.max(1, limit)).sort((a, b) => a.start - b.start) };
   }
   const count = Math.round(total * opts.density / 100);
   const inverse = count > total / 2;

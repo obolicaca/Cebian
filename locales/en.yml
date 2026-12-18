@@ -529,6 +529,7 @@ settings:
       offline: "Group locally without AI."
       protect: "Only ungrouped, unpinned tabs in this window. No tabs are closed."
       undo: "Undo"
+      undone: "Undone"
       done: "Grouped"
       none: "No eligible tabs"
       partial: "Changed tabs were skipped"
@@ -550,6 +551,7 @@ settings:
       addAndUse: "Add and use"
       modelIdentifier: "Model ID"
       remove: "Confirm removal"
+      start: "Start"
       pause: "Pause"
       resume: "Resume"
       retry: "Retry failed paragraphs"
@@ -601,12 +603,23 @@ settings:
       en: "English"
       zhCN: "简体中文"
       zhTW: "繁體中文"
-      hint: "Other open pages switch after you reopen or refresh them. The default target language of selection translation and the speech recognition language follow this setting too; the extension name and other text shown by the browser itself still follow the browser language."
+      hint: "Other pages update on refresh; translation and speech follow."
     theme:
       label: "Theme"
       system: "System"
       light: "Light"
       dark: "Dark"
+    preset:
+      label: "Theme style"
+      classic: "Classic Default"
+      apple: "Apple Mono"
+      parchment: "Parchment"
+      frosted: "Frosted Glass"
+      slate: "Mist Slate"
+      sage: "Sage Green"
+    groups:
+      languageAndStatus: "Language & status"
+      typographyAndIcons: "Typography & icons"
     fontScale:
       label: "Chat font size"
       hint: "Scales text in chats, the input box, the page selection toolbar, and the screenshot editor."
@@ -649,6 +662,9 @@ settings:
       link: "View the Cebian project"
   chat:
     title: "Chat"
+    groups:
+      compaction: "Context compaction"
+      behavior: "Conversation & assistance"
     instructions:
       label: "Custom instructions"
       hint: "Appended after the default rules. Use it to adjust language, tone, or persona. Cannot override tool protocols or safety rules."
@@ -657,11 +673,21 @@ settings:
       auto:
         label: "Auto-compact long chats"
         hint: "Summarize earlier history when the context approaches the model's limit, so a long chat keeps going instead of failing."
+      mode:
+        label: "When threshold is reached"
+        ask: "Ask before compacting (recommended)"
+        auto: "Compact automatically"
+        # $1 = hard safety limit percentage
+        askHint: "Show a quick confirmation card above the composer at the threshold, and auto-compact at $1% as a safety net."
+        autoHint: "Automatically summarize earlier history in the background without asking."
       threshold:
         label: "Compaction threshold"
-        hint: "Compact once the estimated context reaches this share of the model's context window."
+        hint: "Prompt or compact once the estimated context reaches this share of the model's context window."
         # $1 = threshold percentage
         value: "$1%"
+      micro:
+        label: "Micro-compact old tool outputs"
+        hint: "Automatically fold large webpage reads, DOM trees, and older screenshots before summarizing to save tokens and keep prompt caches warm."
       model:
         label: "Compaction model"
         hint: "The model used to summarize earlier history. Defaults to the conversation model."
@@ -1036,8 +1062,8 @@ settings:
       bearerTokenPlaceholder: "Paste bearer token"
       headers: "Custom headers"
   backup:
-    catLibrary: "Library (file directories and favorites)"
-    catTasks: "Automatic tasks and run history"
+    catLibrary: "Library"
+    catTasks: "Automatic tasks"
     title: "Backup & Restore"
     local:
       title: "Local backup"
@@ -1056,21 +1082,33 @@ settings:
       descriptionPlaceholder: "Optional description…"
       mode: "Backup mode"
       modeFull: "Full backup"
-      modeFullHint: "History, automatic tasks, Library, settings, skills & prompts, memory, and credentials"
+      modeFullHint: "Sessions, workspace outputs, settings, skills & prompts, memory, Library, task rules, and credentials"
+      modeFullAutoClean: "Automatically excludes caches, orphaned workspaces, context archives, unmodified built-in skills, transient state, and elevated local grants."
       modePartial: "Partial backup"
-      modePartialHint: "Choose what to include"
+      modePartialHint: "Choose what to include and fine-tune optional items"
       catSessions: "Chat sessions"
-      catWorkspaces: "Include workspace files"
+      catSessionsHint: "Conversation history, branches, pins, archives, bookmarks, and per-chat models"
+      catWorkspaces: "Include workspace output files"
+      catWorkspacesHint: "Automatically skips deleted sessions' orphaned workspaces and .context-archive dumps"
       catSettings: "General settings"
+      catSettingsHint: "Theme & appearance, models, custom providers, MCP / WebMCP, search engines, floating ball, and toolbar"
       catSkillsPrompts: "Skills & prompts"
+      catSkillsPromptsHint: "Custom prompts & skills, plus modified built-in skills (unmodified built-ins stay up to date)"
       catMemories: "Memory"
+      catMemoriesHint: "Cross-conversation memory files and index"
+      catLibraryHint: "Saved favorites, snapshots, and uploaded files"
+      catTasksHint: "Scheduled and URL-triggered task rules"
+      catTaskRuns: "Include task run history"
+      catTaskRunsHint: "Off by default to keep backups compact; keeps past runs and copied attachments when enabled"
       catCredentials: "Credentials"
-      catCredentialsHint: "Includes API keys, OAuth tokens, etc."
+      catCredentialsHint: "API keys (with discovered models), custom headers, MCP secrets, and WebDAV config work immediately after restore"
+      catOAuthTokens: "Include OAuth login tokens"
+      catOAuthTokensHint: "GitHub Copilot & OpenAI Codex tokens; may expire or need re-login after moving browsers"
       encrypt: "Encrypt backup"
       passwordPlaceholder: "Password"
       passwordHint: "A forgotten password cannot be recovered"
-      bannerInfo: "Backups don't include browser cookies or login state; some providers may need re-login after restoring on a new device"
-      bannerWarning: "This backup contains API keys, OAuth tokens, and other secrets. Don't share it with anyone; enabling encryption is recommended"
+      bannerInfo: "Excludes browser cookies, QwenNote MCP session tokens, temporary translation API keys, and elevated local permissions. Some OAuth providers may need re-login on a new browser."
+      bannerWarning: "This backup contains sensitive credentials (API keys, headers, tokens, or WebDAV password). Don't share it; enabling encryption is recommended."
       atLeastOne: "Select at least one category to back up"
       success: "Backup created"
       failed: "Backup failed"
@@ -1093,6 +1131,64 @@ settings:
       catSkillsPrompts: "Skills & prompts"
       catMemories: "Memory"
       catCredentials: "Credentials"
+      # $1 = session count
+      summarySessions:
+        0: "0 sessions"
+        1: "1 session"
+        n: "$1 sessions"
+      # $1 = workspace file count
+      summaryWorkspaces:
+        0: "0 workspace files"
+        1: "1 workspace file"
+        n: "$1 workspace files"
+      summarySettingsWithBrowserMcp: "Appearance, models, MCP / WebMCP, interaction habits"
+      summarySettingsBasic: "Appearance, models, MCP, interaction habits"
+      # $1 = file count
+      summaryFiles:
+        0: "0 files"
+        1: "1 file"
+        n: "$1 files"
+      summaryDefaultSkillsKept: "Keeps current built-in skills"
+      # $1 = favorite count
+      summaryFavorites:
+        0: "0 favorites"
+        1: "1 favorite"
+        n: "$1 favorites"
+      # $1 = uploaded file count
+      summaryUploads:
+        0: "0 uploads"
+        1: "1 upload"
+        n: "$1 uploads"
+      # $1 = task count
+      summaryTasks:
+        0: "0 tasks"
+        1: "1 task"
+        n: "$1 tasks"
+      # $1 = run count
+      summaryRuns:
+        0: "0 runs"
+        1: "1 run"
+        n: "$1 runs"
+      summaryTasksRulesOnly: "rules only"
+      # $1 = API key count
+      summaryCredApiKeys:
+        0: "0 API keys"
+        1: "1 API key"
+        n: "$1 API keys"
+      # $1 = OAuth count
+      summaryCredOAuth: "$1 OAuth"
+      summaryCredOAuthExcluded: "OAuth excluded"
+      # $1 = custom header count
+      summaryCredHeaders:
+        0: "0 custom headers"
+        1: "1 custom header"
+        n: "$1 custom headers"
+      # $1 = MCP secret count
+      summaryCredMcp: "$1 MCP"
+      summaryCredWebdav: "WebDAV"
+      summaryCredEmpty: "No stored credentials"
+      summaryCredLegacy: "API keys, headers, tokens, or WebDAV"
+      credentialsNotice: "API keys, custom headers, MCP secrets, and WebDAV work right away. OAuth tokens (Copilot / Codex) and QwenNote MCP may need re-login in a new browser."
       apply: "Restore"
       confirmReplaceTitle: "Replace local data?"
       confirmReplaceBody: "Replace mode wipes the selected categories before restoring. This cannot be undone"
@@ -1521,8 +1617,9 @@ chat:
     # $1 = Skill name
     selectReferences: "Reference tabs and chat history"
     tabListTitle: "Tabs"
-    selectPromptsAndSkills: "Select Prompts and Skills"
-    searchPromptsAndSkills: "Search Prompts and Skills"
+    skillsSection: "Skills"
+    selectPromptsAndSkills: "Select commands and skills"
+    searchPromptsAndSkills: "Search commands and skills"
     searchReferences: "Search tabs and chat history"
     noTabs: "No matching tabs"
     tabUnavailable: "Unavailable"
@@ -1534,6 +1631,8 @@ chat:
     tabReferenced: "Already referenced"
     removeSkillReference: "Remove Skill: $1"
     removePromptReference: "Remove prompt: $1"
+    # $1 = Command name
+    removeCommandReference: "Remove command: $1"
     removeTabReference: "Remove page reference: $1"
     copyTabLink: "Copy link"
     copyFullText: "Copy full text"
@@ -1788,17 +1887,67 @@ chat:
     title: "Context used"
     # $1 = estimated tokens used, $2 = the model's context window (both already abbreviated, e.g. 42.3K)
     amount: "$1 of $2 tokens"
+    # $1 = estimated tokens from tool outputs, $2 = share of active context in percent
+    toolBreakdown: "Tools & webpages: $1 ($2%)"
     # $1 = the configured compaction threshold, as a percentage
     threshold: "Earlier history is compacted automatically at $1%."
+    # $1 = reminder threshold percentage, $2 = hard safety limit percentage
+    thresholdAsk: "Prompts to compact at $1%; auto-compacts at $2% to prevent overflow."
     compactionOff: "Automatic compaction is turned off."
     estimateNote: "Estimated — the exact count depends on the provider's tokenizer."
     # Button that compacts earlier history right away (issue #85)
     compactNow: "Compact now"
+  compactionPrompt:
+    label: "Context compaction suggestion"
+    # $1 = percent used, $2 = estimated tokens used, $3 = model context window
+    title: "Context is at $1% ($2 / $3). Compact earlier history?"
+    hint: "Summarizes earlier turns while keeping recent messages and key facts."
+    # $1 = hard safety limit percentage
+    hintWithHardLimit: "You can compact now or defer until the $1% safety limit."
+    # $1 = estimated reclaimable tokens from old tool outputs
+    pruneOnly: "Light prune (~$1)"
+    addFocus: "Add focus"
+    focusLabel: "Compaction focus"
+    focusPlaceholder: "Optional focus, e.g. keep error traces and final decisions…"
+    later: "Not now"
+    dismiss: "Dismiss compaction reminder"
+  commands:
+    sectionTitle: "Commands"
+    # $1 = Command name
+    extraContentUnsupported: "Command $1 must be sent alone — clear extra content or remove the command pill."
+    new:
+      description: "Start a new chat"
+    clear:
+      description: "Clear current conversation context"
+      empty: "Conversation is already empty."
+    compact:
+      description: "Compact conversation context (optional focus)"
+    prune:
+      description: "Lightly prune old tool outputs"
+    exit:
+      description: "Close sidepanel"
   compaction:
     # Label on the divider marking where earlier context was folded into a summary.
     divider: "Earlier context compacted"
+    # Label when lightweight pruning folded older tool outputs without calling an LLM.
+    lightDivider: "Older tool outputs pruned"
     # Same divider, but for when summarizing failed and the earlier context was dropped outright.
     droppedDivider: "Earlier context dropped (could not be summarized)"
+    # $1 = saved percentage integer (e.g. "93")
+    savedPercent: "-$1%"
+    # $1 = user-specified focus instruction
+    focus: "Focus: $1"
+    # $1 = number of pruned tool outputs
+    prunedItems:
+      1: "1 tool output pruned"
+      n: "$1 tool outputs pruned"
+    # $1 = number of archived files saved for recall
+    archivedFiles: "$1 archived for recall"
+    summaryHeading: "Structured summary"
+    emptySummary: "No summary text was generated for this step; original messages remain above."
+    archiveHeading: "Archived originals"
+    recompact: "Re-compact with focus"
+    recompactSubmit: "Re-compact"
     # Bottom status bar shown while the compaction LLM call is in flight.
     status: "Compacting context…"
   session:
@@ -2214,6 +2363,10 @@ errors:
   # Manual context compaction failed (issue #85)
   compactionUnavailable: "Could not compact the context: the model has no usable credentials. Check your provider settings."
   compactionFailed: "Could not compact the context. The conversation is unchanged. Try again later."
+  compactionNothingToCompact: "Not enough earlier conversation history to compact yet."
+  compactionBusy: "Wait for the current response or compaction to finish first."
+  pruneNothingToPrune: "No older tool outputs are available to prune right now."
+  cannotClearWhileBusy: "Stop the running response before clearing the conversation."
   pageActionGone: "This action no longer exists."
   pageActionSaveFailed: "Could not save the action."
   compactionSettingsSaveFailed: "Could not save the compaction settings. Try again."

@@ -32,9 +32,9 @@ export function ComposerDisclosure({ title, detail, marker, defaultExpanded, onE
       {/* Match the row action center: 4px list padding + 1px row border + 10px row padding + 12px button radius. */}
       <div className="flex h-6 min-w-0 pr-[13px] [&>h3]:min-w-0 [&>h3]:flex-1">
         <AccordionTrigger title={detail}
-          className="min-w-0 items-center justify-start gap-2 px-2.5 py-0 text-xs text-muted-foreground hover:bg-accent hover:no-underline [&>svg]:order-first [&>svg]:size-3.5 [&>svg]:translate-y-0 [&>svg]:-rotate-90 [&[data-state=open]>svg]:rotate-0">
+          className="min-w-0 items-center justify-start gap-2 px-2.5 py-0 text-xs text-foreground/85 hover:bg-accent hover:no-underline [&>svg]:order-first [&>svg]:size-3.5 [&>svg]:translate-y-0 [&>svg]:-rotate-90 [&>svg]:text-muted-foreground [&[data-state=open]>svg]:rotate-0">
           <span className="min-w-0 truncate">{title}</span>
-          {detail && <span className="min-w-0 flex-1 truncate text-right font-normal @max-[12.5rem]/composer-disclosure:hidden">{detail}</span>}
+          {detail && <span className="min-w-0 flex-1 truncate text-right font-normal text-muted-foreground @max-[12.5rem]/composer-disclosure:hidden">{detail}</span>}
           {marker && <span className="flex shrink-0 empty:hidden [[data-state=open]>&]:hidden">{marker}</span>}
         </AccordionTrigger>
         <Button type="button" variant="ghost" size="icon-xs" className="h-full w-7 shrink-0 text-muted-foreground"

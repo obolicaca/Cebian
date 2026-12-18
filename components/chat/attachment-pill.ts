@@ -10,10 +10,10 @@ export const ATTACHMENT_LABEL_CLASS = 'min-w-0 max-w-[12ch] truncate';
 
 export function attachmentPillClass(type: Attachment['type']) {
   if (type === 'element' || type === 'recording') {
-    return 'chat-inline-pill bg-amber-500/10 text-amber-600 dark:text-amber-400';
+    return 'chat-inline-pill bg-capture/12 text-capture';
   }
   return 'chat-inline-pill'
-    + (type === 'image' ? ' bg-purple-500/10 text-purple-500 cursor-pointer' : ' bg-success/10 text-success');
+    + (type === 'image' ? ' bg-media/12 text-media cursor-pointer' : ' bg-success/12 text-success');
 }
 
 export function attachmentName(att: InlineAttachment) {

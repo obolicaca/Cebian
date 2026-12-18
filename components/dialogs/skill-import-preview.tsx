@@ -33,7 +33,7 @@ interface SkillImportPreviewDialogProps {
 
 function PreviewItem({ item }: { item: SkillImportPreviewItem }) {
   return (
-    <div className="border border-border rounded-md p-3 flex flex-col gap-2">
+    <div className="flex flex-col gap-2 rounded-[8px] border border-border p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-[13px] font-medium truncate">{item.name}</div>
@@ -77,14 +77,14 @@ function PreviewItem({ item }: { item: SkillImportPreviewItem }) {
       </div>
 
       {item.hasScripts && (
-        <div className="flex items-center gap-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+        <div className="flex items-center gap-1.5 text-[11px] text-warning">
           <ShieldAlert className="size-3" />
           {t('settings.skills.importDialog.hasScriptsWarning')}
         </div>
       )}
 
       {item.conflicts && (
-        <div className="flex items-start gap-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+        <div className="flex items-start gap-1.5 text-[11px] text-warning">
           <AlertTriangle className="size-3 mt-0.5 shrink-0" />
           <span>
             {t('settings.skills.importDialog.conflictNotice', [item.sourceDirName, item.targetDirName])}

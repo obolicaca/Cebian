@@ -3,6 +3,14 @@ import { FolderOpen, Loader2 } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { BackupPanel } from '@/components/settings/backup/BackupPanel';
+import {
+  SettingsCard,
+  SettingsGroup,
+  SettingsHeader,
+  SettingsPage,
+  SettingsRow,
+  SettingsValueBadge,
+} from '@/components/settings/SettingsPrimitives';
 import { vfs } from '@/lib/persistence/vfs';
 import { formatBytes } from '@/lib/utils';
 
@@ -34,32 +42,37 @@ export function DataSection() {
   }, []);
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-6">
-      <h2 className="text-base font-semibold">{t('settings.data.title')}</h2>
+    <SettingsPage>
+      <SettingsHeader title={t('settings.data.title')} />
 
       <BackupPanel />
 
-      <div className="space-y-4">
-        <h3 className="text-sm font-medium">{t('settings.data.storage.title')}</h3>
-        <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
-          <span className="text-sm text-muted-foreground">{t('settings.data.storage.used')}</span>
-          {usage === null ? (
-            <Loader2 className="size-4 animate-spin text-muted-foreground" />
-          ) : usage === 'error' ? (
-            <span className="text-sm text-muted-foreground">{t('settings.data.storage.usedError')}</span>
-          ) : (
-            <span className="text-sm font-medium tabular-nums">{formatBytes(usage)}</span>
-          )}
-        </div>
-
-        <div className="space-y-2">
-          <Button variant="outline" onClick={openFileBrowser}>
-            <FolderOpen className="size-4" />
-            {t('settings.data.storage.openBrowser')}
-          </Button>
-          <p className="text-xs text-muted-foreground">{t('settings.data.storage.description')}</p>
-        </div>
-      </div>
-    </div>
+      <SettingsGroup title={t('settings.data.storage.title')}>
+        <SettingsCard>
+          <SettingsRow
+            title={t('settings.data.storage.used')}
+            control={
+              usage === null ? (
+                <Loader2 className="size-4 animate-spin text-muted-foreground" />
+              ) : usage === 'error' ? (
+                <span className="text-xs text-muted-foreground">{t('settings.data.storage.usedError')}</span>
+              ) : (
+                <SettingsValueBadge ariaHidden={false}>{formatBytes(usage)}</SettingsValueBadge>
+              )
+            }
+          />
+          <SettingsRow
+            layout="responsive"
+            description={t('settings.data.storage.description')}
+            control={
+              <Button variant="outline" size="sm" onClick={openFileBrowser}>
+                <FolderOpen className="size-3.5" />
+                {t('settings.data.storage.openBrowser')}
+              </Button>
+            }
+          />
+        </SettingsCard>
+      </SettingsGroup>
+    </SettingsPage>
   );
 }

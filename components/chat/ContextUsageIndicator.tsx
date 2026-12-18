@@ -9,7 +9,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import type { ContextUsage } from '@/lib/ipc/protocol';
+import type { CompactionStrategy, ContextUsage } from '@/lib/ipc/protocol';
 import { formatCompactCount } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 
@@ -29,17 +29,17 @@ function toneOf(tokens: number, triggerTokens: number | null): Tone {
   return tokens >= triggerTokens * NEAR_TRIGGER_RATIO ? 'near' : 'normal';
 }
 
-// 色阶只升不降：amber 是仓里既定的警示色，越过压缩点再往上走到 destructive。
+// 色阶只升不降：warning 是仓里既定的警示色，越过压缩点再往上走到 destructive。
 // 用 primary 会读成「松一口气」，与语义相反。
 const RING_CLASS: Record<Tone, string> = {
   normal: 'text-muted-foreground',
-  near: 'text-amber-500',
+  near: 'text-warning',
   over: 'text-destructive',
 };
 
 interface ContextUsageIndicatorProps {
   usage: ContextUsage | null;
-  onCompact?: () => void;
+  onCompact?: (options?: { strategy?: CompactionStrategy; focus?: string; explicit?: boolean }) => void;
   /** 会话正在回复 / 压缩，此时「立即压缩」置灰。 */
   busy?: boolean;
 }
@@ -59,14 +59,24 @@ function UsagePopover({
   const percent = Math.round(rawRatio * 100);
   const tone = toneOf(usage.tokens, usage.triggerTokens);
   const label = t('chat.contextUsage.label', [String(percent)]);
+  const toolPercent = usage.tokens > 0 ? Math.min(100, Math.round((usage.toolTokens / usage.tokens) * 100)) : 0;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
-            <Button variant="ghost" size="icon-xs" aria-label={label} className="size-7">
-              <svg viewBox="0 0 18 18" className={`size-4 -rotate-90 ${RING_CLASS[tone]}`} aria-hidden="true">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={label}
+              className={`size-7 ${usage.promptRecommended ? 'bg-warning/12 hover:bg-warning/18' : ''}`}
+            >
+              <svg
+                viewBox="0 0 18 18"
+                className={`size-4 -rotate-90 ${RING_CLASS[tone]} ${usage.promptRecommended ? 'animate-pulse' : ''}`}
+                aria-hidden="true"
+              >
                 <circle cx="9" cy="9" r={RADIUS} fill="none" stroke="currentColor" strokeWidth="2" className="opacity-20" />
                 <circle
                   cx="9"
@@ -85,9 +95,7 @@ function UsagePopover({
         </TooltipTrigger>
         <TooltipContent>{label}</TooltipContent>
       </Tooltip>
-      {/*
-       * aria-labelledby：按钮的 aria-label 不会自动成为 dialog 的名称，要显式指到标题上。
-       */}
+      {/* Point aria-labelledby at the visible title because the trigger's aria-label does not name the dialog. */}
       <PopoverContent align="end" aria-labelledby={titleId} className="w-64 space-y-2 p-3">
         <PopoverHeader className="flex-row items-baseline justify-between gap-2 p-0">
           <PopoverTitle id={titleId} className="text-sm font-medium">
@@ -101,29 +109,64 @@ function UsagePopover({
             formatCompactCount(usage.contextWindow),
           ])}
         </PopoverDescription>
+        {usage.toolTokens > 0 && (
+          <PopoverDescription className="text-xs tabular-nums text-muted-foreground">
+            {t('chat.contextUsage.toolBreakdown', [
+              formatCompactCount(usage.toolTokens),
+              String(toolPercent),
+            ])}
+          </PopoverDescription>
+        )}
         <PopoverDescription className="text-xs">
           {usage.triggerTokens === null
             ? t('chat.contextUsage.compactionOff')
-            : t('chat.contextUsage.threshold', [
-                String(Math.round((usage.triggerTokens / usage.contextWindow) * 100)),
-              ])}
+            : usage.mode === 'ask'
+              ? t('chat.contextUsage.thresholdAsk', [
+                  String(Math.round((usage.triggerTokens / usage.contextWindow) * 100)),
+                  String(
+                    Math.round(
+                      ((usage.hardLimitTokens ?? usage.triggerTokens) / usage.contextWindow) * 100,
+                    ),
+                  ),
+                ])
+              : t('chat.contextUsage.threshold', [
+                  String(Math.round((usage.triggerTokens / usage.contextWindow) * 100)),
+                ])}
         </PopoverDescription>
-        <PopoverDescription className="text-[0.7rem] text-muted-foreground/70">
+        <PopoverDescription className="text-[0.7rem] text-muted-foreground">
           {t('chat.contextUsage.estimateNote')}
         </PopoverDescription>
-        {usage.compactable && onCompact && (
-          <Button
-            variant="outline"
-            size="xs"
-            className="w-full"
-            disabled={busy}
-            onClick={() => {
-              setOpen(false);
-              onCompact();
-            }}
-          >
-            {t('chat.contextUsage.compactNow')}
-          </Button>
+        {onCompact && (usage.compactable || usage.reclaimableToolTokens > 0) && (
+          <div className="space-y-1.5 pt-0.5">
+            {usage.compactable && (
+              <Button
+                variant="outline"
+                size="xs"
+                className="w-full"
+                disabled={busy}
+                onClick={() => {
+                  setOpen(false);
+                  onCompact({ strategy: 'full', explicit: true });
+                }}
+              >
+                {t('chat.contextUsage.compactNow')}
+              </Button>
+            )}
+            {usage.reclaimableToolTokens > 0 && (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="w-full text-muted-foreground hover:text-foreground"
+                disabled={busy}
+                onClick={() => {
+                  setOpen(false);
+                  onCompact({ strategy: 'light', explicit: true });
+                }}
+              >
+                {t('chat.compactionPrompt.pruneOnly', [formatCompactCount(usage.reclaimableToolTokens)])}
+              </Button>
+            )}
+          </div>
         )}
       </PopoverContent>
     </Popover>

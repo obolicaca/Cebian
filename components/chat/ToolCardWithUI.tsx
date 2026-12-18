@@ -162,7 +162,7 @@ export function ToolCardWithUI({ label, toolName, serverId, mcpApp, toolResult }
         {status === 'ready' && (
           <span className="size-1.5 rounded-full bg-success shrink-0" aria-hidden />
         )}
-        <span className="flex-1 text-muted-foreground truncate">{label}</span>
+        <span className="flex-1 text-foreground/85 truncate">{label}</span>
       </div>
 
       {/* Body */}
@@ -174,7 +174,7 @@ export function ToolCardWithUI({ label, toolName, serverId, mcpApp, toolResult }
         // containerDimensions should already tell the View to fill,
         // but force the iframe element itself to 100% so we never see
         // a sub-container iframe leaving whitespace inside the card.
-        className="border-t border-border bg-background [&_iframe]:w-full!"
+        className="border-t border-border bg-card/60 [&_iframe]:w-full!"
       >
         {status === 'loading' && (
           // minHeight on the loading branch only — reserves vertical
@@ -183,7 +183,7 @@ export function ToolCardWithUI({ label, toolName, serverId, mcpApp, toolResult }
           // `ui/notifications/size-changed` protocol; a floor on the
           // ready container would just create dead whitespace below).
           <div
-            className="flex items-center justify-center text-xs text-muted-foreground/70"
+            className="flex items-center justify-center text-xs text-muted-foreground"
             style={{ minHeight: 400 }}
           >
             {t('chat.mcpApp.loading')}

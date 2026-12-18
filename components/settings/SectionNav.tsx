@@ -74,9 +74,9 @@ interface SectionNavProps {
   variant?: SectionNavVariant;
 }
 
-const horizontalItem = 'flex items-center gap-1.5 h-8 rounded-md text-[13px] transition-colors whitespace-nowrap';
+const horizontalItem = 'flex items-center gap-1.5 h-8 rounded-[6px] text-[13px] transition-colors whitespace-nowrap';
 const activeColors = (isActive: boolean) =>
-  isActive ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground';
+  isActive ? 'bg-accent text-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground';
 
 /** 横排导航里组与组之间的竖线。 */
 function GroupSeparator() {
@@ -139,12 +139,12 @@ export function SectionNav({ basePath, variant = 'labels' }: SectionNavProps) {
 
   // variant === 'labels'：每组一个带标题的 <ul>，读屏按组播报而不是把标题算作列表项。
   return (
-    <nav aria-label={t('settings.nav.aria')} className="w-45 shrink-0 border-r border-border py-2 overflow-y-auto">
+    <nav aria-label={t('settings.nav.aria')} className="w-48 shrink-0 border-r border-border py-3 overflow-y-auto">
       {SETTINGS_SECTION_GROUPS.map((group, gi) => {
         const headingId = `settings-nav-group-${gi}`;
         return (
-          <div key={gi} className={cn('px-2', gi > 0 && 'pt-4')}>
-            <div id={headingId} className="px-3 pb-1 text-[11px] text-muted-foreground font-medium tracking-wide uppercase">
+          <div key={gi} className={cn('px-2.5', gi > 0 && 'pt-4')}>
+            <div id={headingId} className="px-2.5 pb-1.5 text-[11px] text-muted-foreground font-medium">
               {group.getLabel()}
             </div>
             <ul aria-labelledby={headingId} className="flex flex-col gap-0.5">
@@ -154,10 +154,10 @@ export function SectionNav({ basePath, variant = 'labels' }: SectionNavProps) {
                     to={`${basePath}/${path}`}
                     replace
                     className={({ isActive }) =>
-                      cn('flex items-center gap-2 px-3 py-2 rounded-md text-sm transition-colors', activeColors(isActive))
+                      cn('flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] text-[13px] transition-colors', activeColors(isActive))
                     }
                   >
-                    <Icon className="size-4" />
+                    <Icon className="size-4 shrink-0" />
                     {getLabel()}
                   </NavLink>
                 </li>

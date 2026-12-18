@@ -259,6 +259,7 @@ function PaneColumn({
           onPageQuote={handlePageQuote}
           onLearningDraft={handleLearningDraft}
           onOpenSettings={onOpenSettings}
+          onNewChat={() => onNewChat(pane.id)}
           onNavigateChat={handleChatNavigate}
           onTitleChange={setChatTitle}
           onOpenLibrary={onOpenLibrary}

@@ -172,12 +172,12 @@ export function ActionList({ list, actions, move, onToggle, onEdit, onDelete, on
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <ul className="divide-y overflow-hidden rounded-md border border-border">
+      <ul className="divide-y divide-border/70 overflow-hidden rounded-[10px] border border-border bg-card">
         {actions.map((action, index) => (
           <li
             key={action.id}
             {...actionDropProps(list, action.id, move)}
-            className="flex min-h-12 items-center gap-1 pl-2 pr-1"
+            className="flex min-h-13 items-center gap-1.5 pl-2.5 pr-1.5"
           >
             <ActionGrip
               list={list}
@@ -189,7 +189,7 @@ export function ActionList({ list, actions, move, onToggle, onEdit, onDelete, on
             />
             <button
               type="button"
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-2 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-ring/50"
               onClick={() => onEdit(action.id)}
               aria-label={t('settings.pageInteraction.actions.edit', [action.label])}
               aria-description={action.shortcut ? shortcutLabel(action.shortcut) : undefined}
@@ -206,7 +206,7 @@ export function ActionList({ list, actions, move, onToggle, onEdit, onDelete, on
                 </span>
               </span>
               {action.shortcut && (
-                <kbd className="shrink-0 rounded-md border bg-muted/50 px-1.5 py-0.5 font-sans text-xs text-muted-foreground">
+                <kbd className="shrink-0 rounded-[5px] border border-border bg-muted px-1.5 py-0.5 font-sans text-[11px] font-medium text-muted-foreground">
                   {shortcutLabel(action.shortcut)}
                 </kbd>
               )}
@@ -229,7 +229,7 @@ export function ActionList({ list, actions, move, onToggle, onEdit, onDelete, on
         ))}
       </ul>
 
-      <Button type="button" variant="outline" size="sm" className="w-full" onClick={onCreate}>
+      <Button type="button" variant="outline" size="sm" className="w-full rounded-[8px] bg-card" onClick={onCreate}>
         <Plus className="size-3.5" />
         {t('settings.pageInteraction.actions.create')}
       </Button>

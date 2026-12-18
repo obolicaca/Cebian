@@ -29,6 +29,8 @@ import { useBackgroundAgent } from '@/hooks/useBackgroundAgent';
 import { useStickToBottom } from '@/hooks/useStickToBottom';
 import { useFileDropZone, type FileDrop } from '@/hooks/useFileDropZone';
 import { PAGE_QUOTE_KEY_PREFIX } from '@/lib/page-actions/types';
+import { organizeWindowTabs } from '@/lib/page-actions/channel';
+import { label as ballLabel } from '@/lib/page-actions/ball-labels';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { lastSelectedModel, lastSelectedThinkingLevel as thinkingLevelStorage, providerCredentials, customProviders, type FollowUpDelivery, type ModelIdentity, type ThinkingLevel } from '@/lib/persistence/storage';
 import { hasUsableModel } from '@/lib/providers/usable-models';
@@ -53,6 +55,7 @@ export function ChatPage({
   transcriptRun,
   newChatFocusRequest = EMPTY_FOCUS_REQUEST,
   onOpenSettings,
+  onNewChat,
   onNavigateChat,
   onTitleChange,
   pageQuoteTabId,
@@ -74,6 +77,7 @@ export function ChatPage({
   transcriptRun?: TaskRun;
   newChatFocusRequest?: { id: number; text?: string };
   onOpenSettings?: (section?: string) => void;
+  onNewChat?: () => void;
   onNavigateChat: (path: string, replace?: boolean) => void;
   onTitleChange?: (title: string) => void;
   pageQuoteTabId?: number;
@@ -107,6 +111,7 @@ export function ChatPage({
   // storage，以免一个窗口切模型影响另一个。
   const [turnModel, setTurnModel] = useState<ModelIdentity | null>(null);
   const [turnThinking, setTurnThinking] = useState<ThinkingLevel>('medium');
+  const newChatSeeded = useRef(false);
 
   // 是否存在至少一个可选模型（= 用户至少配好一个 provider）。驱动欢迎页空状态文案：
   // 有 → 显示示例（引导去底部选模型）；无 → 引导去设置。响应式订阅 provider 凭据 /
@@ -121,12 +126,17 @@ export function ChatPage({
   // 空跑 + 双切闪烁竞态。代价：另一个窗口在新对话里切模型不会实时同步到本窗口的未
   // 动过新对话（WYSIWYG，反而更可预期），种子仍正确写入不丢。
   useEffect(() => {
-    if (!isNewChat) return;
+    if (!isNewChat) {
+      newChatSeeded.current = false;
+      return;
+    }
+    newChatSeeded.current = false;
     let mounted = true;
     Promise.all([lastSelectedModel.getValue(), thinkingLevelStorage.getValue()]).then(([m, l]) => {
       if (!mounted) return;
       setTurnModel(m);
       setTurnThinking(l ?? 'medium');
+      newChatSeeded.current = true;
     });
     return () => { mounted = false; };
   }, [isNewChat]);
@@ -272,6 +282,8 @@ export function ChatPage({
     revealSource,
     deleteMessage,
     compact,
+    clearSession,
+    dismissCompactionPrompt,
     forkSession,
     subscribe: portSubscribe,
     unsubscribe: portUnsubscribe,
@@ -512,37 +524,79 @@ export function ChatPage({
   // message array belongs to a different chat and must not be rendered.
   const sessionLoading = !isNewChat && targetSessionId !== activeSessionId;
   const ballWindow = useRef<number | undefined>(undefined);
+  const [organizingTabs, setOrganizingTabs] = useState(false);
+  const organizingTabsRef = useRef(false);
+  const handleOrganizeTabs = useCallback(async (undo?: string, targetWindowId?: number) => {
+    if (organizingTabsRef.current) return;
+    organizingTabsRef.current = true;
+    setOrganizingTabs(true);
+    const toastId = toast.loading(ballLabel(undo ? 'undo' : 'group') + '…');
+    try {
+      const windowId = targetWindowId ?? ballWindow.current ?? (await chrome.windows.getCurrent()).id;
+      if (windowId === undefined) {
+        toast.error(ballLabel('failed'), { id: toastId });
+        return;
+      }
+      const res = await organizeWindowTabs(windowId, undo, turnModel ?? undefined);
+      if ('error' in res) {
+        toast.error(ballLabel(res.error), { id: toastId });
+        return;
+      }
+      if (res.status === 'none') {
+        toast.info(ballLabel('none'), { id: toastId });
+        return;
+      }
+      toast.success(ballLabel(undo && res.status === 'done' ? 'undone' : res.status), {
+        id: toastId,
+        duration: res.undo ? 60_000 : 5_000,
+        action: res.undo
+          ? { label: ballLabel('undo'), onClick: () => void handleOrganizeTabs(res.undo, windowId) }
+          : undefined,
+      });
+    } catch {
+      toast.error(ballLabel('failed'), { id: toastId });
+    } finally {
+      organizingTabsRef.current = false;
+      setOrganizingTabs(false);
+    }
+  }, [turnModel]);
   useEffect(() => {
     if (pageQuoteTabId === undefined) void chrome.windows.getCurrent().then(w => { ballWindow.current = w.id; });
   }, [pageQuoteTabId]);
   useEffect(() => {
-    if (pageQuoteTabId !== undefined || taskTranscript || !isExternalTarget) return;
-    type Delivery = { kind: string; windowId: number; expected?: string; model?: ModelIdentity; title: string; text: string };
+    if (pageQuoteTabId !== undefined || !isExternalTarget) return;
+    type Delivery = { kind: string; windowId: number; expected?: string | null; model?: ModelIdentity; title?: string; text: string };
     const deliver = (m: Delivery, sender: chrome.runtime.MessageSender, reply: (result: boolean | string | null) => void) => {
       if (!m || ballWindow.current === undefined || ballWindow.current !== m.windowId || sender.tab || sender.id !== chrome.runtime.id) return;
       if (m.kind === 'ball-destination') {
-        reply(isNewChat ? activeSessionId : targetSessionId ?? null);
+        reply(taskTranscript ? null : isNewChat ? activeSessionId : targetSessionId ?? null);
         return;
       }
       if (m.kind === 'ball-ready') {
-        reply(!sessionLoading && state.connected);
+        // 查看只读任务记录时先切回新对话，让后台轮询在 /chat/new 与全局种子就绪后再投递。
+        if (taskTranscript) {
+          onLearningDraft?.(true);
+          reply(false);
+          return;
+        }
+        reply(!sessionLoading && (!isNewChat || newChatSeeded.current) && state.connected);
         return;
       }
-      if (m.kind !== 'ball-deliver' || sessionLoading || !state.connected) return;
+      if (m.kind !== 'ball-deliver' || taskTranscript || sessionLoading || (isNewChat && !newChatSeeded.current) || !state.connected) return;
       if (m.expected && m.expected !== activeSessionId) {
         reply(false);
         return;
       }
       onPageQuote?.();
-      void send(m.text, undefined, m.expected ?? undefined, {
+      void send(m.text, undefined, m.expected ?? null, {
         model: turnModel ?? undefined, actionModel: m.model, thinkingLevel: turnThinking, approvalPolicy,
-      }, undefined, 'queue', undefined, { text: m.title, references: [] })
+      }, undefined, 'queue', undefined, m.title ? { text: m.title, references: [] } : undefined, true)
         .then(r => reply(r.status === 'dispatched'), () => reply(false));
       return true;
     };
     chrome.runtime.onMessage.addListener(deliver);
     return () => chrome.runtime.onMessage.removeListener(deliver);
-  }, [pageQuoteTabId, taskTranscript, isExternalTarget, sessionLoading, state.connected, onPageQuote, send, turnModel,
+  }, [pageQuoteTabId, taskTranscript, isExternalTarget, sessionLoading, state.connected, onPageQuote, onLearningDraft, send, turnModel,
     turnThinking, approvalPolicy, activeSessionId, isNewChat, targetSessionId]);
 
   // 查看任务对话时保留原编辑器和模型，避免切换任务模型时清掉草稿图片。
@@ -579,6 +633,10 @@ export function ChatPage({
         contextUsage={contextUsage}
         agentBusy={isAgentRunning}
         onCompact={compact}
+        onClearSession={clearSession}
+        onDismissCompactionPrompt={dismissCompactionPrompt}
+        onNewChat={onNewChat}
+        onExitSidePanel={() => window.close()}
         onDispatchingChange={setComposerDispatching}
         queue={composerSessionId && composerSessionId === activeSessionId ? queue : []}
         queuePaused={queuePaused}
@@ -615,6 +673,12 @@ export function ChatPage({
             live={{
               branchInfo, effectiveRunning, isAgentRunning, isCompacting, pendingPermissions, pendingTools,
               quoteMessage, messageActions, handleEdit, handleRetry, handleFork, handleSwitchBranch, resolvePermission, resolveTool,
+              handleRecompact: (entryId, focusText) => compact({
+                strategy: 'full',
+                focus: focusText || undefined,
+                explicit: true,
+                recompactEntryId: entryId,
+              }),
             }} />}
 
           {transcriptRun?.result && !sessionLoading && !messages.some(message => message.role === 'assistant'
@@ -644,6 +708,12 @@ export function ChatPage({
             <WelcomeScreen
               hasModel={canStartChat}
               onPickExample={(prompt) => inputRef.current?.fill(prompt)}
+              onOrganizeTabs={
+                typeof chrome.tabs?.group === 'function' && typeof chrome.tabGroups !== 'undefined'
+                  ? () => void handleOrganizeTabs()
+                  : () => inputRef.current?.fill(t('chat.session.exampleTabsPrompt'))
+              }
+              organizingTabs={organizingTabs}
               onOpenSettings={() => onOpenSettings?.()}
             />
           )}
@@ -658,7 +728,7 @@ export function ChatPage({
                 size="icon"
                 aria-label={t('chat.session.scrollToBottom')}
                 onClick={() => scrollToBottom({ force: true })}
-                className="absolute bottom-3 right-3 size-8 rounded-full shadow-md border border-border/60 bg-background/90 backdrop-blur hover:bg-background"
+                className="absolute bottom-3 right-3 size-8 rounded-full shadow-md border border-border/75 bg-popover backdrop-blur-md hover:bg-accent"
               >
                 <ArrowDown className="size-4" />
               </Button>
@@ -697,7 +767,7 @@ export function ChatPage({
         // 纯视觉提示：pointer-events-none 让拖放事件照常落到下面的区域上
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-2 z-50 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary/60 bg-background/85 text-sm text-primary backdrop-blur-[1px]"
+          className="pointer-events-none absolute inset-2 z-50 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary/60 bg-surface-opaque/90 text-sm text-primary backdrop-blur-xs"
         >
           <Paperclip className="size-5" />
           {t('chat.composer.dropFiles')}

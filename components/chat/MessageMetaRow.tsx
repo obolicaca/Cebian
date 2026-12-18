@@ -124,16 +124,16 @@ function UsageDetails({ rows }: { rows: UsageRow[] }) {
         ref={contentRef}
         onOpenAutoFocus={event => event.preventDefault()}
         onCloseAutoFocus={event => event.preventDefault()}
-        className="w-fit max-w-[calc(100vw-12px)] select-text rounded-md border-0 bg-foreground px-3 py-1.5 text-xs text-background shadow-none">
+        className="w-fit max-w-[calc(100vw-12px)] select-text rounded-md border-0 bg-inverse px-3 py-1.5 text-xs text-inverse-foreground shadow-none">
         <dl className="space-y-0.5">
           {rows.map(([key, value]) => (
-            <div key={key} className={key === 'chat.message.usageDuration' ? 'mt-1 flex justify-between gap-5 border-t border-background/20 pt-1' : 'flex justify-between gap-5'}>
+            <div key={key} className={key === 'chat.message.usageDuration' ? 'mt-1 flex justify-between gap-5 border-t border-inverse-foreground/20 pt-1' : 'flex justify-between gap-5'}>
               <dt className="shrink-0">{t(key)}</dt>
               <dd className="min-w-0 text-right wrap-anywhere">{value}</dd>
             </div>
           ))}
         </dl>
-        <PopoverPrimitive.Arrow className="fill-foreground" />
+        <PopoverPrimitive.Arrow className="fill-inverse" />
       </PopoverContent>
     </Popover>
   );
@@ -177,7 +177,7 @@ export function MessageMetaRow({
   }
   if (!rows.length && !text && !onRetry && !onQuote && !onFork && !branchSwitcher && !completion && !actions) return null;
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-1 text-[0.7rem] text-muted-foreground/70">
+    <div className="mt-2 flex flex-wrap items-center gap-1 text-[0.7rem] text-muted-foreground">
       {branchSwitcher}
       {text && <CopyButton text={getPlainText ?? text} label={t('chat.copyPlainText')} />}
       {text && <CopyButton text={text} label={t('chat.copySelectionMarkdown')} icon={Files} />}

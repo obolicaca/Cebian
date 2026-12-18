@@ -11,6 +11,7 @@ import {
 } from '@/components/settings/backup/CreateBackupDialog';
 import { RestorePreviewDialog } from '@/components/settings/backup/RestorePreviewDialog';
 import { WebDavConnectionForm } from '@/components/settings/backup/WebDavConnectionForm';
+import { SettingsGroup } from '@/components/settings/SettingsPrimitives';
 import { createBackup } from '@/lib/backup/collect';
 import { inspectBackup, restoreBackup, RestoreError, type RestoreResult } from '@/lib/backup/restore';
 import { BACKUP_FILE_ACCEPT, BackupArchiveError, readBackupFile, type BackupSource } from '@/lib/backup/archive';
@@ -360,159 +361,159 @@ export function BackupPanel() {
   }, []);
 
   return (
-    <div className="space-y-4">
-      <h3 className="text-sm font-medium">{t('settings.backup.title')}</h3>
+    <SettingsGroup title={t('settings.backup.title')}>
+      <div className="space-y-3">
+        {/* Local backup */}
+        <section
+          className="space-y-3 rounded-[10px] border border-border bg-card p-4"
+          onDragOver={event => {
+            if (!event.dataTransfer.types.includes('Files')) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+          }}
+          onDrop={event => {
+            if (!event.dataTransfer.types.includes('Files')) return;
+            event.preventDefault();
+            if (busy) return;
+            const { files } = event.dataTransfer;
+            if (files.length !== 1) {
+              toast.error(t('settings.backup.local.dropOne'));
+              return;
+            }
+            void inspectLocalBackup(files[0]);
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <DatabaseBackup className="size-4 text-muted-foreground" />
+            <h4 className="text-sm font-medium">{t('settings.backup.local.title')}</h4>
+          </div>
+          <p className="text-xs leading-relaxed text-muted-foreground">{t('settings.backup.local.description')}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => openCreate('local')} disabled={busy}>
+              <Download className="size-4" />
+              {t('settings.backup.local.create')}
+            </Button>
+            <BrowserFilePicker
+              kind="files"
+              accept={BACKUP_FILE_ACCEPT}
+              label={t('settings.backup.local.restore')}
+              disabled={busy}
+              onSelect={([file]) => { if (file) void inspectLocalBackup(file); }}
+              onError={error => toast.error(restoreErrorMessage(error))}
+            >
+              {({ ready, picking, open }) => (
+                <Button size="sm" variant="outline" onClick={open} disabled={busy || picking || !ready}>
+                  <Upload className="size-4" />
+                  {t('settings.backup.local.restore')}
+                </Button>
+              )}
+            </BrowserFilePicker>
+          </div>
+        </section>
 
-      {/* Local backup */}
-      <section
-        className="space-y-3 rounded-lg border border-border p-4"
-        onDragOver={event => {
-          if (!event.dataTransfer.types.includes('Files')) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
-        }}
-        onDrop={event => {
-          if (!event.dataTransfer.types.includes('Files')) return;
-          event.preventDefault();
-          if (busy) return;
-          const { files } = event.dataTransfer;
-          if (files.length !== 1) {
-            toast.error(t('settings.backup.local.dropOne'));
-            return;
-          }
-          void inspectLocalBackup(files[0]);
-        }}
-      >
-        <div className="flex items-center gap-2">
-          <DatabaseBackup className="size-4 text-muted-foreground" />
-          <h4 className="text-sm font-medium">{t('settings.backup.local.title')}</h4>
-        </div>
-        <p className="text-xs text-muted-foreground">{t('settings.backup.local.description')}</p>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => openCreate('local')} disabled={busy}>
-            <Download className="size-4" />
-            {t('settings.backup.local.create')}
-          </Button>
-          <BrowserFilePicker
-            kind="files"
-            accept={BACKUP_FILE_ACCEPT}
-            label={t('settings.backup.local.restore')}
-            disabled={busy}
-            onSelect={([file]) => { if (file) void inspectLocalBackup(file); }}
-            onError={error => toast.error(restoreErrorMessage(error))}
-          >
-            {({ ready, picking, open }) => (
-              <Button size="sm" variant="outline" onClick={open} disabled={busy || picking || !ready}>
-                <Upload className="size-4" />
-                {t('settings.backup.local.restore')}
-              </Button>
-            )}
-          </BrowserFilePicker>
-        </div>
-      </section>
+        {/* WebDAV backup */}
+        <section className="space-y-3 rounded-[10px] border border-border bg-card p-4">
+          <div className="flex items-center gap-2">
+            <Cloud className="size-4 text-muted-foreground" />
+            <h4 className="text-sm font-medium">{t('settings.backup.webdav.title')}</h4>
+          </div>
+          <p className="text-xs leading-relaxed text-muted-foreground">{t('settings.backup.webdav.description')}</p>
 
-      {/* WebDAV backup */}
-      <section className="space-y-3 rounded-lg border border-border p-4">
-        <div className="flex items-center gap-2">
-          <Cloud className="size-4 text-muted-foreground" />
-          <h4 className="text-sm font-medium">{t('settings.backup.webdav.title')}</h4>
-        </div>
-        <p className="text-xs text-muted-foreground">{t('settings.backup.webdav.description')}</p>
-
-        {showConnectionForm ? (
-          <WebDavConnectionForm
-            initial={config}
-            onSave={handleSaveConnection}
-            onCancel={config ? () => setEditingConnection(false) : undefined}
-          />
-        ) : (
-          <div className="space-y-3">
-            {/* connection summary + actions */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0 text-xs text-muted-foreground">
-                <span className="font-mono break-all">{config!.url}</span>
-                <span className="break-all"> · {config!.directory || '/'}</span>
+          {showConnectionForm ? (
+            <WebDavConnectionForm
+              initial={config}
+              onSave={handleSaveConnection}
+              onCancel={config ? () => setEditingConnection(false) : undefined}
+            />
+          ) : (
+            <div className="space-y-3">
+              {/* connection summary + actions */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-border/70 bg-muted/40 px-3 py-2">
+                <div className="min-w-0 text-xs text-muted-foreground">
+                  <span className="font-mono break-all">{config!.url}</span>
+                  <span className="break-all"> · {config!.directory || '/'}</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <Button size="xs" variant="ghost" onClick={() => setEditingConnection(true)} disabled={busy}>
+                    {t('settings.backup.webdav.changeConnection')}
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => void handleRemoveConnection()}
+                    disabled={busy}
+                    className="text-destructive hover:text-destructive"
+                  >
+                    {t('settings.backup.webdav.removeConnection')}
+                  </Button>
+                </div>
               </div>
-              <div className="flex items-center gap-1">
-                <Button size="xs" variant="ghost" onClick={() => setEditingConnection(true)} disabled={busy}>
-                  {t('settings.backup.webdav.changeConnection')}
+
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => openCreate('webdav')} disabled={busy}>
+                  <Upload className="size-4" />
+                  {t('settings.backup.webdav.backupNow')}
                 </Button>
                 <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => void handleRemoveConnection()}
-                  disabled={busy}
-                  className="text-destructive hover:text-destructive"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => config && void loadSnapshots(config)}
+                  disabled={busy || snapshotsLoading}
                 >
-                  {t('settings.backup.webdav.removeConnection')}
+                  {snapshotsLoading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+                  {t('settings.backup.webdav.refresh')}
                 </Button>
               </div>
-            </div>
 
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => openCreate('webdav')} disabled={busy}>
-                <Upload className="size-4" />
-                {t('settings.backup.webdav.backupNow')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => config && void loadSnapshots(config)}
-                disabled={busy || snapshotsLoading}
-              >
-                {snapshotsLoading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-                {t('settings.backup.webdav.refresh')}
-              </Button>
+              {/* snapshot list */}
+              {snapshotsError ? (
+                <p className="text-xs text-destructive">{snapshotsError}</p>
+              ) : snapshotsLoading ? (
+                <div className="flex items-center justify-center gap-2 rounded-[8px] border border-dashed border-border py-6 text-xs text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin" />
+                  {t('settings.backup.webdav.loading')}
+                </div>
+              ) : snapshots.length === 0 ? (
+                <div className="flex items-center justify-center rounded-[8px] border border-dashed border-border py-6 text-xs text-muted-foreground">
+                  {t('settings.backup.webdav.noSnapshots')}
+                </div>
+              ) : (
+                <ul className="divide-y divide-border/70 rounded-[8px] border border-border">
+                  {snapshots.map((s) => (
+                    <li key={s.name} className="flex items-center gap-2 px-3 py-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm">{s.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {s.lastModified ? new Date(s.lastModified).toLocaleString(getUiLanguage()) : '—'}
+                          {formatSnapshotSize(s.size) ? ` · ${formatSnapshotSize(s.size)}` : ''}
+                        </p>
+                      </div>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => void handleRestoreSnapshot(s.name)}
+                        disabled={busy}
+                        title={t('settings.backup.webdav.restoreAction')}
+                      >
+                        <RotateCcw className="size-3.5" />
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => void handleDeleteSnapshot(s.name)}
+                        disabled={busy}
+                        title={t('settings.backup.webdav.deleteAction')}
+                      >
+                        <Trash2 className="size-3.5 text-destructive" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
-
-            {/* snapshot list */}
-            {snapshotsError ? (
-              <p className="text-xs text-destructive">{snapshotsError}</p>
-            ) : snapshotsLoading ? (
-              <div className="flex items-center justify-center gap-2 rounded-md border border-dashed border-border py-6 text-xs text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" />
-                {t('settings.backup.webdav.loading')}
-              </div>
-            ) : snapshots.length === 0 ? (
-              <div className="flex items-center justify-center rounded-md border border-dashed border-border py-6 text-xs text-muted-foreground">
-                {t('settings.backup.webdav.noSnapshots')}
-              </div>
-            ) : (
-              <ul className="divide-y divide-border rounded-md border border-border">
-                {snapshots.map((s) => (
-                  <li key={s.name} className="flex items-center gap-2 px-3 py-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm">{s.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {s.lastModified ? new Date(s.lastModified).toLocaleString(getUiLanguage()) : '—'}
-                        {formatSnapshotSize(s.size) ? ` · ${formatSnapshotSize(s.size)}` : ''}
-                      </p>
-                    </div>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => void handleRestoreSnapshot(s.name)}
-                      disabled={busy}
-                      title={t('settings.backup.webdav.restoreAction')}
-                    >
-                      <RotateCcw className="size-3.5" />
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => void handleDeleteSnapshot(s.name)}
-                      disabled={busy}
-                      title={t('settings.backup.webdav.deleteAction')}
-                    >
-                      <Trash2 className="size-3.5 text-destructive" />
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-      </section>
+          )}
+        </section>
+      </div>
 
       <CreateBackupDialog open={createOpen} onOpenChange={setCreateOpen} onConfirm={handleCreate} />
       <RestorePreviewDialog
@@ -522,6 +523,6 @@ export function BackupPanel() {
         onConfirm={handleRestoreConfirm}
         submitting={busy}
       />
-    </div>
+    </SettingsGroup>
   );
 }

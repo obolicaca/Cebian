@@ -18,7 +18,7 @@ export function TranslationServicePicker({
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`${label('service')} · ${current}`}
-        className="flex min-h-9 max-w-full items-center gap-2 rounded-lg border border-input px-3 text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring [&[data-state=open]>svg]:rotate-180"
+        className="flex min-h-8 max-w-full items-center gap-2 rounded-[6px] border border-input bg-[var(--field-surface)] px-2.5 text-sm hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring [&[data-state=open]>svg]:rotate-180"
       >
         {current}
         <ChevronDown className="size-4 shrink-0" />
@@ -27,7 +27,7 @@ export function TranslationServicePicker({
         align="end"
         sideOffset={6}
         collisionPadding={8}
-        className="w-[338px] max-w-[calc(100vw-16px)] overscroll-contain rounded-[14px] p-2.5 shadow-lg"
+        className="w-[338px] max-w-[calc(100vw-16px)] overscroll-contain rounded-[10px] p-2.5 shadow-lg"
       >
         <Menu.RadioGroup value={value}>
           {translationGroups.map(({key, options, paired}) => {
@@ -48,12 +48,12 @@ export function TranslationServicePicker({
                         onSelect={() => onChange(service)}
                         className={cn(
                           'flex min-h-[38px] min-w-0 cursor-pointer items-center gap-1.5 rounded-lg p-1.5 text-[13px] leading-[18px] outline-none select-none',
-                          paired && 'bg-muted/55',
-                          'data-highlighted:bg-muted focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+                          paired && 'bg-accent/40 dark:bg-accent/65',
+                          'data-highlighted:bg-accent focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
                           'data-[state=checked]:bg-primary/10 data-[state=checked]:font-medium data-[state=checked]:text-primary data-[state=checked]:ring-1 data-[state=checked]:ring-primary/45 data-[state=checked]:ring-inset',
                         )}
                       >
-                        <ServiceMark service={service} className="grid size-[22px] shrink-0 place-items-center rounded-md border border-black/5 bg-white font-semibold" />
+                        <ServiceMark service={service} className="grid size-[22px] shrink-0 place-items-center rounded-md border border-border/60 bg-control-thumb dark:bg-foreground/90 font-semibold" />
                         <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
                       </Menu.RadioItem>
                     );

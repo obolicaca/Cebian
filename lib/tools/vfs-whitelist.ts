@@ -16,7 +16,7 @@
 
 import { FOLDER_UPLOAD_DIR } from '@/lib/agent/folder-attachment';
 import { normalizePath } from '@/lib/persistence/vfs';
-import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
+import { CONTEXT_ARCHIVE_DIR, workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { isValidSessionId } from '@/lib/utils';
 import { parsePermission } from './permissions';
 
@@ -77,7 +77,10 @@ export function sessionSkillRoot(sessionId: string, skill: string): string {
     throw new Error(`Invalid skill name for vfs scope: ${skill}`);
   }
   if (skill === FOLDER_UPLOAD_DIR) {
-    throw new Error('The conversation uploads directory is reserved for attachments.');
+    throw new Error('This workspace subdirectory is reserved for attachments.');
+  }
+  if (skill === CONTEXT_ARCHIVE_DIR) {
+    throw new Error('This workspace subdirectory is reserved for context archives.');
   }
   return normalizePath(`${workspaceRootForSession(sessionId)}/${skill}`);
 }

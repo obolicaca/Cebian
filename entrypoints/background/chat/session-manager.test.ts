@@ -4,6 +4,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
+import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { RecordingAttachment } from '@/lib/agent/attachments';
 import type { QueuedPrompt } from '@/lib/ipc/protocol';
@@ -71,7 +72,7 @@ const internals = sessionManager as unknown as {
   pendingStarts: Map<string, unknown>;
   getOrCreateAgent: () => Promise<FakeSession>;
   currentCompactionDecision: () => { kind: 'compact'; plan: { messages: [] } };
-  summarizeForPlan: () => Promise<null>;
+  summarizeForPlan: (...args: unknown[]) => Promise<unknown>;
   annotate: (_session: FakeSession, messages: unknown[]) => unknown[];
   updateKeepAlive: () => void;
   flushTree: () => Promise<void>;
@@ -539,6 +540,235 @@ describe('activeSessionIds', () => {
       internals.sessions.delete(selectionId);
       internals.selectionTurns.delete(selectionId);
       internals.pendingStarts.delete(pendingId);
+    }
+  });
+});
+
+describe('clearSession & compact controls', () => {
+  it('rejects clearSession when the session is busy running', async () => {
+    install(fakeSession('running', true));
+    await expect(sessionManager.clearSession(SID)).rejects.toThrow();
+  });
+
+  it('clears all entries in an idle session while keeping session metadata intact', async () => {
+    const clearId = 'clear-session-test';
+    await sessionStore.createWithMessages(
+      { id: clearId, title: 'To Clear', provider: 'p', model: 'm', userInstructions: '', thinkingLevel: 'off' },
+      [
+        { role: 'user', content: [{ type: 'text', text: 'hello' }], timestamp: 1 } as AgentMessage,
+        {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'world' }],
+          timestamp: 2,
+          stopReason: 'stop',
+          usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15 },
+        } as unknown as AgentMessage,
+      ],
+    );
+    try {
+      expect(await sessionManager.clearSession(clearId)).toBe(true);
+      const after = await sessionStore.load(clearId);
+      expect(after).toBeDefined();
+      expect(after?.messages).toEqual([]);
+      expect(after?.provider).toBe('p');
+      expect(after?.model).toBe('m');
+    } finally {
+      await sessionStore.delete(clearId);
+    }
+  });
+
+  it('rejects explicit compact with a friendly error when session does not exist yet', async () => {
+    await expect(
+      sessionManager.compact('non-existent-session', { explicit: true }),
+    ).rejects.toThrow();
+  });
+
+  it('executes lightweight /prune end-to-end: folds old tool output, writes VFS archive, and clearSession cleans archive', async () => {
+    const pruneId = '00000000-0000-4000-8000-0000000000bb';
+    const longPage = 'HEADER_X_' + '网页正文段落'.repeat(800) + '_FOOTER_Y';
+    const msgs: AgentMessage[] = [
+      { role: 'user', content: [{ type: 'text', text: '第 1 轮读网页' }], timestamp: 1 } as AgentMessage,
+      {
+        role: 'assistant',
+        content: [{ type: 'toolCall', id: 'tc-1', name: 'read_page', arguments: { url: 'https://example.com' } }],
+        timestamp: 2,
+        stopReason: 'toolUse',
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+      } as unknown as AgentMessage,
+      {
+        role: 'toolResult',
+        toolCallId: 'tc-1',
+        toolName: 'read_page',
+        content: [{ type: 'text', text: longPage }],
+        isError: false,
+        timestamp: 3,
+      } as unknown as AgentMessage,
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: '读完了' }],
+        timestamp: 4,
+        stopReason: 'stop',
+        usage: { input: 6000, output: 20, cacheRead: 0, cacheWrite: 0, totalTokens: 6020 },
+      } as unknown as AgentMessage,
+      { role: 'user', content: [{ type: 'text', text: '第 2 轮追问' }], timestamp: 5 } as AgentMessage,
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: '回答 2' }],
+        timestamp: 6,
+        stopReason: 'stop',
+        usage: { input: 6100, output: 20, cacheRead: 0, cacheWrite: 0, totalTokens: 6120 },
+      } as unknown as AgentMessage,
+      { role: 'user', content: [{ type: 'text', text: '第 3 轮' }], timestamp: 7 } as AgentMessage,
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: '回答 3' }],
+        timestamp: 8,
+        stopReason: 'stop',
+        usage: { input: 6200, output: 20, cacheRead: 0, cacheWrite: 0, totalTokens: 6220 },
+      } as unknown as AgentMessage,
+    ];
+    await sessionStore.createWithMessages(
+      { id: pruneId, title: 'Prune Test', provider: 'p', model: 'm', userInstructions: '', thinkingLevel: 'off' },
+      msgs,
+    );
+    const opened = await sessionStore.open(pruneId);
+    const session = Object.assign(fakeSession('idle'), {
+      sessionId: pruneId,
+      sessionCreated: true,
+      tree: opened!.tree,
+      treeChain: Promise.resolve(),
+      committedCount: opened!.record.messages.length,
+      entryIds: [...opened!.entryIds],
+      toolCtx: { getPendingRequests: () => [], dispose: vi.fn() },
+      permissionBridge: { getPending: () => undefined, cancel: vi.fn() },
+    });
+    (session.agent.state as { messages: AgentMessage[] }).messages = [...opened!.record.messages];
+    internals.sessions.set(pruneId, session);
+    try {
+      await sessionManager.compact(pruneId, { strategy: 'light', explicit: true });
+      const last = session.agent.state.messages.at(-1) as unknown as {
+        role: string;
+        strategy?: string;
+        tokensBefore?: number;
+        tokensAfter?: number;
+        archivePaths?: string[];
+      };
+      expect(last.role).toBe('compactionSummary');
+      expect(last.strategy).toBe('light');
+      expect(last.tokensAfter).toBeLessThan(last.tokensBefore!);
+      expect(last.archivePaths?.length).toBe(1);
+      expect(await vfs.exists(last.archivePaths![0])).toBe(true);
+
+      // `/clear` 应同步清理消息与 `.context-archive/` 目录
+      await sessionManager.clearSession(pruneId);
+      expect(session.agent.state.messages).toEqual([]);
+      expect(await vfs.exists(last.archivePaths![0])).toBe(false);
+    } finally {
+      sessionManager.destroySession(pruneId);
+      await sessionStore.delete(pruneId);
+    }
+  });
+
+  it('re-compacts the latest summary entry with a new focus using the original historical slice', async () => {
+    const recompactId = '00000000-0000-4000-8000-0000000000cc';
+    const u1 = { role: 'user', content: [{ type: 'text', text: '旧需求：保留接口错误码 ERR_429' }], timestamp: 1 } as AgentMessage;
+    const a1 = {
+      role: 'assistant',
+      content: [{ type: 'text', text: '已记录 ERR_429' }],
+      timestamp: 2,
+      stopReason: 'stop',
+      usage: { input: 200, output: 20, cacheRead: 0, cacheWrite: 0, totalTokens: 220 },
+    } as unknown as AgentMessage;
+    const u2 = { role: 'user', content: [{ type: 'text', text: '最近轮问题' }], timestamp: 3 } as AgentMessage;
+    const a2 = {
+      role: 'assistant',
+      content: [{ type: 'text', text: '最近轮回复' }],
+      timestamp: 4,
+      stopReason: 'stop',
+      usage: { input: 300, output: 20, cacheRead: 0, cacheWrite: 0, totalTokens: 320 },
+    } as unknown as AgentMessage;
+    const s1 = {
+      role: 'compactionSummary',
+      summary: '初版摘要（漏掉了错误码）',
+      tokensBefore: 80_000,
+      tokensAfter: 6_000,
+      archivePaths: [`/workspaces/${recompactId}/.context-archive/tool-001-read_page-abc1234.txt`],
+      timestamp: 5,
+      retainedTail: [u2, a2],
+    } as unknown as AgentMessage;
+
+    await sessionStore.createWithMessages(
+      { id: recompactId, title: 'Recompact Test', provider: 'p', model: 'm', userInstructions: '', thinkingLevel: 'off' },
+      [u1, a1, u2, a2, s1],
+    );
+    const opened = await sessionStore.open(recompactId);
+    const session = Object.assign(fakeSession('idle'), {
+      sessionId: recompactId,
+      sessionCreated: true,
+      tree: opened!.tree,
+      treeChain: Promise.resolve(),
+      committedCount: opened!.record.messages.length,
+      entryIds: [...opened!.entryIds],
+      toolCtx: { getPendingRequests: () => [], dispose: vi.fn() },
+      permissionBridge: { getPending: () => undefined, cancel: vi.fn() },
+    });
+    (session.agent.state as { messages: AgentMessage[] }).messages = [...opened!.record.messages];
+    internals.sessions.set(recompactId, session);
+
+    const summaryEntryId = opened!.entryIds[4];
+    const summarizeSpy = vi.spyOn(internals, 'summarizeForPlan').mockImplementationOnce(
+      async (...args: unknown[]) => {
+        const plan = args[1] as { messagesToSummarize: AgentMessage[]; retainedTail: AgentMessage[]; tokensBefore: number };
+        const focus = args[3] as string | undefined;
+        return {
+          role: 'compactionSummary',
+          summary: `重压摘要(${focus})`,
+          tokensBefore: plan.tokensBefore,
+          tokensAfter: 5_200,
+          durationMs: 420,
+          focus,
+          timestamp: Date.now() + 10,
+          retainedTail: plan.retainedTail,
+        };
+      },
+    );
+
+    try {
+      await sessionManager.compact(recompactId, {
+        focus: '保留 ERR_429 错误码',
+        recompactEntryId: summaryEntryId,
+      });
+      expect(summarizeSpy).toHaveBeenCalledOnce();
+      const [, passedPlan, , passedFocus] = summarizeSpy.mock.calls[0] as unknown as [
+        unknown,
+        {
+          messagesToSummarize: AgentMessage[];
+          retainedTail: AgentMessage[];
+          lastSummary: unknown;
+          preservedArchivePaths?: string[];
+        },
+        unknown,
+        string,
+      ];
+      expect(passedFocus).toBe('保留 ERR_429 错误码');
+      expect(passedPlan.lastSummary).toBeNull();
+      expect(passedPlan.messagesToSummarize).toHaveLength(2);
+      expect(passedPlan.retainedTail).toHaveLength(2);
+      expect(passedPlan.preservedArchivePaths).toEqual([
+        `/workspaces/${recompactId}/.context-archive/tool-001-read_page-abc1234.txt`,
+      ]);
+
+      const latest = session.agent.state.messages.at(-1) as unknown as {
+        role: string;
+        summary?: string;
+        focus?: string;
+      };
+      expect(latest.role).toBe('compactionSummary');
+      expect(latest.summary).toBe('重压摘要(保留 ERR_429 错误码)');
+      expect(latest.focus).toBe('保留 ERR_429 错误码');
+    } finally {
+      sessionManager.destroySession(recompactId);
+      await sessionStore.delete(recompactId);
     }
   });
 });

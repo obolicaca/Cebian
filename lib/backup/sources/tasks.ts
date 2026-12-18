@@ -12,14 +12,51 @@ export interface TaskBackup {
   confirmations: { id: string; taskId: string }[];
 }
 
-export async function collectTasks(): Promise<TaskBackup> {
+export interface CollectTasksOptions {
+  /** 是否附带历史执行记录（runs / runInputs）。缺省 true，设为 false 仅保留任务规则定义。 */
+  includeRuns?: boolean;
+}
+
+/** 导出清洗单条自动任务：已过期的一次性任务自动禁用并移除过期的 nextAt。 */
+function sanitizeTaskForExport(task: Task, now: number): Task {
+  if (task.schedule.kind === 'once' && task.schedule.when <= now) {
+    const { nextAt: _expired, ...rest } = task;
+    return { ...rest, enabled: false };
+  }
+  return task;
+}
+
+/** 导出清洗单条运行记录：剥离本机瞬时审批与标签页 ID，进行中状态标记为中断。 */
+function sanitizeRunForExport(run: TaskRun, now: number): TaskRun {
+  const { permission: _permission, tabId: _tabId, ...clean } = run;
+  if (clean.status === 'running' || clean.status === 'waiting') {
+    return { ...clean, status: 'interrupted', endedAt: now, backupInterrupted: true };
+  }
+  return clean;
+}
+
+export async function collectTasks(options?: CollectTasksOptions): Promise<TaskBackup> {
+  const includeRuns = options?.includeRuns !== false;
+  const now = Date.now();
   const { tasks, runs, runInputs, confirmations } = taskDb;
-  return taskDb.transaction('r', tasks, runs, runInputs, confirmations, async () => ({
-    tasks: await tasks.toArray(),
-    runs: await runs.toArray(),
-    runInputs: await runInputs.toArray(),
-    confirmations: await confirmations.toArray(),
-  }));
+  return taskDb.transaction('r', tasks, runs, runInputs, confirmations, async () => {
+    const cleanTasks = (await tasks.toArray()).map((task) => sanitizeTaskForExport(task, now));
+    const validTaskIds = new Set(cleanTasks.map((task) => task.id));
+    // 只保留指向有效导出任务的草稿确认，剔除已删除任务残留的孤儿确认。
+    const cleanConfirmations = (await confirmations.toArray()).filter((row) => validTaskIds.has(row.taskId));
+    if (!includeRuns) {
+      return { tasks: cleanTasks, runs: [], runInputs: [], confirmations: cleanConfirmations };
+    }
+    const cleanRuns = (await runs.toArray()).map((run) => sanitizeRunForExport(run, now));
+    const validRunIds = new Set(cleanRuns.map((run) => run.id));
+    const cleanRunInputs = (await runInputs.toArray()).filter((row) => validRunIds.has(row.runId));
+    return {
+      tasks: cleanTasks,
+      runs: cleanRuns,
+      runInputs: cleanRunInputs,
+      confirmations: cleanConfirmations,
+    };
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

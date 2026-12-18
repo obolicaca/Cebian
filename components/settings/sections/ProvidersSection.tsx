@@ -1,9 +1,14 @@
-import { Fragment, useState, useRef, useMemo } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { Separator } from '@/components/ui/separator';
 import { ProviderOAuthItem, type OAuthPhase } from '@/components/settings/provider/ProviderOAuthItem';
 import { ProviderApiKeyItem } from '@/components/settings/provider/ProviderApiKeyItem';
 import { CustomProviderForm, CustomProviderCard } from '@/components/settings/provider/CustomProviderForm';
+import {
+  SettingsCard,
+  SettingsGroup,
+  SettingsHeader,
+  SettingsPage,
+} from '@/components/settings/SettingsPrimitives';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import {
   providerCredentials,
@@ -175,67 +180,65 @@ export function ProvidersSection() {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-6">
-      <h2 className="text-base font-semibold">{t('settings.providers.title')}</h2>
+    <SettingsPage>
+      <SettingsHeader title={t('settings.providers.title')} />
 
       {/* OAuth providers */}
-      <div className="space-y-4">
-        <h3 className="text-xs text-muted-foreground font-medium tracking-wide uppercase">OAuth</h3>
-        {OAUTH_PROVIDERS.map((p, i) => (
-          <Fragment key={p.provider}>
-            {i > 0 && <Separator />}
-            <ProviderOAuthItem
-              provider={p.provider}
-              label={p.label}
-              description={p.getDescription()}
-              flow={p.flow}
-              credential={providers[p.provider] as OAuthCredential | undefined}
-              oauthState={getOAuthState(p.provider)}
-              onLogin={() => handleOAuthLogin(p.provider)}
-              onLogout={() => handleOAuthLogout(p.provider)}
-              onCancel={() => handleOAuthCancel(p.provider)}
-            />
-          </Fragment>
-        ))}
-      </div>
+      <SettingsGroup title="OAuth">
+        <SettingsCard>
+          {OAUTH_PROVIDERS.map((p) => (
+            <div key={p.provider} className="p-3.5">
+              <ProviderOAuthItem
+                provider={p.provider}
+                label={p.label}
+                description={p.getDescription()}
+                flow={p.flow}
+                credential={providers[p.provider] as OAuthCredential | undefined}
+                oauthState={getOAuthState(p.provider)}
+                onLogin={() => handleOAuthLogin(p.provider)}
+                onLogout={() => handleOAuthLogout(p.provider)}
+                onCancel={() => handleOAuthCancel(p.provider)}
+              />
+            </div>
+          ))}
+        </SettingsCard>
+      </SettingsGroup>
 
       {/* API Key providers */}
-      <div className="space-y-4">
-        <h3 className="text-xs text-muted-foreground font-medium tracking-wide uppercase">{t('provider.section.viaApiKey')}</h3>
-        {visibleApiKeyProviders.map((p, i) => (
-          <Fragment key={p.provider}>
-            {i > 0 && <Separator />}
-            <ProviderApiKeyItem
-              provider={p.provider}
-              label={p.label}
-              credential={providers[p.provider] as ApiKeyCredential | undefined}
-              saveKey={p.provider === BAILIAN_PROVIDER ? saveBailianKey : undefined}
-              onSave={(cred) => handleCredentialSave(p.provider, cred)}
-              onRemove={() => handleApiKeyRemove(p.provider)}
-            />
-          </Fragment>
-        ))}
+      <SettingsGroup title={t('provider.section.viaApiKey')}>
+        <SettingsCard>
+          {visibleApiKeyProviders.map((p) => (
+            <div key={p.provider} className="p-3.5">
+              <ProviderApiKeyItem
+                provider={p.provider}
+                label={p.label}
+                credential={providers[p.provider] as ApiKeyCredential | undefined}
+                saveKey={p.provider === BAILIAN_PROVIDER ? saveBailianKey : undefined}
+                onSave={(cred) => handleCredentialSave(p.provider, cred)}
+                onRemove={() => handleApiKeyRemove(p.provider)}
+              />
+            </div>
+          ))}
 
-        {hiddenApiKeyProviders.length > 0 && (
-          <>
-            {apiKeysExpanded &&
-              hiddenApiKeyProviders.map((p) => (
-                <Fragment key={p.provider}>
-                  <Separator />
-                  <ProviderApiKeyItem
-                    provider={p.provider}
-                    label={p.label}
-                    credential={providers[p.provider] as ApiKeyCredential | undefined}
-                    onSave={(cred) => handleCredentialSave(p.provider, cred)}
-                    onRemove={() => handleApiKeyRemove(p.provider)}
-                  />
-                </Fragment>
-              ))}
+          {hiddenApiKeyProviders.length > 0 && apiKeysExpanded &&
+            hiddenApiKeyProviders.map((p) => (
+              <div key={p.provider} className="p-3.5">
+                <ProviderApiKeyItem
+                  provider={p.provider}
+                  label={p.label}
+                  credential={providers[p.provider] as ApiKeyCredential | undefined}
+                  onSave={(cred) => handleCredentialSave(p.provider, cred)}
+                  onRemove={() => handleApiKeyRemove(p.provider)}
+                />
+              </div>
+            ))}
+
+          {hiddenApiKeyProviders.length > 0 && (
             <button
               type="button"
               onClick={() => setApiKeysExpanded((v) => !v)}
               aria-expanded={apiKeysExpanded}
-              className="flex w-full items-center justify-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+              className="flex w-full items-center justify-center gap-1 rounded-b-[9px] px-3.5 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
             >
               <ChevronDown
                 className={`size-3.5 transition-transform ${apiKeysExpanded ? 'rotate-180' : ''}`}
@@ -244,30 +247,30 @@ export function ProvidersSection() {
                 ? t('provider.section.showLess')
                 : t('provider.section.showMore', [hiddenApiKeyProviders.length])}
             </button>
-          </>
-        )}
-      </div>
+          )}
+        </SettingsCard>
+      </SettingsGroup>
 
       {/* Custom OpenAI-compatible providers */}
-      <div className="space-y-4">
-        <h3 className="text-xs text-muted-foreground font-medium tracking-wide uppercase">OpenAI Compatible</h3>
+      <SettingsGroup title="OpenAI Compatible">
+        <div className="space-y-2.5">
+          {customs.filter((config) => config.id !== BAILIAN_ID).map((c) => {
+            const key = customProviderKey(c.id);
+            const cred = providers[key] as ApiKeyCredential | undefined;
+            return (
+              <CustomProviderCard
+                key={key}
+                config={c}
+                apiKey={cred?.apiKey ?? ''}
+                onUpdate={handleUpdateCustomProvider}
+                onRemove={() => handleRemoveCustomProvider(c.id)}
+              />
+            );
+          })}
 
-        {customs.filter((config) => config.id !== BAILIAN_ID).map((c) => {
-          const key = customProviderKey(c.id);
-          const cred = providers[key] as ApiKeyCredential | undefined;
-          return (
-            <CustomProviderCard
-              key={key}
-              config={c}
-              apiKey={cred?.apiKey ?? ''}
-              onUpdate={handleUpdateCustomProvider}
-              onRemove={() => handleRemoveCustomProvider(c.id)}
-            />
-          );
-        })}
-
-        <CustomProviderForm onAdd={handleAddCustomProvider} />
-      </div>
-    </div>
+          <CustomProviderForm onAdd={handleAddCustomProvider} />
+        </div>
+      </SettingsGroup>
+    </SettingsPage>
   );
 }

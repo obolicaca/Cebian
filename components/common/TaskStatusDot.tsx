@@ -13,8 +13,8 @@ function TaskStatusDot({ status, className }: { status?: TaskStatus; className?:
   if (!status || (status === 'running' && !showRunning)) return null;
   const label = taskStatusLabel(status);
   return <span role="img" aria-label={label} title={label}
-    className={cn('inline-block size-[7px] shrink-0 rounded-full ring-1 ring-background',
-      status === 'running' ? 'bg-green-500 motion-safe:animate-pulse' : 'bg-orange-500', className)} />;
+    className={cn('inline-block size-[7px] shrink-0 rounded-full ring-1 ring-surface-opaque',
+      status === 'running' ? 'bg-success motion-safe:animate-pulse' : 'bg-warning', className)} />;
 }
 
 export { TaskStatusDot, taskStatusLabel };

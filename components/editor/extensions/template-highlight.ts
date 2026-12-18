@@ -36,8 +36,8 @@ const templateHighlightPlugin = ViewPlugin.fromClass(
 /** Theme-aware styles for template variable highlights. */
 const templateHighlightTheme = EditorView.baseTheme({
   '.cm-template-var': {
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
-    color: '#60a5fa',
+    backgroundColor: 'color-mix(in srgb, var(--info, #255ed1) 14%, transparent)',
+    color: 'var(--info, #255ed1)',
     borderRadius: '3px',
     padding: '0 2px',
     fontFamily: 'var(--font-mono)',

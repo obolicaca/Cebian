@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Toaster } from '@/components/ui/sonner';
-import { useStorageItem } from '@/hooks/useStorageItem';
-import { themePreference } from '@/lib/persistence/storage';
+import { useDocumentTheme } from '@/hooks/useDocumentTheme';
 import { t } from '@/lib/i18n';
 import { openPermissionSettings } from '@/lib/ui/user-permission';
 import { REQUESTERS, parsePermissionType } from './requesters';
@@ -24,15 +23,6 @@ import { PANEL_CONFIGS } from './panels/configs';
 /** 页面整体状态：unknownType=未知权限类型终态；其余复用面板可见状态。 */
 type PageState = 'unknownType' | PanelState;
 
-function resolveTheme(pref: 'dark' | 'light' | 'system'): 'dark' | 'light' {
-  if (pref !== 'system') return pref;
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-function applyTheme(pref: 'dark' | 'light' | 'system'): void {
-  document.documentElement.setAttribute('data-theme', resolveTheme(pref));
-}
-
 /** 关闭当前标签页。优先用 tabs API（本页由 chrome.tabs.create 打开，
  *  普通 `window.close()` 对这类标签页通常无效）。 */
 async function closeSelfTab(): Promise<void> {
@@ -49,17 +39,7 @@ async function closeSelfTab(): Promise<void> {
 }
 
 export default function App() {
-  const [theme] = useStorageItem(themePreference, 'system');
-  useEffect(() => applyTheme(theme), [theme]);
-
-  // 跟随 system 主题变化。
-  useEffect(() => {
-    if (theme !== 'system') return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const handler = () => applyTheme('system');
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
-  }, [theme]);
+  const { resolved, ready } = useDocumentTheme();
 
   // 解析 ?type=；未知类型走 unknownType 终态。
   const type = parsePermissionType(new URLSearchParams(window.location.search).get('type') ?? '');
@@ -80,12 +60,14 @@ export default function App() {
     }
   }, [type]);
 
+  if (!ready) return null;
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-6 text-foreground">
+    <div className="flex min-h-screen items-center justify-center px-6 text-foreground">
       <div className="w-full max-w-sm text-center">
         {state === 'unknownType' || !type ? (
           <Panel
-            icon={<AlertTriangle className="size-6 text-amber-500" />}
+            icon={<AlertTriangle className="size-6 text-warning" />}
             title={t('permission.unknownType')}
           />
         ) : (
@@ -97,7 +79,7 @@ export default function App() {
           />
         )}
       </div>
-      <Toaster theme={resolveTheme(theme)} />
+      <Toaster theme={resolved} />
     </div>
   );
 }

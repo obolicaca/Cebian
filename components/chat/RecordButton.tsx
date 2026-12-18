@@ -152,7 +152,7 @@ function RecordButton({ disabled, composer }: RecordButtonProps) {
               event.preventDefault();
               void stop();
             }}
-            className={isOwner ? 'size-7 text-rose-500 hover:text-rose-400 hover:bg-rose-500/10' : 'size-7'}
+            className={isOwner ? 'size-7 text-destructive hover:text-destructive/85 hover:bg-destructive/12' : 'size-7'}
           >
             <CircleDot className={isOwner ? 'size-3.5 animate-pulse' : 'size-3.5'} />
           </Button>

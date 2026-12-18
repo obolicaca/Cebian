@@ -33,12 +33,12 @@ export function SelectionTranslationFields({ config, change }: {
   const target = config.direction === 'smart' ? directionName('smart') : language(config.direction === 'custom' ? config.language : ball.language);
   return <div className="space-y-4 text-sm">
     <div className="font-medium">{t('pageActions.translation.method')}</div>
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-2 gap-2.5">
       {(['ai', 'service'] as const).map(mode => {
         const Icon = mode === 'ai' ? Sparkles : Globe;
         return <button key={mode} type="button" aria-pressed={config.mode === mode} onClick={() => change({ ...config, mode })}
-          className="flex items-center gap-3 rounded-xl border p-3 text-left hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/5 aria-pressed:text-primary">
-          <Icon className="size-5 shrink-0"/><span className="font-medium">{mode === 'ai' ? t('pageActions.translation.ai') : label('service')}
+          className="flex items-start gap-2.5 rounded-[8px] border border-border bg-muted/35 p-3 text-left transition-colors hover:bg-accent/70 aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:ring-1 aria-pressed:ring-primary/30">
+          <Icon className="mt-0.5 size-4 shrink-0 text-primary"/><span className="min-w-0 font-medium text-foreground">{mode === 'ai' ? t('pageActions.translation.ai') : label('service')}
             <span className="mt-1 block text-xs font-normal text-muted-foreground">{t(`pageActions.translation.${mode}Hint`)}</span></span>
         </button>;
       })}

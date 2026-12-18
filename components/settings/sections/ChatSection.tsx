@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ModelSelector } from '@/components/chat/ModelSelector';
 import { SearchEngineList } from '@/components/settings/search/SearchEngineList';
 import { SearchEngineEditor } from '@/components/settings/search/SearchEngineEditor';
-import { InlineRadioGroup, type RadioOption } from '@/components/settings/InlineRadioGroup';
+import {
+  SettingsCard,
+  SettingsChipRadioGroup,
+  SettingsGroup,
+  SettingsHeader,
+  SettingsPage,
+  SettingsRow,
+  SettingsValueBadge,
+  type RadioOption,
+} from '@/components/settings/SettingsPrimitives';
 import type { SettingsOutletContext } from '@/components/settings/SettingsLayout';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import {
@@ -26,6 +34,7 @@ import {
   providerCredentials,
   resolveAutoTitleSettings,
   resolveCompactionSettings,
+  type CompactionMode,
   type CompactionSettings,
   customProviders as customProvidersStorage,
   userInstructions as userInstructionsStorage,
@@ -66,11 +75,10 @@ function SearchEnginesPanel({ onEditEngine }: { onEditEngine: (id: string) => vo
   };
 
   return (
-    <div className="space-y-3">
-      <div className="space-y-1">
-        <h3 className="text-sm font-medium">{t('settings.chat.search.title')}</h3>
-        <p className="text-xs text-muted-foreground">{t('settings.chat.search.hint')}</p>
-      </div>
+    <SettingsGroup
+      title={t('settings.chat.search.title')}
+      description={t('settings.chat.search.hint')}
+    >
       {config && (
         <SearchEngineList
           engines={listSearchEngines(config)}
@@ -82,7 +90,7 @@ function SearchEnginesPanel({ onEditEngine }: { onEditEngine: (id: string) => vo
           onCreate={() => onEditEngine(NEW_ENGINE_SEGMENT)}
         />
       )}
-    </div>
+    </SettingsGroup>
   );
 }
 
@@ -117,27 +125,28 @@ function CompactionThresholdRow({
   const valueText = t('settings.chat.compaction.threshold.value', [String(value)]);
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-4">
-        <Label id={labelId} className="text-xs text-muted-foreground">
-          {t('settings.chat.compaction.threshold.label')}
-        </Label>
-        <span className="shrink-0 text-xs tabular-nums" aria-hidden="true">{valueText}</span>
-      </div>
-      <Slider
-        value={[value]}
-        min={THRESHOLD_MIN}
-        max={THRESHOLD_MAX}
-        step={THRESHOLD_STEP}
-        aria-labelledby={labelId}
-        aria-valuetext={valueText}
-        onValueChange={([next]) => setDraft(next)}
-        onValueCommit={([next]) => onCommit(next)}
-      />
-      <p className="text-xs text-muted-foreground">
-        {t('settings.chat.compaction.threshold.hint')}
-      </p>
-    </div>
+    <SettingsRow
+      layout="responsive"
+      labelId={labelId}
+      title={t('settings.chat.compaction.threshold.label')}
+      description={t('settings.chat.compaction.threshold.hint')}
+      control={
+        <div className="flex items-center gap-3 @min-[30rem]:w-52">
+          <Slider
+            className="flex-1"
+            value={[value]}
+            min={THRESHOLD_MIN}
+            max={THRESHOLD_MAX}
+            step={THRESHOLD_STEP}
+            aria-labelledby={labelId}
+            aria-valuetext={valueText}
+            onValueChange={([next]) => setDraft(next)}
+            onValueCommit={([next]) => onCommit(next)}
+          />
+          <SettingsValueBadge>{valueText}</SettingsValueBadge>
+        </div>
+      }
+    />
   );
 }
 
@@ -152,7 +161,14 @@ function CompactionThresholdRow({
  * 而不是 `useStorageItem` 的乐观 setter——乐观更新在写失败时会让开关/滑杆停在假值，后台
  * 却还在用旧配置，且用户看不到任何提示。
  */
+const COMPACTION_MODE_OPTIONS: RadioOption<CompactionMode>[] = [
+  { value: 'ask', getLabel: () => t('settings.chat.compaction.mode.ask') },
+  { value: 'auto', getLabel: () => t('settings.chat.compaction.mode.auto') },
+];
+
 function CompactionPanel() {
+  const modeLabelId = useId();
+  const modeHintId = useId();
   // undefined = storage 还没读出来。这一帧不能让开关可操作：拿默认值整对象回写会把用户
   // 已存的阈值抹掉（同 SearchEnginesPanel 的守卫）。归一化交给 resolveCompactionSettings。
   const [stored] = useStorageItem(compactionSettings, undefined);
@@ -162,7 +178,16 @@ function CompactionPanel() {
   const [providers] = useStorageItem(providerCredentials, {});
   const [customProviderList] = useStorageItem(customProvidersStorage, []);
 
-  const write = (next: CompactionSettings) => {
+  const write = (patch: Partial<CompactionSettings>) => {
+    // 只回写本面板可控字段；不把 resolveCompactionSettings 向上钳位后的合成 hardLimitPercent
+    // 落盘，避免阈值曾调高到 95% 再调回 80% 时把默认 92% 硬安全线永久锁死在 98%。
+    const next: CompactionSettings = {
+      enabled: patch.enabled ?? settings.enabled,
+      thresholdPercent: patch.thresholdPercent ?? settings.thresholdPercent,
+      mode: patch.mode ?? settings.mode,
+      microCompaction: patch.microCompaction ?? settings.microCompaction,
+      ...(stored?.hardLimitPercent !== undefined ? { hardLimitPercent: stored.hardLimitPercent } : {}),
+    };
     void compactionSettings.setValue(next).catch((err) => {
       console.warn('[compaction] update settings failed:', err);
       toast.error(t('errors.compactionSettingsSaveFailed'));
@@ -170,51 +195,79 @@ function CompactionPanel() {
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0 space-y-1">
-          <Label htmlFor="compaction-auto" className="text-sm">{t('settings.chat.compaction.auto.label')}</Label>
-          <p className="text-xs text-muted-foreground">
-            {t('settings.chat.compaction.auto.hint')}
-          </p>
-        </div>
-        <Switch
-          id="compaction-auto"
-          checked={settings.enabled}
-          disabled={!loaded}
-          onCheckedChange={(enabled) => write({ ...settings, enabled })}
-          className="shrink-0"
+    <SettingsGroup title={t('settings.chat.groups.compaction')}>
+      <SettingsCard>
+        <SettingsRow
+          htmlFor="compaction-auto"
+          title={t('settings.chat.compaction.auto.label')}
+          description={t('settings.chat.compaction.auto.hint')}
+          control={
+            <Switch
+              id="compaction-auto"
+              checked={settings.enabled}
+              disabled={!loaded}
+              onCheckedChange={(enabled) => write({ ...settings, enabled })}
+            />
+          }
         />
-      </div>
-      {loaded && settings.enabled && (
-        <>
-          <CompactionThresholdRow
-            percent={settings.thresholdPercent}
-            onCommit={(thresholdPercent) => write({ ...settings, thresholdPercent })}
-          />
-          <div className="flex items-center justify-between gap-4">
-            <div className="min-w-0 space-y-1">
-              <Label className="text-xs text-muted-foreground">{t('settings.chat.compaction.model.label')}</Label>
-              <p className="text-xs text-muted-foreground">
-                {t('settings.chat.compaction.model.hint')}
-              </p>
-            </div>
-            <div className="shrink-0">
-              <ModelSelector
-                activeModel={model}
-                configuredProviders={providers}
-                customProviders={customProviderList}
-                onSelect={(provider, modelId) => setModel({ provider, modelId })}
-                inheritOption={{
-                  label: t('settings.chat.compaction.model.followMain'),
-                  onSelect: () => setModel(null),
-                }}
-              />
-            </div>
-          </div>
-        </>
-      )}
-    </div>
+        {loaded && settings.enabled && (
+          <>
+            <SettingsRow
+              layout="responsive"
+              labelId={modeLabelId}
+              title={t('settings.chat.compaction.mode.label')}
+              description={
+                settings.mode === 'ask'
+                  ? t('settings.chat.compaction.mode.askHint', [String(settings.hardLimitPercent)])
+                  : t('settings.chat.compaction.mode.autoHint')
+              }
+              descriptionId={modeHintId}
+              control={
+                <SettingsChipRadioGroup
+                  value={settings.mode}
+                  options={COMPACTION_MODE_OPTIONS}
+                  onChange={(mode) => write({ ...settings, mode })}
+                  labelId={modeLabelId}
+                  describedBy={modeHintId}
+                />
+              }
+            />
+            <CompactionThresholdRow
+              percent={settings.thresholdPercent}
+              onCommit={(thresholdPercent) => write({ ...settings, thresholdPercent })}
+            />
+            <SettingsRow
+              htmlFor="compaction-micro"
+              title={t('settings.chat.compaction.micro.label')}
+              description={t('settings.chat.compaction.micro.hint')}
+              control={
+                <Switch
+                  id="compaction-micro"
+                  checked={settings.microCompaction}
+                  onCheckedChange={(microCompaction) => write({ ...settings, microCompaction })}
+                />
+              }
+            />
+            <SettingsRow
+              title={t('settings.chat.compaction.model.label')}
+              description={t('settings.chat.compaction.model.hint')}
+              control={
+                <ModelSelector
+                  activeModel={model}
+                  configuredProviders={providers}
+                  customProviders={customProviderList}
+                  onSelect={(provider, modelId) => setModel({ provider, modelId })}
+                  inheritOption={{
+                    label: t('settings.chat.compaction.model.followMain'),
+                    onSelect: () => setModel(null),
+                  }}
+                />
+              }
+            />
+          </>
+        )}
+      </SettingsCard>
+    </SettingsGroup>
   );
 }
 
@@ -238,20 +291,23 @@ function FollowUpDeliveryPanel() {
   };
 
   return (
-    <div className="space-y-2">
-      <Label id={labelId} className="text-sm">{t('settings.chat.followUp.label')}</Label>
-      <InlineRadioGroup
-        value={delivery ?? 'queue'}
-        options={FOLLOW_UP_OPTIONS}
-        onChange={write}
-        labelId={labelId}
-        describedBy={hintId}
-        disabled={delivery === undefined}
-      />
-      <p id={hintId} className="text-xs text-muted-foreground">
-        {t('settings.chat.followUp.hint')}
-      </p>
-    </div>
+    <SettingsRow
+      layout="responsive"
+      labelId={labelId}
+      title={t('settings.chat.followUp.label')}
+      description={t('settings.chat.followUp.hint')}
+      descriptionId={hintId}
+      control={
+        <SettingsChipRadioGroup
+          value={delivery ?? 'queue'}
+          options={FOLLOW_UP_OPTIONS}
+          onChange={write}
+          labelId={labelId}
+          describedBy={hintId}
+          disabled={delivery === undefined}
+        />
+      }
+    />
   );
 }
 
@@ -276,20 +332,23 @@ function CloseBehaviorPanel() {
   };
 
   return (
-    <div className="space-y-2">
-      <Label id={labelId} className="text-sm">{t('settings.chat.closeBehavior.label')}</Label>
-      <InlineRadioGroup
-        value={behavior}
-        options={CLOSE_BEHAVIOR_OPTIONS}
-        onChange={write}
-        labelId={labelId}
-        describedBy={hintId}
-        disabled={rawBehavior === undefined}
-      />
-      <p id={hintId} className="text-xs text-muted-foreground">
-        {t('settings.chat.closeBehavior.hint')}
-      </p>
-    </div>
+    <SettingsRow
+      layout="responsive"
+      labelId={labelId}
+      title={t('settings.chat.closeBehavior.label')}
+      description={t('settings.chat.closeBehavior.hint')}
+      descriptionId={hintId}
+      control={
+        <SettingsChipRadioGroup
+          value={behavior}
+          options={CLOSE_BEHAVIOR_OPTIONS}
+          onChange={write}
+          labelId={labelId}
+          describedBy={hintId}
+          disabled={rawBehavior === undefined}
+        />
+      }
+    />
   );
 }
 
@@ -317,76 +376,92 @@ function ChatPanel({ onEditEngine }: { onEditEngine: (id: string) => void }) {
   const [customProviderList] = useStorageItem(customProvidersStorage, []);
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-6">
-      <h2 className="text-base font-semibold">{t('settings.chat.title')}</h2>
+    <SettingsPage>
+      <SettingsHeader title={t('settings.chat.title')} />
 
-      <div className="space-y-2">
-        <Label htmlFor="user-instructions" className="text-sm">{t('settings.chat.instructions.label')}</Label>
-        <p className="text-xs text-muted-foreground">
-          {t('settings.chat.instructions.hint')}
-        </p>
-        <Textarea
-          id="user-instructions"
-          value={currentInstructions}
-          onChange={(e) => setCurrentInstructions(e.target.value)}
-          placeholder={t('settings.chat.instructions.placeholder')}
-          rows={8}
-          maxLength={2000}
-          className="text-xs min-h-64 max-h-96 overflow-y-auto"
-        />
-        <p className="text-xs text-muted-foreground text-right" aria-live="polite">
-          {currentInstructions.length} / 2000
-        </p>
-      </div>
+      <SettingsGroup
+        htmlFor="user-instructions"
+        title={t('settings.chat.instructions.label')}
+        action={
+          <span className="text-xs tabular-nums text-muted-foreground" aria-live="polite">
+            {currentInstructions.length} / 2000
+          </span>
+        }
+      >
+        <SettingsCard divided={false}>
+          <SettingsRow
+            layout="stack"
+            description={t('settings.chat.instructions.hint')}
+            descriptionId="user-instructions-hint"
+          >
+            <Textarea
+              id="user-instructions"
+              aria-describedby="user-instructions-hint"
+              value={currentInstructions}
+              onChange={(e) => setCurrentInstructions(e.target.value)}
+              placeholder={t('settings.chat.instructions.placeholder')}
+              rows={5}
+              maxLength={2000}
+              className="min-h-36 max-h-80 overflow-y-auto text-xs leading-relaxed"
+            />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsGroup>
 
       <CompactionPanel />
 
-      {generationOptions.map(({ id, label, hint, modelLabel, loaded, value, save }) => (
-        <div key={id} className="space-y-3">
-          <div className="flex items-center justify-between gap-4">
-            <div className="min-w-0 space-y-1">
-              <Label htmlFor={id} className="text-sm">{label}</Label>
-              <p className="text-xs text-muted-foreground">
-                {hint}
-              </p>
-            </div>
-            <Switch
-              id={id}
-              checked={value.enabled}
-              disabled={!loaded}
-              onCheckedChange={(enabled) => save({ ...value, enabled })}
-              className="shrink-0"
-            />
-          </div>
-          {loaded && value.enabled && (
-            <div className="flex items-center justify-between gap-4">
-              <Label className="text-xs text-muted-foreground">{modelLabel}</Label>
-              <div className="shrink-0">
-                <ModelSelector
-                  activeModel={value.model}
-                  configuredProviders={providers}
-                  customProviders={customProviderList}
-                  onSelect={(provider, modelId) => save({ ...value, model: { provider, modelId } })}
-                  inheritOption={{
-                    label: t('settings.chat.autoTitle.followMain'),
-                    onSelect: () => save({ ...value, model: null }),
-                  }}
+      <SettingsGroup title={t('settings.chat.groups.behavior')}>
+        <SettingsCard>
+          {generationOptions.map(({ id, label, hint, modelLabel, loaded, value, save }) => (
+            <SettingsRow
+              key={id}
+              htmlFor={id}
+              title={label}
+              description={hint}
+              control={
+                <Switch
+                  id={id}
+                  checked={value.enabled}
+                  disabled={!loaded}
+                  onCheckedChange={(enabled) => save({ ...value, enabled })}
                 />
-              </div>
-            </div>
-          )}
-        </div>
-      ))}
+              }
+            >
+              {loaded && value.enabled && (
+                <div className="flex items-center justify-between gap-4 rounded-[8px] border border-border/70 bg-muted/40 px-3 py-2">
+                  <span className="text-xs font-medium text-muted-foreground">{modelLabel}</span>
+                  <div className="shrink-0">
+                    <ModelSelector
+                      activeModel={value.model}
+                      configuredProviders={providers}
+                      customProviders={customProviderList}
+                      onSelect={(provider, modelId) => save({ ...value, model: { provider, modelId } })}
+                      inheritOption={{
+                        label: t('settings.chat.autoTitle.followMain'),
+                        onSelect: () => save({ ...value, model: null }),
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </SettingsRow>
+          ))}
 
-      <div className="flex items-center justify-between gap-4">
-        <Label htmlFor="show-conversation-pages">{t('chat.composer.pages.setting')}</Label>
-        <Switch id="show-conversation-pages" checked={showPages} onCheckedChange={setShowPages} />
-      </div>
-      <FollowUpDeliveryPanel />
-      <CloseBehaviorPanel />
+          <SettingsRow
+            htmlFor="show-conversation-pages"
+            title={t('chat.composer.pages.setting')}
+            control={
+              <Switch id="show-conversation-pages" checked={showPages} onCheckedChange={setShowPages} />
+            }
+          />
+
+          <FollowUpDeliveryPanel />
+          <CloseBehaviorPanel />
+        </SettingsCard>
+      </SettingsGroup>
 
       <SearchEnginesPanel onEditEngine={onEditEngine} />
-    </div>
+    </SettingsPage>
   );
 }
 

@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { SettingsChipRadioGroup } from '@/components/settings/SettingsPrimitives';
 import type { MCPConnectionStatuses } from '@/hooks/useMCPCatalog';
 import type { MCPCatalog } from '@/lib/mcp/catalog';
 import { getDisplayLanguage, t } from '@/lib/i18n';
@@ -33,18 +33,29 @@ function MCPServerCatalog({ servers, catalog, statuses, statusFailed, readNotice
 
   return (
     <div className="flex flex-col gap-3">
-      <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{t('settings.mcp.catalog.search')} · {t('settings.mcp.catalog.sortBy')}</summary><div className="mt-2 flex flex-col gap-2">
-        <Label htmlFor={`${id}-search`}>{t('settings.mcp.catalog.search')}</Label>
-        <Input id={`${id}-search`} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('settings.mcp.catalog.searchHint')} />
-      </div>
-      <div className="flex flex-wrap items-center gap-3 text-xs">
-        <span id={`${id}-order`} className="text-muted-foreground">{t('settings.mcp.catalog.sortBy')}</span>
-        <RadioGroup aria-labelledby={`${id}-order`} orientation="horizontal" value={order}
-          onValueChange={value => setOrder(value === 'verified' ? 'verified' : 'name')} className="flex flex-wrap gap-3">
-          <Label><RadioGroupItem value="name" />{t('settings.mcp.form.name')}</Label>
-          <Label><RadioGroupItem value="verified" />{t('settings.mcp.catalog.lastVerified')}</Label>
-        </RadioGroup>
-      </div></details>
+      <details className="rounded-[10px] border border-border bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
+        <summary className="cursor-pointer font-medium text-foreground/80">
+          {t('settings.mcp.catalog.search')} · {t('settings.mcp.catalog.sortBy')}
+        </summary>
+        <div className="mt-3 space-y-3 border-t border-border/70 pt-3">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-search`} className="text-xs font-medium text-foreground">{t('settings.mcp.catalog.search')}</Label>
+            <Input id={`${id}-search`} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('settings.mcp.catalog.searchHint')} />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span id={`${id}-order`} className="text-xs font-medium text-foreground">{t('settings.mcp.catalog.sortBy')}</span>
+            <SettingsChipRadioGroup
+              labelId={`${id}-order`}
+              value={order}
+              options={[
+                { value: 'name', getLabel: () => t('settings.mcp.form.name') },
+                { value: 'verified', getLabel: () => t('settings.mcp.catalog.lastVerified') },
+              ]}
+              onChange={value => setOrder(value === 'verified' ? 'verified' : 'name')}
+            />
+          </div>
+        </div>
+      </details>
       <div role="status" className="empty:hidden text-xs text-muted-foreground">
         {searching && (searchNotice ?? t('settings.mcp.catalog.matches', sources.reduce((n, source) => n + source.matches.length, 0)))}
       </div>

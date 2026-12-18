@@ -75,6 +75,10 @@ function PageRow({ page, sessionId, bookmarks, onOpenLibrary, onPageSelected, ru
   const afterMenuClose = useRef<(() => void) | undefined>(undefined);
   const id = page.boundTabId ?? page.tabId;
   useEffect(() => {
+    if (id < 0) {
+      setTab(null);
+      return;
+    }
     let current = true, revision = 0;
     const updated = (tabId: number, _change: chrome.tabs.OnUpdatedInfo, value: chrome.tabs.Tab) => {
       if (id === tabId) { revision++; setTab(value); }
@@ -133,7 +137,7 @@ function PageRow({ page, sessionId, bookmarks, onOpenLibrary, onPageSelected, ru
     </TooltipTrigger><TooltipContent className="max-w-72 break-all whitespace-pre-line">{details}</TooltipContent></Tooltip>
     <div className="flex shrink-0 gap-2 @max-[18rem]/composer-disclosure:hidden">
       {actions.map(({ label, Icon, run, pressed, disabled }) => <Button key={Icon.displayName ?? label} type="button" variant="ghost" size="icon-xs"
-        aria-pressed={pressed} disabled={disabled} title={label} aria-label={label} onClick={run}><Icon className={pressed ? 'size-3.5 fill-primary text-primary' : 'size-3.5'} /></Button>)}
+        aria-pressed={pressed} disabled={disabled} title={label} aria-label={label} onClick={run}><Icon className={pressed ? 'size-3.5 fill-foreground text-foreground' : 'size-3.5'} /></Button>)}
     </div>
     <ResponsiveOverflowMenu label={`${t('common.moreActions')} · ${title}`} fallbackRef={pageButtonRef}
       triggerClassName="hidden @max-[18rem]/composer-disclosure:inline-flex"
@@ -149,7 +153,7 @@ function PageRow({ page, sessionId, bookmarks, onOpenLibrary, onPageSelected, ru
           if (focusComposer) afterMenuClose.current = run;
           else run();
         }}>
-        <Icon className={pressed ? 'fill-primary text-primary' : undefined} />{label}
+        <Icon className={pressed ? 'fill-foreground text-foreground' : undefined} />{label}
       </DropdownMenuItem>)}
     </ResponsiveOverflowMenu>
   </li>;

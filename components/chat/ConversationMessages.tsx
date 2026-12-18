@@ -13,7 +13,8 @@ import { getToolLabel } from '@/lib/tools/labels';
 import { isMcpAppResult } from '@/lib/tools/mcp-tool';
 import { TOOL_DRAFT_TASK, TOOL_RUN_CODE, TOOL_RUN_PYTHON } from '@/lib/tools/names';
 import { uiToolRegistry } from '@/lib/tools/ui-registry';
-import { AgentMessage, AgentTextBlock, CompactionDivider, PermissionRequestBlock, ThinkingBlock, UserMessageBubble } from './Message';
+import { AgentMessage, AgentTextBlock, PermissionRequestBlock, ThinkingBlock, UserMessageBubble } from './Message';
+import { CompactionReportCard } from './CompactionReportCard';
 import { ToolCard } from './ToolCard';
 import { ToolCardWithUI } from './ToolCardWithUI';
 
@@ -27,6 +28,7 @@ type LiveConversation = Pick<BackgroundAgent, 'pendingTools' | 'pendingPermissio
   handleRetry: (entryId?: string) => void;
   handleFork: (entryId: string) => void;
   handleSwitchBranch: (entryId: string) => void;
+  handleRecompact?: (entryId: string, focus: string) => void;
 };
 
 interface ConversationMessagesProps {
@@ -82,19 +84,50 @@ function ConversationMessages({
     }
     return replies;
   }, [messages, isAgentRunning, effectiveRunning]);
+  const lastCompactionIndex = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (isCompactionSummary(messages[i])) return i;
+    }
+    return -1;
+  }, [messages]);
   return messages.map((msg, idx) => {
     const originalTaskTurn = taskTranscript && (firstFollowUp < 0 || idx < firstFollowUp);
     if (isCompactionSummary(msg)) {
+      const entryId = msg.entryId;
+      const canRecompact =
+        Boolean(live?.handleRecompact) &&
+        !taskTranscript &&
+        entryId !== undefined &&
+        msg.strategy !== 'light' &&
+        idx === lastCompactionIndex &&
+        !isAgentRunning &&
+        !isCompacting;
       return (
-        <div key={`compact-${idx}`} data-message-entry-id={msg.entryId}>
-          <CompactionDivider dropped={msg.dropped} />
+        <div key={`compact-${entryId ?? idx}`} data-message-entry-id={entryId}>
+          <CompactionReportCard
+            summary={msg.summary}
+            dropped={msg.dropped}
+            strategy={msg.strategy}
+            tokensBefore={msg.tokensBefore}
+            tokensAfter={msg.tokensAfter}
+            durationMs={msg.durationMs}
+            prunedCount={msg.prunedCount}
+            archivedCount={msg.archivedCount}
+            focus={msg.focus}
+            archivePaths={msg.archivePaths}
+            onRecompact={
+              canRecompact && entryId
+                ? (focusText) => live?.handleRecompact?.(entryId, focusText)
+                : undefined
+            }
+          />
         </div>
       );
     }
 
     if (isPermissionRequest(msg)) {
       // isLive = 后台有活 agent 正等这次授权（按 toolCallId 匹配）。
-      // 查不到 → 失效态（如 SW 重启后），卡片置灰且按钮禁用。
+      // 查不到 → 失效态（如 SW 重启后），卡片切换为中性只读态且按钮禁用。
       const liveRequest = pendingPermissions?.get(msg.toolCallId);
       const isLive = !!liveRequest && liveRequest.requestId === msg.requestId;
       return (
@@ -419,7 +452,7 @@ function ConversationMessages({
           })}
           {/* Cancelled marker sits after the tool cards, matching the text -> tool card -> cancelled timeline */}
           {isAborted && (
-            <div className="text-xs text-muted-foreground/80 italic mt-2">
+            <div className="text-xs text-muted-foreground italic mt-2">
               {t('chat.session.cancelled')}
             </div>
           )}

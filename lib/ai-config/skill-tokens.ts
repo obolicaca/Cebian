@@ -6,6 +6,8 @@ export interface SkillToken extends SelectedSkill {
   from: number;
   /** Exclusive end offset in the doc string. */
   to: number;
+  /** 经 `/` 菜单显式选中的 Skill 胶囊；手打自动匹配的在紧接 ASCII 词字符续写时释放。 */
+  explicit?: boolean;
 }
 
 export interface SkillNameRef {
@@ -33,22 +35,28 @@ export function findSkillTokens(
     // 同名时必须经菜单明确选择，不能按扫描顺序猜测。
     byName.set(skill.name, byName.has(skill.name) ? undefined : skill);
   }
-  const byPosition = new Map(bindings.map(token => [token.from, token]));
   const prompts = new Set(promptNames);
   const tokens: SkillToken[] = [];
+  // 先采纳所有仍指向 `/name` 的显式 / 已绑定 Skill（紧贴中文或标点也不再打散胶囊），
+  // 再对未重叠区域做空白边界正则扫描。
+  const sortedBindings = [...bindings].sort((a, b) => a.from - b.from);
+  for (const bound of sortedBindings) {
+    if (bound.from < 0 || bound.to > text.length) continue;
+    if (text.slice(bound.from, bound.to) !== '/' + bound.name) continue;
+    if (tokens.some(existing => bound.from < existing.to && bound.to > existing.from)) continue;
+    tokens.push(bound);
+  }
   const re = /(?<!\S)\/([^\s/]+)(?!\S)/g;
   for (const match of text.matchAll(re)) {
+    const from = match.index;
+    const to = from + match[0].length;
+    if (tokens.some(existing => from < existing.to && to > existing.from)) continue;
     const name = match[1];
-    const bound = byPosition.get(match.index);
-    if (bound?.name === name && bound.to === match.index + match[0].length) {
-      tokens.push(bound);
-      continue;
-    }
     const skill = byName.get(name);
     if (!skill || prompts.has(name)) continue;
-    tokens.push({ name: skill.name, filePath: skill.filePath, from: match.index, to: match.index + match[0].length });
+    tokens.push({ name: skill.name, filePath: skill.filePath, from, to });
   }
-  return tokens;
+  return tokens.sort((a, b) => a.from - b.from);
 }
 
 /** Ordered, de-duplicated Skills for the structured send path. */
@@ -101,7 +109,8 @@ export function findSlashToken(text: string, caret: number, tokens: readonly Pic
   while (ws > 0 && !/\s/.test(text[ws - 1])) ws--;
   const whole = text.slice(ws, caret);
   if (whole.includes('://') || /^www\./i.test(whole)) return null;
-  if (tokens.some((t) => t.from === from && t.to >= caret)) return null;
+  // 已经成型为内联胶囊的 `/` 绝不能再次被当作开放查询段，否则在胶囊后紧贴输入文字会误触发菜单甚至覆盖原胶囊。
+  if (tokens.some((t) => t.from === from)) return null;
   return { from, to: caret, filter: text.slice(from + 1, caret).toLowerCase() };
 }
 

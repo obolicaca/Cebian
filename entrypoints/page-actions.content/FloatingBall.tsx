@@ -8,10 +8,13 @@ import {
 } from 'react';
 import { browser } from 'wxt/browser';
 import { useStorageItem } from '@/hooks/useStorageItem';
+import { useIsDark } from '@/hooks/useIsDark';
+import { useThemePreset } from '@/hooks/useThemePreset';
 import {
   pageInteractionSettings,
   resolvePageInteractionSettings,
   floatingBallPosition,
+  resolveFloatingBallPosition,
   DEFAULT_FLOATING_BALL_POSITION,
 } from '@/lib/persistence/storage';
 import { toggleSidePanel } from '@/lib/page-actions/channel';
@@ -23,6 +26,7 @@ import type { BallOptions } from '@/lib/page-actions/ball';
 import { useCurrentUrl } from './useCurrentUrl';
 
 const ICON_URL = browser.runtime.getURL('/icon/128.png');
+const DARK_ICON_URL = browser.runtime.getURL('/icon/ball-dark.png');
 // 小于此像素位移视为点击（照常 toggle 侧边栏），超过才算拖拽。
 const DRAG_THRESHOLD = 4;
 
@@ -36,8 +40,6 @@ const baseBallStyle: CSSProperties = {
   margin: 0,
   padding: 0,
   border: 'none',
-  background: '#ffffff',
-  boxShadow: '0 2px 10px rgba(0, 0, 0, 0.18)',
   touchAction: 'none',
   transition: 'opacity 0.15s ease',
 };
@@ -56,12 +58,22 @@ const imgStyle: CSSProperties = {
  * - 拖拽自由移动，松手吸附到最近的左 / 右边缘，记住侧别与垂直比例（跨页面持久）
  */
 function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:BallOptions;url:string }) {
-  const [pos, setPos] = useStorageItem(floatingBallPosition, DEFAULT_FLOATING_BALL_POSITION);
+  const isDark = useIsDark();
+  const preset = useThemePreset();
+  const [storedPos, setPos] = useStorageItem(floatingBallPosition, DEFAULT_FLOATING_BALL_POSITION);
+  const pos = resolveFloatingBallPosition(storedPos);
   const [hovered, setHovered] = useState(false);
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
 
-  useEffect(() => () => dragCleanupRef.current?.(), []);
+  useEffect(() => {
+    const resetHover = () => setHovered(false);
+    window.addEventListener('blur', resetHover);
+    return () => {
+      window.removeEventListener('blur', resetHover);
+      dragCleanupRef.current?.();
+    };
+  }, []);
 
   const onPointerDown = (e: ReactPointerEvent) => {
     // 仅主键（左键 / 主触点）
@@ -93,6 +105,8 @@ function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:B
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', onBlurCancel);
+      el.removeEventListener('lostpointercapture', onLostCapture);
       dragCleanupRef.current = null;
     };
     const onUp = (ev: PointerEvent) => {
@@ -120,9 +134,26 @@ function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:B
       cleanup();
       setDrag(null);
     };
+    const onBlurCancel = () => {
+      cleanup();
+      setDrag(null);
+      setHovered(false);
+    };
+    const onLostCapture = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      // 正常释放时会先走 pointerup；仅在窗口失焦/右键菜单中断拖拽时兜底复位。
+      queueMicrotask(() => {
+        if (dragCleanupRef.current === cleanup) {
+          cleanup();
+          setDrag(null);
+        }
+      });
+    };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', onBlurCancel);
+    el.addEventListener('lostpointercapture', onLostCapture);
     dragCleanupRef.current = cleanup;
   };
 
@@ -135,6 +166,8 @@ function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:B
   const dockedTop = `clamp(0px, ${pos.topRatio * 100}% - ${size / 2}px, 100% - ${size}px)`;
   const style: CSSProperties = {
     ...baseBallStyle,
+    background: 'var(--cb-bg)',
+    boxShadow: 'var(--cb-ball-shadow)',
     width: size,
     height: size,
     opacity: drag || hovered ? 1 : opacity / 100,
@@ -148,9 +181,12 @@ function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:B
   };
 
   return (
-    <BallMenu side={pos.side} ratio={pos.topRatio} size={size} b={b} drag={!!drag} url={url}>
+    <BallMenu side={pos.side} ratio={pos.topRatio} size={size} b={b} drag={!!drag} url={url} dark={isDark} preset={preset}>
     <button
       type="button"
+      className="cb-ball-btn"
+      data-side={pos.side}
+      data-dragging={drag ? '' : undefined}
       style={style}
       title={tooltip}
       aria-label={tooltip}
@@ -160,7 +196,7 @@ function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:B
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
     >
-      <img src={ICON_URL} alt="" style={imgStyle} draggable={false} />
+      <img src={isDark ? DARK_ICON_URL : ICON_URL} alt="" style={imgStyle} draggable={false} />
       {b.showTaskStatus && <BallTaskDot />}
     </button>
     </BallMenu>

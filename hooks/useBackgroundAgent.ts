@@ -11,6 +11,7 @@ import {
   type BranchEntryInfo,
   type BroadcastMessage,
   type ClientMessage,
+  type CompactionStrategy,
   type ContextUsage,
   type FollowUpSuggestionView,
   type QueuedPrompt,
@@ -709,6 +710,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     delivery?: FollowUpDelivery,
     selectedSkills?: SelectedSkill[],
     composerDisplay?: ComposerDisplay,
+    requireAck?: boolean,
   ): Promise<PromptDispatchResult> => {
     if (approvalWriteRef.current) return { status: 'notDispatched', reason: 'unavailable' };
     if (turn?.approvalPolicy !== undefined) turn = { ...turn, approvalPolicy: confirmedApprovalPolicy.current };
@@ -722,7 +724,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       return { status: 'notDispatched', reason: 'unavailable' };
     }
     const startedSessionId = expectedSessionId;
-    const requestId = hasFolder || selectedSkills?.length || (delivery === 'queue' && composerDisplay) || findTabReferences(trimmed).length ? crypto.randomUUID() : undefined;
+    const requestId = hasFolder || selectedSkills?.length || requireAck || findTabReferences(trimmed).length ? crypto.randomUUID() : undefined;
     const pendingSessionId = startedSessionId ?? (requestId ? crypto.randomUUID() : undefined);
     const waitForAck = (): Promise<PromptDispatchResult> => {
       if (!requestId) return Promise.resolve({ status: 'dispatched', sessionId: startedSessionId });
@@ -866,9 +868,8 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     }
   }, [postMessage]);
 
-  /** 手动压缩当前会话的上下文（issue #85）。无乐观状态：后台占住压缩后以 session_state
-   *  （isCompacting）广播回来；不值得压时只补一帧 context_usage，按钮随之消失。 */
-  const compact = useCallback(() => {
+  /** 手动压缩当前会话的上下文（`/compact`、80% 提醒卡片、报告卡片重压与占用环「立即压缩」共用同一入口）。 */
+  const compact = useCallback((options?: { strategy?: CompactionStrategy; focus?: string; explicit?: boolean; recompactEntryId?: string }) => {
     const sessionId = sessionIdRef.current;
     if (!sessionId) return;
     if (!clientPort.hasPort()) {
@@ -877,7 +878,38 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     }
     // 清掉上一次的错误条，免得它和这次压缩的结果混在一起
     setState(prev => (prev.lastError === null ? prev : { ...prev, lastError: null }));
-    postMessage({ type: 'compact', sessionId });
+    postMessage({
+      type: 'compact',
+      sessionId,
+      ...(options?.strategy ? { strategy: options.strategy } : {}),
+      ...(options?.focus ? { focus: options.focus } : {}),
+      ...(options?.explicit !== undefined ? { explicit: options.explicit } : {}),
+      ...(options?.recompactEntryId ? { recompactEntryId: options.recompactEntryId } : {}),
+    });
+  }, [postMessage]);
+
+  /** 清空当前会话的全部消息与模型上下文（`/clear` 系统命令）。 */
+  const clearSession = useCallback(() => {
+    const sessionId = sessionIdRef.current;
+    if (!sessionId) return;
+    if (!clientPort.hasPort()) {
+      setState(prev => ({ ...prev, lastError: t('chat.session.notConnected') }));
+      return;
+    }
+    setState(prev => (prev.lastError === null ? prev : { ...prev, lastError: null }));
+    postMessage({ type: 'clear_session', sessionId });
+  }, [postMessage]);
+
+  /** 暂缓当前会话的 80% 主动压缩提醒（点「暂不压缩」）。 */
+  const dismissCompactionPrompt = useCallback(() => {
+    const sessionId = sessionIdRef.current;
+    if (!sessionId || !clientPort.hasPort()) return;
+    setState(prev => (
+      prev.contextUsage?.promptRecommended
+        ? { ...prev, contextUsage: { ...prev.contextUsage, promptRecommended: false } }
+        : prev
+    ));
+    postMessage({ type: 'dismiss_compaction_prompt', sessionId });
   }, [postMessage]);
 
   /** 从当前会话的某条 assistant 消息处分叉出新会话（issue #60）。无乐观状态：新会话
@@ -1015,7 +1047,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     approvalWriteRef.current = null;
     const policy = newChatApprovalPolicy();
     confirmedApprovalPolicy.current = policy;
-    setState({
+    setState(prev => ({
       messages: [],
       branchInfo: {},
       isAgentRunning: false,
@@ -1029,7 +1061,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       contextUsage: null,
       queue: [],
       queuePaused: false,
-    });
+    }));
     setPendingTools(new Map());
     setPendingPermissions(new Map());
     if (previousSessionId && !clientPort.hasSessionSubscriber(previousSessionId)) {
@@ -1101,6 +1133,8 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     revealSource,
     deleteMessage,
     compact,
+    clearSession,
+    dismissCompactionPrompt,
     forkSession,
     subscribe,
     unsubscribe,

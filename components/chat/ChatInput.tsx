@@ -11,7 +11,7 @@ import type { LibraryPick } from './LibraryPicker';
 import type { FolderSelection } from './ComposerFolderReview';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useImperativeHandle, forwardRef, type KeyboardEvent, type Ref } from 'react';
-import { AtSign, Box, Check, History, Send, Settings, Square, MousePointer2, Paperclip, Smartphone, FileText, ListPlus, CornerDownRight } from 'lucide-react';
+import { AtSign, Box, Check, Eraser, FoldVertical, History, PanelRightClose, Scissors, Send, Settings, Square, SquarePen, MousePointer2, Paperclip, Smartphone, FileText, ListPlus, CornerDownRight, type LucideIcon } from 'lucide-react';
 import { attachmentName, imageAttachmentSrc } from './attachment-pill';
 import { capturePage, type CaptureMode } from '@/lib/image-editor/protocol';
 import { editedAttachment } from '@/lib/image-editor/attachment';
@@ -30,13 +30,25 @@ import { RecordButton } from '@/components/chat/RecordButton';
 import { ScreenshotButton } from '@/components/chat/ScreenshotButton';
 import { MicButton } from '@/components/chat/MicButton';
 import { ContextUsageIndicator } from '@/components/chat/ContextUsageIndicator';
+import { CompactionPromptBar } from '@/components/chat/CompactionPromptBar';
+import {
+  SYSTEM_COMMANDS,
+  canShowSystemCommands,
+  filterSystemCommands,
+  getSystemCommandHint,
+  parseSystemCommand,
+  type ParsedSystemCommand,
+  type SystemCommand,
+  type SystemCommandName,
+} from '@/components/chat/system-commands';
+import { activeCommandBindings, type SystemCommandBinding } from './command-bindings';
 import { QueuedMessages } from '@/components/chat/QueuedMessages';
 import { useSessionList } from '@/hooks/useSessionList';
 import { useEmbeddedBrowserPanel } from '@/hooks/useEmbeddedBrowserPanel';
 import { loadHistoryReference } from '@/lib/agent/history-reference';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { providerCredentials, customProviders as customProvidersStorage, followUpDelivery, type FollowUpDelivery, type ThinkingLevel, type ModelIdentity } from '@/lib/persistence/storage';
-import type { ContextUsage, FollowUpSuggestionView, QueuedPromptView, QueueMove } from '@/lib/ipc/protocol';
+import type { CompactionStrategy, ContextUsage, FollowUpSuggestionView, QueuedPromptView, QueueMove } from '@/lib/ipc/protocol';
 import { getChatThinkingLevels, clampChatThinkingLevel } from '@/lib/providers/thinking-levels';
 import { resolveModel } from '@/lib/providers/resolve-model';
 import { findCustomProvider } from '@/lib/providers/custom-models';
@@ -47,7 +59,7 @@ import { startElementPicker, cancelElementPicker } from '@/lib/browser/element-p
 import { listTabsNewestFirst } from '@/lib/browser/tab-opening-order';
 import { scanPrompts, scanSkillIndex, type PromptMeta, type SkillMeta } from '@/lib/ai-config/scanner';
 import { resolveSelectedSkills, type SelectedSkill } from '@/lib/ai-config/selected-skills';
-import { findPromptTokens, findSkillTokens, findSlashToken, tokensToSkills, type SkillToken, type SlashToken } from '@/lib/ai-config/skill-tokens';
+import { findPromptTokens, findSkillTokens, findSlashToken, stripSkillTokens, tokensToSkills, type SkillToken, type SlashToken } from '@/lib/ai-config/skill-tokens';
 import { findQuoteTokens, quoteToken } from '@/lib/agent/quote-tokens';
 import { ComposerEditor, isComposerLineBreak, type ComposerEditorHandle } from '@/components/chat/ComposerEditor';
 import { selectPrompt } from './prompt-reference';
@@ -70,6 +82,14 @@ import { t } from '@/lib/i18n';
 import { findTabReferences, isReferenceableTab, splitTabReferenceContext, tabLink, tabReferenceToken } from '@/lib/agent/tab-references';
 import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { PromptDispatchResult, QueueTakeResult } from '@/hooks/useBackgroundAgent';
+
+const SYSTEM_COMMAND_ICONS: Record<SystemCommandName, LucideIcon> = {
+  new: SquarePen,
+  clear: Eraser,
+  compact: FoldVertical,
+  prune: Scissors,
+  exit: PanelRightClose,
+};
 
 interface ChatInputProps {
   onSend: (
@@ -106,8 +126,16 @@ interface ChatInputProps {
   /** 后台会话是否非空闲（回复 / 压缩中，含等待工具或授权裁决——`isAgentRunning` 在那时
    *  为 false，但后台仍不受理压缩）。用于置灰「立即压缩」。 */
   agentBusy?: boolean;
-  /** 手动压缩上下文（issue #85）。 */
-  onCompact?: () => void;
+  /** 手动压缩上下文（`/compact`、80% 提醒卡片与占用环「立即压缩」共用同一入口）。 */
+  onCompact?: (options?: { strategy?: CompactionStrategy; focus?: string; explicit?: boolean }) => void;
+  /** 清空当前会话的全部消息与上下文（`/clear`）。 */
+  onClearSession?: () => void;
+  /** 暂缓本会话的 80% 主动压缩提醒（点「暂不压缩」）。 */
+  onDismissCompactionPrompt?: () => void;
+  /** 开启新对话（`/new`）。 */
+  onNewChat?: () => void;
+  /** 关闭侧边栏（`/exit`）。 */
+  onExitSidePanel?: () => void;
   /** 发送进行中（上锁到派发完成）的起止通知。聊天页据此决定拖放区此刻能不能接收文件。 */
   onOpenLibrary?: (favoriteId: string) => void;
   onPageSelected?: (page: { url: string; title: string; tabId: number }, reboundFrom?: number) => void;
@@ -139,6 +167,7 @@ export interface ChatInputHandle {
 const MENU_CLASS =
   'chat-menu-text absolute -inset-x-px bg-popover border border-border rounded-lg shadow-xl z-50 animate-in slide-in-from-bottom-1 fade-in duration-150 overflow-hidden';
 const MENU_LIST_CLASS = 'max-h-52 overflow-y-auto';
+const SLASH_MENU_LIST_CLASS = 'max-h-72 overflow-y-auto';
 const MENU_SECTION_CLASS = 'px-3 py-1 text-[0.85em] text-muted-foreground';
 const MENU_ROW_CLASS =
   'flex w-full gap-2.5 px-3 py-2 text-left transition-colors hover:bg-accent/50 data-[highlighted]:bg-accent data-[highlighted]:hover:bg-accent';
@@ -161,7 +190,7 @@ type TaskEditorProps = Pick<ChatInputProps, 'model' | 'onOpenSettings'> & {
 } & { [K in Exclude<keyof ChatInputProps, 'model' | 'onOpenSettings'>]?: never };
 
 export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDraft?: never; readDraft?: never; onDraftChange?: never }) | TaskEditorProps>(function ChatInput(
-  { taskDraft, readDraft, onDraftChange, followUpSuggestion, onConsumeFollowUp, onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel = 'off', onModelChange, onThinkingChange, approvalPolicy = 'ask', onApprovalPolicyChange, approvalPolicyDisabled, contextUsage = null, agentBusy, onCompact, onDispatchingChange, queue = [], queuePaused = false, onOpenLibrary, onPageSelected, onRemoveQueued, onMoveQueued, onTakeQueued, onSendQueuedNow, autoFocus = true },
+  { taskDraft, readDraft, onDraftChange, followUpSuggestion, onConsumeFollowUp, onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel = 'off', onModelChange, onThinkingChange, approvalPolicy = 'ask', onApprovalPolicyChange, approvalPolicyDisabled, contextUsage = null, agentBusy, onCompact, onClearSession, onDismissCompactionPrompt, onNewChat, onExitSidePanel, onDispatchingChange, queue = [], queuePaused = false, onOpenLibrary, onPageSelected, onRemoveQueued, onMoveQueued, onTakeQueued, onSendQueuedNow, autoFocus = true },
   ref,
 ) {
   const [initialDraft] = useState(taskDraft);
@@ -169,6 +198,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     value: string;
     bindings: readonly SkillToken[];
     selectedPrompts: readonly PromptBinding[];
+    selectedCommands: readonly SystemCommandBinding[];
   }>(() => {
     const value = initialDraft?.composerDisplay?.text ?? [
       initialDraft?.instruction, ...[...(initialDraft?.slashPrompts ?? []), ...(initialDraft?.selectedSkills ?? [])].map(item => '/' + item.name),
@@ -177,24 +207,32 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       value,
       bindings: restoreSkillBindings(value, initialDraft?.selectedSkills, initialDraft?.composerDisplay),
       selectedPrompts: restorePromptBindings(value, initialDraft?.slashPrompts, initialDraft?.composerDisplay),
+      selectedCommands: [],
     };
   });
-  const { value, bindings, selectedPrompts } = composer;
+  const { value, bindings, selectedPrompts, selectedCommands } = composer;
   const selectedPromptsRef = useRef(selectedPrompts);
   selectedPromptsRef.current = selectedPrompts;
   const bindingsRef = useRef(bindings);
   bindingsRef.current = bindings;
+  const selectedCommandsRef = useRef(selectedCommands);
+  selectedCommandsRef.current = selectedCommands;
   const setValue = useCallback((value: string) => {
     setComposer(prev => {
       if (value === prev.value) return prev;
       // 听写等外部写入保留两侧未变的引用。
       const delta = value.length - prev.value.length;
-      const keep = <T extends SkillToken | PromptBinding>(token: T): T[] => {
+      const keep = <T extends SkillToken | PromptBinding | SystemCommandBinding>(token: T): T[] => {
         if (value.startsWith(prev.value.slice(0, token.to))) return [token];
         if (!value.endsWith(prev.value.slice(token.from))) return [];
         return [{ ...token, from: token.from + delta, to: token.to + delta }];
       };
-      return { value, bindings: prev.bindings.flatMap(keep), selectedPrompts: prev.selectedPrompts.flatMap(keep) };
+      return {
+        value,
+        bindings: prev.bindings.flatMap(keep),
+        selectedPrompts: prev.selectedPrompts.flatMap(keep),
+        selectedCommands: prev.selectedCommands.flatMap(keep),
+      };
     });
   }, []);
   const embeddedBrowserPanel = useEmbeddedBrowserPanel();
@@ -313,14 +351,15 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   const [prompts, setPrompts] = useState<PromptMeta[]>([]);
   const [skills, setSkills] = useState<SkillMeta[]>([]);
   // 内联 pill 与发送解析共用的派生值：文档里的 Skill 引用（按出现顺序、去重）。
-  const promptNames = useMemo(() => [...prompts, ...selectedPrompts].map(p => p.name), [prompts, selectedPrompts]);
+  // 聊天模式下把内置指令名一并排除出「未显式选择的 Skill 自动匹配」，避免同名 Skill 劫持内置指令；
+  // 从菜单显式点击同名 Skill 时会带入显式 binding，仍可正常作为 Skill 插入。
+  const promptNames = useMemo(() => [
+    ...prompts.map(p => p.name),
+    ...selectedPrompts.map(p => p.name),
+    ...(!initialDraft ? SYSTEM_COMMANDS.map(c => c.name) : []),
+  ], [prompts, selectedPrompts, initialDraft]);
   const docTokens = useMemo(() => findSkillTokens(value, skills, promptNames, bindings), [value, skills, promptNames, bindings]);
   const docSkills = useMemo(() => tokensToSkills(docTokens), [docTokens]);
-  // 只有明确选取的提示词才抑制相同名字的斜杠菜单。
-  const menuTokens = useCallback((text: string) => [
-    ...findSkillTokens(text, skills, promptNames, bindingsRef.current),
-    ...selectedPromptsRef.current,
-  ], [skills, promptNames]);
 
   const [selectedPromptIndex, setSelectedPromptIndex] = useState<number | null>(null);
   const [isPicking, setIsPicking] = useState(false);
@@ -450,6 +489,26 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   const [filePreviews] = useState(() => createAttachmentPreviews(getAttachments));
   useLayoutEffect(() => filePreviews.sync(), [attachments, filePreviews]);
   useLayoutEffect(() => filePreviews.clear, [filePreviews]);
+  // 检查输入框是否存在会阻止句首内置指令生效的附加内容（提示词 / 附件 / Skill / 网页引用 / 摘录引用）。
+  const hasSystemCommandExtraContent = useCallback((text: string, skillTokenCount: number) => Boolean(
+    selectedPromptsRef.current.length
+    || getAttachments().length
+    || pendingOffice.length
+    || skillTokenCount
+    || findTabReferences(text).length
+    || findQuoteTokens(text).length,
+  ), [getAttachments, pendingOffice.length]);
+
+  // 已成型的指令 / Skill / 提示词胶囊都不再触发斜杠菜单。
+  const menuTokens = useCallback((text: string) => {
+    const skillTokens = findSkillTokens(text, skills, promptNames, bindingsRef.current);
+    const commandTokens = !initialDraft ? activeCommandBindings(text, selectedCommandsRef.current) : [];
+    return [
+      ...commandTokens,
+      ...skillTokens,
+      ...selectedPromptsRef.current,
+    ];
+  }, [skills, promptNames, initialDraft]);
   const uploadExtensions = initialDraft ? COMPOSER_TASK_FILE_EXTENSIONS : COMPOSER_FILE_EXTENSIONS;
 
   const [imageMount, setImageMount] = useState<{ ready: (element: HTMLElement) => void }>();
@@ -777,6 +836,66 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       if (dispatchSessionId !== sessionIdRef.current || isDispatchingRef.current || sendingDictationRef.current) return;
     }
     if (!stripAttachmentTokens(valueRef.current).trim() && !selectedPrompts.length && !getAttachments().length) return;
+    const stopDictationForSubmit = async () => {
+      polishRequestRef.current++;
+      if (dictationRef.current) {
+        const micRequest = micRequestRef.current;
+        sendingDictationRef.current = true;
+        try {
+          await speech.stop();
+          return micRequest === micRequestRef.current && dispatchSessionId === sessionIdRef.current;
+        } finally {
+          sendingDictationRef.current = false;
+        }
+      }
+      micRequestRef.current++;
+      awaitingMicPermission.current?.();
+      return true;
+    };
+
+    // 句首或已绑定的内置系统指令在发送管线最前端拦截，绝不作为普通对话消息发给大模型；
+    // 且不依赖已选模型，无模型时 `/new` / `/exit` 照常可用。
+    const resolvePendingCommand = ():
+      | { status: 'none' }
+      | { status: 'blocked'; name: SystemCommandName }
+      | { status: 'run'; command: ParsedSystemCommand } => {
+      const currentText = valueRef.current;
+      const freshSkillTokenCount = findSkillTokens(currentText, skills, promptNames, bindingsRef.current).length;
+      const hasExtraContent = hasSystemCommandExtraContent(currentText, freshSkillTokenCount);
+      const activeCommands = !initialDraft ? activeCommandBindings(currentText, selectedCommandsRef.current) : [];
+      if (activeCommands.length > 0) {
+        const primary = activeCommands[0];
+        const remainingText = stripSkillTokens(currentText, activeCommands).trim();
+        const hasOtherItems = activeCommands.length > 1 || hasExtraContent;
+        if (primary.name === 'compact') {
+          if (hasOtherItems) return { status: 'blocked', name: primary.name };
+          return { status: 'run', command: { name: 'compact', args: remainingText } };
+        }
+        if (remainingText.length > 0 || hasOtherItems) return { status: 'blocked', name: primary.name };
+        return { status: 'run', command: { name: primary.name, args: '' } };
+      }
+      const parsedCommand = parseSystemCommand(currentText, { initialDraft: Boolean(initialDraft), hasExtraContent });
+      return parsedCommand ? { status: 'run', command: parsedCommand } : { status: 'none' };
+    };
+
+    const initialCommand = resolvePendingCommand();
+    if (initialCommand.status === 'blocked') {
+      toast.warning(t('chat.commands.extraContentUnsupported', [initialCommand.name]));
+      return;
+    }
+    if (initialCommand.status === 'run') {
+      if (!(await stopDictationForSubmit())) return;
+      // 停止听写期间可能落入最终转写文本或被用户改动，重新校验后再执行。
+      const latestCommand = resolvePendingCommand();
+      if (latestCommand.status === 'blocked') {
+        toast.warning(t('chat.commands.extraContentUnsupported', [latestCommand.name]));
+        return;
+      }
+      if (latestCommand.status === 'run') {
+        executeSystemCommand(latestCommand.command);
+      }
+      return;
+    }
     // 没选模型 → 引导去选；选了但已失效（下架 / 凭据被删）→ 说明原因并让用户重选。
     // 在这里拦住，用户输入的文案就还留在输入框里，不会因为后台 throw 而白打一遍。
     if (!currentModel || !modelUsable) {
@@ -786,20 +905,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       return;
     }
 
-    polishRequestRef.current++;
-    if (dictationRef.current) {
-      const micRequest = micRequestRef.current;
-      sendingDictationRef.current = true;
-      try {
-        await speech.stop();
-        if (micRequest !== micRequestRef.current || dispatchSessionId !== sessionIdRef.current) return;
-      } finally {
-        sendingDictationRef.current = false;
-      }
-    } else {
-      micRequestRef.current++;
-      awaitingMicPermission.current?.();
-    }
+    if (!(await stopDictationForSubmit())) return;
     const paste = editorRef.current?.pendingPaste();
     if (paste) {
       await paste;
@@ -954,6 +1060,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     }
     if (e.key !== 'Enter') return false;
     const target = selectedPromptIndex === null ? undefined : slashItems[selectedPromptIndex];
+    if (target?.kind === 'command') handleSystemCommandSelect(target.command);
     if (target?.kind === 'prompt') void handlePromptSelect(target.prompt);
     if (target?.kind === 'skill') handleSkillSelect(target.skill);
     return !fromComposer || slashItems.length > 0;
@@ -968,7 +1075,6 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       slashSearchRef.current.focus();
       return true;
     }
-
     if (handleSlashMenuKeyDown(e, true)) return true;
     const editor = editorRef.current;
     if (visibleSuggestion && sessionId && onConsumeFollowUp && editor?.canAcceptSuggestion() && freeSlots() === MAX_ATTACHMENT_COUNT &&
@@ -1015,14 +1121,14 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
             setDraft(composer);
             const last = userHistory.length - 1;
             setHistoryIndex(last);
-            setComposer({ value: userHistory[last], bindings: [], selectedPrompts: [] });
+            setComposer({ value: userHistory[last], bindings: [], selectedPrompts: [], selectedCommands: [] });
             moveCursor('start');
             return true;
           }
           if (historyIndex > 0) {
             const next = historyIndex - 1;
             setHistoryIndex(next);
-            setComposer({ value: userHistory[next], bindings: [], selectedPrompts: [] });
+            setComposer({ value: userHistory[next], bindings: [], selectedPrompts: [], selectedCommands: [] });
             moveCursor('start');
             return true;
           }
@@ -1033,10 +1139,10 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
           if (historyIndex < userHistory.length - 1) {
             const next = historyIndex + 1;
             setHistoryIndex(next);
-            setComposer({ value: userHistory[next], bindings: [], selectedPrompts: [] });
+            setComposer({ value: userHistory[next], bindings: [], selectedPrompts: [], selectedCommands: [] });
           } else {
             setHistoryIndex(null);
-            setComposer(draft ?? { value: '', bindings: [], selectedPrompts: [] });
+            setComposer(draft ?? { value: '', bindings: [], selectedPrompts: [], selectedCommands: [] });
           }
           moveCursor('end');
           return true;
@@ -1121,6 +1227,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         value: base + text,
         bindings: [...prev.bindings, ...restored.map(shift)],
         selectedPrompts: [...prev.selectedPrompts, ...queuedPrompts.map(shift)],
+        selectedCommands: prev.selectedCommands,
       };
     });
     setHistoryIndex(null);
@@ -1165,7 +1272,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     }
   };
 
-  const handleEditorUpdate = (text: string, caret: number, userTyped: boolean, bindings: readonly SkillToken[], selectedPrompts: readonly PromptBinding[], historyAction?: 'undo' | 'redo') => {
+  const handleEditorUpdate = (text: string, caret: number, userTyped: boolean, bindings: readonly SkillToken[], selectedPrompts: readonly PromptBinding[], selectedCommands: readonly SystemCommandBinding[], historyAction?: 'undo' | 'redo') => {
     if (text !== valueRef.current) {
       if (dictationRef.current) dictationRef.current.edited = true;
       interimSuffixRef.current = '';
@@ -1175,7 +1282,8 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     bindingsRef.current = bindings;
     if (selectedPrompts.length < selectedPromptsRef.current.length) slashPromptSeqRef.current++;
     selectedPromptsRef.current = selectedPrompts;
-    setComposer({ value: text, bindings, selectedPrompts });
+    selectedCommandsRef.current = selectedCommands;
+    setComposer({ value: text, bindings, selectedPrompts, selectedCommands });
     const activeIds = new Set(findAttachmentTokens(text).map(({ id }) => id));
     const removed = getAttachments().filter((att) => {
       const id = attachmentIds.current.get(att);
@@ -1258,8 +1366,137 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     scanSkillIndex().then(setSkills).catch(() => setSkills([]));
   }, [menuOpen]);
 
-  // Filter prompts by typed search (after '/')
+  const newCmdDesc = t('chat.commands.new.description');
+  const clearCmdDesc = t('chat.commands.clear.description');
+  const compactCmdDesc = t('chat.commands.compact.description');
+  const pruneCmdDesc = t('chat.commands.prune.description');
+  const exitCmdDesc = t('chat.commands.exit.description');
+  const systemCommandDescriptions = useMemo<Readonly<Record<SystemCommandName, string>>>(() => ({
+    new: newCmdDesc,
+    clear: clearCmdDesc,
+    compact: compactCmdDesc,
+    prune: pruneCmdDesc,
+    exit: exitCmdDesc,
+  }), [newCmdDesc, clearCmdDesc, compactCmdDesc, pruneCmdDesc, exitCmdDesc]);
+  const systemCommandDescription = useCallback(
+    (name: SystemCommandName): string => systemCommandDescriptions[name],
+    [systemCommandDescriptions],
+  );
+
+  const executeSystemCommand = (parsed: ParsedSystemCommand) => {
+    const busy = Boolean(agentBusy || isAgentRunning || isDispatching);
+    const closeSlashMenu = () => {
+      setSlashToken(null);
+      setSlashSearch(null);
+      setSelectedPromptIndex(null);
+      slashDismissed.current = false;
+    };
+    const clearComposer = () => {
+      setValue('');
+      closeSlashMenu();
+    };
+
+    switch (parsed.name) {
+      case 'new':
+        clearComposer();
+        onNewChat?.();
+        focusCaretAtEnd();
+        return;
+      case 'clear':
+        if (busy) {
+          closeSlashMenu();
+          toast.error(t('errors.cannotClearWhileBusy'));
+          return;
+        }
+        clearComposer();
+        if (!sessionId) {
+          toast.info(t('chat.commands.clear.empty'));
+          focusCaretAtEnd();
+          return;
+        }
+        onClearSession?.();
+        focusCaretAtEnd();
+        return;
+      case 'compact':
+        if (busy) {
+          closeSlashMenu();
+          toast.error(t('errors.compactionBusy'));
+          return;
+        }
+        clearComposer();
+        if (!sessionId) {
+          toast.info(t('errors.compactionNothingToCompact'));
+          return;
+        }
+        onCompact?.({
+          strategy: 'full',
+          ...(parsed.args ? { focus: parsed.args } : {}),
+          explicit: true,
+        });
+        return;
+      case 'prune':
+        if (busy) {
+          closeSlashMenu();
+          toast.error(t('errors.compactionBusy'));
+          return;
+        }
+        clearComposer();
+        if (!sessionId) {
+          toast.info(t('errors.pruneNothingToPrune'));
+          return;
+        }
+        onCompact?.({ strategy: 'light', explicit: true });
+        return;
+      case 'exit':
+        clearComposer();
+        onExitSidePanel?.();
+        return;
+    }
+  };
+
+  const handleSystemCommandSelect = (command: SystemCommand) => {
+    if (isDispatchingRef.current) return;
+    // 在输入框插入显式绑定的绿色内联指令胶囊（可悬停点 × 移除），回车或点击发送后再真正执行。
+    const editor = editorRef.current;
+    if (editor) {
+      const range = slashToken ?? { from: 0, to: editor.getValue().length };
+      editor.insertCommand(range, command.name);
+    } else {
+      const insert = `/${command.name} `;
+      setComposer(prev => ({
+        ...prev,
+        value: insert,
+        selectedCommands: [{ name: command.name, from: 0, to: command.name.length + 1, explicit: true }],
+      }));
+      focusCaretAtEnd();
+    }
+    setSlashToken(null);
+    setSlashSearch(null);
+    setSelectedPromptIndex(null);
+    slashDismissed.current = true;
+  };
+
+  // Filter system commands, prompts, and skills by typed search (after '/')
   const slashFilter = (slashSearch ?? slashToken?.filter ?? '').trim().toLowerCase();
+  const hasComposerExtraContent = Boolean(
+    selectedCommands.length
+    || selectedPrompts.length
+    || attachments.length
+    || pendingOffice.length
+    || docTokens.length
+    || findTabReferences(value).length
+    || findQuoteTokens(value).length,
+  );
+  const showSystemCommands = canShowSystemCommands({
+    initialDraft: Boolean(initialDraft),
+    slashToken,
+    slashSearch,
+    value,
+    hasExtraContent: hasComposerExtraContent,
+  });
+  const filteredCommands = showSystemCommands
+    ? filterSystemCommands(slashFilter, systemCommandDescription)
+    : [];
   const filteredPrompts = slashFilter
     ? prompts.filter((p) => p.name.toLowerCase().includes(slashFilter) || p.description.toLowerCase().includes(slashFilter))
     : prompts;
@@ -1267,6 +1504,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     ? skills.filter((s) => s.name.toLowerCase().includes(slashFilter) || s.description.toLowerCase().includes(slashFilter))
     : skills;
   const slashItems = [
+    ...filteredCommands.map((command) => ({ kind: 'command' as const, command })),
     ...filteredPrompts.map((prompt) => ({ kind: 'prompt' as const, prompt })),
     ...filteredSkills.map((skill) => ({ kind: 'skill' as const, skill })),
   ];
@@ -1329,14 +1567,14 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       const insert = already ? '' : `${lead}/${skill.name}${after !== undefined && /\s/.test(after) ? '' : ' '}`;
       const from = token.from + lead.length;
       editor.replaceRange(token.from, token.to, insert, already ? [] : [
-        { name: skill.name, filePath: skill.filePath, from, to: from + skill.name.length + 1 },
+        { name: skill.name, filePath: skill.filePath, from, to: from + skill.name.length + 1, explicit: true },
       ]);
     } else if (editor && !already) {
       const end = editor.getValue().length;
       const lead = end && !/\s$/.test(editor.getValue()) ? ' ' : '';
       const from = end + lead.length;
       editor.replaceRange(end, end, `${lead}/${skill.name} `, [
-        { name: skill.name, filePath: skill.filePath, from, to: from + skill.name.length + 1 },
+        { name: skill.name, filePath: skill.filePath, from, to: from + skill.name.length + 1, explicit: true },
       ]);
     }
     setSlashToken(null);
@@ -1727,7 +1965,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     >
       {imageMount && <EditorDialog.Root open>
         <EditorDialog.Portal>
-          <EditorDialog.Overlay className="fixed inset-0 z-50 bg-[#1a221f80]" />
+          <EditorDialog.Overlay className="fixed inset-0 z-50 bg-overlay backdrop-blur-[2px]" />
           <EditorDialog.Content aria-describedby={undefined} className="fixed inset-0 z-50 outline-none"
             onEscapeKeyDown={event => event.preventDefault()}
             onOpenAutoFocus={event => {
@@ -1776,8 +2014,18 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         </p>
       )}
 
+      {!initialDraft && contextUsage?.promptRecommended && onCompact && onDismissCompactionPrompt && (
+        <CompactionPromptBar
+          key={sessionId ?? 'new'}
+          usage={contextUsage}
+          busy={agentBusy || isDispatching}
+          onCompact={onCompact}
+          onDismiss={onDismissCompactionPrompt}
+        />
+      )}
+
       <div className="relative border border-border rounded-xl bg-card focus-within:border-border/80 focus-within:ring-2 focus-within:ring-primary/10 transition-all">
-        {/* Slash menu — dynamic VFS prompts */}
+        {/* Slash menu — built-in system commands, VFS prompts, and skills */}
         {isSlashMenuVisible && (
           <div
             ref={slashMenuRef}
@@ -1791,26 +2039,57 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
               event.stopPropagation();
             }}
           >
-            <div className={MENU_LIST_CLASS}>
+            <div className={SLASH_MENU_LIST_CLASS}>
               {slashItems.length === 0 && !(prompts.length === 0 && slashFilter === '') ? (
                 <p className="text-[0.85em] text-muted-foreground text-center py-3 px-2.5">
                   {t('chat.composer.noMatch')}
                 </p>
               ) : (
                 <div className="py-1">
-                  {(filteredPrompts.length > 0 || (prompts.length === 0 && slashFilter === '')) && (
-                    <p className={MENU_SECTION_CLASS}>Prompt</p>
+                  {(filteredCommands.length > 0 || filteredPrompts.length > 0 || (prompts.length === 0 && slashFilter === '')) && (
+                    <p className={MENU_SECTION_CLASS}>{t('chat.commands.sectionTitle')}</p>
                   )}
-                  {filteredPrompts.length === 0 && prompts.length === 0 && slashFilter === '' && (
+                  {filteredCommands.map((cmd, idx) => {
+                    const selected = idx === selectedPromptIndex;
+                    const hint = getSystemCommandHint(cmd.name, contextUsage);
+                    const description = systemCommandDescription(cmd.name);
+                    const Icon = SYSTEM_COMMAND_ICONS[cmd.name];
+                    return (
+                      <button
+                        type="button"
+                        key={cmd.name}
+                        data-prompt-index={idx}
+                        disabled={isDispatching}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => handleSystemCommandSelect(cmd)}
+                        onFocus={() => setSelectedPromptIndex(idx)}
+                        data-highlighted={selected || undefined}
+                        className={`${MENU_ROW_CLASS} items-start`}
+                      >
+                        <Icon aria-hidden="true" className="size-4 mt-0.5 shrink-0 text-success" />
+                        <div className="flex-1 min-w-0">
+                          <p className="chat-menu-text truncate text-success">{cmd.name}</p>
+                          <p className="text-[0.85em] text-muted-foreground truncate">{description}</p>
+                        </div>
+                        {hint && (
+                          <span className="shrink-0 self-center tabular-nums text-[0.78em] text-muted-foreground">
+                            {hint}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                  {filteredCommands.length === 0 && filteredPrompts.length === 0 && prompts.length === 0 && slashFilter === '' && (
                     <button
                       type="button"
                       onClick={() => onOpenSettings?.('prompts')}
-                      className="w-full px-3 py-2.5 text-center text-[0.85em] text-muted-foreground transition-colors hover:bg-accent/50"
+                      className="w-full px-3 py-1.5 text-left text-[0.85em] text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
                     >
                       {t('chat.composer.noPrompts')}
                     </button>
                   )}
-                  {filteredPrompts.map((p, idx) => {
+                  {filteredPrompts.map((p, offset) => {
+                    const idx = filteredCommands.length + offset;
                     const selected = idx === selectedPromptIndex;
                     const referenced = selectedPrompts.some(token => token.prompt.filePath === p.filePath);
                     return (
@@ -1824,7 +2103,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
                         data-highlighted={selected || undefined}
                         className={`${MENU_ROW_CLASS} items-start`}
                       >
-                        <FileText className="size-4 mt-0.5 shrink-0 text-success" />
+                        <FileText aria-hidden="true" className="size-4 mt-0.5 shrink-0 text-success" />
                         <div className="flex-1 min-w-0">
                           <p className="chat-menu-text truncate text-success">{p.name}</p>
                           {p.description && (
@@ -1835,9 +2114,10 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
                       </button>
                     );
                   })}
-                  {filteredSkills.length > 0 && <p className={MENU_SECTION_CLASS}>Skill</p>}
+                  {filteredSkills.length > 0 && <p className={MENU_SECTION_CLASS}>{t('chat.composer.skillsSection')}</p>}
                   {filteredSkills.map((skill, offset) => {
-                    const idx = filteredPrompts.length + offset;
+                    const idx = filteredCommands.length + filteredPrompts.length + offset;
+                    const selected = idx === selectedPromptIndex;
                     const referenced = docTokens.some((token) => token.filePath === skill.filePath);
                     return (
                       <button
@@ -1847,7 +2127,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => handleSkillSelect(skill)}
                         onFocus={() => setSelectedPromptIndex(idx)}
-                        data-highlighted={idx === selectedPromptIndex || undefined}
+                        data-highlighted={selected || undefined}
                         className={`${MENU_ROW_CLASS} items-start`}
                       >
                         <Box aria-hidden="true" className="size-4 mt-0.5 shrink-0 text-info" />
@@ -2025,7 +2305,10 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
           onEditImage={canDraftImages && !isDispatching ? handleEditImage : undefined}
           skills={skills}
           promptNames={promptNames}
+          enableSystemCommands={!initialDraft}
+          systemCommandDescriptions={systemCommandDescriptions}
           selectedPrompts={selectedPrompts}
+          selectedCommands={selectedCommands}
           suggestion={visibleSuggestion?.text}
           placeholder={t(initialDraft ? 'chat.taskMaterials.placeholder' : 'chat.composer.placeholder')}
           disabled={isDispatching}
@@ -2087,26 +2370,26 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
             ) : null}
             {showStop && !canSend ? null : isAgentRunning ? (
               <Button
-                variant="ghost"
+                variant="default"
                 size="icon-xs"
                 data-composer-send=""
                 onClick={() => void handleSend(buttonDelivery)}
                 disabled={isDispatching}
                 title={t(buttonDelivery === 'queue' ? 'chat.composer.followUp.queue' : 'chat.composer.followUp.steer')}
                 aria-label={t(buttonDelivery === 'queue' ? 'chat.composer.followUp.queue' : 'chat.composer.followUp.steer')}
-                className="size-7 bg-foreground text-background hover:bg-primary hover:text-primary-foreground hover:shadow-xs disabled:opacity-30 disabled:cursor-not-allowed"
+                className="size-7 hover:shadow-xs disabled:opacity-35 disabled:cursor-not-allowed"
               >
                 {buttonDelivery === 'queue' ? <ListPlus className="size-3.5" /> : <CornerDownRight className="size-3.5" />}
               </Button>
             ) : (
               <Button
-                variant="ghost"
+                variant="default"
                 size="icon-xs"
                 data-composer-send=""
                 onClick={() => void handleSend()}
                 disabled={!canSend || isDispatching}
                 aria-label={t('common.send')}
-                className="size-7 bg-foreground text-background hover:bg-primary hover:text-primary-foreground hover:shadow-xs disabled:opacity-30 disabled:cursor-not-allowed"
+                className="size-7 hover:shadow-xs disabled:opacity-35 disabled:cursor-not-allowed"
               >
                 <Send className="size-3.5" />
               </Button>

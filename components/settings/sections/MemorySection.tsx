@@ -18,6 +18,7 @@ import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SettingsCard, SettingsRow } from '@/components/settings/SettingsPrimitives';
 import { getUiLanguage, t } from '@/lib/i18n';
 
 const MEMORY_TEMPLATE = () => `---
@@ -58,100 +59,94 @@ function OrganizeControls({
     setSettings({ ...settings, organize: { ...organize, minNewMemories } });
 
   return (
-    <div className="mt-4 rounded-md border border-border p-3 space-y-2.5">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-baseline gap-2 flex-wrap">
-            <span className="text-sm font-medium">{t('settings.memory.organize.title')}</span>
+    <SettingsCard className="mt-3.5">
+      <SettingsRow
+        title={
+          <span className="inline-flex flex-wrap items-baseline gap-2">
+            <span>{t('settings.memory.organize.title')}</span>
             {state.lastRunAt && (
-              <span className="text-xs text-muted-foreground">
+              <span className="text-xs font-normal text-muted-foreground">
                 {t('settings.memory.organize.lastRun', [new Date(state.lastRunAt).toLocaleString(getUiLanguage())])}
               </span>
             )}
-          </div>
-          <p className="text-xs text-muted-foreground mt-0.5">{t('settings.memory.organize.hint')}</p>
-        </div>
-        <Button size="sm" variant="outline" disabled={running} onClick={trigger} className="shrink-0">
-          {running ? t('settings.memory.organize.running') : t('settings.memory.organize.button')}
-        </Button>
-      </div>
+          </span>
+        }
+        description={t('settings.memory.organize.hint')}
+        control={
+          <Button size="sm" variant="outline" disabled={running} onClick={trigger}>
+            {running ? t('settings.memory.organize.running') : t('settings.memory.organize.button')}
+          </Button>
+        }
+      />
 
-      <div className="flex items-center justify-between gap-3">
-        <Label className="text-xs text-muted-foreground shrink-0">
-          {t('settings.memory.organize.model')}
-        </Label>
-        <ModelSelector
-          activeModel={organize.model ?? null}
-          configuredProviders={providers}
-          customProviders={customProviderList}
-          onSelect={(provider, modelId) => setModel({ provider, modelId })}
-          inheritOption={{
-            label: t('settings.memory.organize.followActive'),
-            onSelect: () => setModel(undefined),
-          }}
-        />
-      </div>
+      <SettingsRow
+        title={t('settings.memory.organize.model')}
+        control={
+          <ModelSelector
+            activeModel={organize.model ?? null}
+            configuredProviders={providers}
+            customProviders={customProviderList}
+            onSelect={(provider, modelId) => setModel({ provider, modelId })}
+            inheritOption={{
+              label: t('settings.memory.organize.followActive'),
+              onSelect: () => setModel(undefined),
+            }}
+          />
+        }
+      />
 
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <Label htmlFor="memory-organize-auto" className="text-xs text-muted-foreground">
-            {t('settings.memory.organize.auto')}
-          </Label>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
-            {t('settings.memory.organize.autoHint')}
-          </p>
-        </div>
-        <Switch
-          id="memory-organize-auto"
-          checked={organize.auto}
-          onCheckedChange={setAuto}
-          className="shrink-0"
-        />
-      </div>
+      <SettingsRow
+        htmlFor="memory-organize-auto"
+        title={t('settings.memory.organize.auto')}
+        description={t('settings.memory.organize.autoHint')}
+        control={
+          <Switch
+            id="memory-organize-auto"
+            checked={organize.auto}
+            onCheckedChange={setAuto}
+          />
+        }
+      />
 
       {organize.auto && (
         <>
-          <div className="flex items-center justify-between gap-3">
-            <Label
-              htmlFor="memory-organize-interval"
-              className="text-xs text-muted-foreground shrink-0"
-            >
-              {t('settings.memory.organize.intervalLabel')}
-            </Label>
-            <Input
-              id="memory-organize-interval"
-              type="number"
-              min={0}
-              value={organize.intervalDays}
-              onChange={(e) => {
-                const n = Math.floor(Number(e.target.value));
-                if (Number.isFinite(n)) setIntervalDays(Math.max(0, n));
-              }}
-              className="h-8 w-20 text-xs"
-            />
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <Label
-              htmlFor="memory-organize-threshold"
-              className="text-xs text-muted-foreground shrink-0"
-            >
-              {t('settings.memory.organize.thresholdLabel')}
-            </Label>
-            <Input
-              id="memory-organize-threshold"
-              type="number"
-              min={1}
-              value={organize.minNewMemories}
-              onChange={(e) => {
-                const n = Math.floor(Number(e.target.value));
-                if (Number.isFinite(n)) setMinNewMemories(Math.max(1, n));
-              }}
-              className="h-8 w-20 text-xs"
-            />
-          </div>
+          <SettingsRow
+            htmlFor="memory-organize-interval"
+            title={t('settings.memory.organize.intervalLabel')}
+            control={
+              <Input
+                id="memory-organize-interval"
+                type="number"
+                min={0}
+                value={organize.intervalDays}
+                onChange={(e) => {
+                  const n = Math.floor(Number(e.target.value));
+                  if (Number.isFinite(n)) setIntervalDays(Math.max(0, n));
+                }}
+                className="h-8 w-20 text-xs tabular-nums"
+              />
+            }
+          />
+          <SettingsRow
+            htmlFor="memory-organize-threshold"
+            title={t('settings.memory.organize.thresholdLabel')}
+            control={
+              <Input
+                id="memory-organize-threshold"
+                type="number"
+                min={1}
+                value={organize.minNewMemories}
+                onChange={(e) => {
+                  const n = Math.floor(Number(e.target.value));
+                  if (Number.isFinite(n)) setMinNewMemories(Math.max(1, n));
+                }}
+                className="h-8 w-20 text-xs tabular-nums"
+              />
+            }
+          />
         </>
       )}
-    </div>
+    </SettingsCard>
   );
 }
 
@@ -167,14 +162,14 @@ export function MemorySection() {
   const fileWsRef = useRef<FileWorkspaceHandle>(null);
 
   return (
-    <div className="flex flex-col flex-1 min-h-0">
-      <div className="px-6 pt-6 pb-4 shrink-0 border-b border-border">
+    <div className="@container flex flex-1 min-h-0 flex-col">
+      <div className="shrink-0 border-b border-border px-5 py-4 @min-[36rem]:px-6">
         <div className="flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-semibold">{t('settings.memory.title')}</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">{t('settings.memory.hint')}</p>
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold tracking-tight">{t('settings.memory.title')}</h2>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{t('settings.memory.hint')}</p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             <Label htmlFor="memory-enabled" className="text-xs text-muted-foreground">
               {t('settings.memory.enable')}
             </Label>

@@ -17,17 +17,19 @@ export const TAB_TITLE_LINK_CLASS = 'min-w-0 truncate hover:underline focus-visi
 export async function openTabReference(reference: Pick<TabReference, 'tabId' | 'url'>): Promise<number | undefined> {
   const url = tabLink(reference.url);
   if (!url) return;
-  try {
-    const original = await chrome.tabs.get(reference.tabId);
-    if (original.url === url && (!original.pendingUrl || original.pendingUrl === url)) {
-      const active = await chrome.tabs.update(reference.tabId, { active: true });
-      if (active?.url === url && (!active.pendingUrl || active.pendingUrl === url)) {
-        await chrome.windows.update(active.windowId, { focused: true });
-        return active.id;
+  if (reference.tabId >= 0) {
+    try {
+      const original = await chrome.tabs.get(reference.tabId);
+      if (original.url === url && (!original.pendingUrl || original.pendingUrl === url)) {
+        const active = await chrome.tabs.update(reference.tabId, { active: true });
+        if (active?.url === url && (!active.pendingUrl || active.pendingUrl === url)) {
+          await chrome.windows.update(active.windowId, { focused: true });
+          return active.id;
+        }
       }
+    } catch {
+      // The original tab can close while it is being activated.
     }
-  } catch {
-    // The original tab can close while it is being activated.
   }
   return (await createWebTab({ url })).id;
 }
@@ -106,6 +108,7 @@ export function attachPillPreview(anchor: HTMLElement, summary: string, detail?:
       if (!anchor.isConnected) return;
       const panel = document.createElement('div');
       preview = panel;
+      panel.dataset.pillPreview = '';
       panel.role = interactive ? 'group' : 'tooltip';
       const label = historyTitle ?? (reference?.title || (copyable && anchor.getAttribute('aria-label')));
       if (label) panel.setAttribute('aria-label', label);

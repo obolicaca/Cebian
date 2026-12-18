@@ -18,8 +18,8 @@ export function BackupRadioOption({ value, active, title, hint }: BackupRadioOpt
   return (
     <label
       className={cn(
-        'flex w-full items-start gap-2.5 rounded-md border p-2.5 cursor-pointer transition-colors',
-        active ? 'border-primary bg-primary/5' : 'border-border hover:bg-accent/50',
+        'flex w-full cursor-pointer items-start gap-2.5 rounded-[8px] border p-3 transition-colors',
+        active ? 'border-primary bg-primary/10 ring-1 ring-primary/30' : 'border-border hover:bg-accent/60 dark:hover:bg-accent',
       )}
     >
       <RadioGroupItem value={value} className="mt-0.5" />

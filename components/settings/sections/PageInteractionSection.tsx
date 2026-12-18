@@ -5,17 +5,25 @@ import { listUsableModelGroups } from '@/lib/providers/usable-models';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Label } from '@/components/ui/label';
 import { BallSlider, BallSettings, BallJump, ShortcutEditor } from '@/components/settings/page-interaction/BallSettings';
 import { pageInteractionLock, ShortcutConflict, type BallOptions } from '@/lib/page-actions/ball';
 import { Switch } from '@/components/ui/switch';
 import { ModelSelector } from '@/components/chat/ModelSelector';
-import { InlineRadioGroup, type RadioOption } from '@/components/settings/InlineRadioGroup';
+import {
+  SettingsCard,
+  SettingsChipRadioGroup,
+  SettingsGroup,
+  SettingsHeader,
+  SettingsPage,
+  SettingsRow,
+  type RadioOption,
+} from '@/components/settings/SettingsPrimitives';
 import { PageScopeEditor } from '@/components/settings/page-interaction/PageScopeEditor';
 import { ToolbarActionList } from '@/components/settings/page-interaction/ToolbarActionList';
 import { ToolbarActionEditor } from '@/components/settings/page-interaction/ToolbarActionEditor';
 import type { SettingsOutletContext } from '@/components/settings/SettingsLayout';
 import { useStorageItem } from '@/hooks/useStorageItem';
+import { useIsDark } from '@/hooks/useIsDark';
 import {
   lastSelectedModel,
   pageActionsConfig,
@@ -130,128 +138,126 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
   }
 
   return (
-    <div className="page-interaction-settings flex-1 overflow-y-auto p-6 space-y-6">
-      <div className="flex items-center justify-between"><h2 className="text-base font-semibold">{t('settings.pageInteraction.title')}</h2><BallJump hover={ball.hover} open={openShortcut} disabled={loading || readFailed || !settings.showFloatingBall} /></div>
-
-      <fieldset disabled={loading || readFailed} className="mb-3 min-w-0 space-y-3">
-        <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0 space-y-1">
-            <Label htmlFor="page-show-ball" className="text-sm font-semibold">
-              {t('settings.pageInteraction.ball.label')}
-            </Label>
-            <p className="text-xs text-muted-foreground">
-              {t('settings.pageInteraction.ball.hint')}
-            </p>
-          </div>
-          <Switch
-            id="page-show-ball"
-            checked={settings.showFloatingBall}
-            onCheckedChange={(v) => patch({ showFloatingBall: v })}
-            className="shrink-0"
+    <SettingsPage className="page-interaction-settings">
+      <SettingsHeader
+        title={t('settings.pageInteraction.title')}
+        action={
+          <BallJump
+            hover={ball.hover}
+            open={openShortcut}
+            disabled={loading || readFailed || !settings.showFloatingBall}
           />
-        </div>
+        }
+      />
+
+      <fieldset disabled={loading || readFailed} className="min-w-0 space-y-5">
+        <SettingsCard divided={false}>
+          <SettingsRow
+            htmlFor="page-show-ball"
+            title={t('settings.pageInteraction.ball.label')}
+            description={t('settings.pageInteraction.ball.hint')}
+            control={
+              <Switch
+                id="page-show-ball"
+                checked={settings.showFloatingBall}
+                onCheckedChange={(v) => patch({ showFloatingBall: v })}
+              />
+            }
+          />
+        </SettingsCard>
+
         <fieldset
           disabled={!settings.showFloatingBall}
           inert={!settings.showFloatingBall}
-          className="min-w-0 space-y-3 disabled:opacity-50"
+          className="min-w-0 space-y-5 disabled:opacity-50"
         >
-          <BallAppearance settings={settings} disabled={loading || readFailed} onChange={patch} update={update}/>
-          <div className="flex items-center justify-between gap-4">
-            <div className="min-w-0 space-y-1">
-              <Label htmlFor="ball-task-status" className="text-sm">{t('settings.pageInteraction.ball.taskStatus')}</Label>
-              <p id="ball-task-hint" className="text-xs text-muted-foreground">{t('settings.pageInteraction.ball.taskStatusHint')}</p>
-            </div>
-            <Switch id="ball-task-status" aria-describedby="ball-task-hint" checked={ball.showTaskStatus}
-              onCheckedChange={showTaskStatus => update({ showTaskStatus })} className="shrink-0" />
-          </div>
+          <BallAppearance settings={settings} disabled={loading || readFailed} onChange={patch} update={update} />
           <BallSettings open={openShortcut} ball={ball} update={update} translationSummary={pageSummary} />
-          <section id="ball-scope" className="space-y-3 pt-3 text-sm">
-            <div className="space-y-1">
-              <h3 className="font-semibold">{t('settings.pageInteraction.ball.scope')}</h3>
-              <p className="text-xs text-muted-foreground">{t('settings.pageInteraction.ball.scopeHint')}</p>
-            </div>
-            <PageScopeEditor scope={settings.ballPages} onChange={ballPages => patch({ ballPages })} />
-          </section>
+          <SettingsGroup
+            id="ball-scope"
+            title={t('settings.pageInteraction.ball.scope')}
+            description={t('settings.pageInteraction.ball.scopeHint')}
+          >
+            <SettingsCard divided={false} padded>
+              <PageScopeEditor scope={settings.ballPages} onChange={ballPages => patch({ ballPages })} />
+            </SettingsCard>
+          </SettingsGroup>
         </fieldset>
       </fieldset>
 
-      <div className="space-y-3 border-t pt-3">
-        <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0 space-y-1">
-            <Label htmlFor="page-show-toolbar" className="text-sm font-semibold">
-              {t('settings.pageInteraction.toolbar.label')}
-            </Label>
-            <p className="text-xs text-muted-foreground">
-              {t('settings.pageInteraction.toolbar.hint')}
-            </p>
-          </div>
-          <Switch
-            id="page-show-toolbar"
-            disabled={loading || readFailed}
-            checked={settings.showSelectionToolbar}
-            onCheckedChange={(v) => patch({ showSelectionToolbar: v })}
-            className="shrink-0"
+      <div className="space-y-5">
+        <SettingsCard divided={false}>
+          <SettingsRow
+            htmlFor="page-show-toolbar"
+            title={t('settings.pageInteraction.toolbar.label')}
+            description={t('settings.pageInteraction.toolbar.hint')}
+            control={
+              <Switch
+                id="page-show-toolbar"
+                disabled={loading || readFailed}
+                checked={settings.showSelectionToolbar}
+                onCheckedChange={(v) => patch({ showSelectionToolbar: v })}
+              />
+            }
           />
-        </div>
+        </SettingsCard>
+
         <fieldset
           key={toolbarDisabled ? 'disabled' : 'enabled'}
           disabled={toolbarDisabled}
           inert={toolbarDisabled}
-          className="min-w-0 space-y-6 disabled:opacity-50"
+          className="min-w-0 space-y-5 disabled:opacity-50"
         >
-          <div className="@container space-y-1.5">
-            <Label id={placementLabelId} className="text-xs font-normal text-muted-foreground">
-              {t('settings.pageInteraction.toolbar.placement.label')}
-            </Label>
-            <InlineRadioGroup
-              alignColumns
-              value={settings.toolbarPlacement}
-              options={TOOLBAR_PLACEMENT_OPTIONS}
-              onChange={(v) => patch({ toolbarPlacement: v })}
+          <SettingsCard>
+            <SettingsRow
+              layout="responsive"
               labelId={placementLabelId}
-              describedBy={placementHintId}
+              title={t('settings.pageInteraction.toolbar.placement.label')}
+              description={t('settings.pageInteraction.toolbar.placement.hint')}
+              descriptionId={placementHintId}
+              control={
+                <SettingsChipRadioGroup
+                  value={settings.toolbarPlacement}
+                  options={TOOLBAR_PLACEMENT_OPTIONS}
+                  onChange={(v) => patch({ toolbarPlacement: v })}
+                  labelId={placementLabelId}
+                  describedBy={placementHintId}
+                />
+              }
             />
-            <p id={placementHintId} className="text-xs text-muted-foreground">
-              {t('settings.pageInteraction.toolbar.placement.hint')}
-            </p>
-          </div>
 
-          <div className="flex items-center justify-between gap-4">
-            <div className="min-w-0 space-y-1">
-              <Label className="text-sm font-normal">{t('settings.pageInteraction.model.label')}</Label>
-              <p className="text-xs text-muted-foreground">
-                {t('settings.pageInteraction.model.hint')}
-              </p>
-            </div>
-            <div className="shrink-0">
-              <ModelSelector
-                activeModel={settings.toolbarModel ?? null}
-                configuredProviders={providers}
-                customProviders={customProviderList}
-                onSelect={(provider, modelId) => patch({ toolbarModel: { provider, modelId } })}
-                inheritOption={{
-                  label: t('settings.pageInteraction.model.followMain'),
-                  onSelect: () => patch({ toolbarModel: undefined }),
-                }}
-              />
-            </div>
-          </div>
+            <SettingsRow
+              title={t('settings.pageInteraction.model.label')}
+              description={t('settings.pageInteraction.model.hint')}
+              control={
+                <ModelSelector
+                  activeModel={settings.toolbarModel ?? null}
+                  configuredProviders={providers}
+                  customProviders={customProviderList}
+                  onSelect={(provider, modelId) => patch({ toolbarModel: { provider, modelId } })}
+                  inheritOption={{
+                    label: t('settings.pageInteraction.model.followMain'),
+                    onSelect: () => patch({ toolbarModel: undefined }),
+                  }}
+                />
+              }
+            />
+          </SettingsCard>
 
-          <div className="space-y-2">
-            <div className="space-y-1">
-              <h3 className="text-sm font-semibold">{t('settings.pageInteraction.actions.title')}</h3>
-              <p className="text-xs text-muted-foreground">
-                {t('settings.pageInteraction.actions.hint')}
-              </p>
-            </div>
+          <SettingsGroup
+            title={t('settings.pageInteraction.actions.title')}
+            description={t('settings.pageInteraction.actions.hint')}
+          >
             {actionsFailed || actionsLoading ? (
-              <p role="status" className="text-sm text-muted-foreground">
-                {actionsFailed ? t('settings.pageInteraction.actions.loadFailed') : t('common.loading')}
-              </p>
+              <SettingsCard divided={false} padded>
+                <p role="status" className="text-sm text-muted-foreground">
+                  {actionsFailed ? t('settings.pageInteraction.actions.loadFailed') : t('common.loading')}
+                </p>
+              </SettingsCard>
             ) : (
               <ToolbarActionList
-              translationSummary={translationSummary(source.service, source.independent)}
-              searchSummary={t(`pageActions.searchMode.${settings.searchMode}`)}
+                translationSummary={translationSummary(source.service, source.independent)}
+                searchSummary={t(`pageActions.searchMode.${settings.searchMode}`)}
                 actions={actions}
                 onToggle={(id, enabled) => writeActions(setActionEnabled(actionsConfig, id, enabled))}
                 onMove={(id, delta) => writeActions(moveAction(actionsConfig, id, delta))}
@@ -260,18 +266,19 @@ function PageInteractionPanel({ onEditAction }: { onEditAction: (id: string) => 
                 onCreate={() => onEditAction(NEW_ACTION_SEGMENT)}
               />
             )}
-          </div>
+          </SettingsGroup>
 
-          <section className="space-y-3 text-sm">
-            <div className="space-y-1">
-              <h3 className="font-semibold">{t('settings.pageInteraction.toolbar.scope')}</h3>
-              <p className="text-xs text-muted-foreground">{t('settings.pageInteraction.toolbar.scopeHint')}</p>
-            </div>
-            <PageScopeEditor scope={settings.toolbarPages} onChange={toolbarPages => patch({ toolbarPages })} />
-          </section>
+          <SettingsGroup
+            title={t('settings.pageInteraction.toolbar.scope')}
+            description={t('settings.pageInteraction.toolbar.scopeHint')}
+          >
+            <SettingsCard divided={false} padded>
+              <PageScopeEditor scope={settings.toolbarPages} onChange={toolbarPages => patch({ toolbarPages })} />
+            </SettingsCard>
+          </SettingsGroup>
         </fieldset>
       </div>
-    </div>
+    </SettingsPage>
   );
 }
 
@@ -429,59 +436,107 @@ function BallAppearance({ settings, disabled, onChange, update }: {
   onChange: (change: Partial<Pick<PageInteractionSettings, 'ballSize' | 'ballOpacity'>>) => void;
 }) {
   const sizeId = useId();
+  const isDark = useIsDark();
   const [draft, setDraft] = useState<number>();
   const dragging = useRef(false);
+  const committed = useRef(false);
   const { ballSize, ballOpacity } = settings;
+  useEffect(() => {
+    setDraft(undefined);
+  }, [ballOpacity]);
   const opacity = draft ?? ballOpacity;
 
   return (
-    <section id="ball-appearance" className="space-y-3 pt-3 text-sm">
-      <h3 className="font-semibold">{t('settings.pageInteraction.ball.appearance')}</h3>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-2">
-          <div id={sizeId}>{t('settings.pageInteraction.ball.size')}</div>
-          <InlineRadioGroup
-            labelId={sizeId}
-            disabled={disabled}
-            value={String(ballSize)}
-            options={[
-              { value: '32', getLabel: () => t('settings.pageInteraction.ball.small') },
-              { value: '40', getLabel: () => t('settings.pageInteraction.ball.medium') },
-              { value: '48', getLabel: () => t('settings.pageInteraction.ball.large') },
-            ]}
-            onChange={(v) => onChange({ ballSize: v === '32' ? 32 : v === '48' ? 48 : 40 })}
-          />
-        </div>
-        <div className="flex h-12 items-center gap-3 text-xs tabular-nums text-muted-foreground">
-          {ballSize}px
-          <span
-            className="grid place-items-center rounded-l-full bg-white shadow-md"
-            style={{ width: ballSize, height: ballSize, opacity: opacity / 100 }}
-          >
-            <img className="size-3/5" src="/icon/128.png" alt="" draggable={false} />
-          </span>
-        </div>
-      </div>
-      <BallSlider
-        title={t('settings.pageInteraction.ball.opacity')}
-        display={`${opacity}%`}
-        min={20} max={100} step={1} value={[opacity]} disabled={disabled}
-        onPointerDownCapture={() => { dragging.current = true; }}
-        onLostPointerCapture={() => {
-          dragging.current = false;
-          setDraft(undefined);
-        }}
-        onValueChange={([v]) => { if (dragging.current) setDraft(v); }}
-        onValueCommit={([v]) => {
-          dragging.current = false;
-          setDraft(undefined);
-          onChange({ ballOpacity: v });
-        }}
-      />
-      <label className="flex items-center justify-between gap-2 text-sm">
-        {t('settings.pageInteraction.ball.fullscreen')}
-        <Switch checked={settings.ball.fullscreen} onCheckedChange={fullscreen => void update({ fullscreen })} />
-      </label>
-    </section>
+    <SettingsGroup id="ball-appearance" title={t('settings.pageInteraction.ball.appearance')}>
+      <SettingsCard>
+        <SettingsRow
+          layout="responsive"
+          labelId={sizeId}
+          title={t('settings.pageInteraction.ball.size')}
+          control={
+            <div className="flex flex-wrap items-center gap-3">
+              <SettingsChipRadioGroup
+                labelId={sizeId}
+                disabled={disabled}
+                value={String(ballSize)}
+                options={[
+                  { value: '32', getLabel: () => t('settings.pageInteraction.ball.small') },
+                  { value: '40', getLabel: () => t('settings.pageInteraction.ball.medium') },
+                  { value: '48', getLabel: () => t('settings.pageInteraction.ball.large') },
+                ]}
+                onChange={(v) => onChange({ ballSize: v === '32' ? 32 : v === '48' ? 48 : 40 })}
+              />
+              <div className="flex h-12 items-center gap-2 text-xs tabular-nums text-muted-foreground">
+                <span>{ballSize}px</span>
+                <span
+                  className="grid place-items-center rounded-l-full border border-border/60"
+                  style={{
+                    width: ballSize,
+                    height: ballSize,
+                    opacity: opacity / 100,
+                    background: 'var(--card)',
+                    boxShadow: isDark
+                      ? '0 3px 14px rgb(0 0 0 / 42%), inset 0 1px 0 var(--glass-rim)'
+                      : '0 2px 10px rgb(0 0 0 / 14%), inset 0 1px 0 var(--glass-rim)',
+                  }}
+                >
+                  <img className="size-3/5" src={isDark ? '/icon/ball-dark.png' : '/icon/128.png'} alt="" draggable={false} />
+                </span>
+              </div>
+            </div>
+          }
+        />
+
+        <BallSlider
+          title={t('settings.pageInteraction.ball.opacity')}
+          display={`${opacity}%`}
+          min={20} max={100} step={1} value={[opacity]} disabled={disabled}
+          onPointerDownCapture={() => {
+            dragging.current = true;
+            committed.current = false;
+          }}
+          onLostPointerCapture={() => {
+            dragging.current = false;
+            requestAnimationFrame(() => {
+              if (!committed.current) setDraft(undefined);
+            });
+          }}
+          onValueChange={([v]) => { if (dragging.current) setDraft(v); }}
+          onValueCommit={([v]) => {
+            dragging.current = false;
+            committed.current = true;
+            setDraft(v);
+            onChange({ ballOpacity: v });
+          }}
+        />
+
+        <SettingsRow
+          htmlFor="ball-fullscreen"
+          title={t('settings.pageInteraction.ball.fullscreen')}
+          control={
+            <Switch
+              id="ball-fullscreen"
+              checked={settings.ball.fullscreen}
+              onCheckedChange={fullscreen => void update({ fullscreen })}
+            />
+          }
+        />
+
+        <SettingsRow
+          htmlFor="ball-task-status"
+          title={t('settings.pageInteraction.ball.taskStatus')}
+          description={t('settings.pageInteraction.ball.taskStatusHint')}
+          descriptionId="ball-task-hint"
+          control={
+            <Switch
+              id="ball-task-status"
+              aria-describedby="ball-task-hint"
+              checked={settings.ball.showTaskStatus}
+              onCheckedChange={showTaskStatus => void update({ showTaskStatus })}
+            />
+          }
+        />
+      </SettingsCard>
+    </SettingsGroup>
   );
 }

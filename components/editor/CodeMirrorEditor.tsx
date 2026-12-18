@@ -5,7 +5,7 @@
  * and optional {{variable}} template highlighting/completion.
  */
 import { useRef, useEffect, useState, useMemo } from 'react';
-import { EditorState, Compartment } from '@codemirror/state';
+import { EditorState, Compartment, Prec } from '@codemirror/state';
 import {
   EditorView,
   drawSelection,
@@ -99,11 +99,20 @@ export function CodeMirrorEditor({
       syntaxHighlighting(customHighlightStyle),
       getLanguageExtension(language),
       EditorView.lineWrapping,
-      EditorView.theme({
+      Prec.high(EditorView.theme({
+        '&': { backgroundColor: 'var(--card)', color: 'var(--foreground)' },
         '&.cm-focused': { outline: 'none' },
         '.cm-content': { fontFamily: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' },
-        '.cm-gutters': { fontFamily: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace' },
-      }),
+        '.cm-gutters': {
+          fontFamily: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
+          backgroundColor: 'var(--muted)',
+          color: 'var(--muted-foreground)',
+          borderRight: '1px solid var(--border)',
+        },
+        '.cm-cursor': { borderLeftColor: 'var(--foreground)' },
+        '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' },
+        '.cm-activeLineGutter': { backgroundColor: 'color-mix(in srgb, var(--accent) 55%, transparent)' },
+      })),
       themeComp.of(isDark ? oneDark : []),
       readOnlyComp.of(EditorState.readOnly.of(readOnly)),
       EditorView.updateListener.of((update) => {

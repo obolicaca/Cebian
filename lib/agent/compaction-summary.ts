@@ -20,7 +20,7 @@ import type { CompactionSummaryMessage } from '@/lib/shims/pi-harness/messages';
  * 这是对的，retry 丢弃的是整轮，而摘要摘的正是这一轮的内容。
  *
  * 消息类型直接复用 pi harness 的 `CompactionSummaryMessage`（vendor 于 lib/shims/pi-harness，
- * 由其 messages.ts 注册进 `AgentMessage` union），在此对其做 declaration merging 增广两个字段：
+ * 由其 messages.ts 注册进 `AgentMessage` union），在此对其做 declaration merging 增广元数据字段：
  * - `retainedTail`：压缩时保留区的消息副本（对齐 pi CompactionEntry 的同名字段）。
  *   树化后摘要在会话里是**尾部追加**（不再中段插入），保留区原文位于摘要之前，
  *   LLM 视图由 transformContext 用本字段重建为「摘要 + 保留区 + 其后消息」。
@@ -37,12 +37,49 @@ declare module '@/lib/shims/pi-harness/messages' {
     // 超窗时的兜底（见 createDroppedHistoryMessage）。复用同一消息类型而不是新增一种，
     // 是为了让折叠公式、树持久化、投影、迁移、UI 分隔条这一整条链路原样复用。
     dropped?: true;
+    /** 压缩策略：`'full'`（默认结构化摘要）或 `'light'`（零成本轻量微压缩）。 */
+    strategy?: 'full' | 'light';
+    /** 压缩 / 轻量瘦身后的上下文估算 token，供结果卡片展示收益。 */
+    tokensAfter?: number;
+    /** 本次压缩耗时（毫秒）。 */
+    durationMs?: number;
+    /** 本次写入会话归档目录的新文件数。 */
+    archivedCount?: number;
+    /** 轻量微压缩折叠的工具结果条数。 */
+    prunedCount?: number;
+    /** 用户在 `/compact <focus>` 或提醒卡片中指定的保留重点。 */
+    focus?: string;
+    /** 归档到 `/workspaces/{sessionId}/.context-archive/` 的路径清单（含累计有效索引），供模型按需回查。 */
+    archivePaths?: string[];
   }
+}
+
+interface CompactionMetadata {
+  tokensAfter?: number;
+  durationMs?: number;
+  archivedCount?: number;
+  prunedCount?: number;
+  focus?: string;
+  archivePaths?: string[];
 }
 
 /** 取回 retainedTail 的具体类型（声明层为 unknown[]，见上方注释）；缺失返回 []。 */
 function getRetainedTail(msg: CompactionSummaryMessage): AgentMessage[] {
   return (msg.retainedTail as AgentMessage[] | undefined) ?? [];
+}
+
+/**
+ * 计算严格晚于 `retainedTail` 所有消息的时间戳，保证 `estimateContextTokens` 不会在同毫秒
+ * 或时钟微偏时误复用折叠前的旧 `assistant.usage` 锚点。
+ */
+function nextSummaryTimestamp(retainedTail: readonly AgentMessage[]): number {
+  let maxTs = 0;
+  for (const msg of retainedTail) {
+    if (typeof msg.timestamp === 'number' && Number.isFinite(msg.timestamp) && msg.timestamp > maxTs) {
+      maxTs = msg.timestamp;
+    }
+  }
+  return Math.max(Date.now(), maxTs + 1);
 }
 
 /** 构造一条 compactionSummary 消息。`retainedTail` 见接口注释（新压缩必传，
@@ -51,13 +88,57 @@ function createCompactionSummaryMessage(
   summary: string,
   tokensBefore: number,
   retainedTail: AgentMessage[],
+  meta?: CompactionMetadata,
 ): CompactionSummaryMessage {
   return {
     role: 'compactionSummary',
     summary,
     tokensBefore,
-    timestamp: Date.now(),
+    timestamp: nextSummaryTimestamp(retainedTail),
     retainedTail,
+    ...(meta?.tokensAfter !== undefined ? { tokensAfter: meta.tokensAfter } : {}),
+    ...(meta?.durationMs !== undefined ? { durationMs: meta.durationMs } : {}),
+    ...(meta?.archivedCount !== undefined ? { archivedCount: meta.archivedCount } : {}),
+    ...(meta?.prunedCount !== undefined ? { prunedCount: meta.prunedCount } : {}),
+    ...(meta?.focus ? { focus: meta.focus } : {}),
+    ...(meta?.archivePaths?.length ? { archivePaths: meta.archivePaths } : {}),
+  };
+}
+
+/**
+ * 构造一条零成本轻量微压缩标记（`/prune` 或自动水线触发）。
+ *
+ * 与完整摘要共用同一消息类型与折叠公式，从而天然获得：
+ * - 固定水线前缀（写入后直到下一次水线之前前缀字节零变化，保护 Prompt Cache）；
+ * - 原始完整工具输出仍留在消息流里供用户翻阅，而 LLM 视图消费折叠后的 `retainedTail`；
+ * - 跨 SW 重启、冷加载、分支与备份恢复完全一致；
+ * - 若前序压缩为 `dropped: true`，原样延续 `dropped` 标记，防止向 LLM 隐瞒历史曾被丢弃。
+ */
+function createLightPruneMessage(params: {
+  tokensBefore: number;
+  tokensAfter: number;
+  durationMs: number;
+  prunedCount: number;
+  retainedTail: AgentMessage[];
+  carriedSummary?: string;
+  carriedDropped?: true;
+  archivedCount?: number;
+  archivePaths?: string[];
+}): CompactionSummaryMessage {
+  const archivedCount = params.archivedCount ?? (params.archivePaths?.length ?? 0);
+  return {
+    role: 'compactionSummary',
+    summary: params.carriedSummary ?? '',
+    tokensBefore: params.tokensBefore,
+    timestamp: nextSummaryTimestamp(params.retainedTail),
+    retainedTail: params.retainedTail,
+    strategy: 'light',
+    ...(params.carriedDropped ? { dropped: true as const } : {}),
+    tokensAfter: params.tokensAfter,
+    durationMs: params.durationMs,
+    prunedCount: params.prunedCount,
+    ...(archivedCount > 0 ? { archivedCount } : {}),
+    ...(params.archivePaths?.length ? { archivePaths: params.archivePaths } : {}),
   };
 }
 
@@ -83,15 +164,35 @@ function createDroppedHistoryMessage(
   tokensBefore: number,
   retainedTail: AgentMessage[],
   carriedSummary = '',
+  archivePaths?: string[],
 ): CompactionSummaryMessage {
   return {
     role: 'compactionSummary',
     summary: carriedSummary,
     tokensBefore,
-    timestamp: Date.now(),
+    timestamp: nextSummaryTimestamp(retainedTail),
     retainedTail,
     dropped: true,
+    ...(archivePaths?.length ? { archivePaths } : {}),
   };
+}
+
+/** 单条压缩摘要最多保留的归档回溯路径数（按最新优先截断）。 */
+const MAX_ARCHIVE_PATHS = 16;
+
+/** 构造给大模型看的归档回溯索引块（复用现有 `fs_read_file` / `fs_search`，零新增工具 schema）。 */
+function formatArchiveIndex(archivePaths: readonly string[] | undefined): string {
+  if (!archivePaths || archivePaths.length === 0) return '';
+  const unique = [...new Set(archivePaths.filter(Boolean))];
+  if (unique.length === 0) return '';
+  const list = unique.slice(-MAX_ARCHIVE_PATHS).map((p) => `- ${p}`).join('\n');
+  return (
+    '<archive-index>\n' +
+    'Full verbatim copies of compacted tool outputs / earlier history are archived in the session workspace:\n' +
+    `${list}\n` +
+    'If you need an exact quote, table row, code line, or stack trace omitted above, call fs_search or fs_read_file on these paths.\n' +
+    '</archive-index>'
+  );
 }
 
 /**
@@ -102,16 +203,17 @@ function createDroppedHistoryMessage(
  * 一个空的 `<summary></summary>`，等于骗模型说早期上下文已经交代过，而且不会有任何
  * 报错。
  *
- * 三种形态：
- * - 普通摘要 → `<summary>`；
+ * 四种形态：
+ * - 仅轻量微压缩且无前序摘要/丢弃标记 → 返回空串（`convertToLlm` 跳过插入合成 user 消息，
+ *   保留自然对话序列与完整 Prompt Cache，归档路径直接附在被折叠的 toolResult 内）；
+ * - 普通摘要 → `<summary>`（有归档时附 `<archive-index>`）；
  * - 丢弃标记且带着上一段仍有效的摘要 → `<summary>` + `<context-note>`；
  * - 丢弃标记且没有旧摘要 → 只有 `<context-note>`。
- *
- * 行为指引统一放在标签之外、且措辞一致：别直接回应这段说明，接着后面的消息继续；
- * 只有真的卡住了才回头问用户——否则模型很可能读完注记就先反问一句「丢掉的是什么」，
- * 对用户来说等于换了个形式继续卡住。
  */
 function renderSummaryForLlm(msg: CompactionSummaryMessage): string {
+  if (msg.strategy === 'light' && !msg.summary && !msg.dropped) {
+    return '';
+  }
   const parts: string[] = [];
   if (msg.summary) parts.push(`<summary>\n${msg.summary}\n</summary>`);
   if (msg.dropped) {
@@ -122,6 +224,8 @@ function renderSummaryForLlm(msg: CompactionSummaryMessage): string {
         '</context-note>',
     );
   }
+  const archiveBlock = formatArchiveIndex(msg.archivePaths);
+  if (archiveBlock) parts.push(archiveBlock);
   parts.push(
     'The block above is a compressed record of earlier conversation, provided for ' +
       'context only. Do not respond to it directly; continue with the messages that ' +
@@ -140,8 +244,10 @@ function isCompactionSummary(
 export {
   createCompactionSummaryMessage,
   createDroppedHistoryMessage,
+  createLightPruneMessage,
   getRetainedTail,
   isCompactionSummary,
+  MAX_ARCHIVE_PATHS,
   renderSummaryForLlm,
 };
-export type { CompactionSummaryMessage };
+export type { CompactionMetadata, CompactionSummaryMessage };

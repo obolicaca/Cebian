@@ -20,6 +20,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 新增 / Added
 
+- 支持 1 至 3 栏并排独立多模型 AI 侧边栏：点击左上角 `+` 菜单可新建对话或在左侧新增分栏，点击分栏以侧边主题色细边框高亮当前栏，支持直接拖拽栏头换位、拖拽分割线调宽（最小 280px、双击恢复等宽）、栏内独立历史列表防重复打开与「在新分栏打开」、网页划词与悬浮球按当前激活栏优先投递（侧边栏关闭时回落最右侧主栏）、展开/返回独立标签页完整承接布局，以及 `Alt+1/2/3`、`Alt+N`、`Alt+W`、`Esc` 快捷键。
+- 在「设置 → 对话」新增「关闭侧边栏时」策略，可配置关闭侧边栏后运行中的对话任务默认在后台继续执行，或立即中断（自动任务始终不受影响）。
+
+- Added an independent 1–3 pane side-by-side multi-model AI sidebar: use the top-left `+` menu to start a new chat or open a new pane on the left, click any pane to highlight it with a theme-colored side border, drag pane headers directly to reorder, resize split dividers (280px minimum, double-click to equalize), browse per-pane embedded history with duplicate-open protection and “Open in new pane”, route webpage selection actions and floating ball deliveries to the active pane (falling back to the rightmost main pane when closed), carry the full layout across Expand/Return tab handoffs, and navigate with `Alt+1/2/3`, `Alt+N`, `Alt+W`, and `Esc`.
+- Added a “When closing the sidebar” setting in Settings → Chat to keep running chats in the background by default or stop them immediately (automatic tasks are always exempt).
+
+### 变更 / Changed
+
+- 优化本地与 WebDAV 备份恢复体系：将悬浮球停靠位置与浏览器 MCP（WebMCP 开关/允许站点白名单与扩展 MCP 源）纳入普通设置迁移；自动省略未改动的内置默认技能并在恢复时防止旧备份反向降级新版默认技能，同时在覆写技能时撤销本机旧权限授权。
+- 精简备份包体积并清理跨环境脏数据：工作区备份严格过滤已删会话的孤儿目录与内部 `.context-archive` 压缩归档；自动任务支持选择是否附带历史执行记录（「完整备份」默认仅留任务规则），导出阶段自动清理孤儿草稿确认、过期一次性调度与运行态字段；导出与恢复双端清洗 `memorySettings.followUpEpoch` 及会话网页记录中的旧 `tabId` / `boundTabId`。
+- 升级「创建备份」与「恢复预览」弹窗：支持在自定义备份中按需选择是否包含 OAuth 登录 Token，清晰区分「导入即用」的长期凭据与「可能需重登」的 OAuth / 会话级凭据；恢复预览补齐资料库、自动任务、工作区文件与非敏感凭据分类统计。
+- 提升全部 6 套主题（浅/深共 12 组）下对话页与辅助文字清晰度：移除已回答提问卡（`AskUserBlock`）与已决策权限卡（`PermissionRequestBlock`）整卡 `opacity-60` 叠灰，改为柔和淡色只读卡片与淡色主题底纹已选按钮（保持主题色文字清晰可见且明确表示不可再操作，交互态提问卡始终提供自由补充输入框），加深全主题 `--muted-foreground` 与代码注释对比度至 WCAG AAA 级，并优化浅色模式字体渲染及思考过程、工具卡片、引用块和底部折叠条文字层级。
+
+- Improved local and WebDAV backup/restore for seamless upgrades and cross-browser migration: included floating ball position and Browser MCP configuration (WebMCP toggle/allowed origins and extension MCP sources) in general settings; automatically omit unmodified built-in skills on export, prevent older backups from downgrading newer built-in skills on restore, and revoke stale local skill grants when skill files are replaced.
+- Reduced backup bloat and stripped environment-specific state: filtered deleted sessions' orphaned workspaces and internal `.context-archive` dumps from workspace backups; made automatic task run history optional (full backup now keeps task rules cleanly by default) while pruning orphaned draft confirmations, expired one-time schedules, and transient run fields; scrubbed `memorySettings.followUpEpoch` and stale session `webPages` `tabId` / `boundTabId` on both export and restore.
+- Upgraded Create Backup and Restore Preview dialogs: added an optional toggle for OAuth login tokens with clear messaging distinguishing ready-to-use long-lived credentials from OAuth / session-scoped logins, and added full category statistics (Library, automatic tasks, workspace files, and non-sensitive credential breakdowns) to the restore preview.
+- Improved chat and theme text legibility across all 6 theme presets (12 light/dark combinations): replaced whole-card `opacity-60` washout on settled ask-user and permission cards with recessed read-only surfaces and soft theme-tinted selected option pills that keep theme-colored text crisp while indicating locked choices (and always provide the free-text reply box on interactive ask-user prompts), raised `--muted-foreground` and syntax comment contrast to WCAG AAA levels, limited `-webkit-font-smoothing: antialiased` to dark mode for crisper light-mode rendering, and strengthened text hierarchy in thinking blocks, tool cards, blockquotes, and composer disclosures.
+
+### 修复 / Fixed
+
+- 修复在对话表格中划词点击「引用」「复制 Markdown」或「收藏」时因缺少表头行而输出原始 `<table class="...">` HTML/CSS 代码的问题：单格划词直接输出干净文本与行内 Markdown，跨格/多行局部划词输出规范 Markdown 表格行，完整选中含表头表格输出标准 GFM Markdown 表格；同时清理 Markdown 渲染表格/列表等元素上泄露的 `node="[object Object]"` DOM 属性。
+
+- Fixed quoting, copying as Markdown, or favoriting selections inside Markdown tables emitting raw `<table class="...">` HTML/CSS when the table header was not included: single-cell selections now output clean text/inline Markdown, partial multi-cell/multi-row selections output clean Markdown table rows, and full tables with headers output standard GFM Markdown tables; also stopped leaking react-markdown's `node="[object Object]"` prop onto rendered DOM elements.
+
+## 1.12.2 - 2026-12-17
+
+### 新增 / Added
+
+- 「设置 → 外观」新增 6 套低饱和主题风格（经典默认、苹果黑白灰、护眼羊皮纸、磨砂玻璃、雾感石板蓝、鼠尾草灰绿），全部支持浅色、深色与跟随系统，全仓 12 组语义色阶（含警示、媒体/采集胶囊、全量语法高亮与阴影/遮罩）均达 WCAG AA+/AAA 对比度并实时同步生效于侧边栏、独立设置页、文件浏览器、用户授权页、网页悬浮球、划词工具条、内联结果卡与截图图片编辑器；磨砂玻璃主题支持 `prefers-reduced-transparency` 降级与独立清晰边框。
+- 对话输入框 `/` 菜单整理为「指令」与「技能」两栏，内置系统指令（`new`、`clear`、`compact [保留重点]`、`prune`、`exit`）与自定义提示词同归「指令」下并采用绿色内联胶囊样式，支持在输入框中悬停图标一键移除或回车 / 发送执行。
+- 上下文压缩新增 80% 主动提醒卡片与可展开的压缩结果卡片：达到阈值时可选择「立即压缩（可填保留重点）」「仅轻量瘦身」或「暂不压缩」，接近 92% 硬安全线自动兜底；结果卡片展示前后 Token 对比、节省比例、耗时、结构化摘要与归档索引，并支持「补充重点重新压缩」。
+- 悬浮球与图标随 Cebian 浅色 / 暗色 / 跟随系统主题自动切换，暗色主题下使用专属暗底暖橙图标与深色胶囊样式。
+- 悬浮球翻译面板在未翻译时支持先切换阅读模式，并通过底部的「开始翻译」「暂停翻译」「继续翻译」和「显示原文」控制整页翻译流程。
 - 对话网页的「用此页继续」改为书签按钮。在资料库「收藏」中按「网页」筛选，点击名称打开网页，点击来源返回原对话。
 - 悬浮球用绿点表示 Agent 正在操作当前标签页，橙点表示等待批准或回答。关闭侧栏后仍可查看，在「设置 → 页面交互 → 悬浮球」中可单独关闭提示。
 - 对话网页和历史记录用绿点标记正在操作的网页和运行中的任务，用橙点提示等待批准或回答。Agent 刷新网页时会等待加载完成。悬停历史记录入口可查看后台任务数量。「设置 → 外观」可关闭运行绿点。
@@ -31,16 +64,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 悬浮球和网页翻译设置可搜索并同步选择原文语言和目标语言，默认自动识别原文，翻译为插件界面语言。
 - 10 家免配置翻译服务中，8 家支持多语言翻译，有道和 360 支持英语与简体中文互译。
 - 网页翻译支持预览双语译文样式。「仅译文」下可手动开启单词学习，按手动选择或自动识别的原文语言在译文中穿插原文词汇，查阅语境释义、听发音或将原句带到侧边栏追问。
-
 - 在「页面交互 → 悬浮球快捷操作」中点击操作进入独立编辑页，可修改内置操作的按钮文本，设置网页翻译、翻译缓存、标签页分类及各操作的快捷键和生效范围。关闭「悬停展开快捷操作」后，延迟设置、操作列表和已绑定的快捷键会停用。列表显示已绑定的快捷键，在「悬浮球快捷操作」列表下方可直接设置悬浮球生效及排除规则。
 - 悬停网页悬浮球可将总结和要点追加到当前对话，在原网页切换双语或仅译文，并按主题或域名整理当前窗口的标签页。可在「设置 → 页面交互」调整外观、快捷键、网站范围和自定义操作。关闭悬浮球后，相关设置置灰，重新开启时保留原配置。
 - 在「设置 → 外观」中可为对话里的文件和文件夹选择六种图标，默认使用分层线框。工作区链接跟随网页链接样式，长名称从中间省略，悬停可查看完整路径。
 - 点击输入框中的资料库文件、图片、文件夹、技能或提示词，可查看对应的原件。提示词预览保留模板变量。
 - 本地附件支持临时预览和逐层浏览文件夹。可选择保存位置、修改名称，将单个文件或整个文件夹保存到资料库。同名文件可确认覆盖，部分失败时可重试。
 - 图片编辑器顶部工具栏新增「保存到资料库」。可将当前画面保存为 PNG，继续编辑后再用 ✓ 将另一个版本应用到对话附件。
-- 支持 1 至 3 栏并排独立多模型 AI 侧边栏：点击左上角 `+` 菜单可新建对话或在左侧新增分栏，点击分栏以侧边主题色细边框高亮当前栏，支持直接拖拽栏头换位、拖拽分割线调宽（最小 280px、双击恢复等宽）、栏内独立历史列表防重复打开与「在新分栏打开」、网页划词与悬浮球按当前激活栏优先投递（侧边栏关闭时回落最右侧主栏）、展开/返回独立标签页完整承接布局，以及 `Alt+1/2/3`、`Alt+N`、`Alt+W`、`Esc` 快捷键。
-- 在「设置 → 对话」新增「关闭侧边栏时」策略，可配置关闭侧边栏后运行中的对话任务默认在后台继续执行，或立即中断（自动任务始终不受影响）。
 
+- Added 6 low-saturation theme styles in Settings → Appearance (Classic Default, Apple Mono, Parchment, Frosted Glass, Mist Slate, and Sage Green), each calibrated across Light, Dark, and System modes to WCAG AA+/AAA contrast (including warning, media/capture pills, complete syntax highlighting, overlays, and Shadow DOM surfaces) and syncing live across the sidebar, standalone Settings, VFS browser, permission page, floating ball, selection toolbar, inline action cards, and screenshot image editor, with reduced-transparency fallbacks for Frosted Glass.
+- Reorganized the chat `/` menu into Commands and Skills sections, placing built-in system commands (`new`, `clear`, `compact [focus]`, `prune`, `exit`) alongside custom prompts under Commands and rendering selected commands as removable inline green pills in the composer before executing on Enter or Send.
+- Added an interactive 80% compaction prompt bar and expandable compaction report cards: choose Compact now (with optional focus), Light prune, or Not now at the threshold with an automatic 92% safety net, and expand any compaction card to inspect before/after tokens, savings percentage, duration, structured summary, archived originals, or re-compact with a new focus.
+- The floating button and its icon now follow Cebian’s light, dark, and system theme preference, using a dedicated dark capsule and icon in dark mode.
+- The floating button’s translation panel lets you pick a reading mode before translating and control page translation with Start, Pause, Resume, and Show original buttons at the bottom.
 - Bookmark a page from the conversation with the button that replaces “Continue with this page”. Filter favorites by Webpage in the library, click the title to open the page, or click its source to return to the chat.
 - A green dot on the floating ball means the agent is working in this tab. An orange dot means it needs your approval or answer. These indicators work with the side panel closed and have a separate switch in Settings → Page interaction → Floating ball.
 - Green dots mark pages the agent is using and running tasks in history. Orange dots indicate a pending approval or question. When the agent reloads a page, it waits for the page to finish loading. Hover over History to see background task counts. Hide green dots in Settings → Appearance.
@@ -58,13 +93,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Click a library file, image, folder, skill or prompt in the composer to preview the original. Prompt previews show the template variables.
 - Preview local attachments and browse nested folders. Choose a destination and name to save a file or a whole folder to the library. Confirm replacements for existing files and retry partial uploads.
 - Use Save to library in the image editor’s top toolbar to save the current image as a PNG. Keep editing and use ✓ to apply a different version to the chat attachment.
-- Added an independent 1–3 pane side-by-side multi-model AI sidebar: use the top-left `+` menu to start a new chat or open a new pane on the left, click any pane to highlight it with a theme-colored side border, drag pane headers directly to reorder, resize split dividers (280px minimum, double-click to equalize), browse per-pane embedded history with duplicate-open protection and “Open in new pane”, route webpage selection actions and floating ball deliveries to the active pane (falling back to the rightmost main pane when closed), carry the full layout across Expand/Return tab handoffs, and navigate with `Alt+1/2/3`, `Alt+N`, `Alt+W`, and `Esc`.
-- Added a “When closing the sidebar” setting in Settings → Chat to keep running chats in the background by default or stop them immediately (automatic tasks are always exempt).
 
 ### 变更 / Changed
 
+- 统一重构整个「设置中心」（外观、AI 提供商、MCP、对话、页面交互、提示词、技能、记忆、数据、关于及所有子编辑页）与全插件模态弹窗、确认框、下拉菜单及用户授权页为一致的 macOS 分组呼吸卡片体系，精简语言说明文案，统一滑杆数值胶囊、药丸单选组与小圆角克制层级，保留 100% 原有设置与交互能力；文件图标强调色、代码高亮与拖拽指示线随当前主题自适应。
+- 上下文压缩升级为水线微压缩前置、高保真头尾序列化、8 段结构化账本与关闭冗余深度思考的并发分块归约，并将被折叠的大工具输出与压缩前历史自动归档至会话工作区以支持后续按需回查；「设置 → 对话 → 上下文压缩」新增触发方式（提醒我确认 / 静默自动压缩）与自动微压缩开关。
+- 新对话欢迎页的「整理我的标签页」改为直接按悬浮球的标签页分类设置分组当前窗口标签页并支持撤销；悬浮球的「总结当前页面」与「提取页面要点」改为向侧边栏 Agent 发送标准提示词，完整启用读页等工具能力。
 - 保存附件、上传文件和上传文件夹时，目录选择框与资料库筛选框样式统一。保存时可直接采用建议名或确认覆盖同名文件。
 - 图片预览区改用与浅色聊天页一致的浅灰色背景。
+- 图片编辑器的画布上下使用相同的分割线，标题与底部图片信息的字号统一。
 - 悬浮球将学习语言和原文比例放在同一组，缩短比例滑条，并提供选择学习模型的提示入口。
 - 悬浮球的翻译服务移至阅读模式下方，新增地球图标，与单词学习选项对齐。
 - 悬浮球与设置页同步保存阅读模式、单词学习开关、学习语言和原文比例，换页或重启浏览器后沿用上次选择。
@@ -73,8 +110,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 下拉框的选中标记与审批菜单使用同款对号，统一线条和颜色。
 - 在「页面交互」里，划词工具条和悬浮球的操作都可通过左侧手柄拖动排序，或聚焦手柄后按上下方向键调整顺序。右侧三点菜单可编辑操作、删除自定义操作。
 
+- Unified the entire Settings hub (all 10 sections and sub-editors), dialogs, alert dialogs, popovers, dropdown menus, and the permission page into a cohesive macOS-style inset grouped card system with concise descriptions, consistent chip radios, tabular slider value badges, and subtle small radii while preserving every existing option; file icon accents, syntax highlighting, and drag drop indicators now adapt to the active theme.
+- Upgraded context compaction with zero-cost watermark micro-compaction, head/tail serialization, an 8-section structured ledger, parallel chunk reduction with thinking disabled, and automatic session-workspace archiving for on-demand recall; added trigger mode (Ask before compacting / Compact automatically) and auto micro-compaction controls in Settings → Chat → Context compaction.
+- “Organize my tabs” on the new-chat welcome screen now directly groups tabs in the current window using the floating button’s tab-grouping settings with undo support; “Summarize this page” and “Extract key points” on the floating button now send standard prompts to the sidebar agent with full tool access.
 - Destination menus for saving attachments and uploading files or folders now match the library filters. When saving, choose a suggested name or confirm overwriting the existing file.
 - The image preview now uses the same light gray background as the chat in light mode.
+- The image editor now has matching dividers above and below the canvas. The title and image details use the same font size.
 - The floating button groups the learning language and original text percentage together, with a shorter slider and a prompt to choose a model.
 - The floating button now shows the translation service below the reading mode selector, with a globe icon aligned with the vocabulary learning option.
 - The floating button and Settings now share the reading mode, vocabulary learning toggle, learning language and original text percentage across pages and browser restarts.
@@ -82,6 +123,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Web translation prioritizes visible text. Free services continue through loaded content. AI models and cloud APIs offer an option to translate all loaded text. Switch between bilingual and translation-only views while reading.
 - Dropdowns now use the same checkmark shape and color as the approval menu.
 - Reorder selection toolbar and floating button actions by dragging the handle or focusing it and pressing the arrow keys. Use the three-dot menu to edit actions or delete custom ones.
+
+### 修复 / Fixed
+
+- 修复系统明暗模式与 Cebian 主题不一致时，GitHub 等纯单色网站图标在浅色主题下发白隐形或在深色主题下发黑不可见的问题，自动按像素极性随当前主题反色适配。
+- 修复 Firefox 环境下缺少 `chrome.sidePanel` 导致后台启动报错及悬浮球切换异常的问题。
+- 修复划词工具条右键拖拽手柄卡死、可被拖出视口以及在 RTL 或竖排网页中页面注入控件布局错乱的问题。
+- 修复划词「在侧边栏继续」时历史记录遮罩未自动关闭，以及侧边栏断开重连期间新建对话误报已连接的问题。
+
+- Fixed monochrome website favicons (such as GitHub's dark-mode white icon) blending into the background when OS and Cebian light/dark themes differ, automatically adapting single-tone favicons to the active theme.
+- Fixed background startup and floating-button toggle errors on Firefox where `chrome.sidePanel` is unavailable.
+- Fixed the selection toolbar getting stuck on right-click drag, being dragged off-screen, and injected page UI breaking on RTL or vertical-writing pages.
+- Fixed the History overlay staying open after handing off a selection to the sidebar, and fixed new chats falsely reporting a connected state while disconnected.
 
 ## 1.12.1 - 2026-12-12
 

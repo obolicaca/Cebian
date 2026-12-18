@@ -39,6 +39,7 @@ export function TranslationDirection({ ball, change, compact = false }: {
   const [query, setQuery] = useState('');
   const popup = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
+  const wasOpen = useRef<Field | undefined>(undefined);
   const locale = getDisplayLanguage();
   const names = useMemo(() => new Intl.DisplayNames([locale], { type: 'language' }), [locale]);
   const languages = useMemo(() => {
@@ -82,9 +83,11 @@ export function TranslationDirection({ ball, change, compact = false }: {
     const observer = new ResizeObserver(place);
     observer.observe(menu);
     window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
     return () => {
       observer.disconnect();
       window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
     };
   }, []);
   function selector(key: Field) {
@@ -99,11 +102,29 @@ export function TranslationDirection({ ball, change, compact = false }: {
         {!compact && <span>{title(key)}</span>}
         <button className={compact ? undefined : 'task-select-control library-filter-trigger text-left'}
           type="button" aria-haspopup="dialog" aria-label={`${title(key)} · ${value}`} title={value}
+          onPointerDown={() => {
+            wasOpen.current = popup.current?.matches(':popover-open') ? field : undefined;
+          }}
           onClick={event => {
+            const prev = event.detail !== 0 ? wasOpen.current : undefined;
+            wasOpen.current = undefined;
+            if (prev === key) return;
+            const menu = popup.current;
+            if (menu?.matches(':popover-open')) {
+              if (field === key) {
+                close();
+                return;
+              }
+              trigger.current = event.currentTarget;
+              setField(key);
+              setQuery('');
+              place();
+              return;
+            }
             trigger.current = event.currentTarget;
             setField(key);
             setQuery('');
-            popup.current?.showPopover();
+            menu?.showPopover();
           }}>
           <span>{shortName}</span><ChevronDown className={compact ? undefined : 'task-select-chevron'} size={14} />
         </button>

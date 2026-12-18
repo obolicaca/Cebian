@@ -29,7 +29,7 @@ import type { NetworkCaptureState } from '@/lib/recorder/network-types';
 import type { MCPResourceContents } from '@/lib/mcp/client';
 import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { PermissionRequest } from '@/lib/agent/tool-permissions';
-import type { ContextUsage } from '@/lib/agent/compaction';
+import type { CompactionStrategy, ContextUsage } from '@/lib/agent/compaction';
 import type { BranchEntryInfo } from '@/lib/agent/session-projection';
 
 // ─── Port name ───
@@ -151,10 +151,15 @@ export type ClientMessage =
   | { type: 'switch_branch'; sessionId: string; targetEntryId: string }
   | { type: 'reveal_source'; sessionId: string; anchors: string[]; requestId: number }
   | { type: 'delete_message'; sessionId: string; entryId: string }
-  /** 手动压缩上下文（issue #85）：用户点「立即压缩」。仅 agent 空闲且后台判定值得压缩时
-   *  受理（见 `planManualCompaction`），否则只补发一帧 `context_usage` 纠正界面。进度与结果
-   *  经 `session_state`（isCompacting）广播，失败经 `error` 回发起端口。 */
-  | { type: 'compact'; sessionId: string }
+  /** 手动压缩上下文（issue #85 + `/compact` + 80% 提醒卡片 + 报告卡片重压共用同一入口）。
+   *  `strategy`: `'full'`（默认摘要压缩）或 `'light'`（零成本轻量清理旧工具输出）；
+   *  `focus`: 可选保留重点；`explicit`: 显式触发时放宽增益门槛且无可压历史时返回提示；
+   *  `recompactEntryId`: 指定最新摘要的树 entryId，以新重点重新摘要同一段原始历史。 */
+  | { type: 'compact'; sessionId: string; strategy?: CompactionStrategy; focus?: string; explicit?: boolean; recompactEntryId?: string }
+  /** 清空当前会话的全部消息与模型上下文（`/clear` 命令），保留模型与参数设置。仅空闲态受理。 */
+  | { type: 'clear_session'; sessionId: string }
+  /** 暂缓当前会话的 80% 主动压缩提醒（点「暂不压缩」）。 */
+  | { type: 'dismiss_compaction_prompt'; sessionId: string }
   | { type: 'resolve_tool'; sessionId: string; toolName: string; response: any }
   | { type: 'cancel_tool'; sessionId: string; toolName: string }
   /** User's decision on a tool's pre-execution permission prompt, keyed by
@@ -230,6 +235,8 @@ export const CLIENT_MESSAGE_TYPES = [
   'reveal_source',
   'delete_message',
   'compact',
+  'clear_session',
+  'dismiss_compaction_prompt',
   'session_list',
   'session_delete',
   'session_set_placement',
@@ -279,7 +286,7 @@ export type StreamOp =
 /** 一个分支点的信息（定义与构建见 lib/agent/session-projection.ts 的
  *  buildBranchInfo）。键是当前分支上 entry 的 id，仅含兄弟数 ≥2 的分支点（稀疏）。 */
 export type { BranchEntryInfo } from '@/lib/agent/session-projection';
-export type { ContextUsage } from '@/lib/agent/compaction';
+export type { CompactionStrategy, ContextUsage } from '@/lib/agent/compaction';
 
 /** `session_loaded` 携带的会话快照：会话行字段 + 带 entryId 标注的 transcript +
  *  分支点信息。 */

@@ -4,6 +4,7 @@ import { getUiLanguage, t } from '@/lib/i18n';
 import { quotePageSelection } from '@/lib/page-actions/channel';
 import { wordData } from '@/lib/page-actions/reader';
 import type { Learning } from '@/lib/page-actions/learning';
+import type { ThemePreset } from '@/lib/persistence/storage';
 import { call } from './useReading';
 
 type Props = { learning: Learning; target: string };
@@ -32,14 +33,24 @@ function displayName(lang: string) {
   return new Intl.DisplayNames([getUiLanguage()], { type: 'language' }).of(code) ?? code;
 }
 
-function speak(word: string, learning: Learning, failed: () => void) {
+function speak(
+  word: string,
+  learning: Learning,
+  failed: () => void,
+  onStart?: (voice: SpeechSynthesisUtterance) => void,
+  onDone?: (voice: SpeechSynthesisUtterance) => void,
+) {
   if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return failed();
+  window.speechSynthesis.cancel();
   const voice = new SpeechSynthesisUtterance(word);
   voice.lang = new Intl.Locale(learning.lang).maximize().baseName;
   voice.rate = learning.speed;
+  voice.onend = () => onDone?.(voice);
   voice.onerror = (e) => {
+    onDone?.(voice);
     if (!['canceled', 'interrupted'].includes(e.error)) failed();
   };
+  onStart?.(voice);
   speechSynthesis.speak(voice);
 }
 
@@ -48,7 +59,7 @@ function positionCard(el: HTMLElement, left: number, top: number) {
   el.style.top = Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, top)) + 'px';
 }
 
-export function LearningCards({ learning, target }: Props) {
+export function LearningCards({ learning, target, dark, preset }: Props & { dark: boolean; preset: ThemePreset }) {
   const [anchor, setAnchor] = useState<HTMLElement>();
   const [showingMeaning, setShowingMeaning] = useState(false);
   const [pinned, setPinned] = useState(false);
@@ -59,6 +70,21 @@ export function LearningCards({ learning, target }: Props) {
   const detached = useRef(false);
   const drag = useRef<{ id: number; dx: number; dy: number } | null>(null);
   const dismissCard = useRef<() => void>(() => {});
+  const activeVoice = useRef<SpeechSynthesisUtterance | null>(null);
+  const playWord = (word: string) => {
+    speak(
+      word,
+      learning,
+      () => setAudioError(true),
+      (voice) => { activeVoice.current = voice; },
+      (voice) => { if (activeVoice.current === voice) activeVoice.current = null; },
+    );
+  };
+  const stopSpeech = () => {
+    if (!activeVoice.current) return;
+    activeVoice.current = null;
+    window.speechSynthesis?.cancel();
+  };
   function pin(value: boolean) {
     fixed.current = value;
     if (value && card.current) detached.current = true;
@@ -97,6 +123,10 @@ export function LearningCards({ learning, target }: Props) {
       if (!fixed.current && anchorRef.current && !anchorRef.current.isConnected) dismiss();
     });
     const anchorRef: { current?: HTMLElement } = {};
+    const syncObserve = () => {
+      observe.disconnect();
+      if (alt || anchorRef.current) observe.observe(document.body, { childList: true, subtree: true });
+    };
     const clear = () => {
       clearTimeout(openTimer);
       clearTimeout(closeTimer);
@@ -104,7 +134,9 @@ export function LearningCards({ learning, target }: Props) {
     function dismiss() {
       clear();
       clearTimeout(clickTimer);
+      stopSpeech();
       anchorRef.current = undefined;
+      syncObserve();
       close();
     }
     dismissCard.current = dismiss;
@@ -114,14 +146,18 @@ export function LearningCards({ learning, target }: Props) {
       if (anchorRef.current !== word) {
         detached.current = false;
         setAudioError(false);
-        if (!sticky && learning.auto) speak(wordData.get(word)!.word, learning, () => setAudioError(true));
+        if (!sticky && learning.auto) {
+          playWord(wordData.get(word)!.word);
+        }
       }
       anchorRef.current = word;
+      syncObserve();
       setShowingMeaning(flipped.has(word));
       setAnchor(word);
       pin(sticky && learning.trigger === 'pin');
     }
     toggle.current = (word) => {
+      if (!word.isConnected) return;
       if (flipped.has(word)) flipped.delete(word);
       else flipped.add(word);
       if (anchorRef.current === word) setShowingMeaning(flipped.has(word));
@@ -167,7 +203,7 @@ export function LearningCards({ learning, target }: Props) {
     const release = () => {
       if (!alt) return;
       alt = false;
-      observe.disconnect();
+      syncObserve();
       renderAll();
     };
     const key = (e: KeyboardEvent) => {
@@ -182,7 +218,7 @@ export function LearningCards({ learning, target }: Props) {
       if (e.key === 'Alt' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         alt = true;
         renderAll();
-        observe.observe(document.body, { childList: true, subtree: true });
+        syncObserve();
       } else if (e.altKey) release();
       const word = findWord(e.target);
       if (word && (e.key === 'Enter' || e.key === ' ')) {
@@ -248,7 +284,7 @@ export function LearningCards({ learning, target }: Props) {
   const item = anchor && wordData.get(anchor);
   if (!item || !anchor) return null;
   return (
-    <div className="cb-tools">
+    <div className="cb-tools" data-theme={dark ? 'dark' : 'light'} data-theme-preset={preset}>
       <section
         ref={card}
         className="cb-word-card"
@@ -284,7 +320,7 @@ export function LearningCards({ learning, target }: Props) {
             aria-label={t('settings.pageInteraction.ball.pronounceWord')}
             onClick={() => {
               setAudioError(false);
-              speak(item.word, learning, () => setAudioError(true));
+              playWord(item.word);
             }}
           >
             <Volume2 size={16} />

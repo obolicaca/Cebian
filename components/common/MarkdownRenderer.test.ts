@@ -39,3 +39,10 @@ it('shows the archived path after resolving a historical link', () => {
   expect(html).toContain('title="/home/user/archive/a.md"');
   expect(html).toContain('href="chrome-extension://test/vfs.html#/home/user/archive/a.md"');
 });
+
+it('does not leak react-markdown hast node prop onto table or list DOM elements', () => {
+  const html = render('| A | B |\n| --- | --- |\n| 1 | `x` |\n\n- item\n\n> quote\n\n---');
+  expect(html).not.toContain('node="[object Object]"');
+  expect(html).toContain('<table');
+  expect(html).toContain('<td');
+});

@@ -1,14 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
-import { serializeConversation } from '@/lib/shims/pi-harness/compaction/utils';
-import { convertToLlm } from '@/lib/shims/pi-harness/messages';
+import type { Api, AssistantMessage, Model } from '@earendil-works/pi-ai';
+import { serializeForSummary } from '@/lib/agent/compaction-serializer';
+import { createCompactionSummaryMessage } from '@/lib/agent/compaction-summary';
 import { estimateMessageTokens, estimateTextTokens } from '@/lib/agent/context-tokens';
 import {
   findCompactionCutPoint,
   measureContextUsage,
   planCompaction,
   planManualCompaction,
+  planRecompaction,
+  rescueOversizedRetainedTail,
   resolveCompactionBudget,
+  runCompaction,
   splitForSummary,
   summaryChunkBudget,
 } from '@/lib/agent/compaction';
@@ -31,21 +35,21 @@ describe('resolveCompactionBudget', () => {
     expect(resolveCompactionBudget(on(85), 1_111).triggerTokens).toBe(944);
   });
 
-  it('保留区按窗口的 20% 取，并钳在 8k–64k', () => {
-    // 32k 窗口 → 6.4k，抬到下界；128k → 25.6k 落在区间内；1M → 209k，压到上界。
-    expect(resolveCompactionBudget(on(80), 32_000).keepRecentTokens).toBe(8_000);
-    expect(resolveCompactionBudget(on(80), 128_000).keepRecentTokens).toBe(25_600);
-    expect(resolveCompactionBudget(on(80), 1_048_576).keepRecentTokens).toBe(64_000);
+  it('保留区按窗口的 10% 取，并钳在 4k–24k', () => {
+    // 32k 窗口 → 3.2k，抬到下界 4k；128k → 12.8k 落在区间内；1M → 104k，压到上界 24k。
+    expect(resolveCompactionBudget(on(80), 32_000).keepRecentTokens).toBe(4_000);
+    expect(resolveCompactionBudget(on(80), 128_000).keepRecentTokens).toBe(12_800);
+    expect(resolveCompactionBudget(on(80), 1_048_576).keepRecentTokens).toBe(24_000);
   });
 
   it('保留区不会反超触发点——否则小窗口模型每轮都切不动，压缩永久空转', () => {
-    // 8k 窗口 @80%：触发点 6400，而 8k 的保留区下界比它还大。钳到触发点的一半。
+    // 8k 窗口 @80%：触发点 6400，保留区下界 4k 超过触发点的一半 3200 → 钳到 3200。
     const small = resolveCompactionBudget(on(80), 8_000);
     expect(small.triggerTokens).toBe(6_400);
     expect(small.keepRecentTokens).toBe(3_200);
     expect(small.keepRecentTokens).toBeLessThan(small.triggerTokens);
-    // 正常窗口不受这道钳位影响（25.6k < 102400/2）。
-    expect(resolveCompactionBudget(on(80), 128_000).keepRecentTokens).toBe(25_600);
+    // 正常窗口不受这道钳位影响（12.8k < 102400/2）。
+    expect(resolveCompactionBudget(on(80), 128_000).keepRecentTokens).toBe(12_800);
   });
 
   it('总开关关闭时永不触发，但保留区预算仍是有限值', () => {
@@ -66,18 +70,49 @@ describe('resolveCompactionBudget', () => {
 
 describe('resolveCompactionSettings', () => {
   it('缺字段 / 空值补默认（WXT fallback 只在 key 整体缺失时生效）', () => {
-    expect(resolveCompactionSettings(undefined)).toEqual({ enabled: true, thresholdPercent: 80 });
-    expect(resolveCompactionSettings(null)).toEqual({ enabled: true, thresholdPercent: 80 });
+    expect(resolveCompactionSettings(undefined)).toEqual({
+      enabled: true,
+      thresholdPercent: 80,
+      mode: 'ask',
+      hardLimitPercent: 92,
+      microCompaction: true,
+    });
+    expect(resolveCompactionSettings(null)).toEqual({
+      enabled: true,
+      thresholdPercent: 80,
+      mode: 'ask',
+      hardLimitPercent: 92,
+      microCompaction: true,
+    });
     expect(resolveCompactionSettings({ enabled: false })).toEqual({
       enabled: false,
       thresholdPercent: 80,
+      mode: 'ask',
+      hardLimitPercent: 92,
+      microCompaction: true,
     });
   });
 
-  it('已存的值优先于默认', () => {
+  it('已存的值优先于默认，且 hardLimitPercent 始终高于 thresholdPercent 至少 5%', () => {
     expect(resolveCompactionSettings({ enabled: true, thresholdPercent: 60 })).toEqual({
       enabled: true,
       thresholdPercent: 60,
+      mode: 'ask',
+      hardLimitPercent: 92,
+      microCompaction: true,
+    });
+    expect(resolveCompactionSettings({
+      enabled: true,
+      thresholdPercent: 90,
+      mode: 'auto',
+      hardLimitPercent: 91,
+      microCompaction: false,
+    })).toEqual({
+      enabled: true,
+      thresholdPercent: 90,
+      mode: 'auto',
+      hardLimitPercent: 95,
+      microCompaction: false,
     });
   });
 
@@ -287,7 +322,7 @@ describe('findCompactionCutPoint', () => {
 
 /** 一条消息序列化进摘要正文后的估算 token（与 splitForSummary 内部同口径）。 */
 function serializedTokens(message: AgentMessage): number {
-  const text = serializeConversation(convertToLlm([message]));
+  const text = serializeForSummary([message]);
   return text ? estimateTextTokens(text) + 1 : 0;
 }
 
@@ -298,15 +333,15 @@ describe('summaryChunkBudget', () => {
   });
 
   it('按最坏情况预留滚动摘要的空间，而不是当前 previousSummary 的实际长度', () => {
-    // 摘要输出上限 = 0.8 × 16384 = 13107。128k 窗口：128000 − 16384 − 1000 − 13107。
-    expect(summaryChunkBudget(128_000, 16_384, undefined)).toBe(97_509);
+    // 摘要输出上限 = 0.8 × 16384 = 13107。128k 窗口：128000 − 16384 − 1200 − 13107。
+    expect(summaryChunkBudget(128_000, 16_384, undefined)).toBe(97_309);
     // 短摘要不会让预算变大——上限才是决定因素，否则第二块起就会超窗。
-    expect(summaryChunkBudget(128_000, 16_384, '很短的摘要')).toBe(97_509);
+    expect(summaryChunkBudget(128_000, 16_384, '很短的摘要')).toBe(97_309);
   });
 
   it('已有摘要比输出上限还长时按实际长度预留', () => {
     const long = '中'.repeat(20_000);
-    expect(summaryChunkBudget(128_000, 16_384, long)).toBe(128_000 - 16_384 - 1_000 - 20_000);
+    expect(summaryChunkBudget(128_000, 16_384, long)).toBe(128_000 - 16_384 - 1_200 - 20_000);
   });
 
   it('小窗口模型算不出可用空间时不分块，交给丢弃兜底而不是硬撑一个必然失败的预算', () => {
@@ -331,17 +366,16 @@ describe('splitForSummary', () => {
     expect(splitForSummary([], 1_000)).toEqual([]);
   });
 
-  it('按序列化后的体积分块——巨大的工具结果会被 pi 截到 2000 字符，不该按原文计价', () => {
-    // 一条 5 万字的页面正文，原文估算 5 万 token，序列化后只剩约 2000 字符。
-    // 若按原文计价，这 3 条会被切成 3 块；按真实体积则一块装得下。
+  it('按序列化后的体积分块——巨大的工具结果会被头尾截到 3000 字符，不该按原文计价', () => {
+    // 一条 5 万字的页面正文，原文估算 5 万 token，序列化后只剩约 3000 字符。
     const messages = [
       toolResult('a', '中'.repeat(50_000)),
       toolResult('b', '中'.repeat(50_000)),
       toolResult('c', '中'.repeat(50_000)),
     ];
     for (const m of messages) expect(estimateMessageTokens(m)).toBeGreaterThan(40_000);
-    for (const m of messages) expect(serializedTokens(m)).toBeLessThan(3_000);
-    expect(splitForSummary(messages, 10_000)).toHaveLength(1);
+    for (const m of messages) expect(serializedTokens(m)).toBeLessThan(3_500);
+    expect(splitForSummary(messages, 12_000)).toHaveLength(1);
   });
 
   it('超预算就分块，块内保持原顺序、不丢不重', () => {
@@ -442,10 +476,31 @@ describe('planCompaction', () => {
     ];
     const decision = planCompaction({
       messages,
-      settings: { enabled: true, thresholdPercent: 50 },
+      settings: { enabled: true, thresholdPercent: 50, mode: 'auto' },
       contextWindow: 20_000,
     });
     expect(decision.kind).toBe('compact');
+  });
+
+  it('ask 模式下 80%–92% 区间不静默自动压缩，逼近 92% 硬安全线才自动兜底', () => {
+    const mid = conversation(4, '中'.repeat(2_100)); // 约 16.8k / 20k = 84%
+    expect(planCompaction({
+      messages: mid,
+      settings: { enabled: true, thresholdPercent: 80, mode: 'ask', hardLimitPercent: 92 },
+      contextWindow: 20_000,
+    }).kind).toBe('skip');
+    expect(planCompaction({
+      messages: mid,
+      settings: { enabled: true, thresholdPercent: 80, mode: 'auto' },
+      contextWindow: 20_000,
+    }).kind).toBe('compact');
+
+    const overHard = conversation(5, '中'.repeat(2_000)); // 约 20k > 18.4k (92%)
+    expect(planCompaction({
+      messages: overHard,
+      settings: { enabled: true, thresholdPercent: 80, mode: 'ask', hardLimitPercent: 92 },
+      contextWindow: 20_000,
+    }).kind).toBe('compact');
   });
 
   it('保留区的判据随窗口缩放，小窗口模型不会被固定预留量整体判死', () => {
@@ -454,14 +509,24 @@ describe('planCompaction', () => {
     expect(plan(messages, 20_000).kind).toBe('compact');
   });
 
-  it('切得动、但保留区自己就塞不进窗口 → 同样是 stuck，压了也白压', () => {
-    // 配对完整的「assistant + 超大 toolResult」：切点第三档回退会把这一整组留在保留区，
-    // 谁也拆不开。若只看「有没有切点」就判 compact，压完这一次请求照样超窗，下一轮又
-    // 立刻超阈值再压一次，原地打转。
+  it('尾部一组配对的「assistant + 超大 toolResult」可通过溢出裁剪救活，不再触发 stuck 死局', () => {
     const messages = [
       user('抓一下这个页面'),
       caller('t'),
       toolResult('t', '中'.repeat(100_000)),
+    ];
+    const decision = plan(messages);
+    expect(decision.kind).toBe('compact');
+    if (decision.kind === 'compact') {
+      expect(decision.plan.needsTailRescue).toBe(true);
+    }
+  });
+
+  it('不可裁剪的超大裸 user 消息撑爆保留区 → 仍准确判为 stuck', () => {
+    const messages = [
+      user('第一轮'),
+      assistant('收到'),
+      user('中'.repeat(100_000)),
     ];
     expect(plan(messages).kind).toBe('stuck');
   });
@@ -490,7 +555,7 @@ describe('planCompaction', () => {
 // ─── 手动压缩 ───
 
 describe('planManualCompaction', () => {
-  // 100k 窗口、80% 阈值：触发点 80k，保留区预算 20k。
+  // 100k 窗口、80% 阈值：触发点 80k，保留区预算 10k（10%）。
   const settings = { enabled: true, thresholdPercent: 80 };
   const WINDOW = 100_000;
   const manual = (messages: AgentMessage[], s: CompactionSettings = settings, contextWindow = WINDOW) =>
@@ -505,7 +570,7 @@ describe('planManualCompaction', () => {
   });
 
   it('占用没明显超过保留区 → skip，压一次省不了多少', () => {
-    expect(manual(conversation(6, '中'.repeat(2_000))).kind).toBe('skip');
+    expect(manual(conversation(3, '中'.repeat(2_000))).kind).toBe('skip');
   });
 
   it('短对话整段落在保留区里 → skip', () => {
@@ -542,36 +607,32 @@ describe('planManualCompaction', () => {
     expect(manual(conversation(16, '中'.repeat(2_000)), settings, 0).kind).toBe('skip');
   });
 
-  it('尾部一组拆不开的超大工具结果撑满保留区 → skip，不会产生 stuck', () => {
+  it('尾部不可裁剪的超大裸 user 消息撑满保留区 → skip，不会产生 stuck', () => {
     // 前面的历史足够长，单看收益门槛是该压的——skip 只能来自「保留区塞不进窗口」。
     const messages = [
       ...conversation(30, '中'.repeat(2_000)),
-      user('抓一下这个页面'),
-      caller('big'),
-      toolResult('big', '中'.repeat(90_000)),
+      user('中'.repeat(90_000)),
     ];
     expect(manual(messages).kind).toBe('skip');
   });
 
-  it('保留区被大工具结果撑大、可摘要部分不到一半 → skip', () => {
+  it('保留区被不可裁剪的大消息撑大、可摘要部分不到一半 → skip', () => {
     const messages = [
-      ...conversation(6, '中'.repeat(2_000)),
-      user('抓一下这个页面'),
-      caller('big'),
-      toolResult('big', '中'.repeat(40_000)),
+      ...conversation(4, '中'.repeat(2_000)),
+      user('中'.repeat(40_000)),
     ];
     expect(manual(messages).kind).toBe('skip');
   });
 
   it('刚压完、上次保留区以 assistant 开头时，用户新发一句短消息不会让按钮冒出来', () => {
-    // 工具密集的一轮压完后，保留区常是「caller + 大 toolResult」。切点会落在新的 user 上，
-    // 实际保留区只剩一句话——门槛必须按保留区预算算，否则占用一成就显示「立即压缩」。
+    // 工具密集的一轮压完后，保留区常是「caller + toolResult」。切点会落在新的 user 上，
+    // 实际保留区只剩一句话——门槛必须按保留区预算（10k）算，否则占用一成就显示「立即压缩」。
     const summaryMsg = {
       role: 'compactionSummary',
       summary: '上一段摘要',
       tokensBefore: 1,
       timestamp: 1,
-      retainedTail: [caller('t'), toolResult('t', '中'.repeat(10_000))],
+      retainedTail: [caller('t'), toolResult('t', '中'.repeat(6_000))],
     } as unknown as AgentMessage;
     expect(manual([user('很早以前的问题'), summaryMsg, user('hi')]).kind).toBe('skip');
   });
@@ -598,7 +659,7 @@ describe('planManualCompaction', () => {
   it('占用快照的 compactable 与 planManualCompaction 结论一致', () => {
     const cases: [AgentMessage[], CompactionSettings, number][] = [
       [conversation(16, '中'.repeat(2_000)), settings, WINDOW],
-      [conversation(6, '中'.repeat(2_000)), settings, WINDOW],
+      [conversation(3, '中'.repeat(2_000)), settings, WINDOW],
       [conversation(16, '中'.repeat(2_000)), { enabled: false, thresholdPercent: 80 }, WINDOW],
       [conversation(16, '中'.repeat(2_000)), settings, 0],
     ];
@@ -686,5 +747,400 @@ describe('measureContextUsage', () => {
 
   it('空会话为 0', () => {
     expect(measure([]).tokens).toBe(0);
+  });
+
+  it('ask 模式下达到 80% 时 promptRecommended=true，暂缓后隐藏，继续增长或切 auto 随之变化', () => {
+    const mid = conversation(4, '中'.repeat(2_100)); // 约 16.8k / 20k = 84%
+    const askSettings: CompactionSettings = {
+      enabled: true,
+      thresholdPercent: 80,
+      mode: 'ask',
+      hardLimitPercent: 92,
+    };
+    const recommended = measureContextUsage({
+      messages: mid,
+      settings: askSettings,
+      contextWindow: 20_000,
+    });
+    expect(recommended.promptRecommended).toBe(true);
+    expect(recommended.mode).toBe('ask');
+    expect(recommended.hardLimitTokens).toBe(18_400);
+
+    const dismissed = measureContextUsage({
+      messages: mid,
+      settings: askSettings,
+      contextWindow: 20_000,
+      promptDismissedAtTokens: recommended.tokens,
+    });
+    expect(dismissed.promptRecommended).toBe(false);
+
+    const autoMode = measureContextUsage({
+      messages: mid,
+      settings: { ...askSettings, mode: 'auto' },
+      contextWindow: 20_000,
+    });
+    expect(autoMode.promptRecommended).toBe(false);
+  });
+
+  it('统计旧工具结果的可轻量回收量，保护最近两轮内的工具结果', () => {
+    const messages: AgentMessage[] = [
+      user('第 1 轮'),
+      caller('old-1'),
+      toolResult('old-1', '旧'.repeat(2_000)),
+      assistant('收到旧页面'),
+      user('第 2 轮'),
+      caller('recent-1'),
+      toolResult('recent-1', '新'.repeat(2_000)),
+      assistant('收到新页面'),
+      user('第 3 轮'),
+      assistant('最新回复'),
+    ];
+    const usage = measure(messages, 100_000);
+    expect(usage.toolTokens).toBeGreaterThanOrEqual(4_000);
+    expect(usage.reclaimableToolTokens).toBeGreaterThan(1_500);
+    expect(usage.reclaimableToolTokens).toBeLessThan(2_500);
+  });
+
+  it('planManualCompaction 在 explicit=true 时放宽增益门槛，只要存在可切历史即可压缩', () => {
+    const small = conversation(4, '中'.repeat(1_000)); // 8k / 100k，小于默认 2x 保留区门槛
+    expect(planManualCompaction({ messages: small, settings, contextWindow: 100_000 }).kind).toBe('skip');
+    expect(planManualCompaction({ messages: small, settings, contextWindow: 100_000 }, { explicit: true }).kind).toBe('compact');
+  });
+});
+
+// ─── 保留区溢出救活与并发 Map-Reduce 摘要 ───
+
+const fakeModel = (contextWindow = 100_000): Model<Api> => ({
+  id: 'test-model',
+  name: 'Test Model',
+  provider: 'test',
+  api: 'openai-completions',
+  baseUrl: 'https://example.invalid',
+  reasoning: true,
+  input: ['text'],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow,
+  maxTokens: 16_384,
+});
+
+const okAssistant = (text: string): AssistantMessage => ({
+  role: 'assistant',
+  content: [{ type: 'text', text }],
+  api: 'openai-completions',
+  provider: 'test',
+  model: 'test-model',
+  stopReason: 'stop',
+  timestamp: Date.now(),
+  usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 20, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+});
+
+const errAssistant = (errorMessage: string): AssistantMessage => ({
+  ...okAssistant(''),
+  content: [],
+  stopReason: 'error',
+  errorMessage,
+});
+
+describe('rescueOversizedRetainedTail', () => {
+  it('把超限单条 toolResult 头尾裁剪并归档原文，大幅压低保留区体积', async () => {
+    const huge = 'HEAD_MARK_' + '巨'.repeat(40_000) + '_TAIL_MARK';
+    const tail = [caller('t1'), toolResult('t1', huge)];
+    const archived: string[] = [];
+    const res = await rescueOversizedRetainedTail(tail, {
+      contextWindow: 32_000,
+      archiveWriter: async (entry) => {
+        const p = `/workspaces/s1/.context-archive/tool-${entry.index}.txt`;
+        archived.push(p);
+        return p;
+      },
+    });
+    expect(res.rescuedCount).toBe(1);
+    expect(res.archivedPaths).toEqual(archived);
+    const trimmed = (res.messages[1] as unknown as { content: Array<{ text: string }> }).content[0].text;
+    expect(trimmed).toContain('[Oversized toolResult trimmed:');
+    expect(trimmed).toContain('HEAD_MARK_');
+    expect(trimmed).toContain('_TAIL_MARK');
+    expect(trimmed).toContain('archived=/workspaces/s1/.context-archive/tool-1.txt');
+    expect(estimateMessageTokens(res.messages[1])).toBeLessThan(8_000);
+  });
+});
+
+describe('runCompaction (8 段结构化模板 + 并发 Map-Reduce + 单块骨架降级)', () => {
+  it('单块直出：默认关闭思考档位（不传 reasoning）、透传 8 段模板、focus 与归档索引', async () => {
+    let seenPrompt = '';
+    let seenReasoning: unknown = 'UNSET';
+    const summary = await runCompaction({
+      messagesToSummarize: [user('请分析 https://example.com'), assistant('已分析完毕')],
+      model: fakeModel(128_000),
+      apiKey: 'k',
+      focus: '务必保留接口错误码',
+      archiveHints: ['/workspaces/s1/.context-archive/history-001.md'],
+      completeFn: async (_model, ctx, opts) => {
+        const first = ctx.messages[0].content;
+        seenPrompt = Array.isArray(first) && first[0].type === 'text' ? first[0].text : '';
+        seenReasoning = opts.reasoning;
+        return okAssistant('## User Goal & Acceptance Criteria\n- 分析示例页面');
+      },
+    });
+    expect(summary).toContain('分析示例页面');
+    expect(seenReasoning).toBeUndefined();
+    expect(seenPrompt).toContain('## Web & Browser State Ledger');
+    expect(seenPrompt).toContain('## Files & Artifacts Ledger');
+    expect(seenPrompt).toContain('务必保留接口错误码');
+    expect(seenPrompt).toContain('/workspaces/s1/.context-archive/history-001.md');
+  });
+
+  it('多块历史走限流并发 Map（最多 3 并发）+ 单次 Reduce；单块失败局部降级为确定性骨架不弃全盘', async () => {
+    // 造 5 块待摘要历史（窗口 38k，reserveTokens 16k -> 单块预算约 7.7k）
+    const messages = Array.from({ length: 5 }, (_, i) =>
+      user(`第 ${i + 1} 段任务：` + '字'.repeat(5_000)),
+    );
+    let inFlight = 0;
+    let peakInFlight = 0;
+    let mapCalls = 0;
+    let reducePrompt = '';
+
+    const result = await runCompaction({
+      messagesToSummarize: messages,
+      model: fakeModel(38_000),
+      apiKey: 'k',
+      completeFn: async (_model, ctx) => {
+        const first = ctx.messages[0].content;
+        const prompt = Array.isArray(first) && first[0].type === 'text' ? first[0].text : '';
+        if (prompt.includes('<chunk-summaries>')) {
+          reducePrompt = prompt;
+          return okAssistant('## User Goal & Acceptance Criteria\n- 合并后的完整摘要');
+        }
+        mapCalls++;
+        inFlight++;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        await new Promise((r) => setTimeout(r, 15));
+        inFlight--;
+        // 第 2 块连续失败两次，触发局部确定性骨架降级
+        if (prompt.includes('第 2 段任务')) {
+          return errAssistant('rate limited');
+        }
+        return okAssistant(`块摘要(${prompt.slice(15, 25)})`);
+      },
+    });
+
+    expect(result).toContain('合并后的完整摘要');
+    // 并发执行且受 MAP_CONCURRENCY=3 限流
+    expect(peakInFlight).toBeGreaterThan(1);
+    expect(peakInFlight).toBeLessThanOrEqual(3);
+    // 5 块中第 2 块重试了 1 次，共 6 次 Map 调用
+    expect(mapCalls).toBe(6);
+    // Reduce 输入里包含第 2 块的确定性骨架降级标记且保留了原请求关键词
+    expect(reducePrompt).toContain('fallback="skeleton"');
+    expect(reducePrompt).toContain('第 2 段任务');
+  });
+
+  it('Map 阶段收敛单块 maxTokens、不重复注入 archiveHints，且块摘要超 Reduce 窗口时分层归约不 400', async () => {
+    const messages = Array.from({ length: 6 }, (_, i) =>
+      user(`第 ${i + 1} 块内容：` + '文'.repeat(4_500)),
+    );
+    const mapMaxTokens: number[] = [];
+    const mapPrompts: string[] = [];
+    let reduceCalls = 0;
+    let finalReducePrompt = '';
+
+    const result = await runCompaction({
+      messagesToSummarize: messages,
+      model: fakeModel(38_000),
+      apiKey: 'k',
+      archiveHints: ['/workspaces/s1/.context-archive/history-001.md'],
+      completeFn: async (_model, ctx, opts) => {
+        const first = ctx.messages[0].content;
+        const prompt = Array.isArray(first) && first[0].type === 'text' ? first[0].text : '';
+        if (prompt.includes('<chunk-summaries>')) {
+          reduceCalls++;
+          finalReducePrompt = prompt;
+          return okAssistant('## User Goal & Acceptance Criteria\n- 分层归约完成');
+        }
+        mapMaxTokens.push(opts.maxTokens ?? 0);
+        mapPrompts.push(prompt);
+        // 故意每块返回较长摘要（约 2500 字），6 块合计 ~15K > 38k 窗口下的 reduceBudget (~7.5K)，触发分层中间归约
+        return okAssistant('摘'.repeat(2_500));
+      },
+    });
+
+    expect(result).toContain('分层归约完成');
+    // Map 阶段不重复注入 archiveHints，只在最终 Reduce 注入一次
+    expect(mapPrompts.every((p) => !p.includes('history-001.md'))).toBe(true);
+    expect(finalReducePrompt).toContain('history-001.md');
+    // 单块 Map 输出预算已按块数收敛（明显小于默认 13107）
+    expect(mapMaxTokens.every((m) => m > 0 && m <= 3_000)).toBe(true);
+    // 触发了中间分层归约（超过 1 次 Reduce）
+    expect(reduceCalls).toBeGreaterThan(1);
+  });
+
+  it('rescueOversizedRetainedTail 在信号中止时保持输出数组长度完整不截断', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const tail = [caller('t1'), toolResult('t1', '巨'.repeat(40_000)), assistant('ok')];
+    const res = await rescueOversizedRetainedTail(tail, {
+      contextWindow: 32_000,
+      signal: controller.signal,
+    });
+    expect(res.messages).toHaveLength(tail.length);
+    expect(res.rescuedCount).toBe(0);
+  });
+});
+
+describe('planRecompaction', () => {
+  const settings: CompactionSettings = resolveCompactionSettings({ enabled: true, thresholdPercent: 80 });
+  const summary = (text: string, tokensBefore: number, retainedTail: AgentMessage[]) =>
+    createCompactionSummaryMessage(text, tokensBefore, retainedTail);
+
+  it('针对最新完整摘要重新切出同一段原始历史，并完整保住原保留区及其后新消息', () => {
+    const u1 = user('需求 1：预算上限 $4,200');
+    const a1 = assistant('收到需求 1');
+    const u2 = user('需求 2：读取文档');
+    const a2 = assistant('文档已读');
+    const u3 = user('最近一轮提问');
+    const a3 = assistant('最近一轮回答');
+    const s1 = summary('旧摘要 v1', 90_000, [u3, a3]);
+    const u4 = user('压缩后的追问');
+    const a4 = assistant('压缩后的回答');
+    const transcript: AgentMessage[] = [u1, a1, u2, a2, u3, a3, s1, u4, a4];
+
+    const decision = planRecompaction(
+      { messages: transcript, settings, contextWindow: 128_000 },
+      6,
+    );
+    expect(decision.kind).toBe('compact');
+    if (decision.kind !== 'compact') return;
+    expect(decision.plan.lastSummary).toBeNull();
+    expect(decision.plan.messagesToSummarize).toEqual([u1, a1, u2, a2]);
+    expect(decision.plan.retainedTail).toEqual([u3, a3, u4, a4]);
+    expect(decision.plan.tokensBefore).toBeGreaterThanOrEqual(90_000);
+  });
+
+  it('连续两次补充重点重压时回溯到首次切分点，不把第一次重压摘要二次压缩', () => {
+    const u1 = user('原始事实 A');
+    const a1 = assistant('回复 A');
+    const u2 = user('原始事实 B');
+    const a2 = assistant('回复 B');
+    const u3 = user('最近轮');
+    const a3 = assistant('最近答');
+    const s1 = summary('首次摘要', 85_000, [u3, a3]);
+    const u4 = user('追加提问');
+    const a4 = assistant('追加回答');
+    const s2 = summary('第一次重压摘要', 85_000, [u3, a3, u4, a4]);
+    const transcript: AgentMessage[] = [u1, a1, u2, a2, u3, a3, s1, u4, a4, s2];
+
+    const decision = planRecompaction(
+      { messages: transcript, settings, contextWindow: 128_000 },
+      9,
+    );
+    expect(decision.kind).toBe('compact');
+    if (decision.kind !== 'compact') return;
+    expect(decision.plan.lastSummary).toBeNull();
+    expect(decision.plan.messagesToSummarize).toEqual([u1, a1, u2, a2]);
+    expect(decision.plan.retainedTail).toEqual([u3, a3, u4, a4]);
+  });
+
+  it('拒绝非最新摘要、轻量瘦身标记与越界下标', () => {
+    const u1 = user('a');
+    const a1 = assistant('b');
+    const u2 = user('c');
+    const a2 = assistant('d');
+    const s1 = summary('旧摘要', 50_000, [u2, a2]);
+    const s2 = summary('新摘要', 60_000, [u2, a2]);
+    const light = { ...summary('', 50_000, [u2, a2]), strategy: 'light' as const };
+
+    expect(
+      planRecompaction({ messages: [u1, a1, u2, a2, s1, s2], settings, contextWindow: 128_000 }, 4),
+    ).toEqual({ kind: 'skip' });
+    expect(
+      planRecompaction({ messages: [u1, a1, u2, a2, light], settings, contextWindow: 128_000 }, 4),
+    ).toEqual({ kind: 'skip' });
+    expect(
+      planRecompaction({ messages: [u1, a1, u2, a2, s1], settings, contextWindow: 128_000 }, 99),
+    ).toEqual({ kind: 'skip' });
+  });
+
+  it('滚动压缩场景下重压最新摘要时延续上一条摘要，并合并保留所有既有归档路径', () => {
+    const u0 = user('最早期对话');
+    const a0 = assistant('最早期回复');
+    const u1 = user('第一段保留');
+    const a1 = assistant('第一段回复');
+    const s0 = createCompactionSummaryMessage('旧摘要 s0', 70_000, [u1, a1], {
+      archivePaths: ['/workspaces/s/history-001.md'],
+    });
+    const u2 = user('第二段新增');
+    const a2 = assistant('第二段回复');
+    const u3 = user('最新保留轮');
+    const a3 = assistant('最新回复');
+    const s1 = createCompactionSummaryMessage('较新摘要 s1', 95_000, [u3, a3], {
+      archivePaths: ['/workspaces/s/history-001.md', '/workspaces/s/tool-001.txt', '/workspaces/s/history-002.md'],
+    });
+    const transcript: AgentMessage[] = [u0, a0, u1, a1, s0, u2, a2, u3, a3, s1];
+
+    const decision = planRecompaction(
+      { messages: transcript, settings, contextWindow: 128_000 },
+      9,
+    );
+    expect(decision.kind).toBe('compact');
+    if (decision.kind !== 'compact') return;
+    expect(decision.plan.lastSummary).toBe(s0);
+    expect(decision.plan.messagesToSummarize).toEqual([u1, a1, u2, a2]);
+    expect(decision.plan.retainedTail).toEqual([u3, a3]);
+    expect(decision.plan.preservedArchivePaths).toEqual([
+      '/workspaces/s/history-001.md',
+      '/workspaces/s/tool-001.txt',
+      '/workspaces/s/history-002.md',
+    ]);
+  });
+
+  it('兼容 v1 迁移来的无 retainedTail 旧摘要', () => {
+    const u1 = user('历史提问');
+    const a1 = assistant('历史回答');
+    const legacySummary: AgentMessage = {
+      role: 'compactionSummary',
+      summary: 'v1 摘要',
+      tokensBefore: 60_000,
+      timestamp: 100,
+    };
+    const u2 = user('后续提问');
+    const a2 = assistant('后续回答');
+    const transcript: AgentMessage[] = [u1, a1, legacySummary, u2, a2];
+
+    const decision = planRecompaction(
+      { messages: transcript, settings, contextWindow: 128_000 },
+      2,
+    );
+    expect(decision.kind).toBe('compact');
+    if (decision.kind !== 'compact') return;
+    expect(decision.plan.lastSummary).toBeNull();
+    expect(decision.plan.messagesToSummarize).toEqual([u1, a1]);
+    expect(decision.plan.retainedTail).toEqual([u2, a2]);
+  });
+
+  it('重压时若后续新消息含超大工具输出则标 needsTailRescue，超窗纯用户消息返回 skip', () => {
+    const u1 = user('旧轮');
+    const a1 = assistant('旧答');
+    const u2 = user('保留轮');
+    const a2 = assistant('保留答');
+    const s1 = summary('初版摘要', 40_000, [u2, a2]);
+    const bigToolCall = caller('tc-giant');
+    const bigToolRes = toolResult('tc-giant', '巨'.repeat(30_000));
+    const rescueDecision = planRecompaction(
+      { messages: [u1, a1, u2, a2, s1, bigToolCall, bigToolRes], settings, contextWindow: 32_000 },
+      4,
+    );
+    expect(rescueDecision.kind).toBe('compact');
+    if (rescueDecision.kind === 'compact') {
+      expect(rescueDecision.plan.needsTailRescue).toBe(true);
+    }
+
+    // 超窗的纯用户消息无法靠工具裁剪救活，安全跳过
+    const hugeUser = user('超'.repeat(40_000));
+    expect(
+      planRecompaction(
+        { messages: [u1, a1, u2, a2, s1, hugeUser], settings, contextWindow: 32_000 },
+        4,
+      ),
+    ).toEqual({ kind: 'skip' });
   });
 });

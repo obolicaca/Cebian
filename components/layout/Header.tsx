@@ -123,7 +123,7 @@ export function Header({
       onDragEnd={canDrag ? handleDragEnd : undefined}
       className={cn(
         '@container/chat-header z-10 shrink-0 border-b border-border backdrop-blur-xl',
-        isExtra ? 'bg-muted/40' : 'bg-background/80',
+        isExtra ? 'bg-muted/40' : 'bg-background/90',
         canDrag && 'cursor-grab active:cursor-grabbing',
       )}
     >

@@ -3,8 +3,18 @@
   display: block;
   min-width: 0;
 }
+.task-select.task-select-inline {
+  display: inline-block;
+}
+.task-select.task-select-inline > .task-select-control {
+  display: inline-flex;
+  width: auto;
+  height: 34px;
+  padding-block: 0;
+}
 .task-select-control {
-  display: block;
+  display: flex;
+  align-items: center;
   width: 100%;
   min-height: 34px;
   appearance: none;

@@ -132,7 +132,7 @@ export function WebDavConnectionForm({ initial, onSave, onCancel }: WebDavConnec
       </div>
 
       {test.status === 'ok' && (
-        <p className="text-xs text-emerald-600 dark:text-emerald-400">
+        <p className="text-xs text-success">
           {t('settings.backup.webdav.testSuccess')}
         </p>
       )}

@@ -80,9 +80,45 @@ it('keeps a literal ambiguous command before the selected occurrence when attach
   };
   for (const text of [display.text, '/arena new /arena']) {
     const saved = restoreSkillBindings(text, [first], display);
-    expect(saved).toEqual([{ ...first, from: text.length - 6, to: text.length }]);
+    expect(saved).toEqual([{ ...first, from: text.length - 6, to: text.length, explicit: true }]);
     const sent = composeInstruction(text, [first, second], [], [], saved);
     expect(sent.text).toBe(text.slice(0, -7));
     expect(sent.skillsToSend).toEqual([first]);
   }
+});
+
+it('keeps explicit skills across adjacent CJK/punctuation, restores them from display snapshots, and handles auto-typed release + undo', () => {
+  let state = EditorState.create({ extensions: [history(), skillIndex, skillBindings, skillHistory] });
+  const editor = {
+    get state() { return state; },
+    dispatch(tr: Transaction) { state = tr.state; },
+  };
+  state = state.update({ effects: updateSkillIndex.of({ skills: [first], promptNames: [] }) }).state;
+
+  // 显式选中 Skill 后删空格紧贴中文和标点仍稳固保留，且队列/草稿快照可完整还原
+  state = state.update({
+    changes: { from: 0, insert: '请用/arena ' },
+    effects: bindSkills.of([{ ...first, from: 2, to: 8, explicit: true }]),
+  }).state;
+  state = state.update({ changes: { from: 8, to: 9, insert: '，帮我分析' } }).state;
+  const text = state.doc.toString();
+  expect(findSkillTokens(text, [first], [], state.field(skillBindings))).toEqual([
+    { ...first, from: 2, to: 8, explicit: true },
+  ]);
+  const sent = composeInstruction(text, [first], [], [], state.field(skillBindings));
+  const restored = restoreSkillBindings(text, sent.skillsToSend, { text, references: sent.references });
+  expect(restored).toEqual([{ ...first, from: 2, to: 8, explicit: true }]);
+
+  // 手打自动匹配的 Skill 紧贴中文标点保留；紧接 `-` 释放后 Undo 可对称恢复；插 URL 前缀则释放
+  state = state.update({ changes: { from: 0, to: state.doc.length, insert: '/arena' }, annotations: isolateHistory.of('full') }).state;
+  expect(state.field(skillBindings)).toHaveLength(1);
+  state = state.update({ changes: { from: 6, insert: '，你好' }, annotations: isolateHistory.of('full') }).state;
+  expect(state.field(skillBindings)).toHaveLength(1);
+  state = state.update({ changes: { from: 6, insert: '-' }, annotations: isolateHistory.of('full') }).state;
+  expect(state.field(skillBindings)).toEqual([]);
+  expect(undo(editor)).toBe(true);
+  expect(state.doc.toString()).toBe('/arena，你好');
+  expect(state.field(skillBindings)).toHaveLength(1);
+  state = state.update({ changes: { from: 0, insert: 'https://x.com' } }).state;
+  expect(state.field(skillBindings)).toEqual([]);
 });

@@ -6,6 +6,7 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { TaskSelect } from '@/components/tasks/TaskSelect';
+import { SettingsValueBadge } from '@/components/settings/SettingsPrimitives';
 import { hasWordLists, grades, resolveLearning, wordStyle, wordTypes, type Learning } from '@/lib/page-actions/learning';
 import { styleNames, translationStyles } from '@/lib/page-actions/translation-style';
 import { label as l } from '@/lib/page-actions/ball-labels';
@@ -43,33 +44,39 @@ const markColors = [
 function MarkColor({ value, change }: { value: string; change: (color: string) => void }) {
   const current = value.toLowerCase() || markColors[0][1];
   const custom = !markColors.some(([, hex]) => hex === current);
-  const dot = 'grid size-[21px] place-items-center rounded-full text-white transition-transform hover:scale-110';
+  const dot = 'grid size-[21px] place-items-center rounded-full transition-transform hover:scale-110';
   return (
     <div className={row}>
       {m('ink')}
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         <div role="group" aria-label={m('ink')} className="flex flex-wrap items-center gap-1.5">
-          {markColors.map(([name, hex]) => (
-            <button
-              key={hex}
-              type="button"
-              title={m(name)}
-              aria-label={m(name)}
-              aria-pressed={current === hex}
-              className="grid size-6 cursor-pointer place-items-center rounded-full focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => change(hex)}
-            >
-              <span className={dot} style={{ backgroundColor: !value && current === hex ? 'var(--primary)' : hex }}>
-                {current === hex && <Check size={15} aria-hidden />}
-              </span>
-            </button>
-          ))}
+          {markColors.map(([name, hex]) => {
+            const followsTheme = !value && current === hex;
+            return (
+              <button
+                key={hex}
+                type="button"
+                title={m(name)}
+                aria-label={m(name)}
+                aria-pressed={current === hex}
+                className="grid size-6 cursor-pointer place-items-center rounded-full focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => change(hex)}
+              >
+                <span
+                  className={`${dot} ${followsTheme ? 'text-primary-foreground' : 'text-white'}`}
+                  style={{ backgroundColor: followsTheme ? 'var(--primary)' : hex }}
+                >
+                  {current === hex && <Check size={15} aria-hidden />}
+                </span>
+              </button>
+            );
+          })}
           <label
             className="relative grid size-6 cursor-pointer place-items-center rounded-full focus-within:ring-2 focus-within:ring-ring"
             title={m('customInk')}
           >
             <span
-              className={dot}
+              className={`${dot} text-white`}
               style={{
                 background: custom ? current : 'conic-gradient(#fa5550,#ffa836,#68be62,#3397fa,#9f58ea,#fa5550)',
               }}
@@ -119,9 +126,11 @@ function Range({
     <div className="space-y-2">
       <div className={row}>
         <span>{title}</span>
-        <output className="tabular-nums">
-          {+(temp ?? value).toFixed(2)}
-          {unit}
+        <output>
+          <SettingsValueBadge ariaHidden={false}>
+            {+(temp ?? value).toFixed(2)}
+            {unit}
+          </SettingsValueBadge>
         </output>
       </div>
       <Slider
@@ -362,13 +371,13 @@ export function LearningSettings({ ball: b, update, modelField }: Props) {
               <span className="text-xs text-muted-foreground">{m('densityHint')}</span>
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <div className="flex rounded-lg bg-muted p-0.5" role="group" aria-label={m('density')}>
+              <div className="flex rounded-[7px] border border-border bg-muted/80 p-0.5" role="group" aria-label={m('density')}>
                 {['light', 'medium', 'high'].map((k, i) => {
                   const value = (i + 1) * 10;
                   const selected = (density ?? a.density) === value;
                   return (
                     <Button key={k} type="button" size="sm" variant="ghost" aria-pressed={selected}
-                      className={selected ? 'bg-background shadow-sm' : 'text-muted-foreground'}
+                      className={selected ? 'h-7 rounded-[5px] bg-card text-foreground shadow-xs' : 'h-7 rounded-[5px] text-muted-foreground'}
                       onClick={() => change({ density: value })}>
                       {m(k)}
                     </Button>
@@ -386,7 +395,9 @@ export function LearningSettings({ ball: b, update, modelField }: Props) {
                     setDensity(undefined);
                   }}
                 />
-                <output className="w-11 text-right tabular-nums">{density ?? a.density}%</output>
+                <output>
+                  <SettingsValueBadge ariaHidden={false}>{density ?? a.density}%</SettingsValueBadge>
+                </output>
               </div>
             </div>
           </div>
@@ -454,8 +465,8 @@ export function LearningSettings({ ball: b, update, modelField }: Props) {
       {b.reading === 'both' && (
         <MarkColor value={b.translationColor} change={(translationColor) => void update({ translationColor })} />
       )}
-      <div className="rounded-xl border bg-muted/40 px-4 pt-4">
-        <div className="mx-auto max-w-2xl space-y-3 rounded-t-lg bg-background p-4 leading-7 shadow-sm">
+      <div className="rounded-[10px] border border-border bg-muted/40 px-4 pt-4">
+        <div className="mx-auto max-w-2xl space-y-3 rounded-t-[8px] border border-b-0 border-border/70 bg-background p-4 leading-7 shadow-xs">
           <div className="text-xs text-muted-foreground">{m('preview')}</div>
           {b.reading === 'both' && <p>{m('source')}</p>}
           {enabled && !conflict ? (

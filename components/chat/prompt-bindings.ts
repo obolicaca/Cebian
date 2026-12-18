@@ -17,13 +17,29 @@ function mapBindings<T extends PromptToken>(tokens: readonly T[], changes: Chang
   });
 }
 
+/** 手打自动匹配胶囊的边界判定：右侧紧接 ASCII 词字符续写（如 `/new` → `/news`）或左侧插入 URL/路径前缀时释放。 */
+const AUTO_BINDING_RIGHT_RELEASE_RE = /[a-zA-Z0-9_-]/;
+const AUTO_BINDING_LEFT_RELEASE_RE = /[a-zA-Z0-9_.:/-]/;
+
+function shouldReleaseAutoBinding(
+  text: string,
+  from: number,
+  to: number,
+  options?: { composing?: boolean },
+): boolean {
+  if (!options?.composing && AUTO_BINDING_RIGHT_RELEASE_RE.test(text[to] ?? '')) return true;
+  if (from > 0 && AUTO_BINDING_LEFT_RELEASE_RE.test(text[from - 1])) return true;
+  return false;
+}
+
 // 历史只需记住本次编辑移除的绑定，其他引用随 CodeMirror 文档一起映射。
 function bindingHistory<T extends PromptToken>(field: StateField<readonly T[]>, bind: StateEffectType<readonly T[]>) {
   return invertedEffects.of(tr => {
     if (!tr.docChanged) return [];
+    const surviving = tr.state.field(field);
     const removed = tr.startState.field(field).filter(token => {
       const [mapped] = mapBindings([token], tr.changes);
-      return !mapped || tr.newDoc.sliceString(mapped.from, mapped.to) !== '/' + token.name;
+      return !mapped || !surviving.some(next => next.from === mapped.from && next.to === mapped.to && next.name === token.name);
     });
     return removed.length ? [bind.of(removed)] : [];
   });
@@ -63,5 +79,5 @@ function promptInsertion(
   };
 }
 
-export { bindingHistory, mapBindings, bindPrompts, promptBindings, promptHistory, promptInsertion };
+export { bindingHistory, mapBindings, shouldReleaseAutoBinding, bindPrompts, promptBindings, promptHistory, promptInsertion };
 export type { PromptBinding };

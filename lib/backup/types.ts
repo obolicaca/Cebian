@@ -40,25 +40,56 @@ export interface SessionsCategorySummary {
 /** 「普通设置」分类摘要。 */
 export interface SettingsCategorySummary {
   included: boolean;
+  /** 是否包含浏览器 MCP（WebMCP 白名单与扩展 MCP 源）配置。 */
+  hasBrowserMcp?: boolean;
 }
 
-/** 「密钥信息」分类摘要。 */
+/** 「密钥信息」分类摘要（仅非敏感计数，绝不暴露密钥或厂商名）。 */
 export interface CredentialsCategorySummary {
   included: boolean;
-  // 不带条目数：密钥按不同存储项（provider / mcp / webdav）形状各异，没有统一且
-  // 解耦的「条数」口径，故 UI 不展示数字（只展示是否包含）。
+  /** API Key 凭据数量（含自定义提供商 API Key）。 */
+  apiKeyCount?: number;
+  /** OAuth 令牌数量（跨浏览器可能过期或需要重新登录）。 */
+  oauthCount?: number;
+  /** 含自定义请求头的自定义提供商数量。 */
+  customHeaderCount?: number;
+  /** 含 Bearer Token 或自定义请求头的 MCP 服务器数量。 */
+  mcpSecretCount?: number;
+  /** 是否包含 WebDAV 连接配置。 */
+  hasWebdav?: boolean;
+  /** 导出时是否包含 OAuth 令牌（旧备份缺省视为 true）。 */
+  includesOAuth?: boolean;
 }
 
 /** 「技能与提示词」分类摘要。 */
 export interface SkillsPromptsCategorySummary {
   included: boolean;
   fileCount?: number;
+  /** 导出时自动省略的未改动内置默认技能名称（恢复时保留目标版本默认技能）。 */
+  omittedDefaultSkills?: string[];
 }
 
 /** 「跨对话记忆」分类摘要。 */
 export interface MemoriesCategorySummary {
   included: boolean;
   fileCount?: number;
+}
+
+/** 「资料库」分类摘要。 */
+export interface LibraryCategorySummary {
+  included: boolean;
+  count?: number;
+  fileCount?: number;
+  workspaceFileCount?: number;
+}
+
+/** 「自动任务」分类摘要。 */
+export interface TasksCategorySummary {
+  included: boolean;
+  taskCount?: number;
+  runCount?: number;
+  /** 是否附带历史执行记录（false 表示仅含任务规则定义；旧备份缺省视为 true）。 */
+  includesRuns?: boolean;
 }
 
 /** manifest 的 categories 块：各分类是否包含 + 条目数（无敏感值）。 */
@@ -68,8 +99,8 @@ export interface BackupCategorySummaries {
   credentials: CredentialsCategorySummary;
   skillsPrompts: SkillsPromptsCategorySummary;
   memories: MemoriesCategorySummary;
-  library?: { included: boolean; count?: number; fileCount?: number; workspaceFileCount?: number };
-  tasks?: { included: boolean; taskCount?: number; runCount?: number };
+  library?: LibraryCategorySummary;
+  tasks?: TasksCategorySummary;
 }
 
 /** 一个 VFS 分类的归属：一组根目录前缀 + 该分类下的文件数。单根分类（如
@@ -116,6 +147,10 @@ export interface BackupOptions {
   categories: BackupCategory[];
   /** 是否一并备份工作区文件。 */
   includeWorkspaces: boolean;
+  /** 勾选 tasks 时是否附带历史执行记录（runs / runInputs）。缺省 true。 */
+  includeTaskRuns?: boolean;
+  /** 勾选 credentials 时是否包含易过期的 OAuth 登录令牌。缺省 true。 */
+  includeOAuthTokens?: boolean;
   /** 设置则启用口令加密；不设则明文。 */
   password?: string;
 }

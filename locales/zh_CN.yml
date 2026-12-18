@@ -524,6 +524,7 @@ settings:
       offline: "按域名在本地分组，无需调用 AI。"
       protect: "仅整理当前窗口，跳过固定页和已有组，不关闭标签页。"
       undo: "撤销"
+      undone: "已撤销"
       done: "已整理"
       none: "没有可分组的标签页"
       partial: "部分标签已变化，已跳过"
@@ -545,6 +546,7 @@ settings:
       addAndUse: "添加并使用"
       modelIdentifier: "模型 ID"
       remove: "确认删除"
+      start: "开始翻译"
       pause: "暂停翻译"
       resume: "继续翻译"
       retry: "重试失败段落"
@@ -596,12 +598,23 @@ settings:
       en: "English"
       zhCN: "简体中文"
       zhTW: "繁體中文"
-      hint: "其他已打开的页面需重新打开或刷新后生效。划词翻译的默认目标语言与语音识别也跟随此设置；扩展名称等由浏览器显示的内容仍跟随浏览器语言。"
+      hint: "其他页面刷新后生效，翻译与语音同步跟随。"
     theme:
       label: "主题"
       system: "跟随系统"
       light: "浅色"
       dark: "深色"
+    preset:
+      label: "主题风格"
+      classic: "经典默认"
+      apple: "苹果黑白灰"
+      parchment: "护眼羊皮纸"
+      frosted: "磨砂玻璃"
+      slate: "雾感石板蓝"
+      sage: "鼠尾草灰绿"
+    groups:
+      languageAndStatus: "语言与交互状态"
+      typographyAndIcons: "对话排版与图标"
     fontScale:
       label: "对话字号"
       hint: "调整对话消息、输入框、网页划词工具栏和截图编辑器中的文字大小。"
@@ -644,6 +657,9 @@ settings:
       link: "查看 Cebian 项目"
   chat:
     title: "对话"
+    groups:
+      compaction: "上下文压缩"
+      behavior: "对话与辅助"
     instructions:
       label: "自定义指引"
       hint: "追加到默认规则之后，用于调整回复语言、风格或角色。无法覆盖工具协议和安全规则。"
@@ -652,11 +668,21 @@ settings:
       auto:
         label: "自动压缩超长对话"
         hint: "上下文接近模型上限时，把较早的历史压成摘要，让长对话能继续，而不是直接报错中断。"
+      mode:
+        label: "达到阈值时"
+        ask: "提醒我确认（推荐）"
+        auto: "静默自动压缩"
+        # $1 = 强制安全兜底阈值百分比
+        askHint: "达到阈值时在输入框上方提醒确认，继续增长至 $1% 时自动兜底压缩防止超窗。"
+        autoHint: "达到阈值时自动在后台摘要较早历史，不再弹出确认。"
       threshold:
         label: "压缩阈值"
-        hint: "上下文估算占模型上下文窗口达到该比例时触发压缩。"
+        hint: "上下文估算占模型上下文窗口达到该比例时提醒或触发压缩。"
         # $1 = 阈值百分比
         value: "$1%"
+      micro:
+        label: "自动微压缩旧工具输出"
+        hint: "调用摘要模型前优先折叠过期的网页正文、DOM 树和旧截图，零成本省流并保护提示词缓存。"
       model:
         label: "压缩模型"
         hint: "用来把较早历史压成摘要的模型，默认与对话模型相同。"
@@ -1031,8 +1057,8 @@ settings:
       bearerTokenPlaceholder: "粘贴 bearer token"
       headers: "自定义 Headers"
   backup:
-    catLibrary: "资料库（文件目录和收藏）"
-    catTasks: "自动任务和执行记录"
+    catLibrary: "资料库"
+    catTasks: "自动任务"
     title: "备份与恢复"
     local:
       title: "本地备份"
@@ -1051,21 +1077,33 @@ settings:
       descriptionPlaceholder: "可选的描述信息…"
       mode: "备份模式"
       modeFull: "完整备份"
-      modeFullHint: "历史记录、自动任务、资料库、设置、技能与提示词、记忆和密钥"
+      modeFullHint: "会话与工作区产出、习惯设置、技能与提示词、记忆、资料库、任务规则和密钥"
+      modeFullAutoClean: "自动排除本地缓存、已删会话的孤儿工作区、.context-archive 压缩归档、未改动内置技能、瞬时运行态与高危授权。"
       modePartial: "部分备份"
-      modePartialHint: "自定义选择要备份的内容"
+      modePartialHint: "自定义选择分类并精细调整可选内容"
       catSessions: "会话记录"
-      catWorkspaces: "一并备份工作区文件"
+      catSessionsHint: "对话历史、分支、置顶、归档、书签与单会话模型配置"
+      catWorkspaces: "一并备份工作区产出文件"
+      catWorkspacesHint: "自动跳过已删会话的孤儿目录与 .context-archive 压缩归档"
       catSettings: "普通设置"
+      catSettingsHint: "主题外观、模型与自定义提供商、MCP / WebMCP、搜索引擎、悬浮球与划词交互"
       catSkillsPrompts: "技能与提示词"
+      catSkillsPromptsHint: "自定义提示词与技能、已修改的内置技能（未改动内置技能自动保持最新版）"
       catMemories: "记忆"
+      catMemoriesHint: "跨对话记忆文件与索引"
+      catLibraryHint: "收藏内容、对话快照与手动上传文件"
+      catTasksHint: "定时与网页触发的自动任务规则"
+      catTaskRuns: "附带历史执行记录"
+      catTaskRunsHint: "默认不勾选以控制体积；勾选后一并保留历史运行日志与附件快照"
       catCredentials: "密钥信息"
-      catCredentialsHint: "包含 API Key、OAuth token 等"
+      catCredentialsHint: "API Key（含百炼已发现模型）、自定义头、MCP 密钥与 WebDAV 导入即用"
+      catOAuthTokens: "包含 OAuth 登录 Token"
+      catOAuthTokensHint: "GitHub Copilot / OpenAI Codex Token；换浏览器或轮换后可能过期需重新登录"
       encrypt: "加密备份"
       passwordPlaceholder: "口令"
       passwordHint: "口令一旦遗忘将无法恢复"
-      bannerInfo: "备份不含浏览器 Cookie 与登录态；部分供应商在新设备恢复后可能需要重新登录"
-      bannerWarning: "此备份包含 API Key、OAuth token 等敏感凭证，请勿分享给他人，建议开启加密"
+      bannerInfo: "不备份浏览器 Cookie、千问听记会话 Token、付费翻译临时密钥与本机高危授权；部分 OAuth 服务换浏览器后可能需要重新登录。"
+      bannerWarning: "此备份包含 API Key、自定义头、Token 或 WebDAV 密码等敏感凭证，请勿分享给他人，建议开启加密。"
       atLeastOne: "请至少选择一个要备份的分类"
       success: "备份已创建"
       failed: "备份失败"
@@ -1088,6 +1126,64 @@ settings:
       catSkillsPrompts: "技能与提示词"
       catMemories: "记忆"
       catCredentials: "密钥信息"
+      # $1 = session count
+      summarySessions:
+        0: "0 个会话"
+        1: "1 个会话"
+        n: "$1 个会话"
+      # $1 = workspace file count
+      summaryWorkspaces:
+        0: "0 个工作区文件"
+        1: "1 个工作区文件"
+        n: "$1 个工作区文件"
+      summarySettingsWithBrowserMcp: "主题外观、模型、MCP / WebMCP、交互习惯"
+      summarySettingsBasic: "主题外观、模型、MCP、交互习惯"
+      # $1 = file count
+      summaryFiles:
+        0: "0 个文件"
+        1: "1 个文件"
+        n: "$1 个文件"
+      summaryDefaultSkillsKept: "自动保留当前内置技能"
+      # $1 = favorite count
+      summaryFavorites:
+        0: "0 条收藏"
+        1: "1 条收藏"
+        n: "$1 条收藏"
+      # $1 = uploaded file count
+      summaryUploads:
+        0: "0 个上传文件"
+        1: "1 个上传文件"
+        n: "$1 个上传文件"
+      # $1 = task count
+      summaryTasks:
+        0: "0 个任务"
+        1: "1 个任务"
+        n: "$1 个任务"
+      # $1 = run count
+      summaryRuns:
+        0: "0 条执行记录"
+        1: "1 条执行记录"
+        n: "$1 条执行记录"
+      summaryTasksRulesOnly: "仅规则定义"
+      # $1 = API key count
+      summaryCredApiKeys:
+        0: "0 个 API Key"
+        1: "1 个 API Key"
+        n: "$1 个 API Key"
+      # $1 = OAuth count
+      summaryCredOAuth: "$1 个 OAuth"
+      summaryCredOAuthExcluded: "不含 OAuth"
+      # $1 = custom header count
+      summaryCredHeaders:
+        0: "0 个自定义头"
+        1: "1 个自定义头"
+        n: "$1 个自定义头"
+      # $1 = MCP secret count
+      summaryCredMcp: "$1 个 MCP"
+      summaryCredWebdav: "WebDAV"
+      summaryCredEmpty: "无已保存密钥"
+      summaryCredLegacy: "含 API Key、请求头、Token 或 WebDAV"
+      credentialsNotice: "API Key、自定义头、MCP 密钥与 WebDAV 导入后即可使用；OAuth Token（Copilot / Codex）与千问听记 MCP 换浏览器后若失效需重新登录。"
       apply: "恢复"
       confirmReplaceTitle: "替换本地数据？"
       confirmReplaceBody: "替换模式会先清空所选分类再还原，此操作不可撤销"
@@ -1516,8 +1612,9 @@ chat:
     # $1 = Skill 名
     selectReferences: "引用标签页和历史对话"
     tabListTitle: "标签页"
-    selectPromptsAndSkills: "选择Prompt和Skill"
-    searchPromptsAndSkills: "搜索 Prompt 和 Skill"
+    skillsSection: "技能"
+    selectPromptsAndSkills: "选择指令和技能"
+    searchPromptsAndSkills: "搜索指令和技能"
     searchReferences: "搜索标签页和历史对话"
     noTabs: "没有匹配的标签页"
     tabUnavailable: "不可用"
@@ -1529,6 +1626,8 @@ chat:
     tabReferenced: "已引用"
     removeSkillReference: "移除 Skill：$1"
     removePromptReference: "移除 Prompt：$1"
+    # $1 = 指令名称
+    removeCommandReference: "移除指令：$1"
     removeTabReference: "移除网页引用：$1"
     copyTabLink: "复制链接"
     copyFullText: "复制全文"
@@ -1779,17 +1878,67 @@ chat:
     title: "上下文用量"
     # $1 = 已用 token（已缩写，如 42.3K），$2 = 模型上下文窗口
     amount: "$1 / $2 Token"
+    # $1 = 工具与网页输出估算 token，$2 = 占当前上下文百分比
+    toolBreakdown: "工具与网页输出：$1（$2%）"
     # $1 = 设置里的压缩阈值百分比
     threshold: "达到 $1% 时自动压缩较早的历史。"
+    # $1 = 提醒阈值百分比，$2 = 强制安全兜底阈值百分比
+    thresholdAsk: "达到 $1% 时提醒压缩；达到 $2% 时自动兜底防超窗。"
     compactionOff: "未开启自动压缩。"
     estimateNote: "为估算值，实际计数取决于模型自己的分词器。"
     # 立即压缩较早历史的按钮（issue #85）
     compactNow: "立即压缩"
+  compactionPrompt:
+    label: "上下文压缩提醒"
+    # $1 = 已用百分比，$2 = 已用 token，$3 = 模型上下文窗口
+    title: "上下文已使用 $1%（$2 / $3），要不要压缩较早历史？"
+    hint: "把较早对话整理成结构化摘要，保留近期对话与关键事实。"
+    # $1 = 强制安全兜底阈值百分比
+    hintWithHardLimit: "可立即压缩，或暂缓至 $1% 安全线时再自动保护。"
+    # $1 = 预计可回收的旧工具输出 token
+    pruneOnly: "仅轻量瘦身（约省 $1）"
+    addFocus: "指定重点"
+    focusLabel: "保留重点"
+    focusPlaceholder: "保留重点（可选），例如：保留报错日志和最终结论…"
+    later: "暂不压缩"
+    dismiss: "关闭压缩提醒"
+  commands:
+    sectionTitle: "指令"
+    # $1 = 指令名称
+    extraContentUnsupported: "指令 $1 需单独发送，请先清除多余内容或移除该指令胶囊。"
+    new:
+      description: "开启新对话"
+    clear:
+      description: "清空当前上下文对话"
+      empty: "当前对话已经是空的。"
+    compact:
+      description: "压缩对话上下文（可附带保留重点）"
+    prune:
+      description: "轻量瘦身旧工具输出"
+    exit:
+      description: "关闭侧边栏"
   compaction:
     # 历史压缩分割条上的标签
     divider: "此前上下文已压缩"
+    # 轻量微压缩折叠旧工具输出时的分隔条标签
+    lightDivider: "已精简旧工具输出"
     # 摘要没生成出来、此前上下文被直接丢弃时的同款分隔条
     droppedDivider: "此前上下文摘要失败，已丢弃"
+    # $1 = 节省百分比整数（例如 "93"）
+    savedPercent: "省 $1%"
+    # $1 = 用户指定的保留重点
+    focus: "保留重点：$1"
+    # $1 = 被精简的旧工具输出条数
+    prunedItems:
+      1: "已精简 1 条旧工具输出"
+      n: "已精简 $1 条旧工具输出"
+    # $1 = 写入归档目录可供回查的原件份数
+    archivedFiles: "已归档 $1 份原件可供回查"
+    summaryHeading: "结构化摘要"
+    emptySummary: "本次操作未生成摘要文本，原始消息仍完整保留在上方。"
+    archiveHeading: "归档原件索引"
+    recompact: "补充重点重新压缩"
+    recompactSubmit: "重新压缩"
     # 压缩 LLM 调用进行中的底部状态条
     status: "正在压缩上下文…"
   session:
@@ -2200,6 +2349,10 @@ errors:
   # 手动压缩上下文失败（issue #85）
   compactionUnavailable: "无法压缩上下文：所用模型没有可用的凭证，请检查提供商设置。"
   compactionFailed: "上下文压缩失败，对话保持不变，请稍后重试。"
+  compactionNothingToCompact: "当前还没有足够可压缩的较早对话历史。"
+  compactionBusy: "请等待当前回复或压缩完成后再试。"
+  pruneNothingToPrune: "当前没有可轻量清理的旧工具输出。"
+  cannotClearWhileBusy: "请先停止正在进行的回复，再清空当前对话。"
   pageActionGone: "找不到该操作。"
   pageActionSaveFailed: "保存失败，请重试。"
   compactionSettingsSaveFailed: "保存上下文压缩设置失败，请重试。"

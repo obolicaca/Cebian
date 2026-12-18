@@ -198,6 +198,7 @@ function toggleSidePanel(windowId: number): void {
       .sendMessage({ kind: CLOSE_SIDEPANEL_KIND, windowId })
       .catch(() => {});
   } else {
+    if (!chrome.sidePanel?.open) return;
     openPanelWindows.add(windowId);
     chrome.sidePanel.open({ windowId }).catch((err) => {
       openPanelWindows.delete(windowId);

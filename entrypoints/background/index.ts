@@ -49,7 +49,7 @@ export default defineBackground(() => {
   });
 
   chrome.sidePanel
-    .setPanelBehavior({ openPanelOnActionClick: true })
+    ?.setPanelBehavior({ openPanelOnActionClick: true })
     .catch((error) => console.error(error));
 
   registerAutomaticTasks();

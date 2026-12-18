@@ -21,8 +21,8 @@ import { groupTaskRuns, type Filters } from './task-record-groups';
 
 let savedFilters: Filters = { group: 'day', task: '', status: '' };
 const colors: Record<RunStatus, string> = {
-  running: 'text-primary', waiting: 'text-primary', success: 'text-success', failed: 'text-destructive',
-  stopped: 'text-muted-foreground', timeout: 'text-destructive', interrupted: 'text-orange-500', skipped: 'text-muted-foreground',
+  running: 'text-primary', waiting: 'text-warning', success: 'text-success', failed: 'text-destructive',
+  stopped: 'text-muted-foreground', timeout: 'text-destructive', interrupted: 'text-warning', skipped: 'text-muted-foreground',
 };
 export function taskRunStatusLabel(status: RunStatus) {
   return (status === 'running' || status === 'success' || status === 'failed') ? t(`chat.scheduledTasks.${status}`) : t(`chat.taskRecords.${status}`);
@@ -172,7 +172,7 @@ function RunDetails({ run, task, canRerun, onOpenSession, onClose }: {
   const request = permission && conversation?.messages.findLast(msg => msg.role === 'permissionRequest'
     && msg.toolCallId === permission.toolCallId && msg.requestId === permission.requestId);
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-    <DialogContent aria-describedby={undefined} className="flex max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-[590px] flex-col gap-0 overflow-hidden rounded-xl bg-card p-0 text-sm">
+    <DialogContent aria-describedby={undefined} className="flex max-h-[calc(100dvh-24px)] w-[calc(100%-24px)] max-w-[590px] flex-col gap-0 overflow-hidden rounded-[10px] bg-popover p-0 text-sm">
       <DialogHeader className="shrink-0 border-b px-[15px] py-3">
         <DialogTitle className="pr-6 text-left text-base">{t('chat.taskRecords.details')}</DialogTitle>
       </DialogHeader>
@@ -180,14 +180,14 @@ function RunDetails({ run, task, canRerun, onOpenSession, onClose }: {
         <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-base font-semibold">{run.name}</h2><RunStatusLabel status={run.status} /></div>
         <dl className="grid grid-cols-[82px_minmax(0,1fr)] gap-x-2.5 gap-y-[7px] border-y py-3 text-[13px]">{fields.map(([key, value]) =>
           <div key={key} className="contents"><dt className="text-muted-foreground">{key}</dt><dd>{value}</dd></div>)}</dl>
-        {run.result && <section className="rounded-lg bg-muted px-[11px] py-2.5"><h3 className="font-semibold">{t(run.status === 'failed' ? 'chat.taskRecords.failureReason' : 'chat.taskRecords.summary')}</h3><p className="mt-1 whitespace-pre-wrap">{run.result}</p></section>}
-        {permission && <section className="space-y-2 rounded-lg bg-muted px-[11px] py-2.5">
+        {run.result && <section className="rounded-lg border border-border/70 bg-accent/30 dark:bg-accent/55 px-[11px] py-2.5"><h3 className="font-semibold">{t(run.status === 'failed' ? 'chat.taskRecords.failureReason' : 'chat.taskRecords.summary')}</h3><p className="mt-1 whitespace-pre-wrap">{run.result}</p></section>}
+        {permission && <section className="space-y-2 rounded-lg border border-border/70 bg-accent/30 dark:bg-accent/55 px-[11px] py-2.5">
           <h3 className="font-semibold">{t('chat.taskRecords.pendingAction')}</h3><p>{permission.title}</p>
           {request?.role === 'permissionRequest' && <>
             {!!request.permissions.length && <ul className="list-disc pl-4">
               {request.permissions.map(value => <li key={value}>{describePermission(value)}</li>)}
             </ul>}
-            {request.sourceCode && <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2 text-xs"><code>{request.sourceCode}</code></pre>}
+            {request.sourceCode && <pre className="max-h-48 overflow-auto rounded-md border border-border/60 bg-background/40 p-2 text-xs"><code>{request.sourceCode}</code></pre>}
           </>}
         </section>}
         {run.sessionId && <RunSteps run={run} conversation={conversation} failed={failed} />}
@@ -209,7 +209,7 @@ function RunDetails({ run, task, canRerun, onOpenSession, onClose }: {
         {(active(run) || task) && <Button size="sm" variant="outline" disabled={busy || !active(run) && !canRerun} onClick={() => act({ action: active(run) ? 'stop' : 'rerun', id: run.id })}>
           {!active(run) && <Play />}{active(run) ? t('chat.composer.stop') : t('chat.taskRecords.rerun')}
         </Button>}
-        {sessionId && <Button size="sm" className="bg-foreground text-background hover:bg-foreground/85" onClick={() => onOpenSession(run)}><MessageSquare />{t('chat.taskRecords.open')}</Button>}
+        {sessionId && <Button size="sm" onClick={() => onOpenSession(run)}><MessageSquare />{t('chat.taskRecords.open')}</Button>}
       </div>
     </DialogContent>
   </Dialog>;
@@ -251,8 +251,8 @@ export function TaskRecords({ onOpenSession }: { onOpenSession: (run: TaskRun) =
     {Array.from(groups, ([date, rows]) => <section key={date}>
       <h3 className="relative mb-[5px] pl-[23px] text-base font-semibold before:absolute before:top-2 before:left-[3px] before:size-2 before:rounded-full before:bg-muted-foreground">{groupLabel(date, filters.group, locale)}</h3>
       <ul className="ml-[7px] border-l pt-0.5 pl-[15px]">{rows.map(run => <li key={run.id} className="relative">
-        <span aria-hidden className={`absolute top-5 -left-5 size-2 rounded-full bg-current ring-[3px] ring-background ${colors[run.status]}`} />
-        <button type="button" onClick={() => setSelected(run.id)} className="flex min-h-[60px] w-full items-center justify-between gap-2 rounded-md px-2.5 py-[9px] text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring">
+        <span aria-hidden className={`absolute top-5 -left-5 size-2 rounded-full bg-current ring-[3px] ring-surface-opaque ${colors[run.status]}`} />
+        <button type="button" onClick={() => setSelected(run.id)} className="flex min-h-[60px] w-full items-center justify-between gap-2 rounded-md px-2.5 py-[9px] text-left hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring">
           <span className="min-w-0">
             <strong className="block font-semibold [overflow-wrap:anywhere]">{run.name}</strong>
             <span className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-muted-foreground">

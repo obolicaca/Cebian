@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useId, type ComponentProps, type ReactNode } from 'react';
 import { ActionList, shortcutLabel } from './ActionControls';
-import { ArrowLeft, ChevronDown, Keyboard, X } from 'lucide-react';
+import { ChevronDown, Keyboard, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { getUiLanguage, t } from '@/lib/i18n';
 import { BallIcon, icons } from '@/components/common/BallIcon';
@@ -13,7 +13,15 @@ import { Input } from '@/components/ui/input';
 import { CodeMirrorEditor } from '@/components/editor/CodeMirrorEditor';
 import { useIsDark } from '@/hooks/useIsDark';
 import { Label } from '@/components/ui/label';
-import { InlineRadioGroup } from '@/components/settings/InlineRadioGroup';
+import {
+  SettingsCard,
+  SettingsChipRadioGroup,
+  SettingsEditorShell,
+  SettingsGroup,
+  SettingsHeader,
+  SettingsRow,
+  SettingsValueBadge,
+} from '@/components/settings/SettingsPrimitives';
 import { PageScopeEditor } from './PageScopeEditor';
 import { LearningSettings } from './LearningSettings';
 import '@/assets/translation-direction.css';
@@ -42,7 +50,6 @@ type Props = {
   update: (v: Partial<BallOptions> | ((b: BallOptions) => Partial<BallOptions>)) => Promise<void>;
 };
 const row = 'flex flex-wrap items-center justify-between gap-2';
-const section = 'space-y-3 border-t pt-4 text-sm';
 function jump(id: string) {
   const el = document.getElementById('ball-' + id);
   el?.scrollIntoView({ block: 'start' });
@@ -88,13 +95,17 @@ export function BallSlider({ title, display, ...props }: ComponentProps<typeof S
 }) {
   const id = useId();
   return (
-    <div className="flex min-h-6 items-center gap-4">
-      <span id={id} className="w-40 max-w-[40%] shrink-0">{title}</span>
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <Slider {...props} className="min-w-0 flex-1" aria-labelledby={id} aria-valuetext={display} />
-        <span className="w-11 shrink-0 text-right text-xs whitespace-nowrap tabular-nums">{display}</span>
-      </div>
-    </div>
+    <SettingsRow
+      layout="responsive"
+      labelId={id}
+      title={title}
+      control={
+        <div className="flex items-center gap-3 @min-[30rem]:w-56">
+          <Slider {...props} className="min-w-0 flex-1" aria-labelledby={id} aria-valuetext={display} />
+          <SettingsValueBadge className="min-w-[3.7rem] whitespace-nowrap">{display}</SettingsValueBadge>
+        </div>
+      }
+    />
   );
 }
 
@@ -146,31 +157,29 @@ export function ModelField({
 }
 function Radios<T extends string>({
   title,
-  sectionHeading = false,
+  labelId,
   choices,
   value,
   change,
 }: {
   title: string;
-  sectionHeading?: boolean;
+  labelId?: string;
   choices: [T, string][];
   value: T;
   change: (v: T) => void;
 }) {
-  const id = useId();
+  const internalId = useId();
+  const groupLabelId = title ? internalId : labelId;
   return (
-    <div className="@container space-y-2">
-      {sectionHeading ? (
-        <h3 id={id} className="font-semibold">
+    <div className="flex flex-col gap-2 @min-[30rem]:flex-row @min-[30rem]:items-center @min-[30rem]:justify-between @min-[30rem]:gap-4">
+      {title && (
+        <span id={internalId} className="text-sm font-medium">
           {title}
-        </h3>
-      ) : (
-        <span id={id}>{title}</span>
+        </span>
       )}
-      <InlineRadioGroup
-        alignColumns
+      <SettingsChipRadioGroup
         value={value}
-        labelId={id}
+        labelId={groupLabelId}
         onChange={change}
         options={choices.map(([v, s]) => ({ value: v, getLabel: () => s }))}
       />
@@ -334,126 +343,155 @@ export function ShortcutEditor({ action, ball, update, cancel, creating, cache }
 
   if (!ball.hover) {
     return (
-      <div className="flex items-center gap-2 p-6 text-sm">
-        <Button variant="ghost" size="icon" aria-label={t('common.back')} onClick={cancel}>
-          <ArrowLeft className="size-4" />
-        </Button>
-        <p role="status">{t('settings.pageInteraction.ball.hoverDisabled')}</p>
-      </div>
+      <SettingsEditorShell
+        className="page-interaction-settings"
+        header={<SettingsHeader onBack={cancel} title={t('settings.pageInteraction.ball.actions')} />}
+      >
+        <SettingsCard divided={false} padded>
+          <p role="status" className="text-sm text-muted-foreground">{t('settings.pageInteraction.ball.hoverDisabled')}</p>
+        </SettingsCard>
+      </SettingsEditorShell>
     );
   }
 
   return (
-    <div className="page-interaction-settings flex-1 space-y-5 overflow-y-auto p-6 text-sm">
-      <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" className="size-7" aria-label={t('common.back')} disabled={busy} onClick={cancel}>
-          <ArrowLeft className="size-4" />
-        </Button>
-        <h2 className="text-base font-semibold">
-          {custom ? t('settings.pageInteraction.actions.editCustom') : t('settings.pageInteraction.actions.editBuiltin')}
-        </h2>
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="shortcut-label">{t('settings.pageInteraction.actions.label')}</Label>
-        <Input id="shortcut-label" autoFocus={creating} disabled={busy} placeholder={defaultName || l('name')}
-          value={a.name ?? defaultName} onChange={event => edit({ name: event.target.value })} />
-      </div>
-      <div className="space-y-3">
-        <ShortcutKeyField title={l('keys')} value={a.key || ''} change={key => edit({ key })}
-          taken={key => keyInUse(draft, a.id, key)} />
-        {a.id === 'translate' && <ShortcutKeyField title={l('switchMode')} value={draft.switchKey}
-          change={switchKey => void change({ switchKey })}
-          taken={key => key === a.key || draft.actions.some(item => item.id !== a.id && item.key === key)} />}
-      </div>
-      {(custom || defaultPrompt(a.id)) && (
-        <div className="space-y-1.5">
-          <div className={row}>
-            <Label id={promptId}>{t('settings.pageInteraction.ball.promptLabel')}</Label>
-            {!custom && <button className="text-xs text-primary" onClick={() => edit({ prompt: undefined })}>{l('defaults')}</button>}
-          </div>
-          <div className="h-56 overflow-hidden rounded-md border border-border">
-            <CodeMirrorEditor language="markdown" isDark={isDark} labelledBy={promptId} placeholder={l('prompt')}
-              value={a.prompt ?? defaultPrompt(a.id)} onChange={prompt => edit({ prompt: prompt === defaultPrompt(a.id) ? undefined : prompt })} />
-          </div>
-        </div>
-      )}
-      {custom && (
+    <SettingsEditorShell
+      className="page-interaction-settings text-sm"
+      header={
+        <SettingsHeader
+          onBack={cancel}
+          backDisabled={busy}
+          title={custom ? t('settings.pageInteraction.actions.editCustom') : t('settings.pageInteraction.actions.editBuiltin')}
+        />
+      }
+      footer={
         <>
-          <Radios
-            title={l('dest')}
-            choices={[
-              ['panel', l('panel')],
-              ['popup', l('popup')],
-            ]}
-            value={a.popup ? 'popup' : 'panel'}
-            change={(v) => edit({ popup: v === 'popup' })}
-          />
-          <p className="text-xs text-muted-foreground">{l(a.popup ? 'popupHint' : 'panelHint')}</p>
-          <div className={row}>
-            {l('icon')}
-            <Button
-              variant="outline"
-              aria-expanded={show}
-              className="h-[34px] gap-2 rounded-lg px-[11px] font-normal"
-              onClick={() => toggle(!show)}
-            >
-              <span className="text-primary">
-                <BallIcon action={a} />
-              </span>
-              {l('choose')}
-              <ChevronDown />
-            </Button>
+          <span />
+          <div className="flex gap-2">
+            <Button variant="ghost" size="sm" disabled={busy} onClick={cancel}>{t('common.cancel')}</Button>
+            <Button size="sm" disabled={busy || !valid} onClick={save}>{t('common.save')}</Button>
           </div>
-          {show && (
-            <>
-              <Input
-                placeholder={l('search')}
-                aria-label={l('search')}
-                value={query}
-                onChange={(e) => search(e.target.value)}
-              />
-              <div className="flex flex-wrap gap-1">
-                {Object.entries(icons)
-                  .filter(([k]) =>
-                    (k + ' ' + t('settings.pageInteraction.ball.iconKeywords').split('|')[iconTags.indexOf(k)])
-                      .toLowerCase()
-                      .includes(query.trim().toLowerCase()),
-                  )
-                  .map(([k, Icon]) => (
-                    <Button
-                      key={k}
-                      title={k}
-                      aria-label={k}
-                      aria-pressed={k === (a.icon ?? 'Zap')}
-                      variant="ghost"
-                      size="icon"
-                      className="aria-pressed:text-primary aria-pressed:bg-primary/10 aria-pressed:ring-1 aria-pressed:ring-primary"
-                      onClick={() => {
-                        edit({ icon: k });
-                        toggle(false);
-                        search('');
-                      }}
-                    >
-                      <Icon />
-                    </Button>
-                  ))}
-              </div>
-            </>
-          )}
-          <ModelField title={l('actionModel')} value={a.model} change={(model) => edit({ model })} />
         </>
+      }
+    >
+      <SettingsCard>
+        <SettingsRow layout="stack" htmlFor="shortcut-label" title={t('settings.pageInteraction.actions.label')}>
+          <Input id="shortcut-label" autoFocus={creating} disabled={busy} placeholder={defaultName || l('name')}
+            value={a.name ?? defaultName} onChange={event => edit({ name: event.target.value })} />
+        </SettingsRow>
+        <div className="space-y-3 p-3.5">
+          <ShortcutKeyField title={l('keys')} value={a.key || ''} change={key => edit({ key })}
+            taken={key => keyInUse(draft, a.id, key)} />
+          {a.id === 'translate' && <ShortcutKeyField title={l('switchMode')} value={draft.switchKey}
+            change={switchKey => void change({ switchKey })}
+            taken={key => key === a.key || draft.actions.some(item => item.id !== a.id && item.key === key)} />}
+        </div>
+      </SettingsCard>
+
+      {(custom || defaultPrompt(a.id)) && (
+        <SettingsCard divided={false}>
+          <SettingsRow
+            layout="stack"
+            labelId={promptId}
+            title={t('settings.pageInteraction.ball.promptLabel')}
+            control={
+              !custom ? (
+                <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => edit({ prompt: undefined })}>
+                  {l('defaults')}
+                </button>
+              ) : undefined
+            }
+          >
+            <div className="h-56 overflow-hidden rounded-[8px] border border-border">
+              <CodeMirrorEditor language="markdown" isDark={isDark} labelledBy={promptId} placeholder={l('prompt')}
+                value={a.prompt ?? defaultPrompt(a.id)} onChange={prompt => edit({ prompt: prompt === defaultPrompt(a.id) ? undefined : prompt })} />
+            </div>
+          </SettingsRow>
+        </SettingsCard>
       )}
+
+      {custom && (
+        <SettingsCard>
+          <div className="space-y-1.5 p-3.5">
+            <Radios
+              title={l('dest')}
+              choices={[
+                ['panel', l('panel')],
+                ['popup', l('popup')],
+              ]}
+              value={a.popup ? 'popup' : 'panel'}
+              change={(v) => edit({ popup: v === 'popup' })}
+            />
+            <p className="text-xs text-muted-foreground">{l(a.popup ? 'popupHint' : 'panelHint')}</p>
+          </div>
+          <div className="space-y-2.5 p-3.5">
+            <div className={row}>
+              <span className="text-sm font-medium">{l('icon')}</span>
+              <Button
+                variant="outline"
+                aria-expanded={show}
+                className="h-8 gap-2 rounded-[6px] px-2.5 font-normal"
+                onClick={() => toggle(!show)}
+              >
+                <span className="text-primary">
+                  <BallIcon action={a} />
+                </span>
+                {l('choose')}
+                <ChevronDown className="size-3.5" />
+              </Button>
+            </div>
+            {show && (
+              <div className="space-y-2 pt-1">
+                <Input
+                  placeholder={l('search')}
+                  aria-label={l('search')}
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                />
+                <div className="flex flex-wrap gap-1 rounded-[8px] border border-border bg-muted/35 p-1.5">
+                  {Object.entries(icons)
+                    .filter(([k]) =>
+                      (k + ' ' + t('settings.pageInteraction.ball.iconKeywords').split('|')[iconTags.indexOf(k)])
+                        .toLowerCase()
+                        .includes(query.trim().toLowerCase()),
+                    )
+                    .map(([k, Icon]) => (
+                      <Button
+                        key={k}
+                        title={k}
+                        aria-label={k}
+                        aria-pressed={k === (a.icon ?? 'Zap')}
+                        variant="ghost"
+                        size="icon"
+                        className="aria-pressed:bg-primary/10 aria-pressed:text-primary aria-pressed:ring-1 aria-pressed:ring-primary"
+                        onClick={() => {
+                          edit({ icon: k });
+                          toggle(false);
+                          search('');
+                        }}
+                      >
+                        <Icon />
+                      </Button>
+                    ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="p-3.5">
+            <ModelField title={l('actionModel')} value={a.model} change={(model) => edit({ model })} />
+          </div>
+        </SettingsCard>
+      )}
+
       {a.id === 'translate' && <Translation key={draft.service} ball={draft} update={change} />}
       {a.id === 'tabs' && <Grouping ball={draft} update={change} />}
-      <div className="space-y-1.5">
-        <Label>{t('settings.pageInteraction.actions.pages')}</Label>
-        <PageScopeEditor scope={a.scope} onChange={scope => edit({ scope })} />
-      </div>
-      <div className="sticky -bottom-6 z-10 flex justify-end gap-2 border-t bg-background py-3">
-        <Button variant="ghost" size="sm" disabled={busy} onClick={cancel}>{t('common.cancel')}</Button>
-        <Button size="sm" disabled={busy || !valid} onClick={save}>{t('common.save')}</Button>
-      </div>
-    </div>
+
+      <SettingsGroup title={t('settings.pageInteraction.actions.pages')}>
+        <SettingsCard divided={false} padded>
+          <PageScopeEditor scope={a.scope} onChange={scope => edit({ scope })} />
+        </SettingsCard>
+      </SettingsGroup>
+    </SettingsEditorShell>
   );
 }
 
@@ -474,243 +512,278 @@ export function BallSettings({ ball, update, open, translationSummary }: Props &
     if (isCustom(action.id)) return l(action.popup ? 'popup' : 'panel');
   }
   return (
-    <section id="ball-actions" className="space-y-3 pt-3 text-sm">
-      <h3 className="font-semibold">{l('actions')}</h3>
-      <Toggle text={l('hover')} value={ball.hover} change={hover => void update({ hover })} />
-      <fieldset key={ball.hover ? 'on' : 'off'} disabled={!ball.hover} inert={!ball.hover}
-        className="min-w-0 space-y-3 disabled:opacity-50">
-        <BallDelay ball={ball} update={update} />
-        <p className="text-xs text-muted-foreground">{l('drag')}</p>
-        <ActionList list="ball" move={move} onEdit={open} onCreate={() => open('new')}
-          actions={actions.map(action => ({
-            id: action.id, label: actionTitle(action), enabled: action.enabled, shortcut: action.key,
-            kind: isCustom(action.id) ? 'custom' : 'builtin',
-            restricted: !isUnrestrictedPageScope(action.scope), summary: summary(action),
-          }))}
-          onToggle={(id, enabled) => void update(current => ({
-            actions: current.actions.map(item => item.id === id ? { ...item, enabled } : item),
-          }))}
-          onDelete={id => void update(current => removeBallAction(current, id))} />
-      </fieldset>
-    </section>
+    <SettingsGroup id="ball-actions" title={l('actions')}>
+      <div className="space-y-2.5">
+        <SettingsCard>
+          <SettingsRow
+            htmlFor="ball-hover-expand"
+            title={l('hover')}
+            control={<Switch id="ball-hover-expand" checked={ball.hover} onCheckedChange={hover => void update({ hover })} />}
+          />
+          <BallDelay ball={ball} update={update} />
+        </SettingsCard>
+        <fieldset key={ball.hover ? 'on' : 'off'} disabled={!ball.hover} inert={!ball.hover}
+          className="min-w-0 space-y-2 disabled:opacity-50">
+          <p className="px-1 text-xs text-muted-foreground">{l('drag')}</p>
+          <ActionList list="ball" move={move} onEdit={open} onCreate={() => open('new')}
+            actions={actions.map(action => ({
+              id: action.id, label: actionTitle(action), enabled: action.enabled, shortcut: action.key,
+              kind: isCustom(action.id) ? 'custom' : 'builtin',
+              restricted: !isUnrestrictedPageScope(action.scope), summary: summary(action),
+            }))}
+            onToggle={(id, enabled) => void update(current => ({
+              actions: current.actions.map(item => item.id === id ? { ...item, enabled } : item),
+            }))}
+            onDelete={id => void update(current => removeBallAction(current, id))} />
+        </fieldset>
+      </div>
+    </SettingsGroup>
   );
 }
 function Translation({ ball: b, update: u }: Props) {
   const [secret, setSecret] = useState('');
+  const cacheLabelId = useId();
   const unavailable = b.service === 'local' && !('Translator' in window);
   const restricted = isChineseEnglishOnly(b.service);
   const wrongTarget = restricted && !supportsDirection(b.service, b.sourceLanguage, b.language || getUiLanguage());
   return (
     <>
-      <section className={section} id="ball-translation">
-        <div className={row}>
-          <h3 className="font-semibold">{l('translation')}</h3>
-          <button className="text-xs text-primary" onClick={() => void u({ sourceLanguage: '', language: '' })}>
+      <SettingsGroup
+        id="ball-translation"
+        title={l('translation')}
+        action={
+          <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => void u({ sourceLanguage: '', language: '' })}>
             {l('resetLanguages')}
           </button>
-        </div>
-        <div className={row}>
-          <span>{l('service')}</span>
-          <TranslationServicePicker value={b.service} onChange={(service) => void u({ service })} />
-        </div>
-        {b.service === 'model' && (
-          <ModelField
-            required
-            title={l('transModel')}
-            value={b.translationModel}
-            change={(translationModel) =>
-              void u({ translationModel, service: translationModel ? 'model' : 'chat' })
-            }
-          />
-        )}
-        {b.service === 'model' && !b.translationModel && (
-          <p className="text-xs text-destructive" role="alert">{t('settings.pageInteraction.ball.modelRequired')}</p>
-        )}
-        {b.service === 'unavailable' ? (
-          <p role="alert" className="text-xs text-destructive">{l('unavailable')}</p>
-        ) : unavailable ? (
-          <p role="alert" className="text-xs text-destructive">
-            {l('unsupported')}
-          </p>
-        ) : b.service !== 'local' && (
-          <p className="text-xs text-muted-foreground">
-            {l('notice')} {isFreeService(b.service) && l('free')} {b.service === 'youdao' && l('queryNotice')}
-          </p>
-        )}
-        {['chat', 'model', 'googleApi', 'azure'].includes(b.service) && (
-          <div className="flex items-center justify-between gap-4">
-            <div className="min-w-0 space-y-1">
-              <Label htmlFor="pretranslate-page" className="text-sm font-normal">{l('paidFullPage')}</Label>
-              <p id="pretranslate-page-hint" className="text-xs text-muted-foreground">{l('paidFullPageHint')}</p>
-            </div>
-            <Switch id="pretranslate-page" aria-describedby="pretranslate-page-hint" checked={b.paidFullPage}
-              onCheckedChange={paidFullPage => void u({ paidFullPage })} />
+        }
+      >
+        <SettingsCard divided={false} padded className="space-y-4">
+          <div className={row}>
+            <span className="font-medium">{l('service')}</span>
+            <TranslationServicePicker value={b.service} onChange={(service) => void u({ service })} />
           </div>
-        )}
-        {restricted && (
-          <p role={wrongTarget ? 'alert' : undefined}
-            className={wrongTarget ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
-            {l('chineseEnglish')}
-          </p>
-        )}
-        {['googleApi', 'azure'].includes(b.service) && (
-          <div className="space-y-2">
-            <label>
-              {l('api')}
-              <Input
-                autoComplete="off"
-                type="password"
-                value={secret}
-                onChange={(e) => setSecret(e.target.value)}
-              />
-            </label>
-            {b.service === 'azure' && (
-              <Input
-                placeholder={l('region')}
-                aria-label={l('region')}
-                defaultValue={b.region}
-                onBlur={(e) => void u({ region: e.target.value.trim() })}
-              />
-            )}
-            <Button
-              disabled={!secret.trim()}
-              onClick={() =>
-                void chrome.storage.session
-                  .set({ ['ball-key-' + b.service]: secret.trim() })
-                  .then(() => {
-                    setSecret('');
-                    toast.success(t('common.save'));
-                  })
-                  .catch(() => toast.error(l('failed')))
+          {b.service === 'model' && (
+            <ModelField
+              required
+              title={l('transModel')}
+              value={b.translationModel}
+              change={(translationModel) =>
+                void u({ translationModel, service: translationModel ? 'model' : 'chat' })
               }
-            >
-              {t('settings.pageInteraction.ball.saveKey')}
-            </Button>
-          </div>
-        )}
-        <div className={row}>
-          <span>{l('direction')}</span>
-          <TranslationDirection ball={b} change={(field, value) => void u({ [field]: value })} />
-        </div>
-        <SelectField
-          title={l('range')}
-          value={b.whole ? 'whole' : 'main'}
-          change={(v) => void u({ whole: v === 'whole' })}
-        >
-          <option value="main">{l('main')}</option>
-          <option value="whole">{l('whole')}</option>
-        </SelectField>
-        <div className="flex flex-wrap gap-2 border-t pt-4">
-          {(['both', 'only'] as const).map((v) => (
-            <label
-              key={v}
-              className="flex flex-1 min-w-32 items-start gap-2 rounded-xl border p-3 has-[:checked]:border-primary has-[:checked]:bg-primary/5"
-            >
-              <input
-                type="radio"
-                name="ball-reading"
-                className="mt-1 accent-primary"
-                checked={b.reading === v}
-                onChange={() => void u({ reading: v })}
-              />
-              <span>
-                {l(v)}
-                <small className="block text-muted-foreground">{l(v === 'both' ? 'bothHint' : 'onlyHint')}</small>
-              </span>
-            </label>
-          ))}
-        </div>
-        {b.reading === 'only' && (
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <label htmlFor="word-learning">{l('wordLearning')}</label>
-              <p id="word-learning-hint" className="text-xs text-muted-foreground">
-                {l('wordLearningHint')}
-              </p>
-            </div>
-            <Switch
-              id="word-learning"
-              aria-describedby="word-learning-hint"
-              checked={b.wordLearning}
-              onCheckedChange={(wordLearning) => void u({ wordLearning })}
             />
+          )}
+          {b.service === 'model' && !b.translationModel && (
+            <p className="text-xs text-destructive" role="alert">{t('settings.pageInteraction.ball.modelRequired')}</p>
+          )}
+          {b.service === 'unavailable' ? (
+            <p role="alert" className="text-xs text-destructive">{l('unavailable')}</p>
+          ) : unavailable ? (
+            <p role="alert" className="text-xs text-destructive">
+              {l('unsupported')}
+            </p>
+          ) : b.service !== 'local' && (
+            <p className="text-xs text-muted-foreground">
+              {l('notice')} {isFreeService(b.service) && l('free')} {b.service === 'youdao' && l('queryNotice')}
+            </p>
+          )}
+          {['chat', 'model', 'googleApi', 'azure'].includes(b.service) && (
+            <div className="flex items-center justify-between gap-4 border-t border-border/70 pt-3.5">
+              <div className="min-w-0 space-y-0.5">
+                <Label htmlFor="pretranslate-page" className="text-sm font-medium">{l('paidFullPage')}</Label>
+                <p id="pretranslate-page-hint" className="text-xs text-muted-foreground">{l('paidFullPageHint')}</p>
+              </div>
+              <Switch id="pretranslate-page" aria-describedby="pretranslate-page-hint" checked={b.paidFullPage}
+                onCheckedChange={paidFullPage => void u({ paidFullPage })} />
+            </div>
+          )}
+          {restricted && (
+            <p role={wrongTarget ? 'alert' : undefined}
+              className={wrongTarget ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+              {l('chineseEnglish')}
+            </p>
+          )}
+          {['googleApi', 'azure'].includes(b.service) && (
+            <div className="space-y-2 rounded-[8px] border border-border bg-muted/35 p-3">
+              <label className="block space-y-1.5 text-xs font-medium">
+                {l('api')}
+                <Input
+                  autoComplete="off"
+                  type="password"
+                  value={secret}
+                  onChange={(e) => setSecret(e.target.value)}
+                />
+              </label>
+              {b.service === 'azure' && (
+                <Input
+                  placeholder={l('region')}
+                  aria-label={l('region')}
+                  defaultValue={b.region}
+                  onBlur={(e) => void u({ region: e.target.value.trim() })}
+                />
+              )}
+              <Button
+                size="sm"
+                disabled={!secret.trim()}
+                onClick={() =>
+                  void chrome.storage.session
+                    .set({ ['ball-key-' + b.service]: secret.trim() })
+                    .then(() => {
+                      setSecret('');
+                      toast.success(t('common.save'));
+                    })
+                    .catch(() => toast.error(l('failed')))
+                }
+              >
+                {t('settings.pageInteraction.ball.saveKey')}
+              </Button>
+            </div>
+          )}
+          <div className={`${row} border-t border-border/70 pt-3.5`}>
+            <span className="font-medium">{l('direction')}</span>
+            <TranslationDirection ball={b} change={(field, value) => void u({ [field]: value })} />
           </div>
-        )}
-        <LearningSettings ball={b} update={u} modelField={(value, change) => (
-          <ModelField required title={t('settings.pageInteraction.learning.choose')} value={value} change={change} />
-        )} />
-      </section>
-      <section id="ball-cache" className={section}>
-        <div className={row}>
-          <h3 className="font-semibold">{l('cache')}</h3>
+          <SelectField
+            title={l('range')}
+            value={b.whole ? 'whole' : 'main'}
+            change={(v) => void u({ whole: v === 'whole' })}
+          >
+            <option value="main">{l('main')}</option>
+            <option value="whole">{l('whole')}</option>
+          </SelectField>
+          <div className="flex flex-wrap gap-2 border-t border-border/70 pt-3.5">
+            {(['both', 'only'] as const).map((v) => (
+              <label
+                key={v}
+                className="flex min-w-32 flex-1 cursor-pointer items-start gap-2 rounded-[8px] border border-border bg-muted/35 p-3 transition-colors hover:bg-accent/60 has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:checked]:ring-1 has-[:checked]:ring-primary/30"
+              >
+                <input
+                  type="radio"
+                  name="ball-reading"
+                  className="mt-1 accent-primary"
+                  checked={b.reading === v}
+                  onChange={() => void u({ reading: v })}
+                />
+                <span className="font-medium">
+                  {l(v)}
+                  <small className="mt-0.5 block font-normal text-muted-foreground">{l(v === 'both' ? 'bothHint' : 'onlyHint')}</small>
+                </span>
+              </label>
+            ))}
+          </div>
+          {b.reading === 'only' && (
+            <div className="flex items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <label htmlFor="word-learning" className="font-medium">{l('wordLearning')}</label>
+                <p id="word-learning-hint" className="text-xs text-muted-foreground">
+                  {l('wordLearningHint')}
+                </p>
+              </div>
+              <Switch
+                id="word-learning"
+                aria-describedby="word-learning-hint"
+                checked={b.wordLearning}
+                onCheckedChange={(wordLearning) => void u({ wordLearning })}
+              />
+            </div>
+          )}
+          <LearningSettings ball={b} update={u} modelField={(value, change) => (
+            <ModelField required title={t('settings.pageInteraction.learning.choose')} value={value} change={change} />
+          )} />
+        </SettingsCard>
+      </SettingsGroup>
+
+      <SettingsGroup
+        id="ball-cache"
+        title={l('cache')}
+        labelId={cacheLabelId}
+        action={
           <Button
             variant="outline"
             size="sm"
+            className="h-7 text-xs"
             onClick={() =>
               void chrome.runtime
                 .sendMessage({ kind: 'ball-purge' })
                 .then((ok) => (ok ? toast.success(l('cached')) : toast.error(l('failed'))))
+                .catch(() => toast.error(l('failed')))
             }
           >
             {l('purge')}
           </Button>
-        </div>
-        <Radios
-          title=""
-          choices={[
-            ['page', l('page')],
-            ['session', l('session')],
-            ['local', l('persist')],
-          ]}
-          value={b.cache}
-          change={(cache) => void u({ cache })}
-        />
-        {b.cache === 'local' && (
-          <SelectField title={l('days')} value={String(b.days)} change={(v) => void u({ days: +v })}>
-            {[1, 7, 30, 0].map((n) => (
-              <option key={n} value={n}>
-                {n ? n + ' ' + l('day') : l('forever')}
-              </option>
-            ))}
-          </SelectField>
-        )}
-        <Radios
-          title={l('refresh')}
-          value={b.remember ? 'keep' : 'reset'}
-          choices={[
-            ['reset', l('reset')],
-            ['keep', l('remember')],
-          ]}
-          change={(v) => void u({ remember: v === 'keep' })}
-        />
-        <Toggle text={l('auto')} value={b.auto} change={(auto) => void u({ auto })} />
-        {b.auto && <PagePatternsEditor patterns={b.sites} onChange={(sites) => void u({ sites })} />}
-      </section>
+        }
+      >
+        <SettingsCard>
+          <div className="space-y-3 p-3.5">
+            <Radios
+              title=""
+              labelId={cacheLabelId}
+              choices={[
+                ['page', l('page')],
+                ['session', l('session')],
+                ['local', l('persist')],
+              ]}
+              value={b.cache}
+              change={(cache) => void u({ cache })}
+            />
+            {b.cache === 'local' && (
+              <SelectField title={l('days')} value={String(b.days)} change={(v) => void u({ days: +v })}>
+                {[1, 7, 30, 0].map((n) => (
+                  <option key={n} value={n}>
+                    {n ? n + ' ' + l('day') : l('forever')}
+                  </option>
+                ))}
+              </SelectField>
+            )}
+          </div>
+          <div className="p-3.5">
+            <Radios
+              title={l('refresh')}
+              value={b.remember ? 'keep' : 'reset'}
+              choices={[
+                ['reset', l('reset')],
+                ['keep', l('remember')],
+              ]}
+              change={(v) => void u({ remember: v === 'keep' })}
+            />
+          </div>
+          <div className="space-y-3 p-3.5">
+            <Toggle text={l('auto')} value={b.auto} change={(auto) => void u({ auto })} />
+            {b.auto && <PagePatternsEditor patterns={b.sites} onChange={(sites) => void u({ sites })} />}
+          </div>
+        </SettingsCard>
+      </SettingsGroup>
     </>
   );
 }
 function Grouping({ ball: b, update: u }: Props) {
+  const groupLabelId = useId();
   return (
-      <section className={section} id="ball-group">
-        <Radios
-          sectionHeading
-          title={l('group')}
-          choices={[
-            ['ai', l('ai')],
-            ['domain', l('domain')],
-          ]}
-          value={b.domain ? 'domain' : 'ai'}
-          change={(v) => void u({ domain: v === 'domain' })}
-        />
-        <p className="text-xs text-muted-foreground">{l(b.domain ? 'offline' : 'privacy')}</p>
-        {!b.domain && (
-          <ModelField
-            title={l('groupModel')}
-            value={b.groupingModel}
-            change={(groupingModel) => void u({ groupingModel })}
+    <SettingsGroup id="ball-group" title={l('group')} labelId={groupLabelId}>
+      <SettingsCard>
+        <div className="space-y-2 p-3.5">
+          <Radios
+            title=""
+            labelId={groupLabelId}
+            choices={[
+              ['ai', l('ai')],
+              ['domain', l('domain')],
+            ]}
+            value={b.domain ? 'domain' : 'ai'}
+            change={(v) => void u({ domain: v === 'domain' })}
           />
+          <p className="text-xs text-muted-foreground">{l(b.domain ? 'offline' : 'privacy')}</p>
+        </div>
+        {!b.domain && (
+          <div className="p-3.5">
+            <ModelField
+              title={l('groupModel')}
+              value={b.groupingModel}
+              change={(groupingModel) => void u({ groupingModel })}
+            />
+          </div>
         )}
-        <p className="text-xs text-muted-foreground">{l('protect')}</p>
-      </section>
+        <p className="p-3.5 text-xs text-muted-foreground">{l('protect')}</p>
+      </SettingsCard>
+    </SettingsGroup>
   );
 }

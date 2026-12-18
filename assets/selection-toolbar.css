@@ -1,6 +1,13 @@
 .cebian-selection-toolbar {
   --font-sans: var(--cebian-sans);
   --font-mono: var(--cebian-mono);
+  --st-bg: #ffffff;
+  --st-fg: #1c1917;
+  --st-border: #d6d3d1;
+  --st-hover: #e7e5e4;
+  --st-ring: #bf4205;
+  --st-muted: #57514c;
+  --st-rim: transparent;
   color-scheme: light;
   position: fixed;
   box-sizing: border-box;
@@ -12,11 +19,11 @@
   max-width: calc(100vw - 16px);
   overflow-x: auto;
   padding: 4px;
-  border: 1px solid light-dark(#d6d3d1, #363c4a);
+  border: 1px solid var(--st-border);
   border-radius: 10px;
-  background: light-dark(#fff, #1d2129);
-  color: light-dark(#1c1917, #e8e8ec);
-  box-shadow: 0 4px 6px -1px #0000001a, 0 2px 4px -2px #0000001a;
+  background: var(--st-bg);
+  color: var(--st-fg);
+  box-shadow: 0 4px 10px -2px rgb(0 0 0 / 12%), 0 2px 4px -2px rgb(0 0 0 / 8%);
   font-family: var(--chat-font-family, var(--font-sans));
   font-size: calc(12px * var(--chat-text-scale, 1));
   font-weight: 400;
@@ -24,13 +31,139 @@
   user-select: none;
 }
 
+/* Classic Dark */
 :root[data-theme='dark'] .cebian-selection-toolbar,
 .cebian-selection-toolbar[data-theme='dark'] {
   color-scheme: dark;
+  --st-bg: #22201e;
+  --st-fg: #eeece9;
+  --st-border: #3b3632;
+  --st-hover: #332f2c;
+  --st-ring: #f2a068;
+  --st-muted: #b0a9a1;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 42%), 0 2px 4px rgb(0 0 0 / 24%);
 }
 
-.cebian-selection-toolbar[data-theme='system'] {
-  color-scheme: light dark;
+/* Apple Monochrome */
+:root[data-theme-preset='apple'] .cebian-selection-toolbar,
+.cebian-selection-toolbar[data-theme-preset='apple'] {
+  --st-bg: #ffffff;
+  --st-fg: #1d1d1f;
+  --st-border: #d2d2d7;
+  --st-hover: #e8e8ed;
+  --st-ring: #1d1d1f;
+  --st-muted: #515157;
+}
+:root[data-theme='dark'][data-theme-preset='apple'] .cebian-selection-toolbar,
+.cebian-selection-toolbar[data-theme='dark'][data-theme-preset='apple'] {
+  --st-bg: #1e1e21;
+  --st-fg: #f5f5f7;
+  --st-border: #323236;
+  --st-hover: #2c2c31;
+  --st-ring: #c8c8ce;
+  --st-muted: #aeaeb5;
+}
+
+/* Warm Parchment */
+:root[data-theme-preset='parchment'] .cebian-selection-toolbar,
+.cebian-selection-toolbar[data-theme-preset='parchment'] {
+  --st-bg: #fbf8f0;
+  --st-fg: #2f261d;
+  --st-border: #d8ccb7;
+  --st-hover: #e5dac5;
+  --st-ring: #85512c;
+  --st-muted: #574b3d;
+}
+:root[data-theme='dark'][data-theme-preset='parchment'] .cebian-selection-toolbar,
+.cebian-selection-toolbar[data-theme='dark'][data-theme-preset='parchment'] {
+  --st-bg: #2a231c;
+  --st-fg: #e9dfd1;
+  --st-border: #3d332a;
+  --st-hover: #362c23;
+  --st-ring: #c99460;
+  --st-muted: #b6a897;
+}
+
+/* Frosted Glass */
+:root[data-theme-preset='frosted'] .cebian-selection-toolbar,
+.cebian-selection-toolbar[data-theme-preset='frosted'] {
+  --st-bg: rgba(244, 246, 249, 0.88);
+  --st-fg: #171c24;
+  --st-border: rgba(98, 108, 124, 0.25);
+  --st-hover: rgba(213, 219, 229, 0.78);
+  --st-ring: #33485f;
+  --st-muted: #3f4856;
+  --st-rim: rgba(255, 255, 255, 0.68);
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  box-shadow: inset 0 1px 0 var(--st-rim), 0 8px 24px rgb(15 23 42 / 14%);
+}
+:root[data-theme='dark'][data-theme-preset='frosted'] .cebian-selection-toolbar,
+.cebian-selection-toolbar[data-theme='dark'][data-theme-preset='frosted'] {
+  --st-bg: rgba(24, 29, 37, 0.86);
+  --st-fg: #eef2f7;
+  --st-border: rgba(255, 255, 255, 0.16);
+  --st-hover: rgba(58, 68, 84, 0.76);
+  --st-ring: #a1b8d1;
+  --st-muted: #b0bccb;
+  --st-rim: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 var(--st-rim), 0 10px 28px rgb(0 0 0 / 40%);
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-theme-preset='frosted'] .cebian-selection-toolbar,
+  .cebian-selection-toolbar[data-theme-preset='frosted'] {
+    --st-bg: #f1f3f6;
+    --st-hover: #dbe0e8;
+    --st-rim: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  :root[data-theme='dark'][data-theme-preset='frosted'] .cebian-selection-toolbar,
+  .cebian-selection-toolbar[data-theme='dark'][data-theme-preset='frosted'] {
+    --st-bg: #1d222c;
+    --st-hover: #2c3543;
+    --st-rim: transparent;
+  }
+}
+
+/* Mist Slate */
+:root[data-theme-preset='slate'] .cebian-selection-toolbar,
+.cebian-selection-toolbar[data-theme-preset='slate'] {
+  --st-bg: #fbfdff;
+  --st-fg: #1b2633;
+  --st-border: #cdd9e5;
+  --st-hover: #dde6f0;
+  --st-ring: #3a5773;
+  --st-muted: #445364;
+}
+:root[data-theme='dark'][data-theme-preset='slate'] .cebian-selection-toolbar,
+.cebian-selection-toolbar[data-theme='dark'][data-theme-preset='slate'] {
+  --st-bg: #1c2530;
+  --st-fg: #e4ebf2;
+  --st-border: #2b3849;
+  --st-hover: #263445;
+  --st-ring: #8daac7;
+  --st-muted: #a1b2c4;
+}
+
+/* Sage Botanical */
+:root[data-theme-preset='sage'] .cebian-selection-toolbar,
+.cebian-selection-toolbar[data-theme-preset='sage'] {
+  --st-bg: #fafcfa;
+  --st-fg: #1d2721;
+  --st-border: #cddad0;
+  --st-hover: #dde6df;
+  --st-ring: #486653;
+  --st-muted: #445449;
+}
+:root[data-theme='dark'][data-theme-preset='sage'] .cebian-selection-toolbar,
+.cebian-selection-toolbar[data-theme='dark'][data-theme-preset='sage'] {
+  --st-bg: #1e2722;
+  --st-fg: #e4ece6;
+  --st-border: #2c3a32;
+  --st-hover: #27352d;
+  --st-ring: #96b59f;
+  --st-muted: #a3b4a9;
 }
 
 .cebian-selection-toolbar > .cebian-toolbar-button {
@@ -43,7 +176,7 @@
   margin: 0;
   padding: 6px 8px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 5px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -52,11 +185,11 @@
 }
 
 .cebian-selection-toolbar > .cebian-toolbar-button:hover {
-  background: light-dark(#e7e5e4, #2c333e);
+  background: var(--st-hover);
 }
 
 .cebian-selection-toolbar > .cebian-toolbar-button:focus-visible {
-  outline: 2px solid light-dark(#ea580c, #fdba74);
+  outline: 2px solid var(--st-ring);
   outline-offset: -2px;
 }
 
@@ -68,5 +201,5 @@
 }
 
 .cebian-selection-toolbar > .cebian-toolbar-separator {
-  border-inline-start-color: light-dark(#d6d3d1, #363c4a);
+  border-inline-start-color: var(--st-border);
 }
