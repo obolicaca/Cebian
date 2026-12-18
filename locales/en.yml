@@ -1545,6 +1545,7 @@ chat:
   selectionActions: "Text selection actions"
   copyPlainText: "Copy plain text"
   copySelectionMarkdown: "Copy Markdown"
+  copySelectionMarkdownShort: "Copy MD"
   quoteSelection: "Quote"
   quoteReply: "Quote entire reply"
   removeQuote: "Remove quote"

@@ -1540,6 +1540,7 @@ chat:
   selectionActions: "选中文字操作"
   copyPlainText: "复制纯文本"
   copySelectionMarkdown: "复制 Markdown"
+  copySelectionMarkdownShort: "复制 MD"
   quoteSelection: "引用"
   quoteReply: "引用整条回复"
   removeQuote: "移除引用"
