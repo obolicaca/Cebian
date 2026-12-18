@@ -120,9 +120,9 @@ function PageRow({ page, sessionId, bookmarks, onOpenLibrary, onPageSelected, ru
       if (opened !== undefined && opened !== id) onPageSelected?.({ ...page, tabId: opened }, page.tabId);
     } catch { toast.error(t('errors.openTabFailed')); }
   }
-  return <li className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card ps-[6px] pe-2.5 py-1 @max-[18rem]/composer-disclosure:gap-1 @max-[18rem]/composer-disclosure:pe-2 @max-[10rem]/composer-disclosure:pe-1.5">
+  return <li className="group flex min-w-0 items-center gap-2 rounded-lg border border-border/80 bg-card ps-[6px] pe-2.5 py-1 transition-colors hover:border-border hover:bg-accent/55 focus-within:border-border focus-within:bg-accent/40 @max-[18rem]/composer-disclosure:gap-1 @max-[18rem]/composer-disclosure:pe-2 @max-[10rem]/composer-disclosure:pe-1.5">
     <Tooltip><TooltipTrigger asChild>
-      <button ref={pageButtonRef} type="button" className="chat-menu-text relative flex min-w-0 flex-1 items-center gap-2 rounded text-left hover:bg-accent/50"
+      <button ref={pageButtonRef} type="button" className="chat-menu-text relative flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         aria-label={[closed && t('chat.composer.pages.reopen'), title, status && label].filter(Boolean).join(' · ')} onClick={() => void jump()}>
         {showDots ? <span className="grid w-[18px] shrink-0 place-items-center me-[calc(3px-0.5rem)]">
           <TaskStatusDot status={status} />
@@ -135,8 +135,9 @@ function PageRow({ page, sessionId, bookmarks, onOpenLibrary, onPageSelected, ru
         </>}
       </button>
     </TooltipTrigger><TooltipContent className="max-w-72 break-all whitespace-pre-line">{details}</TooltipContent></Tooltip>
-    <div className="flex shrink-0 gap-2 @max-[18rem]/composer-disclosure:hidden">
+    <div className="flex shrink-0 items-center gap-1 opacity-75 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 @max-[18rem]/composer-disclosure:hidden">
       {actions.map(({ label, Icon, run, pressed, disabled }) => <Button key={Icon.displayName ?? label} type="button" variant="ghost" size="icon-xs"
+        className="text-muted-foreground hover:bg-background/80 hover:text-foreground dark:hover:bg-background/50"
         aria-pressed={pressed} disabled={disabled} title={label} aria-label={label} onClick={run}><Icon className={pressed ? 'size-3.5 fill-foreground text-foreground' : 'size-3.5'} /></Button>)}
     </div>
     <ResponsiveOverflowMenu label={`${t('common.moreActions')} · ${title}`} fallbackRef={pageButtonRef}
