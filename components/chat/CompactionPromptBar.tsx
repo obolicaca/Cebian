@@ -95,7 +95,7 @@ export function CompactionPromptBar({
             }}
             placeholder={t('chat.compactionPrompt.focusPlaceholder')}
             aria-label={t('chat.compactionPrompt.focusLabel')}
-            className="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none"
+            className="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
           />
         </div>
       )}

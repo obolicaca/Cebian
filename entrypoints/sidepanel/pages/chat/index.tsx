@@ -43,23 +43,52 @@ import { showConfirm } from '@/lib/ui/dialog';
 
 // ─── ChatPage ───
 
-export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusRequest, onOpenSettings, onNewChat, onNavigateChat, onTitleChange, pageQuoteTabId, onPageQuote, onLearningDraft, onOpenLibrary, sourceAnchor }: {
+const EMPTY_FOCUS_REQUEST: { id: number; text?: string } = { id: 0 };
+
+export function ChatPage({
+  visible,
+  sessionId: propSessionId,
+  isExternalTarget = true,
+  autoFocus = true,
+  cancelRequest,
+  taskTranscript,
+  transcriptRun,
+  newChatFocusRequest = EMPTY_FOCUS_REQUEST,
+  onOpenSettings,
+  onNewChat,
+  onNavigateChat,
+  onTitleChange,
+  pageQuoteTabId,
+  onPageQuote,
+  onLearningDraft,
+  onOpenLibrary,
+  sourceAnchor,
+}: {
   visible: boolean;
+  /** 多栏模式下由工作区显式指定该栏绑定的会话（`null` 表示新建空白会话）；缺省时回退 URL 路由参数。 */
+  sessionId?: string | null;
+  /** 是否作为网页划词引用与悬浮球投递的承接栏（多栏模式下仅当前激活/主栏为 true）。 */
+  isExternalTarget?: boolean;
+  /** 多栏模式下仅激活栏在挂载或回到聊天页时自动聚焦输入框。 */
+  autoFocus?: boolean;
+  /** 外部快捷键（如全局 Esc）请求中断本栏运行中任务时递增的信号。 */
+  cancelRequest?: number;
   taskTranscript?: boolean;
   transcriptRun?: TaskRun;
-  newChatFocusRequest: { id: number; text?: string };
+  newChatFocusRequest?: { id: number; text?: string };
   onOpenSettings?: (section?: string) => void;
   onNewChat?: () => void;
   onNavigateChat: (path: string, replace?: boolean) => void;
   onTitleChange?: (title: string) => void;
   pageQuoteTabId?: number;
   onPageQuote?: () => void;
-  onLearningDraft: (leaveTranscript: boolean) => void;
+  onLearningDraft?: (leaveTranscript: boolean) => void;
   onOpenLibrary?: (favoriteId: string) => void;
   sourceAnchor?: { sessionId: string; anchors: string[]; requestId: number };
 }) {
-  const { sessionId: routeSessionId } = useParams<{ sessionId?: string }>();
-  const isNewChat = !routeSessionId || routeSessionId === 'new';
+  const { sessionId: paramSessionId } = useParams<{ sessionId?: string }>();
+  const targetSessionId = propSessionId !== undefined ? (propSessionId ?? undefined) : paramSessionId;
+  const isNewChat = !targetSessionId || targetSessionId === 'new';
   const [localDay, setLocalDay] = useState(() => new Date().setHours(0, 0, 0, 0));
   useEffect(() => {
     let timer: number;
@@ -148,16 +177,19 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
     }
     if (composerDispatching || !inputRef.current) return;
     const requested = handledFocusRequest.current !== newChatFocusRequest.id;
-    if (!requested && !needsReturnFocus.current) return;
+    if (!requested && (!needsReturnFocus.current || !autoFocus)) {
+      if (!autoFocus) needsReturnFocus.current = false;
+      return;
+    }
     needsReturnFocus.current = false;
     handledFocusRequest.current = newChatFocusRequest.id;
     if (requested && newChatFocusRequest.text) inputRef.current.fill(newChatFocusRequest.text);
     else inputRef.current.focus();
-  }, [visible, isNewChat, composerDispatching, newChatFocusRequest, inputRef]);
+  }, [visible, isNewChat, composerDispatching, newChatFocusRequest, inputRef, autoFocus]);
 
   const handledPageQuotes = useRef(new Set<string>());
   useEffect(() => {
-    if (composerDispatching) return;
+    if (composerDispatching || !isExternalTarget) return;
     let cancelled = false;
     let prefix = pageQuoteTabId === undefined ? undefined : PAGE_QUOTE_KEY_PREFIX + 'tab.' + pageQuoteTabId + '.';
     let draining = false;
@@ -184,7 +216,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
               // The ordinary composer can still be hidden behind a task or an overlay.
               // Wait for the next visible render before asking to append to a draft.
               if (taskTranscript || !visible) {
-                onLearningDraft(!!taskTranscript);
+                onLearningDraft?.(!!taskTranscript);
                 break;
               }
               if (!inputRef.current?.insertLearningDraft(text)) break;
@@ -224,7 +256,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
       cancelled = true;
       chrome.storage.onChanged.removeListener(onChanged);
     };
-  }, [composerDispatching, inputRef, onPageQuote, onLearningDraft, pageQuoteTabId, routeSessionId, taskTranscript, visible]);
+  }, [composerDispatching, inputRef, isExternalTarget, onPageQuote, onLearningDraft, pageQuoteTabId, targetSessionId, taskTranscript, visible]);
   const handleFileDrop = useCallback(({ files, folders, imageUrls, unreadableImage }: FileDrop) => {
     inputRef.current?.addFiles(files, folders);
     inputRef.current?.addWebImages(imageUrls, unreadableImage);
@@ -266,14 +298,14 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
     }, [onNavigateChat, onTitleChange]),
     onSessionLoaded: useCallback((session: SessionSnapshot | null) => {
       if (!session) {
-        if (sourceAnchor?.sessionId === routeSessionId) toast.error(t('vfs.library.sourceMissing'));
+        if (sourceAnchor?.sessionId === targetSessionId) toast.error(t('vfs.library.sourceMissing'));
         onNavigateChat('/chat/new', true);
         return;
       }
       // 已有会话：本地草稿 seed 自会话行自己存的选择（而非全局）。模型 / provider
-      // 为空（旧会话 / 旧备份）时置 null，让发送门禄拦下来提示用户重选。
+      // 为空（旧会话 / 旧备份）时置 null，让发送门禁拦下来提示用户重选。
       seedTurnFromSession(session.provider, session.model, session.thinkingLevel);
-    }, [onNavigateChat, routeSessionId, seedTurnFromSession, sourceAnchor?.sessionId]),
+    }, [onNavigateChat, targetSessionId, seedTurnFromSession, sourceAnchor?.sessionId]),
     // 重新订阅一个仍有活 agent 的会话时，后台走 session_state（不带完整会话行），
     // 由它单独回传该会话的模型 / 思考档来 seed——与 onSessionLoaded 同样的逻辑。
     onSessionSettings: useCallback((provider: string, model: string, thinkingLevel: string) => {
@@ -288,7 +320,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
   });
 
   const { messages, branchInfo, isAgentRunning, isCompacting, sessionId: activeSessionId, sessionTitle, lastError, contextUsage, queue, queuePaused } = state;
-  const approvalSessionId = isNewChat ? null : routeSessionId ?? null;
+  const approvalSessionId = isNewChat ? null : targetSessionId ?? null;
   const approvalSessionReady = approvalSessionId === activeSessionId;
   const approvalPolicy = approvalSessionReady ? state.approvalPolicy : 'ask';
   const handleApprovalPolicyChange = useCallback((policy: ApprovalPolicy) => {
@@ -308,10 +340,17 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
   const approvalPending = isAgentRunning && pendingPermissions.size > 0;
   const effectiveRunning = isAgentRunning && pendingTools.size === 0 && !approvalPending;
 
+  const handledCancelRequest = useRef(cancelRequest ?? 0);
+  useEffect(() => {
+    if (cancelRequest === undefined || cancelRequest === handledCancelRequest.current) return;
+    handledCancelRequest.current = cancelRequest;
+    if (isAgentRunning) cancel();
+  }, [cancelRequest, isAgentRunning, cancel]);
+
   // Subscribe to existing session or unsubscribe for new chat.
   //
   // Skip the subscribe IPC when the hook already considers this id active
-  // (`activeSessionId === routeSessionId`). That's the case right after
+  // (`activeSessionId === targetSessionId`). That's the case right after
   // sending the first message in a new chat: session_created set
   // state.sessionId to the new id, and the BG port's subscribedSession was
   // already pinned by the 'prompt' handler — we're implicitly subscribed.
@@ -324,10 +363,10 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
       portUnsubscribe();
       return;
     }
-    if (routeSessionId && routeSessionId !== activeSessionIdRef.current) {
-      portSubscribe(routeSessionId);
+    if (targetSessionId && targetSessionId !== activeSessionIdRef.current) {
+      portSubscribe(targetSessionId);
     }
-  }, [routeSessionId, isNewChat, portSubscribe, portUnsubscribe]);
+  }, [targetSessionId, isNewChat, portSubscribe, portUnsubscribe]);
 
   // Sync session title to parent
   useEffect(() => {
@@ -343,7 +382,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
   const [favoriteTarget, setFavoriteTarget] = useState<{ sessionId: string; entryId: string } | null>(null);
   const favoriteChoices = useMemo(() => projectFavoriteChoices(messages, isAgentRunning), [messages, isAgentRunning]);
   const eligibleFavorites = useMemo(() => new Set(favoriteChoices.flatMap(choice => choice.anchors)), [favoriteChoices]);
-  useEffect(() => setFavoriteTarget(null), [routeSessionId]);
+  useEffect(() => setFavoriteTarget(null), [targetSessionId]);
 
   const quoteMessage = (text: string) => inputRef.current?.insertQuote(text);
   const confirmDeleteMessage = async (sessionId: string, entryId: string) => {
@@ -374,7 +413,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
 
   const consumedSource = useRef<string | null>(null);
   useEffect(() => {
-    if (!sourceAnchor?.anchors.length || sourceAnchor.sessionId !== routeSessionId ||
+    if (!sourceAnchor?.anchors.length || sourceAnchor.sessionId !== targetSessionId ||
       sourceAnchor.sessionId !== activeSessionId || !state.connected) return;
     const { sessionId, anchors, requestId } = sourceAnchor;
     const key = `${sessionId}:${requestId}`;
@@ -384,12 +423,12 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
       const retry = window.setInterval(() => { if (submit()) window.clearInterval(retry); }, 250);
       return () => window.clearInterval(retry);
     }
-  }, [activeSessionId, revealSource, routeSessionId, sourceAnchor, state.connected]);
+  }, [activeSessionId, revealSource, targetSessionId, sourceAnchor, state.connected]);
 
   useEffect(() => {
     const result = state.sourceAnchorResult;
     if (!sourceAnchor || !result || result.requestId !== sourceAnchor.requestId ||
-      result.sessionId !== sourceAnchor.sessionId || result.sessionId !== routeSessionId ||
+      result.sessionId !== sourceAnchor.sessionId || result.sessionId !== targetSessionId ||
       result.sessionId !== activeSessionId || !state.connected) return;
     const key = `${result.sessionId}:${result.requestId}`;
     if (consumedSource.current === key) return;
@@ -409,7 +448,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
     consumedSource.current = key;
     const top = viewport.scrollTop + target.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
     scrollToHistory(top - 12);
-  }, [activeSessionId, isAgentRunning, messages, revealSource, routeSessionId, scrollToHistory, sourceAnchor,
+  }, [activeSessionId, isAgentRunning, messages, revealSource, targetSessionId, scrollToHistory, sourceAnchor,
     state.connected, state.sourceAnchorResult, viewport]);
 
   // Force-pin when the user sends a new message — sending is an explicit
@@ -427,7 +466,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
       // 切换到已有会话但其会话行尚未加载完（sessionLoading）时拒绝派发：此刻
       // turnModel 还是上一个会话的本地草稿，若此时发送会把旧模型携带给新会话、
       // 污染新会话行。等 onSessionLoaded 把 turnModel 重新 seed 后再放行。
-      if (!isNewChat && routeSessionId !== activeSessionId) {
+      if (!isNewChat && targetSessionId !== activeSessionId) {
         return { status: 'notDispatched', reason: 'unavailable' } as const;
       }
       const result = await send(text, attachments, expectedSessionId, {
@@ -441,7 +480,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
       }
       return result;
     },
-    [scrollToBottom, send, turnModel, turnThinking, approvalPolicy, isNewChat, routeSessionId, activeSessionId],
+    [scrollToBottom, send, turnModel, turnThinking, approvalPolicy, isNewChat, targetSessionId, activeSessionId],
   );
 
   // 重试同样携带本轮选中的模型 / 思考档，支持「换个模型再重试」。`entryId` 指定
@@ -484,7 +523,7 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
 
   // Session loading state: any route/state mismatch means the current
   // message array belongs to a different chat and must not be rendered.
-  const sessionLoading = !isNewChat && routeSessionId !== activeSessionId;
+  const sessionLoading = !isNewChat && targetSessionId !== activeSessionId;
   const ballWindow = useRef<number | undefined>(undefined);
   const [organizingTabs, setOrganizingTabs] = useState(false);
   const organizingTabsRef = useRef(false);
@@ -526,18 +565,18 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
     if (pageQuoteTabId === undefined) void chrome.windows.getCurrent().then(w => { ballWindow.current = w.id; });
   }, [pageQuoteTabId]);
   useEffect(() => {
-    if (pageQuoteTabId !== undefined) return;
+    if (pageQuoteTabId !== undefined || !isExternalTarget) return;
     type Delivery = { kind: string; windowId: number; expected?: string | null; model?: ModelIdentity; title?: string; text: string };
     const deliver = (m: Delivery, sender: chrome.runtime.MessageSender, reply: (result: boolean | string | null) => void) => {
       if (!m || ballWindow.current === undefined || ballWindow.current !== m.windowId || sender.tab || sender.id !== chrome.runtime.id) return;
       if (m.kind === 'ball-destination') {
-        reply(taskTranscript ? null : isNewChat ? activeSessionId : routeSessionId ?? null);
+        reply(taskTranscript ? null : isNewChat ? activeSessionId : targetSessionId ?? null);
         return;
       }
       if (m.kind === 'ball-ready') {
         // 查看只读任务记录时先切回新对话，让后台轮询在 /chat/new 与全局种子就绪后再投递。
         if (taskTranscript) {
-          onLearningDraft(true);
+          onLearningDraft?.(true);
           reply(false);
           return;
         }
@@ -558,13 +597,13 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
     };
     chrome.runtime.onMessage.addListener(deliver);
     return () => chrome.runtime.onMessage.removeListener(deliver);
-  }, [pageQuoteTabId, taskTranscript, sessionLoading, state.connected, onPageQuote, onLearningDraft, send, turnModel,
-    turnThinking, approvalPolicy, activeSessionId, isNewChat, routeSessionId]);
+  }, [pageQuoteTabId, taskTranscript, isExternalTarget, sessionLoading, state.connected, onPageQuote, onLearningDraft, send, turnModel,
+    turnThinking, approvalPolicy, activeSessionId, isNewChat, targetSessionId]);
 
   // 查看任务对话时保留原编辑器和模型，避免切换任务模型时清掉草稿图片。
   const ordinaryComposer = useRef<ReactElement | null>(null);
   const lastTranscriptId = useRef<string | undefined>(undefined);
-  const composerSessionId = isNewChat ? (activeSessionId === lastTranscriptId.current ? null : activeSessionId) : routeSessionId ?? null;
+  const composerSessionId = isNewChat ? (activeSessionId === lastTranscriptId.current ? null : activeSessionId) : targetSessionId ?? null;
   const latest = messages.at(-1);
   const suggestionSource = visible && !taskTranscript && !sessionLoading && state.connected && !isAgentRunning &&
     composerSessionId === activeSessionId && latest?.role === 'assistant' ? latest.entryId : undefined;
@@ -608,11 +647,12 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
         onPageSelected={(page, previous) => selectConversationPage(composerSessionId, page, previous)}
         onTakeQueued={takeQueued}
         onSendQueuedNow={sendQueuedNow}
+        autoFocus={autoFocus}
       />;
   useLayoutEffect(() => {
-    if (taskTranscript) lastTranscriptId.current = routeSessionId;
+    if (taskTranscript) lastTranscriptId.current = targetSessionId;
     else ordinaryComposer.current = composer;
-  }, [composer, taskTranscript, routeSessionId]);
+  }, [composer, taskTranscript, targetSessionId]);
 
   return (
     <div className="relative mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col" {...fileDrop.zoneProps}>
@@ -703,8 +743,8 @@ export function ChatPage({ visible, taskTranscript, transcriptRun, newChatFocusR
       <div className={taskTranscript ? 'hidden' : 'contents'} inert={taskTranscript}>
         {taskTranscript ? ordinaryComposer.current : composer}
       </div>
-      {taskTranscript && !sessionLoading && <div key={`task-composer-${routeSessionId}`} className="contents">{composer}</div>}
-      <ReplySelectionToolbar key={routeSessionId} root={selectionRoot} model={turnModel}
+      {taskTranscript && !sessionLoading && <div key={`task-composer-${targetSessionId}`} className="contents">{composer}</div>}
+      <ReplySelectionToolbar key={targetSessionId} root={selectionRoot} model={turnModel}
         onQuote={(text) => inputRef.current?.insertQuote(text) ?? false}
         onFavorite={activeSessionId && !sessionLoading ? async ({ entryId, text, markdown }) => {
           try {

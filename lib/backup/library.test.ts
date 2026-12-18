@@ -9,6 +9,7 @@ import {
   listLibraryFavorites, removeLibraryFavorite, saveFileFavorite, saveMessageFavorite,
   listWebFavorites, saveWebFavorite,
 } from '@/lib/library/favorites';
+import { db } from '@/lib/persistence/db';
 import { vfs } from '@/lib/persistence/vfs';
 
 const options = { name: 'Library', description: '', includeWorkspaces: false } as const;
@@ -138,4 +139,43 @@ test('merging library uploads preserves local file conflicts and never writes th
   expect(await vfs.readdir(other)).toEqual([]);
   await vfs.rm(root, { recursive: true });
   await vfs.rm(other, { recursive: true });
+});
+
+test('工作区备份剔除已删会话的孤儿工作区与 .context-archive，同时保留存活会话与收藏引用的工作区', async () => {
+  const liveId = '22222222-2222-4222-8222-222222222222';
+  const orphanId = '33333333-3333-4333-8333-333333333333';
+  const favOnlyId = '44444444-4444-4444-8444-444444444444';
+  const liveFile = `/workspaces/${liveId}/report.md`;
+  const archiveFile = `/workspaces/${liveId}/.context-archive/tool-001.txt`;
+  const orphanFile = `/workspaces/${orphanId}/stale.txt`;
+  const favOnlyFile = `/workspaces/${favOnlyId}/kept.md`;
+
+  await db.sessions.put({
+    id: liveId, title: 'Live', model: 'm', provider: 'p', userInstructions: '',
+    thinkingLevel: 'medium', messageCount: 0, createdAt: 1, updatedAt: 1, messages: [],
+  });
+  await vfs.writeFile(liveFile, 'live report');
+  await vfs.writeFile(archiveFile, 'huge archived tool dump');
+  await vfs.writeFile(orphanFile, 'deleted session residue');
+  await vfs.writeFile(favOnlyFile, 'favorite file');
+  const favorite = await saveFileFavorite(favOnlyFile);
+
+  try {
+    const zip = await createBackup({ ...options, categories: ['library'], includeWorkspaces: true });
+    const bundle = await unpackArchive(zip);
+    const lib = JSON.parse(new TextDecoder().decode(bundle.files[PAYLOAD_FILES.library]));
+    expect(bundle.files['vfs' + liveFile]).toBeDefined();
+    expect(bundle.files['vfs' + favOnlyFile]).toBeDefined();
+    expect(bundle.files['vfs' + archiveFile]).toBeUndefined();
+    expect(bundle.files['vfs' + orphanFile]).toBeUndefined();
+    expect(lib.workspaceDirectories).not.toContain(`/workspaces/${orphanId}`);
+    expect(lib.workspaceDirectories).not.toContain(`/workspaces/${liveId}/.context-archive`);
+    expect(inspectBackup(zip).categories.library?.workspaceFileCount).toBe(2);
+  } finally {
+    await removeLibraryFavorite(favorite.id);
+    await db.sessions.delete(liveId);
+    for (const dir of [`/workspaces/${liveId}`, `/workspaces/${orphanId}`, `/workspaces/${favOnlyId}`]) {
+      await vfs.rm(dir, { recursive: true, force: true });
+    }
+  }
 });

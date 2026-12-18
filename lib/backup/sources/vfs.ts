@@ -10,6 +10,9 @@
 // `payload/`。
 
 import { vfs, normalizePath, isProtectedVfsRoot } from '@/lib/persistence/vfs';
+import { CEBIAN_SKILLS_DIR } from '@/lib/persistence/vfs-paths';
+import { isUnmodifiedDefaultSkill, type DefaultSkillPackage } from '@/lib/ai-config/default-skills';
+import { clearSkillGrant } from '@/lib/ai-config/skill-grants';
 import {
   vfsPathToKey,
   vfsKeyToPath,
@@ -17,6 +20,97 @@ import {
   isUnderAnyRoot,
 } from '../payload-format';
 import type { RestoreStrategy } from '../types';
+
+const SKILLS_ROOT = normalizePath(CEBIAN_SKILLS_DIR);
+
+/** 从 VFS 绝对路径提取顶层技能目录名（`/home/user/.cebian/skills/<name>/...` → `<name>`）。 */
+function skillNameFromPath(absPath: string): string | null {
+  const prefix = `${SKILLS_ROOT}/`;
+  if (!absPath.startsWith(prefix)) return null;
+  const rest = absPath.slice(prefix.length);
+  const slash = rest.indexOf('/');
+  if (slash <= 0) return null;
+  return rest.slice(0, slash);
+}
+
+/** 按顶层技能名把 bundle 内落在技能目录下的文件分组（保留相对技能目录的路径）。 */
+function groupSkillBundleFiles(
+  files: Record<string, Uint8Array>,
+): Map<string, { keys: string[]; relFiles: Record<string, Uint8Array> }> {
+  const grouped = new Map<string, { keys: string[]; relFiles: Record<string, Uint8Array> }>();
+  const prefix = `${SKILLS_ROOT}/`;
+  for (const [key, bytes] of Object.entries(files)) {
+    if (!isVfsKey(key)) continue;
+    const absPath = vfsKeyToPath(key);
+    if (!absPath.startsWith(prefix)) continue;
+    const rest = absPath.slice(prefix.length);
+    const slash = rest.indexOf('/');
+    if (slash <= 0) continue;
+    const name = rest.slice(0, slash);
+    const relPath = rest.slice(slash + 1);
+    if (!relPath) continue;
+    let bucket = grouped.get(name);
+    if (!bucket) {
+      // 使用 null 原型对象，防止恶意相对路径 `__proto__` 污染原型链或逃避 Object.entries。
+      bucket = { keys: [], relFiles: Object.create(null) as Record<string, Uint8Array> };
+      grouped.set(name, bucket);
+    }
+    bucket.keys.push(key);
+    bucket.relFiles[relPath] = bytes;
+  }
+  return grouped;
+}
+
+/**
+ * 找出 bundle 中与当前或历史官方内置默认技能完全一致（未改动）的文件 key 集合与技能名清单。
+ * 供导出端精简（不把未改动内置技能打进包）与恢复端防降级（忽略旧备份中的未改动内置技能）共用。
+ */
+export async function findUnmodifiedDefaultSkills(
+  files: Record<string, Uint8Array>,
+  packages: readonly DefaultSkillPackage[],
+): Promise<{ skillNames: string[]; keys: Set<string> }> {
+  const grouped = groupSkillBundleFiles(files);
+  const skillNames: string[] = [];
+  const keys = new Set<string>();
+  for (const [name, bucket] of grouped) {
+    if (await isUnmodifiedDefaultSkill(name, bucket.relFiles, packages)) {
+      skillNames.push(name);
+      for (const key of bucket.keys) keys.add(key);
+    }
+  }
+  skillNames.sort();
+  return { skillNames, keys };
+}
+
+/** 导出端精简：从采集结果中剔除未改动的内置默认技能，不修改入参。 */
+export async function omitUnmodifiedDefaultSkills(
+  collected: CollectedVfs,
+  packages: readonly DefaultSkillPackage[],
+): Promise<CollectedVfs & { omittedDefaultSkills: string[] }> {
+  const { skillNames, keys } = await findUnmodifiedDefaultSkills(collected.files, packages);
+  if (keys.size === 0) {
+    return { files: { ...collected.files }, index: { ...collected.index }, omittedDefaultSkills: [] };
+  }
+  const files: Record<string, Uint8Array> = {};
+  const index: VfsIndex = {};
+  for (const [key, bytes] of Object.entries(collected.files)) {
+    if (keys.has(key)) continue;
+    files[key] = bytes;
+    if (key in collected.index) index[key] = collected.index[key];
+  }
+  return { files, index, omittedDefaultSkills: skillNames };
+}
+
+/** 撤销一批技能的本机「始终允许」权限授权（恢复覆盖技能代码时防继承旧信任）。 */
+async function revokeSkillGrants(skillNames: Iterable<string>): Promise<void> {
+  for (const name of skillNames) {
+    try {
+      await clearSkillGrant(name);
+    } catch {
+      // 权限清理失败或测试环境无 storage 时不阻断已完成的 VFS 写入。
+    }
+  }
+}
 
 /** VFS 文件的 mtime 索引：key（含 `vfs/` 前缀）→ 采集时的源 mtimeMs。随 payload
  *  一起保存（明文 payload 内），供恢复时做 path + mtime 的 last-write-wins。 */
@@ -128,27 +222,67 @@ export function planVfsWrites(
 /**
  * 采集给定 roots 下的全部常规文件及其 mtime。roots 应为绝对 VFS 路径（顶层据用户
  * 勾选的分类传入，如技能 / 提示词目录、`/workspaces`）。不存在的 root 静默跳过。
+ * 可通过 `shouldSkip` 过滤不进备份的内部目录（如 `.context-archive`），跳过目录时直接剪枝不递归。
  */
-export async function collectVfs(roots: string[]): Promise<CollectedVfs> {
+export async function collectVfs(
+  roots: string[],
+  options?: { shouldSkip?: (absPath: string) => boolean },
+): Promise<CollectedVfs> {
   const files: Record<string, Uint8Array> = {};
   const index: VfsIndex = {};
+  const shouldSkip = options?.shouldSkip;
+
+  const readRegularFile = async (absPath: string): Promise<void> => {
+    try {
+      const bytes = (await vfs.readFile(absPath)) as unknown as Uint8Array;
+      const st = await vfs.stat(absPath);
+      const key = vfsPathToKey(absPath);
+      files[key] = bytes;
+      index[key] = st.mtimeMs;
+    } catch {
+      // 单个文件在遍历与 read/stat 之间被并发删除 / 出错 → 跳过该文件，不让一个
+      // 坏条目中断整次采集（与 vfs.walkFiles 跳过坏条目同理）。
+    }
+  };
+
+  const visitPruned = async (dir: string): Promise<void> => {
+    let names: string[];
+    try {
+      names = await vfs.readdir(dir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const absPath = dir === '/' ? `/${name}` : `${dir}/${name}`;
+      if (shouldSkip?.(absPath)) continue;
+      try {
+        const st = await vfs.lstat(absPath);
+        if (st.isDirectory()) {
+          await visitPruned(absPath);
+        } else if (st.isFile()) {
+          const bytes = (await vfs.readFile(absPath)) as unknown as Uint8Array;
+          const key = vfsPathToKey(absPath);
+          files[key] = bytes;
+          index[key] = st.mtimeMs;
+        }
+      } catch {
+        // 坏条目 / 并发删除跳过
+      }
+    }
+  };
 
   for (const rawRoot of roots) {
     const root = normalizePath(rawRoot);
     if (!(await vfs.exists(root))) continue;
 
+    if (shouldSkip) {
+      await visitPruned(root);
+      continue;
+    }
+
     const entries = await vfs.walkFiles(root);
     for (const { absPath } of entries) {
-      try {
-        const bytes = (await vfs.readFile(absPath)) as unknown as Uint8Array;
-        const st = await vfs.stat(absPath);
-        const key = vfsPathToKey(absPath);
-        files[key] = bytes;
-        index[key] = st.mtimeMs;
-      } catch {
-        // 单个文件在 walk 与 read/stat 之间被并发删除 / 出错 → 跳过该文件，不让一个
-        // 坏条目中断整次采集（与 vfs.walkFiles 跳过坏条目同理）。
-      }
+      await readRegularFile(absPath);
     }
   }
 
@@ -191,15 +325,26 @@ export async function restoreVfs(
   const plan = planVfsWrites(Object.keys(files), backupMtimes, localMtimes, localDirs, normRoots, strategy);
 
   let cleared = 0;
-  for (const root of plan.clearRoots) {
-    if (await clearDirContents(root)) cleared++;
-  }
-  for (const key of plan.toWrite) {
-    const path = vfsKeyToPath(key);
-    const mtimeMs = backupMtimes[key];
-    await vfs.writeFile(path, files[key],
-      Number.isFinite(new Date(mtimeMs).getTime()) ? { mtimeMs } : undefined,
-      checkWrite && (() => checkWrite(path)));
+  const affectedSkills = new Set<string>();
+  try {
+    for (const root of plan.clearRoots) {
+      if (normalizePath(root) === SKILLS_ROOT && (await vfs.exists(SKILLS_ROOT))) {
+        for (const name of await vfs.readdir(SKILLS_ROOT)) affectedSkills.add(name);
+      }
+      if (await clearDirContents(root)) cleared++;
+    }
+    for (const key of plan.toWrite) {
+      const path = vfsKeyToPath(key);
+      const skillName = skillNameFromPath(path);
+      if (skillName) affectedSkills.add(skillName);
+      const mtimeMs = backupMtimes[key];
+      await vfs.writeFile(path, files[key],
+        Number.isFinite(new Date(mtimeMs).getTime()) ? { mtimeMs } : undefined,
+        checkWrite && (() => checkWrite(path)));
+    }
+  } finally {
+    // 即使写入中途失败，也必须撤销已触及技能的旧「始终允许」授权，防半覆写代码继承旧信任。
+    if (affectedSkills.size > 0) await revokeSkillGrants(affectedSkills);
   }
 
   return { written: plan.toWrite.length, skipped: plan.toSkip.length, cleared };

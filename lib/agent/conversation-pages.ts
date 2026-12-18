@@ -63,21 +63,102 @@ export function referencedPages(text: string): ConversationPage[] {
       callId: ref.id, started: 0, status: 'referenced' as const }] : []);
 }
 
+/** 与当前浏览器标签页解绑的历史网页占位 ID（对应 chrome.tabs.TAB_ID_NONE）。 */
+export const UNBOUND_TAB_ID = -1;
+
 export function mergePageHistory(local: ConversationPage[], incoming: ConversationPage[]): ConversationPage[] {
   const merged = new Map(local.map(page => [pageKey(page), page]));
+  // 记录每个 URL 在本地的最新条目键：当备份带来解绑记录（tabId < 0）时，
+  // 若同浏览器本地已存在相同 URL，归并到该条并保留本地 tabId / boundTabId，避免重复行。
+  const localByUrl = new Map<string, string>();
+  for (const page of local) {
+    const prevKey = localByUrl.get(page.url);
+    const prev = prevKey ? merged.get(prevKey) : undefined;
+    if (!prev || page.started >= prev.started) localByUrl.set(page.url, pageKey(page));
+  }
   for (const page of incoming) {
-    const key = pageKey(page);
+    const matchedLocalKey = page.tabId < 0 ? localByUrl.get(page.url) : undefined;
+    const key = matchedLocalKey ?? pageKey(page);
     const previous = merged.get(key);
-    if (!previous || previous.started < page.started) merged.set(key, { ...previous, ...page });
+    if (!previous) {
+      merged.set(key, page);
+      if (page.tabId >= 0) localByUrl.set(page.url, key);
+    } else if (previous.started < page.started) {
+      merged.set(
+        key,
+        matchedLocalKey
+          ? { ...previous, ...page, tabId: previous.tabId, ...(previous.boundTabId !== undefined && { boundTabId: previous.boundTabId }) }
+          : { ...previous, ...page },
+      );
+    }
   }
   return [...merged.values()];
 }
 
+/**
+ * 清洗单条会话网页记录用于跨环境备份 / 恢复：
+ * - 剥离本机重绑定的 `boundTabId`；
+ * - 将 `tabId` 统一置为 `UNBOUND_TAB_ID`（-1），避免旧浏览器标签 ID 在新环境撞号；
+ * - 将进行中的 `active` 降级为 `failed`；
+ * - 同一会话内同 URL 去重，保留最近活跃（`started` 最大，相等时非 `referenced` 优先）的一条。
+ */
+function deduplicatePortablePages(pages: ConversationPage[]): ConversationPage[] {
+  const byUrl = new Map<string, ConversationPage>();
+  for (const page of pages) {
+    const portable: ConversationPage = {
+      tabId: UNBOUND_TAB_ID,
+      url: page.url,
+      title: page.title,
+      ...(page.icon && { icon: page.icon }),
+      started: page.started,
+      operation: page.operation,
+      callId: page.callId,
+      status: page.status === 'active' ? 'failed' : page.status,
+    };
+    const prev = byUrl.get(portable.url);
+    if (
+      !prev ||
+      portable.started > prev.started ||
+      (portable.started === prev.started && prev.status === 'referenced' && portable.status !== 'referenced')
+    ) {
+      byUrl.set(portable.url, portable);
+    }
+  }
+  return [...byUrl.values()];
+}
+
+/** 导出备份时清洗会话的网页记录，剥离本机标签页 ID 与进行中状态。 */
+export function sanitizePagesForBackup(pages: readonly ConversationPage[]): ConversationPage[] {
+  return deduplicatePortablePages(
+    pages.filter((p) => safePageUrl(p.url)).map((p) => ({
+      ...p,
+      icon: safePageUrl(p.icon) ? p.icon : undefined,
+    })),
+  );
+}
+
 export function restorePages(raw: unknown): ConversationPage[] {
   if (!Array.isArray(raw)) return [];
-  return raw.flatMap(p => p && safePageUrl(p.url) && Number.isSafeInteger(p.tabId) && typeof p.title === 'string'
-    && Number.isFinite(p.started) && typeof p.operation === 'string' && typeof p.callId === 'string'
-    && ['done','active','referenced','failed'].includes(p.status)
-    ? [{ tabId: p.tabId, ...(Number.isSafeInteger(p.boundTabId) && { boundTabId: p.boundTabId }), url: p.url, title: p.title, ...(safePageUrl(p.icon) && { icon: p.icon }), started: p.started, operation: p.operation,
-      callId: p.callId, status: p.status === 'active' ? 'failed' : p.status }] : []);
+  const valid = raw.flatMap((p) =>
+    p &&
+    safePageUrl(p.url) &&
+    Number.isSafeInteger(p.tabId) &&
+    typeof p.title === 'string' &&
+    Number.isFinite(p.started) &&
+    typeof p.operation === 'string' &&
+    typeof p.callId === 'string' &&
+    ['done', 'active', 'referenced', 'failed'].includes(p.status)
+      ? [{
+          tabId: UNBOUND_TAB_ID,
+          url: p.url,
+          title: p.title,
+          ...(safePageUrl(p.icon) && { icon: p.icon }),
+          started: p.started,
+          operation: p.operation,
+          callId: p.callId,
+          status: p.status === 'active' ? ('failed' as const) : (p.status as ConversationPage['status']),
+        }]
+      : [],
+  );
+  return deduplicatePortablePages(valid);
 }

@@ -223,7 +223,7 @@ export function CompactionReportCard({
                     }}
                     placeholder={t('chat.compactionPrompt.focusPlaceholder')}
                     aria-label={t('chat.compactionPrompt.focusLabel')}
-                    className="w-full rounded-md border border-border bg-[var(--field-surface)] px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none"
+                    className="w-full rounded-md border border-border bg-[var(--field-surface)] px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
                   />
                   <div className="flex items-center justify-end gap-1.5">
                     <Button

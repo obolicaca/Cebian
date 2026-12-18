@@ -91,7 +91,7 @@ function setupClientRouter(): void {
           msg,
         );
       } catch (err) {
-        const sessionId = 'sessionId' in msg ? msg.sessionId : null;
+        const sessionId = 'sessionId' in msg ? (msg.sessionId ?? null) : null;
         post(port, {
           type: 'error',
           sessionId,

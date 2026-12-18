@@ -3,6 +3,7 @@ import { ATTACHMENT_LABEL_CLASS, attachmentName, attachmentPillClass, attachAtta
 import { Bot, Globe, ChevronLeft, ChevronRight, Clock, Lightbulb, Crosshair, FileText, Film, Network, Pencil, Quote, ShieldAlert } from 'lucide-react';
 import { memo, useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CopyButton } from '@/components/common/CopyButton';
 import { MarkdownRenderer } from '@/components/common/MarkdownRenderer';
@@ -153,7 +154,7 @@ export function BranchSwitcher({
   disabled,
 }: BranchSwitcherProps) {
   return (
-    <div className="flex items-center gap-0.5 text-[0.7rem] text-muted-foreground/70">
+    <div className="flex items-center gap-0.5 text-[0.7rem] text-muted-foreground">
       <Button
         variant="ghost"
         size="icon"
@@ -466,7 +467,7 @@ export function UserMessageBubble({
 export function CompactionPlaceholder() {
   return (
     <AgentMessage>
-      <span className="text-xs italic text-muted-foreground/80">{t('chat.compaction.status')}</span>
+      <span className="text-xs italic text-muted-foreground">{t('chat.compaction.status')}</span>
     </AgentMessage>
   );
 }
@@ -574,7 +575,7 @@ export function AgentMessage({
   return (
     <div data-message-entry-id={entryId} className={`self-start w-full ${showHeader ? '' : '-mt-1'}`}>
       {showHeader && (
-        <div className="flex items-center gap-2 mb-2 text-xs text-muted-foreground font-medium">
+        <div className="flex items-center gap-2 mb-2 text-xs text-foreground/80 font-medium">
           <Bot className="size-3.5 text-primary" />
           Cebian Agent
         </div>
@@ -635,13 +636,13 @@ export function ThinkingBlock({ content, isLive }: { content: string; isLive?: b
   const isOpen = isLive || manualOpen;
 
   return (
-    <div className="border border-border rounded-lg overflow-hidden text-xs bg-card/30">
+    <div className="border border-border rounded-lg overflow-hidden text-xs bg-card">
       <button
         onClick={() => !isLive && setManualOpen(!manualOpen)}
-        className="w-full flex items-center gap-2 px-3 py-2 text-muted-foreground font-mono text-[0.75rem] hover:text-foreground hover:bg-card/40 transition-colors"
+        className="w-full flex items-center gap-2 px-3 py-2 text-foreground/80 font-mono text-[0.75rem] hover:text-foreground hover:bg-accent/50 transition-colors"
       >
         <ChevronRight
-          className={`size-2.5 transition-transform duration-200 ${isOpen ? 'rotate-90' : ''}`}
+          className={`size-2.5 text-muted-foreground transition-transform duration-200 ${isOpen ? 'rotate-90' : ''}`}
         />
         <Lightbulb className="size-3 text-primary" />
         {isLive ? 'Thinking...' : 'Thinking Process'}
@@ -652,7 +653,7 @@ export function ThinkingBlock({ content, isLive }: { content: string; isLive?: b
         }`}
       >
         <div className="overflow-hidden">
-          <div className="px-3 py-3 border-t border-dashed border-border text-muted-foreground font-mono chat-text-small leading-relaxed bg-card/50">
+          <div className="px-3 py-3 border-t border-dashed border-border text-foreground/85 font-mono chat-text-small leading-relaxed bg-muted/35">
             <MarkdownRenderer content={content} normalizeMath streaming={isLive} />
           </div>
         </div>
@@ -662,8 +663,10 @@ export function ThinkingBlock({ content, isLive }: { content: string; isLive?: b
 }
 
 /* ─── Permission option button ─── */
-// 权限卡片（PermissionRequestBlock）的小号选项按钮。`selected` 用 default 实心高亮
-// 表达「这个选项被选中了」（权限卡片决策后高亮被选的那个）。
+// 权限卡片（PermissionRequestBlock）的小号选项按钮：
+// - 待处理态：清晰可点击按钮。
+// - 已决策只读态：已选项采用淡色主题背景 + 柔和主色边框 + 主题色文字（颜色不跳黑），
+//   既一眼区分已选项，又明确表达「选中后不可再操作」；未选项退回克制的中性灰字。
 function PromptOptionButton({
   label,
   description,
@@ -679,9 +682,18 @@ function PromptOptionButton({
 }) {
   return (
     <Button
-      variant={selected ? 'default' : 'outline'}
+      variant={selected && !disabled ? 'default' : 'outline'}
       size="sm"
-      className="text-xs h-7"
+      className={cn(
+        'text-xs h-7 font-normal disabled:opacity-100',
+        selected
+          ? disabled
+            ? 'border-primary/50 bg-[color-mix(in_srgb,var(--primary)_10%,var(--card))] dark:bg-[color-mix(in_srgb,var(--primary)_16%,var(--card))] text-primary font-medium shadow-none'
+            : 'font-medium'
+          : disabled
+            ? 'border-border/75 bg-background/60 text-muted-foreground shadow-none'
+            : 'border-border bg-card text-foreground',
+      )}
       disabled={disabled}
       onClick={onClick}
       title={description}
@@ -693,10 +705,10 @@ function PromptOptionButton({
 
 /* ─── Permission Request Block (tool pre-execution authorization) ─── */
 // 渲染一条 permissionRequest 自定义消息。三种态：
-// - answerable（pending 且 isLive）：三按钮可点，卡片正常。
-// - decided（once/always/denied/dismissed）：卡片置灰；被选中的按钮高亮，
-//   dismissed（发消息隐式未授权）无任何按钮高亮。
-// - expired（pending 但 !isLive，例如 SW 重启后无活 agent 在等）：卡片置灰，
+// - answerable（pending 且 isLive）：主题浅底与柔和主色边框，三按钮可点。
+// - decided（once/always/denied/dismissed）：退回柔和淡色卡片底面与清晰文字，标题与被选中按钮
+//   保持主题色文字 + 淡色主题底纹区分并表示已锁定不可再操作，dismissed 无任何按钮高亮。
+// - expired（pending 但 !isLive，例如 SW 重启后无活 agent 在等）：柔和淡色卡片底面，
 //   按钮禁用，额外显示「已失效」。
 export function PermissionRequestBlock({
   title,
@@ -726,9 +738,24 @@ export function PermissionRequestBlock({
   const expired = pending && !isLive;
 
   return (
-    <div className={`relative mt-3 p-3.5 border border-primary/20 bg-primary/5 rounded-lg ${answerable ? '' : 'opacity-60'}`}>
-      <div className="flex items-start gap-2 text-primary font-medium text-[0.85rem] mb-1.5">
-        <ShieldAlert className="size-4.5 shrink-0 mt-0.5" />
+    <div
+      className={cn(
+        'relative mt-3 p-3.5 rounded-lg border',
+        answerable ? 'border-primary/25 bg-primary/[0.04]' : 'border-border/80 bg-muted',
+      )}
+    >
+      <div
+        className={cn(
+          'flex items-start gap-2 font-medium text-[0.85rem] mb-1.5',
+          expired ? 'text-foreground' : 'text-primary',
+        )}
+      >
+        <ShieldAlert
+          className={cn(
+            'size-4.5 shrink-0 mt-0.5',
+            expired ? 'text-muted-foreground' : 'text-primary',
+          )}
+        />
         <span className="whitespace-pre-wrap">{title}</span>
       </div>
 
@@ -736,10 +763,10 @@ export function PermissionRequestBlock({
       {permissions.length > 0 && (
         <div className="text-[0.8rem] text-muted-foreground">
           {t('chat.permission.requests')}
-          <ul className="mt-1 space-y-1">
+          <ul className="mt-1 space-y-1 text-foreground/90">
             {permissions.map((perm, i) => (
               <li key={`${i}-${perm}`} className="flex items-start gap-1.5">
-                <span className="text-primary/60 mt-0.5 shrink-0">•</span>
+                <span className={cn('mt-0.5 shrink-0', answerable ? 'text-primary' : 'text-muted-foreground')}>•</span>
                 <span>{describePermission(perm)}</span>
               </li>
             ))}
@@ -749,13 +776,19 @@ export function PermissionRequestBlock({
 
       {/* Expired notice — only when a persisted pending card has no live agent */}
       {expired && (
-        <div className="text-xs text-muted-foreground/80 italic mt-2">
+        <div className="text-xs text-muted-foreground italic mt-2">
           {t('chat.permission.expired')}
         </div>
       )}
 
       {sourceCode !== undefined && pending && (
-        <pre dir="ltr" className="mt-2 max-h-64 overflow-auto rounded-md border bg-muted/45 p-2 text-xs">
+        <pre
+          dir="ltr"
+          className={cn(
+            'mt-2 max-h-64 overflow-auto rounded-md border p-2 text-xs',
+            answerable ? 'bg-muted/45' : 'bg-background/70',
+          )}
+        >
           <code>{sourceCode}</code>
         </pre>
       )}

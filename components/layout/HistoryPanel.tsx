@@ -33,7 +33,13 @@ import type { TaskRun } from '@/lib/tasks/types';
 import { HeaderDisplayActions, type HeaderDisplayActionsProps } from './HeaderDisplayActions';
 
 interface HistoryPanelProps {
-  displayActions: HeaderDisplayActionsProps;
+  displayActions?: HeaderDisplayActionsProps;
+  /** 多栏模式下嵌在单个分栏内部时启用紧凑内边距并隐藏全局显示操作按钮。 */
+  embedded?: boolean;
+  /** 当前已在任意分栏打开的会话 id 集合（用于隐藏已打开行的「在新分栏打开」操作）。 */
+  openSessionIds?: ReadonlySet<string>;
+  /** 未满 3 栏时在未打开会话行上展示「在新分栏打开」。 */
+  onOpenInNewPane?: (sessionId: string) => void;
   tab: HistoryTab;
   onTabChange: (tab: HistoryTab) => void;
   onOpenRun: (run: TaskRun) => void;
@@ -62,7 +68,20 @@ function formatRelativeTime(timestamp: number): string {
   return t('common.time.yearsAgo', [Math.floor(months / 12)]);
 }
 
-export function HistoryPanel({ displayActions, tab, onTabChange, open, onClose, onSelectSession, onOpenRun, onDeleteSession, onOpenLibrary }: HistoryPanelProps) {
+export function HistoryPanel({
+  displayActions,
+  embedded = false,
+  openSessionIds,
+  onOpenInNewPane,
+  tab,
+  onTabChange,
+  open,
+  onClose,
+  onSelectSession,
+  onOpenRun,
+  onDeleteSession,
+  onOpenLibrary,
+}: HistoryPanelProps) {
   // 列表和归档走原有通道，运行状态只取后台的实时快照。
   const ordinary = useSessionList(open);
   const automatic = tab === 'automatic';
@@ -337,7 +356,7 @@ export function HistoryPanel({ displayActions, tab, onTabChange, open, onClose, 
     >
       {/* Header — doubles as the batch action bar while selecting, rather than a floating
           bottom bar that would permanently cover part of an already narrow list. */}
-      <header className="flex shrink-0 items-center gap-2 px-5 py-4 border-b border-border">
+      <header className={`flex shrink-0 items-center gap-2 ${embedded ? 'px-3.5' : 'px-5'} py-4 border-b border-border`}>
         {selectionMode ? (
           <>
             <Button
@@ -392,14 +411,16 @@ export function HistoryPanel({ displayActions, tab, onTabChange, open, onClose, 
               <ArrowLeft className="size-5" />
             </Button>
             <span className="font-semibold text-sm">{t('common.history')}</span>
-            <div className="ml-auto flex shrink-0 justify-end gap-2">
-              <HeaderDisplayActions {...displayActions} />
-            </div>
+            {!embedded && displayActions && (
+              <div className="ml-auto flex shrink-0 justify-end gap-2">
+                <HeaderDisplayActions {...displayActions} />
+              </div>
+            )}
           </>
         )}
       </header>
 
-      <nav className="automatic-tasks-tabs mx-5 overflow-x-auto border-b pt-2 text-sm font-medium" aria-label={t('common.history')}>
+      <nav className={`automatic-tasks-tabs ${embedded ? 'mx-3.5' : 'mx-5'} overflow-x-auto border-b pt-2 text-sm font-medium`} aria-label={t('common.history')}>
         {(['regular', 'automatic', 'archived'] as const).map(item => (
           <button key={item} type="button" aria-pressed={tab === item} onClick={() => onTabChange(item)}>
             {t(item === 'archived' ? 'common.archivedTasks' : item === 'automatic' ? 'chat.scheduledTasks.title' : 'common.regularTasks')}
@@ -409,7 +430,7 @@ export function HistoryPanel({ displayActions, tab, onTabChange, open, onClose, 
           </button>
         ))}
       </nav>
-      <div className="shrink-0 px-5 pt-3">
+      <div className={`shrink-0 ${embedded ? 'px-3.5' : 'px-5'} pt-3`}>
         <div className="relative">
           <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -440,7 +461,7 @@ export function HistoryPanel({ displayActions, tab, onTabChange, open, onClose, 
 
       {/* Body */}
       <ScrollArea viewportRef={viewportRef} className="flex-1 min-h-0">
-        <div className="px-5 py-3">
+        <div className={`${embedded ? 'px-3.5' : 'px-5'} py-3`}>
           {loading && (
             <div className="text-center text-sm text-muted-foreground py-12">
               {t('common.loading')}
@@ -479,6 +500,7 @@ export function HistoryPanel({ displayActions, tab, onTabChange, open, onClose, 
                     <div className="flex flex-col gap-1">
                       {group.sessions.map((session) => {
                         const run = tasks.runs.get(session.id);
+                        const alreadyOpen = openSessionIds?.has(session.id) ?? false;
                         return (
                           <HistorySessionRow
                             key={session.id}
@@ -497,6 +519,9 @@ export function HistoryPanel({ displayActions, tab, onTabChange, open, onClose, 
                             }
                             selectionMode={selectionMode}
                             selected={selectedIds?.has(session.id) ?? false}
+                            onOpenInNewPane={!run && !alreadyOpen && onOpenInNewPane
+                              ? () => onOpenInNewPane(session.id)
+                              : undefined}
                             onOpen={run ? () => onOpenRun(run) : onSelectSession}
                             onToggleSelect={toggleSelect}
                             onEnterSelection={enterSelection}

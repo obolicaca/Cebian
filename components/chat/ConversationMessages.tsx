@@ -129,7 +129,7 @@ function ConversationMessages({
 
     if (isPermissionRequest(msg)) {
       // isLive = 后台有活 agent 正等这次授权（按 toolCallId 匹配）。
-      // 查不到 → 失效态（如 SW 重启后），卡片置灰且按钮禁用。
+      // 查不到 → 失效态（如 SW 重启后），卡片切换为中性只读态且按钮禁用。
       const liveRequest = pendingPermissions?.get(msg.toolCallId);
       const isLive = !!liveRequest && liveRequest.requestId === msg.requestId;
       return (
@@ -477,7 +477,7 @@ function ConversationMessages({
           })}
           {/* Cancelled marker sits after the tool cards, matching the text -> tool card -> cancelled timeline */}
           {isAborted && (
-            <div className="text-xs text-muted-foreground/80 italic mt-2">
+            <div className="text-xs text-muted-foreground italic mt-2">
               {t('chat.session.cancelled')}
             </div>
           )}

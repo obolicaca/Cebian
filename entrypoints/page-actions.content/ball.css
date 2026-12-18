@@ -55,12 +55,12 @@ button[data-dragging] #cb-task-status {
   color: #1c1917;
   --cb-bg: #ffffff;
   --cb-soft: #f5f5f4;
-  --cb-icon: #6e6761;
-  --cb-value: #5a534d;
+  --cb-icon: #57514c;
+  --cb-value: #46403b;
   --cb-hover: #f9ede6;
-  --cb-accent: #bf4205;
+  --cb-accent: #e95a0e;
   --cb-accent-fg: #ffffff;
-  --cb-accent-border: rgba(191, 66, 5, 0.38);
+  --cb-accent-border: rgba(233, 90, 14, 0.38);
   --cb-hint: #8f3407;
   --cb-ring-track: #dedad7;
   --cb-switch-track: #aaa49e;
@@ -253,7 +253,7 @@ button[data-dragging] #cb-task-status {
   margin-left: auto;
   padding: 5px 0 5px 2px;
   font-size: 12px;
-  color: var(--cb-value, #625c57);
+  color: var(--cb-value, #46403b);
   background: transparent;
 }
 .cb-service-row button span:last-of-type {
@@ -729,7 +729,7 @@ button[data-dragging] #cb-task-status {
   color: #eeece9;
   --cb-bg: #191817;
   --cb-soft: #262422;
-  --cb-icon: #9c958e;
+  --cb-icon: #b0a9a1;
   --cb-value: #cbc5be;
   --cb-hover: #38271e;
   --cb-accent: #eb7b34;
@@ -755,7 +755,7 @@ button[data-dragging] #cb-task-status {
   color: #1d1d1f;
   --cb-bg: #ffffff;
   --cb-soft: #f0f0f3;
-  --cb-icon: #646469;
+  --cb-icon: #515157;
   --cb-value: #4d4d52;
   --cb-hover: #e8e8ed;
   --cb-accent: #1d1d1f;
@@ -777,7 +777,7 @@ button[data-dragging] #cb-task-status {
   color: #f5f5f7;
   --cb-bg: #161618;
   --cb-soft: #222226;
-  --cb-icon: #9a9aa0;
+  --cb-icon: #aeaeb5;
   --cb-value: #c7c7cc;
   --cb-hover: #2c2c31;
   --cb-accent: #e6e6eb;
@@ -801,7 +801,7 @@ button[data-dragging] #cb-task-status {
   color: #2f261d;
   --cb-bg: #fbf8f0;
   --cb-soft: #eee7d7;
-  --cb-icon: #6d5f4f;
+  --cb-icon: #574b3d;
   --cb-value: #564a3c;
   --cb-hover: #ece1ce;
   --cb-accent: #85512c;
@@ -823,7 +823,7 @@ button[data-dragging] #cb-task-status {
   color: #e9dfd1;
   --cb-bg: #211b16;
   --cb-soft: #2a221b;
-  --cb-icon: #a49584;
+  --cb-icon: #b6a897;
   --cb-value: #c8baa8;
   --cb-hover: #362a20;
   --cb-accent: #c99460;
@@ -847,7 +847,7 @@ button[data-dragging] #cb-task-status {
   color: #171c24;
   --cb-bg: rgba(244, 246, 249, 0.86);
   --cb-soft: rgba(224, 229, 236, 0.74);
-  --cb-icon: #4e5866;
+  --cb-icon: #3f4856;
   --cb-value: #3a4452;
   --cb-hover: rgba(213, 219, 229, 0.80);
   --cb-accent: #33485f;
@@ -872,7 +872,7 @@ button[data-dragging] #cb-task-status {
   color: #eef2f7;
   --cb-bg: rgba(24, 29, 37, 0.86);
   --cb-soft: rgba(39, 46, 57, 0.74);
-  --cb-icon: #a1adbc;
+  --cb-icon: #b0bccb;
   --cb-value: #c6d0de;
   --cb-hover: rgba(58, 68, 84, 0.76);
   --cb-accent: #a1b8d1;
@@ -941,8 +941,8 @@ button[data-dragging] #cb-task-status {
   color: #1b2633;
   --cb-bg: #fbfdff;
   --cb-soft: #eaf0f6;
-  --cb-icon: #56677a;
-  --cb-value: #465769;
+  --cb-icon: #445364;
+  --cb-value: #354454;
   --cb-hover: #dde7f2;
   --cb-accent: #3a5773;
   --cb-accent-fg: #ffffff;
@@ -963,7 +963,7 @@ button[data-dragging] #cb-task-status {
   color: #e4ebf2;
   --cb-bg: #151c24;
   --cb-soft: #1d2733;
-  --cb-icon: #8c9eb0;
+  --cb-icon: #a1b2c4;
   --cb-value: #b8c6d6;
   --cb-hover: #243242;
   --cb-accent: #8daac7;
@@ -987,8 +987,8 @@ button[data-dragging] #cb-task-status {
   color: #1d2721;
   --cb-bg: #fafcfa;
   --cb-soft: #eaf0eb;
-  --cb-icon: #58685d;
-  --cb-value: #48584d;
+  --cb-icon: #445449;
+  --cb-value: #35443a;
   --cb-hover: #dde8df;
   --cb-accent: #486653;
   --cb-accent-fg: #ffffff;
@@ -1009,7 +1009,7 @@ button[data-dragging] #cb-task-status {
   color: #e4ece6;
   --cb-bg: #161d19;
   --cb-soft: #1e2822;
-  --cb-icon: #8e9f94;
+  --cb-icon: #a3b4a9;
   --cb-value: #b8c8be;
   --cb-hover: #24332a;
   --cb-accent: #96b59f;

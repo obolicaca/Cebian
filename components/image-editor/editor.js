@@ -42,7 +42,15 @@ export function startEditor(
   root.append(style, template.content);
   const $ = (id) => root.getElementById(id);
   const frame = root.querySelector('.frame');
-  const guideColor = getComputedStyle(frame).getPropertyValue('--mark-guide-color').trim();
+  function readThemeColors() {
+    const styles = getComputedStyle(frame);
+    return {
+      accent: styles.getPropertyValue('--ed-accent').trim() || '#e95a0e',
+      backdrop: styles.getPropertyValue('--ed-backdrop').trim() || 'rgba(20, 17, 15, 0.44)',
+      guide: styles.getPropertyValue('--mark-guide-color').trim() || '#8a5d04',
+    };
+  }
+  let themeColors = readThemeColors();
   const hideTooltip = setupToolbarTooltips(root, capture ? root.querySelector('.frame') : $('editor'), signal);
   const sample = $('sample'),
     overlay = $('selection'),
@@ -255,7 +263,7 @@ export function startEditor(
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 3 * units;
     ctx.strokeRect(x - originX, y - originY, w, h);
-    ctx.strokeStyle = guideColor;
+    ctx.strokeStyle = themeColors.guide;
     ctx.lineWidth = 1.5 * units;
     ctx.strokeRect(x - originX, y - originY, w, h);
     ctx.restore();
@@ -263,13 +271,11 @@ export function startEditor(
   function showSelection() {
     const ctx = overlay.getContext('2d');
     ctx.clearRect(0, 0, overlay.width, overlay.height);
-    ctx.fillStyle = '#1423199c';
+    ctx.fillStyle = themeColors.backdrop;
     ctx.fillRect(0, 0, overlay.width, overlay.height);
     if (selection) {
       const { x, y, w, h } = selection;
       ctx.clearRect(x, y, w, h);
-      ctx.strokeStyle = '#f5f8d8';
-      ctx.lineWidth = 2;
       if (draft && w >= 1 && h >= 1)
         ctx.drawImage(
           composite(
@@ -282,20 +288,22 @@ export function startEditor(
           y,
         );
       drawMarkGuide(ctx);
-      ctx.strokeStyle = '#5c9d7d';
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = themeColors.accent;
       ctx.strokeRect(x, y, w, h);
       for (const a of [x, x + w / 2, x + w])
         for (const b of [y, y + h / 2, y + h]) {
           if (a === x + w / 2 && b === y + h / 2) continue;
           ctx.beginPath();
           ctx.arc(a, b, 4, 0, Math.PI * 2);
-          ctx.fillStyle = '#459376';
+          ctx.fillStyle = themeColors.accent;
           ctx.fill();
           ctx.strokeStyle = '#fff';
           ctx.stroke();
         }
       if (gesture?.kind === 'crop' && gesture.end) {
         const rect = box(gesture.start, gesture.end);
+        ctx.strokeStyle = themeColors.accent;
         ctx.setLineDash([6, 4]);
         ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
         ctx.setLineDash([]);
@@ -898,7 +906,7 @@ export function startEditor(
     drawMarkGuide(ctx, draft.state.crop.x, draft.state.crop.y);
     if (gesture?.kind === 'crop' && gesture.end) {
       const rect = box(gesture.start, gesture.end);
-      ctx.strokeStyle = '#293d29';
+      ctx.strokeStyle = themeColors.accent;
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 4]);
       ctx.strokeRect(rect.x - draft.state.crop.x, rect.y - draft.state.crop.y, rect.w, rect.h);
@@ -1277,5 +1285,17 @@ export function startEditor(
       name,
       state: state ?? fresh(full({ width: image.naturalWidth, height: image.naturalHeight })),
     });
+  }
+  if (root.host && !signal?.aborted) {
+    const themeObserver = new MutationObserver(() => {
+      themeColors = readThemeColors();
+      if (capture) showSelection();
+      else if (draft) refresh();
+    });
+    themeObserver.observe(root.host, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-theme-preset'],
+    });
+    signal?.addEventListener('abort', () => themeObserver.disconnect(), { once: true });
   }
 }

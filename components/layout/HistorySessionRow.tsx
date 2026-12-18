@@ -2,7 +2,7 @@
 // 普通态是点开会话 + 悬停操作，选择态是勾选框 + 点行即勾选。
 
 import { type ReactNode, useRef, useState } from 'react';
-import { Archive, ArchiveRestore, Bookmark, BookmarkMinus, CheckSquare, Copy, Download, Ellipsis, GitFork, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Bookmark, BookmarkMinus, CheckSquare, Columns2, Copy, Download, Ellipsis, GitFork, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { TaskStatusDot } from '@/components/common/TaskStatusDot';
 import type { TaskStatus } from '@/lib/agent/task-activity';
@@ -77,6 +77,8 @@ interface HistorySessionRowProps {
   favorited?: boolean;
   favoriteDisabled?: boolean;
   onToggleFavorite?: () => void;
+  /** 未满上限且未打开时提供「在新分栏打开」操作。 */
+  onOpenInNewPane?: () => void;
 }
 
 /**
@@ -142,6 +144,7 @@ export function HistorySessionRow({
   favorited,
   favoriteDisabled,
   onToggleFavorite,
+  onOpenInNewPane,
 }: HistorySessionRowProps) {
   const pinned = session.pinnedAt != null;
   const archived = session.archivedAt != null;
@@ -229,6 +232,18 @@ export function HistorySessionRow({
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
         >
+          {onOpenInNewPane && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="text-muted-foreground"
+              aria-label={t('common.workspace.openInNewPane')}
+              title={t('common.workspace.openInNewPane')}
+              onClick={onOpenInNewPane}
+            >
+              <Columns2 className="size-4" />
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon-xs"
@@ -260,6 +275,12 @@ export function HistorySessionRow({
                 }
               }}
             >
+              {onOpenInNewPane && (
+                <DropdownMenuItem onSelect={onOpenInNewPane}>
+                  <Columns2 />
+                  <span className="min-w-0 break-words">{t('common.workspace.openInNewPane')}</span>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={() => void exportConversation(session, 'download')}>
                 <Download />
                 <span className="min-w-0 break-words">{t('common.session.downloadMarkdown')}</span>

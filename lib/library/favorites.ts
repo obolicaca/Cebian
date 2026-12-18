@@ -158,6 +158,11 @@ async function listLibraryFavorites(): Promise<LibraryFavorite[]> {
     .sort(newestFirst));
 }
 
+/** 轻量级计数：仅查 IndexedDB 行数，不反序列化消息快照内容。 */
+async function countLibraryFavorites(): Promise<number> {
+  return serialize(() => db.favorites.count());
+}
+
 async function listWebFavorites(): Promise<WebFavorite[]> {
   return serialize(async () => (await db.favorites.where('identity').startsWith(webIdentityPrefix).toArray())
     .flatMap(({ favorite }) => favorite.kind === 'web' ? [favorite] : [])
@@ -378,6 +383,6 @@ type LibraryFavorite = FileFavorite | SnapshotFavorite | SnippetFavorite | WebFa
 
 export type { LibraryFavorite, WebFavorite };
 export { listWebFavorites, restoreWebFavorite, saveWebFavorite, webFavoriteUrl };
-export { listLibraryFavorites, removeLibraryFavorite, saveConversationFavorite, saveFileFavorite, saveMessageFavorite, saveSnippetFavorite, subscribeLibraryFavorites };
+export { countLibraryFavorites, listLibraryFavorites, removeLibraryFavorite, saveConversationFavorite, saveFileFavorite, saveMessageFavorite, saveSnippetFavorite, subscribeLibraryFavorites };
 
 export { collectLibraryFavorites, restoreLibraryFavorites };

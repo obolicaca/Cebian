@@ -514,6 +514,8 @@ interface ComposerEditorProps {
   placeholder: string;
   suggestion?: string;
   disabled?: boolean;
+  /** 多栏模式下仅当前激活栏自动接管空闲焦点，避免左侧非激活栏在挂载或切回时抢占焦点。 */
+  autoFocus?: boolean;
   /** Return true when the key was consumed (send / menu nav / history…). */
   onKeyDown: (e: KeyboardEvent) => boolean;
   onPasteAttachments?: (
@@ -528,7 +530,7 @@ interface ComposerEditorProps {
 }
 
 export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorProps>(function ComposerEditor(
-  { value, bindings, selectedPrompts, selectedCommands, onUpdate, inlineAttachments, onPreviewFile, onEditImage, skills, promptNames, enableSystemCommands, systemCommandDescriptions, placeholder, suggestion, disabled, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, className, tabFailures },
+  { value, bindings, selectedPrompts, selectedCommands, onUpdate, inlineAttachments, onPreviewFile, onEditImage, skills, promptNames, enableSystemCommands, systemCommandDescriptions, placeholder, suggestion, disabled, autoFocus = true, onKeyDown, onPasteAttachments, onPasteText, onPasteImages, onDropFiles, className, tabFailures },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -585,7 +587,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
           backgroundColor: 'color-mix(in srgb, var(--color-foreground) 22%, transparent)',
         },
         '.cm-line': { padding: '0' },
-        '.cm-placeholder': { color: 'var(--color-muted-foreground, #888)', opacity: '0.5', maxWidth: '100%', overflowWrap: 'anywhere' },
+        '.cm-placeholder': { color: 'var(--color-muted-foreground, #888)', opacity: '0.72', maxWidth: '100%', overflowWrap: 'anywhere' },
       }),
       EditorView.contentAttributes.of({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': placeholder }),
       Prec.highest(EditorView.domEventHandlers({
@@ -766,7 +768,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({ effects: editableComp.reconfigure(EditorView.editable.of(!disabled)) });
-    if (disabled) return;
+    if (disabled || !autoFocus) return;
 
     // 打开侧栏或发送结束后，把空闲焦点交给输入框；保留用户在菜单等控件中的焦点。
     const focusComposer = () => {
@@ -783,7 +785,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       document.removeEventListener('visibilitychange', focusComposer);
       window.removeEventListener('focus', focusComposer);
     };
-  }, [disabled, editableComp]);
+  }, [autoFocus, disabled, editableComp]);
 
   useImperativeHandle(ref, () => ({
     pendingPaste: () => {

@@ -89,7 +89,7 @@ function useQueueOrder(queue: QueuedPromptView[], onMove: QueuedMessagesProps['o
     const hint = disabled ? t(item.status === 'steering' ? 'chat.composer.queue.steering' : 'chat.composer.queue.queued')
       : t('chat.composer.queue.reorder', [String(index + 1)]);
     return <button type="button" disabled={disabled} title={hint} aria-label={hint}
-      className="grid h-7 w-[18px] shrink-0 touch-none select-none place-items-center rounded-sm text-muted-foreground me-[calc(3px-0.5rem)] enabled:cursor-grab enabled:hover:bg-muted enabled:active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-ring"
+      className="grid h-5 w-3 shrink-0 touch-none select-none place-items-center rounded-sm text-muted-foreground/75 -me-0.5 enabled:cursor-grab enabled:hover:bg-background/70 enabled:hover:text-foreground enabled:active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-ring"
       onPointerDown={event => {
         if (disabled || !event.isPrimary || event.button !== 0 || drag.current) return;
         const button = event.currentTarget;
@@ -120,7 +120,7 @@ function useQueueOrder(queue: QueuedPromptView[], onMove: QueuedMessagesProps['o
         const next = movable.indexOf(item) + (event.key === 'ArrowUp' ? -1 : 1);
         move(event.currentTarget, item.id, movable[next]?.id);
       }}>
-      <GripVertical size={16} aria-hidden />
+      <GripVertical size={13} aria-hidden />
     </button>;
   }
   return { list, preview, handle, onScroll: () => update() };
@@ -134,28 +134,29 @@ function QueueActions({ item, disabled, onEdit, onSendNow, onRemove }: Pick<Queu
     { label: t('chat.composer.queue.sendNow'), Icon: ArrowUp, run: () => onSendNow(item.id) },
     { label: t('common.edit'), Icon: Pencil, run: () => onEdit(item) },
   ];
-  return <>
+  const actionButtonClass = 'size-[22px] shrink-0 text-muted-foreground opacity-75 group-hover:opacity-100 group-hover:text-foreground/85 group-focus-within:opacity-100 hover:bg-background/80 hover:text-foreground dark:hover:bg-background/50';
+  return <div className="flex shrink-0 items-center gap-0.5">
     {steering ? (
-      <span className="shrink-0 text-xs text-primary">{t('chat.composer.queue.steering')}</span>
+      <span className="me-1 shrink-0 text-[11px] text-primary">{t('chat.composer.queue.steering')}</span>
     ) : <>
-      <div className="flex shrink-0 gap-2 @max-[14rem]/composer-disclosure:hidden">
+      <div className="flex shrink-0 items-center gap-0.5 @max-[14rem]/composer-disclosure:hidden">
         {actions.map(({ label, Icon, run }) => <Button key={label} type="button" variant="ghost" size="icon-xs"
-          className="size-6" title={label} aria-label={label} disabled={disabled} onClick={run}>
-          <Icon className="size-3.5" />
+          className={actionButtonClass} title={label} aria-label={label} disabled={disabled} onClick={run}>
+          <Icon className="size-[13px]" />
         </Button>)}
       </div>
       <ResponsiveOverflowMenu label={t('common.moreActions')} fallbackRef={remove}
-        triggerClassName="hidden shrink-0 @max-[14rem]/composer-disclosure:inline-flex">
+        triggerClassName={`hidden ${actionButtonClass} @max-[14rem]/composer-disclosure:inline-flex`}>
         {actions.map(({ label, Icon, run }) => <DropdownMenuItem key={label} disabled={disabled} onSelect={run}>
           <Icon />{label}
         </DropdownMenuItem>)}
       </ResponsiveOverflowMenu>
     </>}
-    <Button ref={remove} type="button" variant="ghost" size="icon-xs" className="size-6 shrink-0"
+    <Button ref={remove} type="button" variant="ghost" size="icon-xs" className={actionButtonClass}
       title={t('common.delete')} aria-label={t('common.delete')} onClick={() => onRemove(item.id)}>
-      <X className="size-3.5" />
+      <X className="size-[13px]" />
     </Button>
-  </>;
+  </div>;
 }
 
 /** 一条排队消息的单行预览：没打字只挂了斜杠提示词时显示 `/名字`。 */
@@ -179,7 +180,7 @@ function QueuedMessages({ queue, paused, disabled, onSendNow, onEdit, onRemove, 
       dismissDescription={t('chat.composer.queue.hideDescription')}
       detail={paused ? t('chat.composer.queue.paused') : undefined}>
       {paused && <p className="px-1 text-xs text-muted-foreground">{t('chat.composer.queue.paused')}</p>}
-      <ul ref={list} onScroll={onScroll} className="max-h-[min(10rem,18dvh)] space-y-1 overflow-y-auto overscroll-contain">
+      <ul ref={list} onScroll={onScroll} className="max-h-[min(10rem,18dvh)] space-y-px overflow-y-auto overscroll-contain">
         {queue.map((item, index) => {
           const steering = item.status === 'steering';
           const dragging = preview?.from === index;
@@ -191,16 +192,16 @@ function QueuedMessages({ queue, paused, disabled, onSendNow, onEdit, onRemove, 
               {preview?.to === index && !dragging && <span aria-hidden
                 className={`pointer-events-none absolute inset-x-0 z-20 h-0.5 bg-primary ${index < preview.from ? 'top-0' : 'bottom-0'}`} />}
               <div style={dragging ? { transform: `translateY(${preview.shift}px)` } : undefined}
-                className={`flex items-center gap-2 rounded-lg border border-border bg-card ps-[6px] pe-2.5 py-1 text-sm @max-[18rem]/composer-disclosure:pe-2 ${dragging ? 'relative z-10 shadow-lg opacity-95' : ''}`}>
+                className={`group flex h-[26px] items-center gap-1.5 rounded-md ps-1 pe-[7px] text-xs transition-colors hover:bg-accent/55 focus-within:bg-accent/40 @max-[18rem]/composer-disclosure:pe-1.5 ${dragging ? 'relative z-10 border border-border bg-card shadow-lg opacity-95' : 'bg-transparent'}`}>
                 {handle(item, index)}
                 <StatusIcon
-                  className={`size-4 shrink-0 ${steering ? 'text-primary' : 'text-muted-foreground'}`}
+                  className={`size-3.5 shrink-0 ${steering ? 'text-primary' : 'text-muted-foreground'}`}
                   {...(steering ? { 'aria-hidden': true } : { 'aria-label': t('chat.composer.queue.queued') })}
                 />
                 <span className="min-w-0 flex-1 truncate" title={previewLabel}>{previewLabel}</span>
                 {item.attachmentCount > 0 && (
                   <span
-                    className="flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground"
+                    className="flex shrink-0 items-center gap-0.5 text-[11px] text-muted-foreground"
                     title={t('chat.composer.queue.attachmentCount', item.attachmentCount)}
                   >
                     <Paperclip className="size-3" />

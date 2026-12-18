@@ -9,8 +9,8 @@ import type { AskUserRequest, AskUserAnswer, AskUserResponse } from '@/lib/tools
 /* ─── Ask User Block (interactive tool UI) ─── */
 // 批量多问题翻页表单。三态：
 // - interactive（isPending 且有 onSubmit）：可填写、左右翻页，仅末页出现「提交」。
-// - answered（!isPending 且有 answers）：置灰只读，展示每题所选 / 自由文本 / 已跳过。
-// - cancelled / expired（!isPending 且无 answers）：置灰只读，可浏览但无答案。
+// - answered（!isPending 且有 answers）：中性卡片只读态，展示每题所选 / 自由文本 / 已跳过。
+// - cancelled / expired（!isPending 且无 answers）：中性卡片只读态，可浏览但无答案。
 // 防御性：流式半包 / 字段缺失时过滤掉非法问题；无可用问题则返回 null 而非黑屏。
 type AskUserQuestion = AskUserRequest['questions'][number];
 
@@ -45,8 +45,10 @@ function recommendedDefaults(q: AskUserQuestion): string[] {
   return q.multiple === true ? recs : recs.slice(0, 1);
 }
 
-// 表单选项按钮：选中态用主色描边 + 浅底 + 主色字，比权限卡的实心高亮更轻，
-// 多选多个同时选中时也不会一片刺眼的实色。
+// 表单选项按钮：
+// - 交互态选中：主色描边 + 淡色主题底纹 + 主题色文字，清晰指示当前选择且不刺眼。
+// - 已答只读态选中：保留主题色文字与柔和主色描边 + 淡色主题底纹，文字颜色不跳黑，
+//   既一眼区分已选项，又明确表示已锁定不可再操作；未选项退回克制中性灰字。
 function FormOptionButton({
   label,
   description,
@@ -69,12 +71,16 @@ function FormOptionButton({
       disabled={disabled}
       onClick={onClick}
       title={description}
-      // 复用项目 Button（outline）+ className 覆盖出轻量选中态。
-      // disabled:opacity-100 抵消 Button 自带的 disabled 变暗——已答态整卡已 opacity-60，
-      // 不能再叠一层，否则选中项太淡看不清。
+      // disabled:opacity-100 抵消 Button 默认半透明，用淡色主题底纹 + 主题色文字表达「已选定只读」。
       className={cn(
         'h-7 px-2.5 text-xs font-normal disabled:opacity-100',
-        selected && 'border-primary bg-primary/10 text-primary font-medium hover:bg-primary/10 hover:text-primary',
+        selected
+          ? disabled
+            ? 'border-primary/50 bg-[color-mix(in_srgb,var(--primary)_10%,var(--card))] dark:bg-[color-mix(in_srgb,var(--primary)_16%,var(--card))] text-primary font-medium shadow-none'
+            : 'border-primary bg-[color-mix(in_srgb,var(--primary)_9%,var(--card))] dark:bg-[color-mix(in_srgb,var(--primary)_14%,var(--card))] text-primary font-medium hover:bg-[color-mix(in_srgb,var(--primary)_12%,var(--card))] dark:hover:bg-[color-mix(in_srgb,var(--primary)_18%,var(--card))] hover:text-primary'
+          : disabled
+            ? 'border-border/75 bg-background/60 text-muted-foreground shadow-none'
+            : 'border-border bg-card text-foreground',
       )}
     >
       {label}
@@ -125,9 +131,8 @@ export function AskUserBlock({
   const cur = draft[q.id] ?? { selected: recommendedDefaults(q), free_text: '' };
   const ans = coerceAnswer(answers?.[q.id]);
 
-  // 防御性归一：严格布尔判断 multiple / allow_free_text，避免流式半包里 'false' 字符串被当真。
+  // 防御性归一：严格布尔判断 multiple，避免流式半包里 'false' 字符串被当真。
   const multiple = q.multiple === true;
-  const allowFreeText = typeof q.allow_free_text === 'boolean' ? q.allow_free_text : true;
   const safeOptions = Array.isArray(q.options)
     ? q.options
         .filter((o) => !!o && typeof o === 'object' && typeof (o as { label?: unknown }).label === 'string')
@@ -199,13 +204,18 @@ export function AskUserBlock({
   };
 
   return (
-    <div className={`relative mt-3 p-3.5 border border-primary/20 bg-primary/5 rounded-lg ${interactive ? '' : 'opacity-60'}`}>
+    <div
+      className={cn(
+        'relative mt-3 p-3.5 rounded-lg border',
+        interactive ? 'border-primary/25 bg-primary/[0.04]' : 'border-border/80 bg-muted',
+      )}
+    >
       {/* Question header + progress */}
       <div className="flex items-start gap-2 text-primary font-medium text-[0.85rem] mb-1">
-        <CircleHelp className="size-4.5 shrink-0 mt-0.5" />
+        <CircleHelp className="size-4.5 shrink-0 mt-0.5 text-primary" />
         <span className="whitespace-pre-wrap flex-1">{q.question}</span>
         {safeQuestions.length > 1 && (
-          <span className="shrink-0 text-[0.7rem] font-normal text-muted-foreground tabular-nums mt-0.5">
+          <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums mt-0.5">
             {clampedPage + 1} / {safeQuestions.length}
           </span>
         )}
@@ -213,12 +223,12 @@ export function AskUserBlock({
 
       {/* Optional supporting message */}
       {typeof q.message === 'string' && q.message && (
-        <div className="text-xs text-muted-foreground whitespace-pre-wrap mb-1 ml-6.5">{q.message}</div>
+        <div className="text-xs text-foreground/85 whitespace-pre-wrap mb-1 ml-6.5">{q.message}</div>
       )}
 
       {/* Multi-select hint */}
       {multiple && safeOptions.length > 0 && (
-        <div className="text-[0.7rem] text-muted-foreground/80 ml-6.5 mb-1">{t('chat.askUser.multiHint')}</div>
+        <div className="text-xs text-muted-foreground ml-6.5 mb-1">{t('chat.askUser.multiHint')}</div>
       )}
 
       {/* Options */}
@@ -240,8 +250,8 @@ export function AskUserBlock({
         </div>
       )}
 
-      {/* Free-text field */}
-      {allowFreeText && (
+      {/* Free-text field: always shown while interactive; in settled state only shown when non-empty */}
+      {(interactive || !!ans?.free_text) && (
         <div className="mt-2 ml-6.5">
           {interactive ? (
             <Textarea
@@ -252,21 +262,19 @@ export function AskUserBlock({
               placeholder={t('chat.askUser.placeholder')}
               // field-sizing-content（基类自带）随内容自动增高；max-h 以行（lh）为上限，
               // 未超 6 行不出滚动条，超过才滚动。改行数只需改 6 这个数字。
-              className="min-h-0 max-h-[6lh] resize-none text-xs md:text-xs leading-relaxed px-2.5 py-1.5"
+              className="min-h-0 max-h-[6lh] resize-none bg-card text-xs md:text-xs leading-relaxed px-2.5 py-1.5"
             />
           ) : (
-            ans?.free_text && (
-              <div className="text-xs leading-relaxed whitespace-pre-wrap bg-[var(--field-surface)] border border-border rounded-md px-2.5 py-1.5">
-                {ans.free_text}
-              </div>
-            )
+            <div className="text-xs leading-relaxed text-foreground whitespace-pre-wrap bg-background/70 border border-border rounded-md px-2.5 py-1.5">
+              {ans?.free_text}
+            </div>
           )}
         </div>
       )}
 
       {/* Answered: skipped marker */}
       {!interactive && ans?.skipped && (
-        <div className="text-xs text-muted-foreground/80 italic mt-2 ml-6.5">{t('chat.askUser.skipped')}</div>
+        <div className="text-xs text-muted-foreground italic mt-2 ml-6.5">{t('chat.askUser.skipped')}</div>
       )}
 
       {/* Navigation row — rendered only when actionable: paging needs >1 question, submit needs an interactive last page */}
@@ -276,7 +284,7 @@ export function AskUserBlock({
             <Button
               variant="outline"
               size="sm"
-              className="text-xs h-7"
+              className="text-xs h-7 bg-card text-foreground disabled:bg-background/50"
               disabled={clampedPage === 0}
               onClick={goPrev}
             >
@@ -293,7 +301,7 @@ export function AskUserBlock({
             <Button
               variant="outline"
               size="sm"
-              className="text-xs h-7"
+              className="text-xs h-7 bg-card text-foreground disabled:bg-background/50"
               disabled={isLast}
               onClick={goNext}
             >

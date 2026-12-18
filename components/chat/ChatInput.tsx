@@ -7,6 +7,8 @@ import { createAttachmentPreviews } from './library-preview';
 import { prepareLibraryDraft, restoreCopiedFolder } from './library-import';
 import { restoreAttachmentOrder, trimLibraryHistory } from './attachment-history';
 import { ComposerUploadButton } from './ComposerUploadButton';
+import type { LibraryPick } from './LibraryPicker';
+import type { FolderSelection } from './ComposerFolderReview';
 import type { ComposerDisplay } from '@/lib/agent/composer-display';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useImperativeHandle, forwardRef, type KeyboardEvent, type Ref } from 'react';
 import { AtSign, Box, Check, Eraser, FoldVertical, History, PanelRightClose, Scissors, Send, Settings, Square, SquarePen, MousePointer2, Paperclip, Smartphone, FileText, ListPlus, CornerDownRight, type LucideIcon } from 'lucide-react';
@@ -146,6 +148,8 @@ interface ChatInputProps {
   /** 取回一条排队消息的完整内容（后台同时移出队列）。 */
   onTakeQueued?: (id: string) => Promise<QueueTakeResult>;
   onSendQueuedNow?: (id: string) => void;
+  /** 多栏模式下仅激活栏自动接管空闲焦点，避免非激活栏抢焦点。 */
+  autoFocus?: boolean;
 }
 
 /** 暴露给父组件的 imperative handle：允许欢迎页等外部入口填入文本并聚焦输入框，
@@ -186,7 +190,7 @@ type TaskEditorProps = Pick<ChatInputProps, 'model' | 'onOpenSettings'> & {
 } & { [K in Exclude<keyof ChatInputProps, 'model' | 'onOpenSettings'>]?: never };
 
 export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDraft?: never; readDraft?: never; onDraftChange?: never }) | TaskEditorProps>(function ChatInput(
-  { taskDraft, readDraft, onDraftChange, followUpSuggestion, onConsumeFollowUp, onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel = 'off', onModelChange, onThinkingChange, approvalPolicy = 'ask', onApprovalPolicyChange, approvalPolicyDisabled, contextUsage = null, agentBusy, onCompact, onClearSession, onDismissCompactionPrompt, onNewChat, onExitSidePanel, onDispatchingChange, queue = [], queuePaused = false, onOpenLibrary, onPageSelected, onRemoveQueued, onMoveQueued, onTakeQueued, onSendQueuedNow },
+  { taskDraft, readDraft, onDraftChange, followUpSuggestion, onConsumeFollowUp, onSend, onOpenSettings, isAgentRunning, approvalPending, onCancel, userHistory, sessionId, model: currentModel, thinkingLevel: currentThinkingLevel = 'off', onModelChange, onThinkingChange, approvalPolicy = 'ask', onApprovalPolicyChange, approvalPolicyDisabled, contextUsage = null, agentBusy, onCompact, onClearSession, onDismissCompactionPrompt, onNewChat, onExitSidePanel, onDispatchingChange, queue = [], queuePaused = false, onOpenLibrary, onPageSelected, onRemoveQueued, onMoveQueued, onTakeQueued, onSendQueuedNow, autoFocus = true },
   ref,
 ) {
   const [initialDraft] = useState(taskDraft);
@@ -765,6 +769,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     if (!isPicking) return;
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         cancelElementPicker();
       }
     };
@@ -1901,8 +1906,63 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
     },
   }));
 
+  const uploadAccept = canDraftImages ? `${COMPOSER_IMAGE_EXTENSIONS},${uploadExtensions}` : uploadExtensions;
+
+  const handleLibraryPick = async (picks: LibraryPick[]) => {
+    const signal = webDropDraft.current?.signal;
+    const editor = editorRef.current;
+    const generation = libraryDraftGeneration.current;
+    if (!signal || !editor || isDispatchingRef.current) throw Error(t('chat.composer.folderReadFailed'));
+    const batch = await prepareLibraryDraft(picks, { slots: freeSlots(), images: canDraftImagesRef.current, taskDraft: !!initialDraft, signal });
+    try {
+      signal.throwIfAborted();
+      if (editor !== editorRef.current || generation !== libraryDraftGeneration.current || isDispatchingRef.current) throw Error(t('chat.composer.folderReadFailed'));
+      if (batch.attachments.length > freeSlots()) throw Error(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
+      if (!canDraftImagesRef.current && batch.attachments.some(a => a.type === 'image')) throw Error(t('chat.composer.modelNoImage'));
+      if (batch.tokens.length) {
+        const text = editor.getValue();
+        editor.replaceRange(text.length, text.length, (text && !/\s$/u.test(text) ? ' ' : '') + batch.tokens.join(' ') + ' ');
+      }
+      if (batch.attachments.length) updateAttachments(prev => [...prev, ...batch.attachments]);
+    } catch (error) {
+      await releaseFolderUploads(batch.attachments);
+      throw error;
+    }
+  };
+
+  const handleFolderUpload = ({ name, files }: FolderSelection) => {
+    const draft = webDropDraft.current;
+    if (draft) ingestFolder(name, files, draft.signal);
+  };
+
+  const toggleTabMenu = () => {
+    if (tabMenu) { setTabMenu(null); editorRef.current?.focus(); return; }
+    if (isSlashMenuVisible) dismissSlashMenu();
+    const selection = editorRef.current?.getSelection() ?? { start: value.length, end: value.length };
+    setActiveReferenceChoice(null);
+    setTabMenu({ from: selection.start, to: selection.end, query: '' });
+    requestAnimationFrame(() => referenceSearchRef.current?.focus({ preventScroll: true }));
+  };
+
+  const toggleSlashMenu = () => {
+    if (isSlashMenuVisible) { dismissSlashMenu(); editorRef.current?.focus(); return; }
+    const at = editorRef.current?.getSelection().end ?? value.length;
+    setTabMenu(null);
+    setSlashSearch('');
+    setSelectedPromptIndex(null);
+    setSlashToken({ from: at, to: at, filter: '' });
+    requestAnimationFrame(() => slashSearchRef.current?.focus({ preventScroll: true }));
+  };
+
   return (
-    <footer className={initialDraft ? "relative" : "px-4 py-4 has-[>[data-composer-disclosure]]:pt-1.5 border-t border-border bg-background relative"} onKeyDown={handleFooterKeyDown}>
+    <footer
+      className={
+        initialDraft
+          ? 'relative'
+          : 'px-4 py-4 has-[>[data-composer-disclosure]]:pt-1.5 border-t border-border bg-transparent relative'
+      }
+      onKeyDown={handleFooterKeyDown}
+    >
       {imageMount && <EditorDialog.Root open>
         <EditorDialog.Portal>
           <EditorDialog.Overlay className="fixed inset-0 z-50 bg-overlay backdrop-blur-[2px]" />
@@ -1969,6 +2029,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         {isSlashMenuVisible && (
           <div
             ref={slashMenuRef}
+            data-composer-popup=""
             className={menuClass}
             onKeyDown={(event) => {
               if (!(event.target instanceof HTMLElement) ||
@@ -2106,7 +2167,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         )}
 
         {tabMenu && (
-          <div ref={tabMenuRef} role="region" aria-label={t('chat.composer.selectReferences')} className={menuClass}
+          <div ref={tabMenuRef} data-composer-popup="" role="region" aria-label={t('chat.composer.selectReferences')} className={menuClass}
             onKeyDown={(event) => { if (handleReferenceKeyDown(event.nativeEvent)) event.preventDefault(); }}>
             <div className={MENU_LIST_CLASS}>
               <div className="py-1">
@@ -2176,50 +2237,20 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
         <div className="flex flex-wrap items-center gap-0.5 px-2.5 pt-2.5 pb-2">
           <ComposerUploadButton
             key={sessionId ?? "new-folder-picker"}
-            accept={canDraftImages ? `${COMPOSER_IMAGE_EXTENSIONS},${uploadExtensions}` : uploadExtensions}
+            accept={uploadAccept}
             disabled={isDispatching}
             folderMaxBytes={folderMaxBytes}
             focusEditor={() => editorRef.current?.focus()}
-            onLibrary={async picks => {
-              const signal = webDropDraft.current?.signal;
-              const editor = editorRef.current;
-              const generation = libraryDraftGeneration.current;
-              if (!signal || !editor || isDispatchingRef.current) throw Error(t('chat.composer.folderReadFailed'));
-              const batch = await prepareLibraryDraft(picks, { slots: freeSlots(), images: canDraftImagesRef.current, taskDraft: !!initialDraft, signal });
-              try {
-                signal.throwIfAborted();
-                if (editor !== editorRef.current || generation !== libraryDraftGeneration.current || isDispatchingRef.current) throw Error(t('chat.composer.folderReadFailed'));
-                if (batch.attachments.length > freeSlots()) throw Error(t('chat.composer.maxAttachments', [MAX_ATTACHMENT_COUNT]));
-                if (!canDraftImagesRef.current && batch.attachments.some(a => a.type === 'image')) throw Error(t('chat.composer.modelNoImage'));
-                if (batch.tokens.length) {
-                  const text = editor.getValue();
-                  editor.replaceRange(text.length, text.length, (text && !/\s$/u.test(text) ? ' ' : '') + batch.tokens.join(' ') + ' ');
-                }
-                if (batch.attachments.length) updateAttachments(prev => [...prev, ...batch.attachments]);
-              } catch (error) {
-                await releaseFolderUploads(batch.attachments);
-                throw error;
-              }
-            }}
+            onLibrary={handleLibraryPick}
             onFiles={(files) => addDroppedFiles(files, [])}
-            onFolder={({ name, files }) => {
-              const draft = webDropDraft.current;
-              if (draft) ingestFolder(name, files, draft.signal);
-            }}
+            onFolder={handleFolderUpload}
           />
           <ComposerToolTooltip label={t('chat.composer.selectReferences')}>
             <Button ref={tabTriggerRef} type="button" variant="ghost" size="icon-xs" className="size-7"
               aria-label={t('chat.composer.selectReferences')}
               aria-expanded={tabMenuOpen} disabled={isDispatching}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                if (tabMenu) { setTabMenu(null); editorRef.current?.focus(); return; }
-                if (isSlashMenuVisible) dismissSlashMenu();
-                const selection = editorRef.current?.getSelection() ?? { start: value.length, end: value.length };
-                setActiveReferenceChoice(null);
-                setTabMenu({ from: selection.start, to: selection.end, query: '' });
-                requestAnimationFrame(() => referenceSearchRef.current?.focus({ preventScroll: true }));
-              }}>
+              onClick={toggleTabMenu}>
               <AtSign className="size-3.5" />
             </Button>
           </ComposerToolTooltip>
@@ -2228,15 +2259,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
               aria-label={t('chat.composer.selectPromptsAndSkills')}
               aria-expanded={isSlashMenuVisible} disabled={isDispatching}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                if (isSlashMenuVisible) { dismissSlashMenu(); editorRef.current?.focus(); return; }
-                const at = editorRef.current?.getSelection().end ?? value.length;
-                setTabMenu(null);
-                setSlashSearch('');
-                setSelectedPromptIndex(null);
-                setSlashToken({ from: at, to: at, filter: '' });
-                requestAnimationFrame(() => slashSearchRef.current?.focus({ preventScroll: true }));
-              }}>
+              onClick={toggleSlashMenu}>
               <Paperclip className="size-3.5" />
             </Button>
           </ComposerToolTooltip>
@@ -2268,7 +2291,6 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
               </Button>
             </ComposerToolTooltip>
           )}
-
         </div>
 
         {/* Rich-text composer: inline Skill pills + position-0 prompt mark, scrolling with content. */}
@@ -2290,6 +2312,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
           suggestion={visibleSuggestion?.text}
           placeholder={t(initialDraft ? 'chat.taskMaterials.placeholder' : 'chat.composer.placeholder')}
           disabled={isDispatching}
+          autoFocus={autoFocus}
           onKeyDown={handleKeyDown}
           onPasteImages={handlePasteImages}
           onPasteAttachments={restorePastedAttachments}

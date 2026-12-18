@@ -12,6 +12,8 @@ import { isValidSessionId } from '@/lib/utils';
 export const PAYLOAD_FILES = {
   /** 普通设置（无密钥）。 */
   config: 'config.json',
+  /** 浏览器 MCP（WebMCP 白名单 + 扩展 MCP 源配置，归属 settings 分类）。 */
+  browserMcp: 'browser-mcp.json',
   /** 密钥信息。 */
   credentials: 'credentials.json',
   /** VFS 文件的 mtime 索引。 */

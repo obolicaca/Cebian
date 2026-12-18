@@ -14,6 +14,7 @@ import {
   pageInteractionSettings,
   resolvePageInteractionSettings,
   floatingBallPosition,
+  resolveFloatingBallPosition,
   DEFAULT_FLOATING_BALL_POSITION,
 } from '@/lib/persistence/storage';
 import { toggleSidePanel } from '@/lib/page-actions/channel';
@@ -59,7 +60,8 @@ const imgStyle: CSSProperties = {
 function BallButton({ size, opacity,b,url }: { size: number; opacity: number;b:BallOptions;url:string }) {
   const isDark = useIsDark();
   const preset = useThemePreset();
-  const [pos, setPos] = useStorageItem(floatingBallPosition, DEFAULT_FLOATING_BALL_POSITION);
+  const [storedPos, setPos] = useStorageItem(floatingBallPosition, DEFAULT_FLOATING_BALL_POSITION);
+  const pos = resolveFloatingBallPosition(storedPos);
   const [hovered, setHovered] = useState(false);
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);

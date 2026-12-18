@@ -5,12 +5,16 @@
 
 import { unpackArchive, readManifest, type BackupBundle, type BackupSource } from './archive';
 import { restoreStorage, type StorageRestoreResult } from './sources/storage';
+import { restoreBrowserMcp, validateBrowserMcp } from './sources/browser-mcp';
 import { restoreSessions, type ApplySessionsResult } from './sources/sessions';
-import { restoreVfs, type VfsRestoreResult } from './sources/vfs';
+import { findUnmodifiedDefaultSkills, restoreVfs, type VfsRestoreResult } from './sources/vfs';
+import { defaultSkillPackages } from '@/lib/ai-config/bundled-skills';
+import { installDefaultSkills } from '@/lib/ai-config/default-skills';
 import { PAYLOAD_FILES, sessionIdFromFileKey, SKILLS_PROMPTS_ROOTS, MEMORIES_ROOTS } from './payload-format';
 import { restoreLibrary, validateLibrary, type LibraryBackup } from './sources/library';
 import { assertTasksCanBeReplaced, restoreTasks, validateTasks, type TaskBackup } from './sources/tasks';
 import { withTaskBackupLock } from '@/lib/persistence/task-db';
+import type { BrowserMcpConfig } from '@/lib/mcp/browser-sources';
 import { WORKSPACES_ROOT, workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import {
   BACKUP_FORMAT_VERSION,
@@ -126,6 +130,18 @@ export async function restoreBackup(
   const config = cats.has('settings')
     ? parseJsonBytes<Record<string, unknown>>(requirePayload(bundle, PAYLOAD_FILES.config), PAYLOAD_FILES.config)
     : undefined;
+  let browserMcp: BrowserMcpConfig | undefined;
+  if (cats.has('settings')) {
+    const rawBrowserMcp = summaries.settings.hasBrowserMcp
+      ? parseJsonBytes<unknown>(requirePayload(bundle, PAYLOAD_FILES.browserMcp), PAYLOAD_FILES.browserMcp)
+      : parseJson<unknown>(bundle, PAYLOAD_FILES.browserMcp);
+    if (rawBrowserMcp !== undefined) {
+      if (!validateBrowserMcp(rawBrowserMcp)) {
+        throw new RestoreError('corruptBackup', 'Browser MCP configuration is invalid');
+      }
+      browserMcp = rawBrowserMcp;
+    }
+  }
   const credentials = cats.has('credentials')
     ? parseJson<Record<string, unknown>>(bundle, PAYLOAD_FILES.credentials)
     : undefined;
@@ -174,6 +190,9 @@ export async function restoreBackup(
         { config, credentials },
         { strategy: plan.strategy, settings: cats.has('settings'), credentials: cats.has('credentials') },
       );
+      if (cats.has('settings') && browserMcp) {
+        await restoreBrowserMcp(browserMcp, plan.strategy);
+      }
     }
     if (cats.has('sessions')) result.sessions = await restoreSessions(records, plan.strategy);
 
@@ -189,7 +208,24 @@ export async function restoreBackup(
       }
     }
     if (roots.length || library) {
-      if (roots.length) result.vfs = await restoreVfs(bundle.files, index ?? {}, roots, plan.strategy);
+      if (roots.length) {
+        // 防降级：拦截旧备份里未改动的历史内置默认技能，避免覆盖当前版本默认技能，
+        // 且不把主动过滤的默认技能计入 skipped 冲突提示。
+        let filesForVfs = bundle.files;
+        if (cats.has('skillsPrompts')) {
+          const { keys: unmodifiedKeys } = await findUnmodifiedDefaultSkills(bundle.files, defaultSkillPackages);
+          if (unmodifiedKeys.size > 0) {
+            filesForVfs = Object.fromEntries(
+              Object.entries(bundle.files).filter(([key]) => !unmodifiedKeys.has(key)),
+            );
+          }
+        }
+        result.vfs = await restoreVfs(filesForVfs, index ?? {}, roots, plan.strategy);
+        if (cats.has('skillsPrompts')) {
+          // 补齐导出端省略或新版新增的内置默认技能（用户已修改的同名技能已有 SKILL.md，不会被覆盖）。
+          await installDefaultSkills(defaultSkillPackages);
+        }
+      }
       if (library) {
         const restored = await restoreLibrary(library, bundle.files, index ?? {}, plan.strategy);
         const other = result.vfs;

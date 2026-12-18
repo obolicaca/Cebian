@@ -8,13 +8,13 @@ import { Popover, PopoverTrigger } from '@/components/ui/popover';
 import { t } from '@/lib/i18n';
 import type { CaptureMode } from '@/lib/image-editor/protocol';
 
-const captureModes = [
+const CAPTURE_MODES = [
   { mode: 'region', label: 'chat.composer.screenshotRegion', icon: RegionCapture },
   { mode: 'viewport', label: 'chat.composer.screenshotViewport', icon: WindowCapture },
   { mode: 'fullPage', label: 'chat.composer.screenshotFullPage', icon: ScrollingCapture },
 ] as const;
 
-export function ScreenshotButton({ disabled, supportsImage, onCapture }: {
+function ScreenshotButton({ disabled, supportsImage, onCapture }: {
   disabled: boolean;
   supportsImage: boolean;
   onCapture: (mode: CaptureMode) => void;
@@ -32,7 +32,7 @@ export function ScreenshotButton({ disabled, supportsImage, onCapture }: {
         </PopoverTrigger>
       </ComposerToolTooltip>
       <ComposerModeMenu label={label}>
-        {captureModes.map(({ mode, label, icon: Icon }) => (
+        {CAPTURE_MODES.map(({ mode, label, icon: Icon }) => (
           <ComposerModeOption
             key={mode}
             icon={<Icon className="size-4" strokeWidth={1.85} aria-hidden="true" />}
@@ -47,3 +47,5 @@ export function ScreenshotButton({ disabled, supportsImage, onCapture }: {
     </Popover>
   );
 }
+
+export { ScreenshotButton };

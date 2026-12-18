@@ -135,6 +135,13 @@ common:
       0: "尚無訊息"
       1: "1 則訊息"
       n: "$1 則訊息"
+  workspace:
+    new: "新增"
+    newPane: "新增分欄"
+    maxPanesHint: "最多 3 欄"
+    closePane: "關閉分欄"
+    openInNewPane: "在新分欄開啟"
+    resizePanes: "調整分欄寬度"
 
 # ─── 頁面注入 UI（懸浮球、劃詞工具列） ───
 pageActions:
@@ -695,6 +702,11 @@ settings:
       hint: "設定任務執行時傳送按鈕要排隊還是插話。按 Enter 一律排隊。Mac 上按 ⌘+Shift+Enter 插話，其他平台按 Ctrl+Shift+Enter 插話。"
       queue: "排隊"
       steer: "插話"
+    closeBehavior:
+      label: "關閉側邊欄時"
+      hint: "設定關閉側邊欄後執行中對話的處理方式。自動任務始終會在背景繼續執行。"
+      continue: "背景繼續執行"
+      abort: "立即中斷"
     virtualShell:
       enabled:
         label: "啟用虛擬 Shell 沙箱"
@@ -1073,8 +1085,8 @@ settings:
       bearerTokenPlaceholder: "貼上 bearer token"
       headers: "自訂 Headers"
   backup:
-    catLibrary: "資料庫（檔案目錄和收藏）"
-    catTasks: "自動任務和執行紀錄"
+    catLibrary: "資料庫"
+    catTasks: "自動任務"
     title: "備份與復原"
     local:
       title: "本機備份"
@@ -1093,21 +1105,33 @@ settings:
       descriptionPlaceholder: "可選的描述資訊…"
       mode: "備份模式"
       modeFull: "完整備份"
-      modeFullHint: "歷史紀錄、自動任務、資料庫、設定、技能與提示詞、記憶和金鑰"
+      modeFullHint: "對話與工作區產出、習慣設定、技能與提示詞、記憶、資料庫、任務規則和金鑰"
+      modeFullAutoClean: "自動排除本機快取、已刪對話的孤兒工作區、.context-archive 壓縮歸檔、未改動內建技能、瞬時執行態與高危授權。"
       modePartial: "部分備份"
-      modePartialHint: "自訂選擇要備份的內容"
+      modePartialHint: "自訂選擇分類並精細調整可選內容"
       catSessions: "對話紀錄"
-      catWorkspaces: "一併備份工作區檔案"
+      catSessionsHint: "對話歷史、分支、釘選、封存、書籤與單對話模型設定"
+      catWorkspaces: "一併備份工作區產出檔案"
+      catWorkspacesHint: "自動跳過已刪對話的孤兒目錄與 .context-archive 壓縮歸檔"
       catSettings: "一般設定"
+      catSettingsHint: "主題外觀、模型與自訂供應商、MCP / WebMCP、搜尋引擎、懸浮球與劃詞互動"
       catSkillsPrompts: "技能與提示詞"
+      catSkillsPromptsHint: "自訂提示詞與技能、已修改的內建技能（未改動內建技能自動維持最新版）"
       catMemories: "記憶"
+      catMemoriesHint: "跨對話記憶檔案與索引"
+      catLibraryHint: "收藏內容、對話快照與手動上傳檔案"
+      catTasksHint: "排程與網頁觸發的自動任務規則"
+      catTaskRuns: "附帶歷史執行紀錄"
+      catTaskRunsHint: "預設不勾選以控制體積；勾選後一併保留歷史執行日誌與附件快照"
       catCredentials: "金鑰資訊"
-      catCredentialsHint: "包含 API Key、OAuth token 等"
+      catCredentialsHint: "API Key（含百煉已探索模型）、自訂標頭、MCP 金鑰與 WebDAV 匯入即用"
+      catOAuthTokens: "包含 OAuth 登入 Token"
+      catOAuthTokensHint: "GitHub Copilot / OpenAI Codex Token；換瀏覽器或輪換後可能過期需重新登入"
       encrypt: "加密備份"
       passwordPlaceholder: "口令"
       passwordHint: "口令一旦遺忘將無法復原"
-      bannerInfo: "備份不含瀏覽器 Cookie 與登入狀態；部分供應商在新裝置復原後可能需要重新登入"
-      bannerWarning: "此備份包含 API Key、OAuth token 等敏感憑證，請勿分享給他人，建議開啟加密"
+      bannerInfo: "不備份瀏覽器 Cookie、千問聽記工作階段 Token、付費翻譯暫存金鑰與本機高危授權；部分 OAuth 服務換瀏覽器後可能需要重新登入。"
+      bannerWarning: "此備份包含 API Key、自訂標頭、Token 或 WebDAV 密碼等敏感憑證，請勿分享給他人，建議開啟加密。"
       atLeastOne: "請至少選擇一個要備份的分類"
       success: "備份已建立"
       failed: "備份失敗"
@@ -1130,6 +1154,64 @@ settings:
       catSkillsPrompts: "技能與提示詞"
       catMemories: "記憶"
       catCredentials: "金鑰資訊"
+      # $1 = session count
+      summarySessions:
+        0: "0 個對話"
+        1: "1 個對話"
+        n: "$1 個對話"
+      # $1 = workspace file count
+      summaryWorkspaces:
+        0: "0 個工作區檔案"
+        1: "1 個工作區檔案"
+        n: "$1 個工作區檔案"
+      summarySettingsWithBrowserMcp: "主題外觀、模型、MCP / WebMCP、互動習慣"
+      summarySettingsBasic: "主題外觀、模型、MCP、互動習慣"
+      # $1 = file count
+      summaryFiles:
+        0: "0 個檔案"
+        1: "1 個檔案"
+        n: "$1 個檔案"
+      summaryDefaultSkillsKept: "自動保留目前內建技能"
+      # $1 = favorite count
+      summaryFavorites:
+        0: "0 筆收藏"
+        1: "1 筆收藏"
+        n: "$1 筆收藏"
+      # $1 = uploaded file count
+      summaryUploads:
+        0: "0 個上傳檔案"
+        1: "1 個上傳檔案"
+        n: "$1 個上傳檔案"
+      # $1 = task count
+      summaryTasks:
+        0: "0 個任務"
+        1: "1 個任務"
+        n: "$1 個任務"
+      # $1 = run count
+      summaryRuns:
+        0: "0 筆執行紀錄"
+        1: "1 筆執行紀錄"
+        n: "$1 筆執行紀錄"
+      summaryTasksRulesOnly: "僅規則定義"
+      # $1 = API key count
+      summaryCredApiKeys:
+        0: "0 個 API Key"
+        1: "1 個 API Key"
+        n: "$1 個 API Key"
+      # $1 = OAuth count
+      summaryCredOAuth: "$1 個 OAuth"
+      summaryCredOAuthExcluded: "不含 OAuth"
+      # $1 = custom header count
+      summaryCredHeaders:
+        0: "0 個自訂標頭"
+        1: "1 個自訂標頭"
+        n: "$1 個自訂標頭"
+      # $1 = MCP secret count
+      summaryCredMcp: "$1 個 MCP"
+      summaryCredWebdav: "WebDAV"
+      summaryCredEmpty: "無已儲存金鑰"
+      summaryCredLegacy: "含 API Key、請求標頭、Token 或 WebDAV"
+      credentialsNotice: "API Key、自訂標頭、MCP 金鑰與 WebDAV 匯入後即可使用；OAuth Token（Copilot / Codex）與千問聽記 MCP 換瀏覽器後若失效需重新登入。"
       apply: "復原"
       confirmReplaceTitle: "取代本機資料？"
       confirmReplaceBody: "取代模式會先清空所選分類再還原，此操作無法復原"
@@ -1486,6 +1568,7 @@ chat:
   selectionActions: "選取文字動作"
   copyPlainText: "複製純文字"
   copySelectionMarkdown: "複製 Markdown"
+  copySelectionMarkdownShort: "複製 MD"
   quoteSelection: "引用"
   quoteReply: "引用整則回覆"
   removeQuote: "移除引用"
@@ -2367,6 +2450,7 @@ errors:
   compactionSettingsSaveFailed: "儲存上下文壓縮設定失敗，請重試。"
   virtualShellSettingsSaveFailed: "儲存虛擬 Shell 設定失敗，請重試。"
   followUpSettingSaveFailed: "儲存任務執行中傳送訊息的設定失敗，請重試。"
+  closeBehaviorSettingSaveFailed: "儲存關閉側邊欄時的設定失敗，請重試。"
   queuedMessageGone: "這則訊息已不在佇列中，可能已傳出或在其他視窗被刪除。"
   appearanceSaveFailed: "儲存外觀設定失敗，請重試。"
   languageSwitchFailed: "切換語言失敗，請重試。"

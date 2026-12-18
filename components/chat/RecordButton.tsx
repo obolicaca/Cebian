@@ -27,28 +27,17 @@ export interface RecordButtonProps {
  */
 const toastedNetworkStates = new Set<string>();
 
-const recordingScopes = [
+const RECORDING_SCOPES = [
   { label: 'chat.recorder.interactions', hint: 'chat.recorder.interactionsHint', icon: PageRecording, options: { interactions: true, network: false } },
   { label: 'chat.recorder.network', hint: 'chat.recorder.networkScopeHint', icon: NetworkRecording, options: { interactions: false, network: true } },
   { label: 'chat.recorder.both', hint: 'chat.recorder.bothHint', icon: CombinedRecording, options: { interactions: true, network: true } },
 ] as const;
 
-export function RecordButton({ disabled, composer }: RecordButtonProps) {
-  const { isOwner, truncated, startedAt, networkState, start, stop } = useRecorder(composer);
-  const [open, setOpen] = useState(false);
+/** 封装录制通知（自动截断 / 网络异常）与 Firefox webRequest 可选权限申请。 */
+function useRecorderController(composer?: symbol) {
+  const recorder = useRecorder(composer);
+  const { isOwner, truncated, startedAt, networkState, start } = recorder;
   const [starting, setStarting] = useState(false);
-  const [hovered, setHovered] = useState<{ label: (typeof recordingScopes)[number]['label']; offset: number } | null>(null);
-  const hoverTimer = useRef<number | undefined>(undefined);
-  const menuOpen = open && !disabled && !starting && !isOwner;
-
-  useEffect(() => {
-    if (disabled || isOwner) {
-      window.clearTimeout(hoverTimer.current);
-      setOpen(false);
-      setHovered(null);
-    }
-  }, [disabled, isOwner]);
-  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
 
   // Toast on auto-stop. Latch on (startedAt, truncated) tuple so each
   // recording session that ends with a truncation reason fires exactly
@@ -82,19 +71,8 @@ export function RecordButton({ disabled, composer }: RecordButtonProps) {
     }
   }, [networkState, startedAt, isOwner]);
 
-  function clearHover() {
-    window.clearTimeout(hoverTimer.current);
-    setHovered(null);
-  }
-
-  function closeMenu() {
-    clearHover();
-    setOpen(false);
-  }
-
-  function startRecording(options: RecorderOptions) {
-    if (!menuOpen) return;
-    closeMenu();
+  function startWithPermission(options: RecorderOptions) {
+    if (starting || isOwner) return;
     if (!import.meta.env.FIREFOX || !options.network) {
       start(options);
       return;
@@ -118,6 +96,41 @@ export function RecordButton({ disabled, composer }: RecordButtonProps) {
         }
       })
       .finally(() => setStarting(false));
+  }
+
+  return { ...recorder, starting, startWithPermission };
+}
+
+function RecordButton({ disabled, composer }: RecordButtonProps) {
+  const { isOwner, starting, startWithPermission, stop } = useRecorderController(composer);
+  const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState<{ label: (typeof RECORDING_SCOPES)[number]['label']; offset: number } | null>(null);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const menuOpen = open && !disabled && !starting && !isOwner;
+
+  useEffect(() => {
+    if (disabled || isOwner) {
+      window.clearTimeout(hoverTimer.current);
+      setOpen(false);
+      setHovered(null);
+    }
+  }, [disabled, isOwner]);
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
+
+  function clearHover() {
+    window.clearTimeout(hoverTimer.current);
+    setHovered(null);
+  }
+
+  function closeMenu() {
+    clearHover();
+    setOpen(false);
+  }
+
+  function startRecording(options: RecorderOptions) {
+    if (!menuOpen) return;
+    closeMenu();
+    startWithPermission(options);
   }
 
   const label = t(isOwner ? 'chat.recorder.stop' : 'chat.recorder.record');
@@ -147,7 +160,7 @@ export function RecordButton({ disabled, composer }: RecordButtonProps) {
       </ComposerToolTooltip>
       <ComposerModeMenu label={t('chat.recorder.options')}>
         <div className="relative">
-          {recordingScopes.map(({ label, hint, icon: Icon, options }) => (
+          {RECORDING_SCOPES.map(({ label, hint, icon: Icon, options }) => (
             <Tooltip key={label} open={hovered?.label === label} disableHoverableContent>
               <TooltipTrigger asChild>
                 <ComposerModeOption
@@ -183,3 +196,5 @@ export function RecordButton({ disabled, composer }: RecordButtonProps) {
     </Popover>
   );
 }
+
+export { RecordButton };

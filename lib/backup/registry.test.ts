@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import * as storageModule from '@/lib/persistence/storage';
 import * as sessionStorageModule from '@/lib/persistence/session-storage';
 import type { MCPServerConfig, CustomProviderConfig } from '@/lib/persistence/storage';
@@ -11,7 +13,80 @@ import {
   restoreMcpSecrets,
   splitCustomProviderHeaders,
   restoreCustomProviderHeaders,
+  sanitizeMemorySettingsExport,
+  sanitizeMemorySettingsRestore,
+  filterProviderCredentialsForExport,
+  sanitizeProviderCredentialsRestore,
+  summarizeCredentials,
 } from '@/lib/backup/registry';
+
+const REPO_ROOT = resolve(__dirname, '../..');
+const SCAN_ROOTS = ['lib', 'entrypoints', 'components', 'hooks'] as const;
+
+/** 遍历源码文件（跳过单测与非 TS/TSX 文件），供全仓持久化覆盖性守卫使用。 */
+function listSourceFiles(): string[] {
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry);
+      const st = statSync(full);
+      if (st.isDirectory()) {
+        if (entry === '__tests__') continue;
+        walk(full);
+      } else if ((entry.endsWith('.ts') || entry.endsWith('.tsx')) && !entry.includes('.test.')) {
+        out.push(full);
+      }
+    }
+  };
+  for (const sub of SCAN_ROOTS) walk(join(REPO_ROOT, sub));
+  return out;
+}
+
+/** 分布在 storage.ts / session-storage.ts 之外、显式排除备份的 WXT storage item 键。 */
+const EXCLUDED_EXTERNAL_STORAGE_KEYS = new Set<string>([
+  'local:mcp.recovery', // MCP 熔断与退避重试运行态
+  'session:mcp.setup-drafts', // 15 分钟 TTL 的 MCP 配置草稿
+]);
+
+/** 全仓全部 IndexedDB / Dexie 数据库的备份归属决策表：新增数据库必须在此显式分类。 */
+const PERSISTENCE_DATABASES: Readonly<Record<string, 'backedUp' | 'excluded'>> = {
+  cebian: 'backedUp', // sessions + sessionMutations（followUps / followUpEpochs 排除）
+  'cebian-library': 'backedUp', // 资料库收藏
+  'cebian-automatic-tasks': 'backedUp', // 自动任务规则与可选执行记录（navigation 排除）
+  'cebian-vfs': 'backedUp', // 技能/提示词/记忆/上传/工作区（.context-archive 与 staging 排除）
+  'cebian-browser-mcp': 'backedUp', // WebMCP 白名单与扩展 MCP 源（归入 settings）
+  'cebian-library-uploads': 'excluded', // 绑定本机 LightningFS inode 编号的折叠索引
+  'cebian-folder-uploads': 'excluded', // 输入框草稿/队列临时文件夹暂存（重启清空）
+  'cebian-code-project-files': 'excluded', // 15 分钟 TTL 代码执行暂存
+};
+
+/** 显式排除备份的 localStorage / sessionStorage 使用点（纯瞬时 UI 态、缓存或安全底线）。 */
+const EXCLUDED_WEB_STORAGE_FILES = new Set<string>([
+  'hooks/useBackgroundAgent.ts', // cebian.chat.lastApprovalPolicy：安全底线，跨浏览器回落 ask
+  'hooks/useUpdateCheck.ts', // Release 6h 检查缓存与限流退避时间戳
+  'lib/library/view.ts', // cebian.library.lastTab：瞬时 UI 标签页状态
+]);
+
+/**
+ * 显式审计过的裸 chrome.storage / browser.storage 读写文件清单（仅限 local / session / sync 读写）：
+ * - 已纳入备份的键（如 `ball.ts` 写 `pageInteractionSettings` / `customProviders`）已由 BACKUP_REGISTRY 覆盖；
+ * - 其余裸键均为缓存、会话瞬时态、或安全底线授权（如 `skillGrants`），均不进备份。
+ * 任何新文件直接使用裸 `chrome.storage` 读写都将触发此守卫报错，强制显式决定是否纳入备份。
+ */
+const AUDITED_RAW_STORAGE_FILES = new Set<string>([
+  'components/settings/page-interaction/BallSettings.tsx', // session: ball-key-{azure,googleApi} 临时付费翻译 Key
+  'entrypoints/background/page-actions/ball.ts', // local: pageInteractionSettings/customProviders（已入注册表）；session: ball-mode/ball-chat
+  'entrypoints/background/page-actions/group.ts', // session: 60s 标签页分组撤销态
+  'entrypoints/background/page-actions/translate.ts', // local/session: ball-cache:* 翻译缓存、ball-cleared 广播、ball-key-*
+  'entrypoints/sidepanel/pages/chat/index.tsx', // session: 页面划词引用草稿读取与清理
+  'lib/ai-config/skill-grants.ts', // local: skillGrants 技能「始终允许」本机安全授权（安全底线排除）
+  'lib/browser/tab-opening-order.ts', // session: cebian.tabOpenedAt.* 标签页打开时间
+  'lib/mcp/catalog-storage.ts', // session: qwennoteSessionKey 登出清理
+  'lib/mcp/qwennote-constants.ts', // session: cebian.qwennote.oauth.read.v1 短期会话令牌读取
+  'lib/mcp/qwennote.ts', // local: cebian.qwennote.client:* 动态注册缓存；session: qwennoteSessionKey
+  'lib/page-actions/manager.ts', // session: cebian.selectionOwner.* / cebian.pageQuote.*
+  'lib/persistence/folder-uploads.ts', // session: folderUploadsInitialized 启动清理标记
+]);
 
 /** 判断一个导出是否是 WXT storage item（有 `key` 字符串与 `getValue` 方法）。 */
 function isStorageItem(v: unknown): v is { key: string } {
@@ -62,6 +137,143 @@ describe('BACKUP_REGISTRY 覆盖性', () => {
     expect(shellEntry!.storageClass).toBe('settings');
     expect(shellEntry!.splitSecret).toBeUndefined();
     expect(shellEntry!.restoreSecret).toBeUndefined();
+  });
+
+  it('全仓所有 WXT storage.defineItem（含外部模块）都已纳入 BACKUP_REGISTRY 或显式排除', () => {
+    const registered = registeredStorageKeys();
+    const rx = /storage\.defineItem[\s\S]{0,300}?\(\s*['"]((?:local|session|sync):[^'"]+)['"]/g;
+    const discovered = new Set<string>();
+    const unknown: string[] = [];
+    for (const file of listSourceFiles()) {
+      const text = readFileSync(file, 'utf8');
+      for (const match of text.matchAll(rx)) {
+        const key = match[1];
+        discovered.add(key);
+        if (!registered.has(key) && !EXCLUDED_EXTERNAL_STORAGE_KEYS.has(key)) {
+          unknown.push(`${key} (${relative(REPO_ROOT, file)})`);
+        }
+      }
+    }
+    expect(unknown).toEqual([]);
+    const staleExternal = [...EXCLUDED_EXTERNAL_STORAGE_KEYS].filter((k) => !discovered.has(k));
+    expect(staleExternal).toEqual([]);
+  });
+
+  it('全仓所有 IndexedDB / Dexie 数据库都已在持久化决策表显式分类', () => {
+    const discovered = new Set<string>();
+    const rxDexie = /(?:new\s+Dexie|indexedDB\.open)\(\s*['"]([^'"]+)['"]/g;
+    const rxDexieSub = /class\s+\w+\s+extends\s+Dexie[\s\S]{0,400}?super\(\s*['"]([^'"]+)['"]\s*\)/g;
+    const rxVfs = /const\s+VFS_NAME\s*=\s*['"]([^'"]+)['"]/g;
+    for (const file of listSourceFiles()) {
+      const text = readFileSync(file, 'utf8');
+      for (const match of text.matchAll(rxDexie)) discovered.add(match[1]);
+      for (const match of text.matchAll(rxDexieSub)) discovered.add(match[1]);
+      for (const match of text.matchAll(rxVfs)) discovered.add(match[1]);
+    }
+    const missing = [...discovered].filter((name) => !(name in PERSISTENCE_DATABASES));
+    expect(missing).toEqual([]);
+    // 同步保证决策表不含已删除的过期库名
+    const stale = Object.keys(PERSISTENCE_DATABASES).filter((name) => !discovered.has(name));
+    expect(stale).toEqual([]);
+  });
+
+  it('全仓所有 localStorage / sessionStorage 读写点都已在显式排除清单登记', () => {
+    const rx = /\b(?:localStorage|sessionStorage)\.(?:getItem|setItem|removeItem|clear)\s*\(/;
+    const discovered = new Set<string>();
+    const unknown: string[] = [];
+    for (const file of listSourceFiles()) {
+      const text = readFileSync(file, 'utf8');
+      if (!rx.test(text)) continue;
+      const rel = relative(REPO_ROOT, file).replace(/\\/g, '/');
+      discovered.add(rel);
+      if (!EXCLUDED_WEB_STORAGE_FILES.has(rel)) unknown.push(rel);
+    }
+    expect(unknown).toEqual([]);
+    const stale = [...EXCLUDED_WEB_STORAGE_FILES].filter((f) => !discovered.has(f));
+    expect(stale).toEqual([]);
+  });
+
+  it('全仓所有裸 chrome.storage / browser.storage 读写文件都已审计登记', () => {
+    const rxDirect = /\b(?:chrome|browser)\??\.storage\??\.(?:local|session|sync)\s*\.\s*(?:get|set|remove|clear)\s*\(/;
+    const rxVar = /globalThis\.(?:chrome|browser)\??\.storage\??\.(?:local|session|sync)\b/;
+    const discovered = new Set<string>();
+    const unknown: string[] = [];
+    for (const file of listSourceFiles()) {
+      const text = readFileSync(file, 'utf8');
+      if (!rxDirect.test(text) && !rxVar.test(text)) continue;
+      const rel = relative(REPO_ROOT, file).replace(/\\/g, '/');
+      discovered.add(rel);
+      if (!AUDITED_RAW_STORAGE_FILES.has(rel)) unknown.push(rel);
+    }
+    expect(unknown).toEqual([]);
+    const stale = [...AUDITED_RAW_STORAGE_FILES].filter((f) => !discovered.has(f));
+    expect(stale).toEqual([]);
+  });
+});
+
+describe('memorySettings 清洗与凭据过滤摘要', () => {
+  it('sanitizeMemorySettingsExport 剥离 followUpEpoch 且抵御非纯对象，不改入参', () => {
+    const input = { enabled: true, followUpEpoch: 'local-epoch-1', organize: { auto: true, intervalDays: 7, minNewMemories: 10 } };
+    const exported = sanitizeMemorySettingsExport(input);
+    expect(exported).toEqual({ enabled: true, organize: { auto: true, intervalDays: 7, minNewMemories: 10 } });
+    expect('followUpEpoch' in exported).toBe(false);
+    expect(input.followUpEpoch).toBe('local-epoch-1');
+    expect(sanitizeMemorySettingsExport('bad' as unknown as typeof input)).toEqual({ enabled: false });
+    expect(sanitizeMemorySettingsExport([] as unknown as typeof input)).toEqual({ enabled: false });
+  });
+
+  it('sanitizeMemorySettingsRestore 剥离备份 epoch，从启用切关闭时轮换本机 epoch，抵御畸形输入', () => {
+    const restoredSame = sanitizeMemorySettingsRestore(
+      { enabled: true, followUpEpoch: 'foreign-epoch' },
+      { enabled: true, followUpEpoch: 'local-epoch' },
+    );
+    expect(restoredSame.followUpEpoch).toBe('local-epoch');
+
+    const restoredDisabled = sanitizeMemorySettingsRestore(
+      { enabled: false, followUpEpoch: 'foreign-epoch' },
+      { enabled: true, followUpEpoch: 'local-epoch' },
+    );
+    expect(restoredDisabled.enabled).toBe(false);
+    expect(restoredDisabled.followUpEpoch).toBeTruthy();
+    expect(restoredDisabled.followUpEpoch).not.toBe('foreign-epoch');
+    expect(restoredDisabled.followUpEpoch).not.toBe('local-epoch');
+
+    const fromCorrupt = sanitizeMemorySettingsRestore(
+      'true' as unknown as { enabled: boolean },
+      { enabled: false },
+    );
+    expect(fromCorrupt).toEqual({ enabled: false });
+  });
+
+  it('filterProviderCredentialsForExport / sanitizeProviderCredentialsRestore 抵御原型污染键与畸形值，summarizeCredentials 排除空 MCP token', () => {
+    const creds = {
+      openai: { authType: 'apiKey' as const, apiKey: 'sk-1', verified: true },
+      'github-copilot': { authType: 'oauth' as const, accessToken: 'at', refreshToken: 'rt', verified: true },
+    };
+    expect(Object.keys(filterProviderCredentialsForExport(creds, true)).sort()).toEqual(['github-copilot', 'openai']);
+    expect(Object.keys(filterProviderCredentialsForExport(creds, false))).toEqual(['openai']);
+
+    const polluted = JSON.parse(
+      '{"__proto__":{"authType":"apiKey","apiKey":"bad","verified":true},"constructor":{"authType":"apiKey","apiKey":"bad","verified":true},"openai":{"authType":"apiKey","apiKey":"sk-ok","verified":true}}',
+    );
+    const cleaned = sanitizeProviderCredentialsRestore(polluted);
+    expect(Object.keys(cleaned)).toEqual(['openai']);
+    expect(sanitizeProviderCredentialsRestore(['bad'] as unknown as typeof creds)).toEqual({});
+
+    const summary = summarizeCredentials({
+      'local:providerCredentials': creds,
+      'local:customProviders': { c1: { headers: { Authorization: 'x' } }, cEmpty: { headers: {} } },
+      'local:mcpServers': { s1: { token: 't' }, s2: { headers: { 'X-Key': 'k' } }, sEmpty: { token: '' } },
+      'local:webdavConfig': { url: 'https://dav.example', username: 'u', password: 'p', directory: '/' },
+    }, true);
+    expect(summary).toEqual({
+      apiKeyCount: 1,
+      oauthCount: 1,
+      customHeaderCount: 1,
+      mcpSecretCount: 2,
+      hasWebdav: true,
+      includesOAuth: true,
+    });
   });
 });
 

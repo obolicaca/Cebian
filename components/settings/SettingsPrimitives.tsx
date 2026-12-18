@@ -151,7 +151,7 @@ function SettingsGroup({
                 <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
               ))}
             {description && (
-              <p className="text-xs leading-relaxed text-muted-foreground/85">{description}</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>
             )}
           </div>
           {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}

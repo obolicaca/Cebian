@@ -162,7 +162,7 @@ export function ToolCardWithUI({ label, toolName, serverId, mcpApp, toolResult }
         {status === 'ready' && (
           <span className="size-1.5 rounded-full bg-success shrink-0" aria-hidden />
         )}
-        <span className="flex-1 text-muted-foreground truncate">{label}</span>
+        <span className="flex-1 text-foreground/85 truncate">{label}</span>
       </div>
 
       {/* Body */}
@@ -183,7 +183,7 @@ export function ToolCardWithUI({ label, toolName, serverId, mcpApp, toolResult }
           // `ui/notifications/size-changed` protocol; a floor on the
           // ready container would just create dead whitespace below).
           <div
-            className="flex items-center justify-center text-xs text-muted-foreground/70"
+            className="flex items-center justify-center text-xs text-muted-foreground"
             style={{ minHeight: 400 }}
           >
             {t('chat.mcpApp.loading')}

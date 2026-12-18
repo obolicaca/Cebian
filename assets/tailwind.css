@@ -87,12 +87,12 @@
   --card-foreground: #1c1917;
   --popover: #ffffff;
   --popover-foreground: #1c1917;
-  --primary: #bf4205;
+  --primary: #e95a0e;
   --primary-foreground: #ffffff;
   --secondary: #f5f5f4;
   --secondary-foreground: #1c1917;
   --muted: #f5f5f4;
-  --muted-foreground: #6e6761;
+  --muted-foreground: #57514c;
   --accent: #e7e5e4;
   --accent-foreground: #1c1917;
   --destructive: #c82828;
@@ -100,7 +100,7 @@
   --border: #d6d3d1;
   --input: #d6d3d1;
   --field-surface: transparent;
-  --ring: #bf4205;
+  --ring: #e95a0e;
   --success: #0c7652;
   --info: #255ed1;
   --warning: #8a5d04;
@@ -111,20 +111,20 @@
   --inverse-foreground: #fafaf9;
   --overlay: rgba(20, 17, 15, 0.44);
   --control-thumb: #ffffff;
-  --chart-1: #bf4205;
+  --chart-1: #e95a0e;
   --chart-2: #255ed1;
   --chart-3: #0c7652;
   --chart-4: #6e43a3;
   --chart-5: #8a5d04;
   --sidebar: #f5f5f4;
   --sidebar-foreground: #1c1917;
-  --sidebar-primary: #bf4205;
+  --sidebar-primary: #e95a0e;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #e7e5e4;
   --sidebar-accent-foreground: #1c1917;
   --sidebar-border: #d6d3d1;
-  --sidebar-ring: #bf4205;
-  --file-accent: #cf5210;
+  --sidebar-ring: #e95a0e;
+  --file-accent: #e95a0e;
   --scrollbar-thumb: rgba(110, 103, 97, 0.34);
   --glass-rim: transparent;
   --surface-blur: 0px;
@@ -141,7 +141,7 @@
   --popover: #22201e;
   --popover-foreground: #eeece9;
   --muted: #151413;
-  --muted-foreground: #9c958e;
+  --muted-foreground: #b0a9a1;
   --secondary: #292624;
   --secondary-foreground: #eeece9;
   --accent: #332f2c;
@@ -197,7 +197,7 @@
   --secondary: #ededf0;
   --secondary-foreground: #1d1d1f;
   --muted: #f0f0f3;
-  --muted-foreground: #646469;
+  --muted-foreground: #515157;
   --accent: #e8e8ed;
   --accent-foreground: #1d1d1f;
   --destructive: #c42e2e;
@@ -246,7 +246,7 @@
   --secondary: #222226;
   --secondary-foreground: #f5f5f7;
   --muted: #121215;
-  --muted-foreground: #9a9aa0;
+  --muted-foreground: #aeaeb5;
   --accent: #27272b;
   --accent-foreground: #f5f5f7;
   --destructive: #ea7373;
@@ -296,7 +296,7 @@
   --secondary: #ece3d2;
   --secondary-foreground: #2f261d;
   --muted: #eee7d7;
-  --muted-foreground: #6d5f4f;
+  --muted-foreground: #574b3d;
   --accent: #e5dac5;
   --accent-foreground: #2f261d;
   --destructive: #aa3a30;
@@ -345,7 +345,7 @@
   --secondary: #2a221b;
   --secondary-foreground: #e9dfd1;
   --muted: #1b1612;
-  --muted-foreground: #a49584;
+  --muted-foreground: #b6a897;
   --accent: #332a22;
   --accent-foreground: #e9dfd1;
   --destructive: #e27f74;
@@ -395,7 +395,7 @@
   --secondary: rgba(220, 225, 233, 0.72);
   --secondary-foreground: #171c24;
   --muted: rgba(223, 228, 235, 0.66);
-  --muted-foreground: #4e5866;
+  --muted-foreground: #3f4856;
   --accent: rgba(213, 219, 229, 0.76);
   --accent-foreground: #171c24;
   --destructive: #bd3336;
@@ -448,7 +448,7 @@
   --secondary: rgba(43, 51, 63, 0.72);
   --secondary-foreground: #eef2f7;
   --muted: rgba(25, 30, 39, 0.66);
-  --muted-foreground: #a1adbc;
+  --muted-foreground: #b0bccb;
   --accent: rgba(62, 72, 88, 0.68);
   --accent-foreground: #eef2f7;
   --destructive: #ec7a7a;
@@ -502,7 +502,7 @@
   --secondary: #e5edf5;
   --secondary-foreground: #1b2633;
   --muted: #eaf0f6;
-  --muted-foreground: #56677a;
+  --muted-foreground: #445364;
   --accent: #dde6f0;
   --accent-foreground: #1b2633;
   --destructive: #bc383f;
@@ -551,7 +551,7 @@
   --secondary: #1d2733;
   --secondary-foreground: #e4ebf2;
   --muted: #11171f;
-  --muted-foreground: #8c9eb0;
+  --muted-foreground: #a1b2c4;
   --accent: #24303f;
   --accent-foreground: #e4ebf2;
   --destructive: #e67d83;
@@ -601,7 +601,7 @@
   --secondary: #e5ede6;
   --secondary-foreground: #1d2721;
   --muted: #eaf0eb;
-  --muted-foreground: #58685d;
+  --muted-foreground: #445449;
   --accent: #dde6df;
   --accent-foreground: #1d2721;
   --destructive: #b53b3b;
@@ -650,7 +650,7 @@
   --secondary: #1e2822;
   --secondary-foreground: #e4ece6;
   --muted: #121814;
-  --muted-foreground: #8e9f94;
+  --muted-foreground: #a3b4a9;
   --accent: #243029;
   --accent-foreground: #e4ece6;
   --destructive: #e27f7b;
@@ -856,7 +856,7 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground antialiased;
+    @apply bg-background text-foreground dark:antialiased;
     font-family: var(--font-sans);
   }
   button {

@@ -21,7 +21,7 @@ import { RUN_SHELL_NOTE } from '../agent/system-prompt';
 import { chatClientHandlers } from './client-handlers';
 import { sessionManager } from './session-manager';
 import { appendSessionMessage, sessionStore } from './session-store';
-import { setViewing, stopViewing } from './viewers';
+import { addViewing, clearViewing } from './viewers';
 import { composeSystemPrompt, composeUserMessage } from '../agent/prompt-composer';
 
 vi.mock('../agent/prompt-composer', () => ({
@@ -76,6 +76,8 @@ function fakeSession(phase: 'idle' | 'running' | 'preparing', isStreaming = fals
 // prompt() 里用到的私有成员
 const internals = sessionManager as unknown as {
   sessions: Map<string, FakeSession>;
+  selectionTurns: Map<string, unknown>;
+  pendingStarts: Map<string, unknown>;
   getOrCreateAgent: () => Promise<FakeSession>;
   currentCompactionDecision: () => { kind: 'compact'; plan: { messages: [] } };
   summarizeForPlan: (...args: unknown[]) => Promise<unknown>;
@@ -517,6 +519,39 @@ describe('queue on stop', () => {
   });
 });
 
+describe('activeSessionIds', () => {
+  it('包含运行中、尾段 isStreaming 及 pendingStarts 会话，排除空闲与划词浮窗会话', () => {
+    const runningId = '00000000-0000-4000-8000-0000000000b1';
+    const tailStreamingId = '00000000-0000-4000-8000-0000000000b2';
+    const idleId = '00000000-0000-4000-8000-0000000000b3';
+    const selectionId = '00000000-0000-4000-8000-0000000000b4';
+    const pendingId = '00000000-0000-4000-8000-0000000000b5';
+
+    internals.sessions.set(runningId, fakeSession('running', true));
+    internals.sessions.set(tailStreamingId, fakeSession('idle', true));
+    internals.sessions.set(idleId, fakeSession('idle', false));
+    internals.sessions.set(selectionId, fakeSession('running', true));
+    internals.selectionTurns.set(selectionId, {});
+    internals.pendingStarts.set(pendingId, {});
+
+    try {
+      const ids = new Set(sessionManager.activeSessionIds());
+      expect(ids.has(runningId)).toBe(true);
+      expect(ids.has(tailStreamingId)).toBe(true);
+      expect(ids.has(pendingId)).toBe(true);
+      expect(ids.has(idleId)).toBe(false);
+      expect(ids.has(selectionId)).toBe(false);
+    } finally {
+      internals.sessions.delete(runningId);
+      internals.sessions.delete(tailStreamingId);
+      internals.sessions.delete(idleId);
+      internals.sessions.delete(selectionId);
+      internals.selectionTurns.delete(selectionId);
+      internals.pendingStarts.delete(pendingId);
+    }
+  });
+});
+
 describe('clearSession & compact controls', () => {
   it('rejects clearSession when the session is busy running', async () => {
     install(fakeSession('running', true));
@@ -826,7 +861,7 @@ describe('clearSession & compact controls', () => {
         result: { ok: false, reason: 'not_found' },
       });
 
-      setViewing(extPort, undoSessionId);
+      addViewing(extPort, undoSessionId);
       try {
         // 后续改写文件后经 IPC 撤销应返回 conflict，带 force: true 则成功覆盖还原
         await vfs.writeFile(targetFile, 'external-edit\n');
@@ -859,7 +894,7 @@ describe('clearSession & compact controls', () => {
         });
         expect(await vfs.readFile(targetFile, 'utf8')).toBe('original-v0\n');
       } finally {
-        stopViewing(extPort);
+        clearViewing(extPort);
       }
 
       const editClearArgs = { command: 'echo edited-before-clear > draft.txt' };
@@ -1318,7 +1353,7 @@ describe('clearSession & compact controls', () => {
       const runningErrorMsg = posted.find((m) => m.type === 'error' && m.sessionId === uiRaceId)!;
       expect(runningErrorMsg.runContinues).toBe(true);
     } finally {
-      stopViewing(extPort);
+      clearViewing(extPort);
       startPromptSpy.mockRestore();
       sessionManager.destroySession(uiRaceId);
       await sessionStore.delete(uiRaceId);
@@ -1370,8 +1405,8 @@ describe('clearSession & compact controls', () => {
       sender: { id: fakeBrowser.runtime.id, url: fakeBrowser.runtime.getURL('sidepanel.html') },
       postMessage: vi.fn((m: Record<string, unknown>) => { secondPosted.push(m); }),
     } as unknown as chrome.runtime.Port;
-    setViewing(extPort, rewindRaceId);
-    setViewing(secondPort, rewindRaceId);
+    addViewing(extPort, rewindRaceId);
+    addViewing(secondPort, rewindRaceId);
 
     const undoGate = Promise.withResolvers<void>();
     let undoPromise: Promise<unknown> | undefined;
@@ -1491,8 +1526,8 @@ describe('clearSession & compact controls', () => {
     } finally {
       undoGate.resolve();
       await undoPromise?.catch(() => undefined);
-      stopViewing(extPort);
-      stopViewing(secondPort);
+      clearViewing(extPort);
+      clearViewing(secondPort);
       sessionManager.destroySession(rewindRaceId);
       await sessionStore.delete(rewindRaceId);
       await vfs.rm(`/workspaces/${rewindRaceId}`, { recursive: true, force: true });
@@ -1543,7 +1578,7 @@ describe('clearSession & compact controls', () => {
       sender: { id: fakeBrowser.runtime.id, url: fakeBrowser.runtime.getURL('sidepanel.html') },
       postMessage: vi.fn((m: Record<string, unknown>) => { posted.push(m); }),
     } as unknown as chrome.runtime.Port;
-    setViewing(extPort, promptRaceId);
+    addViewing(extPort, promptRaceId);
 
     const openGates: Array<() => void> = [];
     const pendingUndos: Array<Promise<unknown>> = [];
@@ -1773,7 +1808,7 @@ describe('clearSession & compact controls', () => {
     } finally {
       for (const resolve of openGates) resolve();
       await Promise.allSettled(pendingUndos);
-      stopViewing(extPort);
+      clearViewing(extPort);
       for (const item of sessionManager.getQueueState(promptRaceId).queue) {
         sessionManager.removeQueued(promptRaceId, item.id);
       }

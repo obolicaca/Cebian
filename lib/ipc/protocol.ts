@@ -97,7 +97,7 @@ export interface QueueMove {
 
 export type ClientMessage =
   | { type: 'subscribe'; sessionId: string }
-  | { type: 'unsubscribe' }
+  | { type: 'unsubscribe'; sessionId?: string }
   /** 发送一条用户消息。`model` / `thinkingLevel`（见 TurnSettings）是「本次发送所用的
    *  模型 / 思考档」，由发起的 sidepanel 随消息携带（而非后台读全局），属于该会话的
    *  选择。新会话据此建行；已有会话据此就地刷新活 agent 并落库到会话行（会话行是真相）。
@@ -405,11 +405,11 @@ export type ServerMessage =
   | { type: 'session_renamed'; sessionId: string; title: string }
   | { type: 'turn_bookmark_result'; requestId: string; error?: string }
   | { type: 'session_created'; sessionId: string; title: string }
-  /** `session_fork` 成功：`sessionId` 是**新**会话（UI 据此跳转）；`title` 是新会话标题，
-   *  分叉沿用源标题、故与源会话同名（UI 的「已从「…」分叉」提示依赖这一点）。只回发起
-   *  端口——其它窗口的历史面板在下次打开时自会重拉列表；来源标记也走列表里的
-   *  `parentSessionId`，这里不重复携带。 */
-  | { type: 'session_forked'; sessionId: string; title: string }
+  /** `session_fork` 成功：`sessionId` 是**新**会话（UI 据此跳转）；`sourceSessionId` 用于共享
+   *  `CLIENT_PORT` 多栏场景将回包路由回发起分叉的那一栏（与 `session_fork_failed` 对齐）；
+   *  `title` 是新会话标题，分叉沿用源标题、故与源会话同名（UI 的「已从「…」分叉」提示依赖这一点）。
+   *  只回发起端口——其它窗口的历史面板在下次打开时自会重拉列表，历史列表里的分叉谱系仍走 `parentSessionId`。 */
+  | { type: 'session_forked'; sessionId: string; sourceSessionId?: string; title: string }
   /** `session_fork` 失败。字段名用 `sourceSessionId` 而非 `sessionId`，避免与 `session_forked`
    *  里「新会话」的含义混淆。刻意不复用通用 `error`（会被聊天视图当成本轮对话出错），也不
    *  复用 `session_write_failed`（那条的语义是「撤销乐观更新并重拉列表」，分叉没有乐观更新）。 */

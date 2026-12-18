@@ -75,6 +75,10 @@ function PageRow({ page, sessionId, bookmarks, onOpenLibrary, onPageSelected, ru
   const afterMenuClose = useRef<(() => void) | undefined>(undefined);
   const id = page.boundTabId ?? page.tabId;
   useEffect(() => {
+    if (id < 0) {
+      setTab(null);
+      return;
+    }
     let current = true, revision = 0;
     const updated = (tabId: number, _change: chrome.tabs.OnUpdatedInfo, value: chrome.tabs.Tab) => {
       if (id === tabId) { revision++; setTab(value); }
@@ -116,27 +120,28 @@ function PageRow({ page, sessionId, bookmarks, onOpenLibrary, onPageSelected, ru
       if (opened !== undefined && opened !== id) onPageSelected?.({ ...page, tabId: opened }, page.tabId);
     } catch { toast.error(t('errors.openTabFailed')); }
   }
-  return <li className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card ps-[6px] pe-2.5 py-1 @max-[18rem]/composer-disclosure:gap-1 @max-[18rem]/composer-disclosure:pe-2 @max-[10rem]/composer-disclosure:pe-1.5">
+  return <li className="group flex h-[26px] min-w-0 items-center gap-1.5 rounded-md bg-transparent ps-1 pe-[7px] transition-colors hover:bg-accent/55 focus-within:bg-accent/40 @max-[18rem]/composer-disclosure:gap-1 @max-[18rem]/composer-disclosure:pe-1.5 @max-[10rem]/composer-disclosure:pe-1">
     <Tooltip><TooltipTrigger asChild>
-      <button ref={pageButtonRef} type="button" className="chat-menu-text relative flex min-w-0 flex-1 items-center gap-2 rounded text-left hover:bg-accent/50"
+      <button ref={pageButtonRef} type="button" className="relative flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         aria-label={[closed && t('chat.composer.pages.reopen'), title, status && label].filter(Boolean).join(' · ')} onClick={() => void jump()}>
-        {showDots ? <span className="grid w-[18px] shrink-0 place-items-center me-[calc(3px-0.5rem)]">
+        {showDots ? <span className="grid w-3 shrink-0 place-items-center -me-0.5">
           <TaskStatusDot status={status} />
-        </span> : <TaskStatusDot status={status} className="absolute start-[13px] top-1/2 z-10 -translate-y-[11px]" />}
+        </span> : <TaskStatusDot status={status} className="absolute start-[11px] top-1/2 z-10 -translate-y-[10px]" />}
         <TabIdentity title={title} domain={domain} icon={(matches && tab.favIconUrl) || page.icon}
-          domainClassName="@max-[20rem]/composer-disclosure:hidden" />
+          domainClassName="text-[11px] @max-[20rem]/composer-disclosure:hidden" />
         {closed && <>
-          <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground @max-[20rem]/composer-disclosure:hidden">{t('chat.composer.pages.reopen')}</span>
+          <span className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground @max-[20rem]/composer-disclosure:hidden">{t('chat.composer.pages.reopen')}</span>
           <RotateCw aria-hidden="true" className="hidden size-3 shrink-0 text-muted-foreground @max-[20rem]/composer-disclosure:block" />
         </>}
       </button>
     </TooltipTrigger><TooltipContent className="max-w-72 break-all whitespace-pre-line">{details}</TooltipContent></Tooltip>
-    <div className="flex shrink-0 gap-2 @max-[18rem]/composer-disclosure:hidden">
+    <div className="flex shrink-0 items-center gap-0.5 opacity-75 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 @max-[18rem]/composer-disclosure:hidden">
       {actions.map(({ label, Icon, run, pressed, disabled }) => <Button key={Icon.displayName ?? label} type="button" variant="ghost" size="icon-xs"
-        aria-pressed={pressed} disabled={disabled} title={label} aria-label={label} onClick={run}><Icon className={pressed ? 'size-3.5 fill-foreground text-foreground' : 'size-3.5'} /></Button>)}
+        className="size-[22px] text-muted-foreground group-hover:text-foreground/85 hover:bg-background/80 hover:text-foreground dark:hover:bg-background/50"
+        aria-pressed={pressed} disabled={disabled} title={label} aria-label={label} onClick={run}><Icon className={pressed ? 'size-[13px] fill-foreground text-foreground' : 'size-[13px]'} /></Button>)}
     </div>
     <ResponsiveOverflowMenu label={`${t('common.moreActions')} · ${title}`} fallbackRef={pageButtonRef}
-      triggerClassName="hidden @max-[18rem]/composer-disclosure:inline-flex"
+      triggerClassName="hidden size-[22px] text-muted-foreground opacity-75 group-hover:opacity-100 group-hover:text-foreground/85 group-focus-within:opacity-100 hover:bg-background/80 hover:text-foreground dark:hover:bg-background/50 @max-[18rem]/composer-disclosure:inline-flex"
       onCloseAutoFocus={event => {
         const action = afterMenuClose.current;
         afterMenuClose.current = undefined;
@@ -210,7 +215,7 @@ export function ConversationWebPages({ sessionId, onOpenLibrary, draft, running,
     // 首次批准后，临时网页可能先于记录落库消失。重挂时沿用用户展开时保存的顺序。
     defaultExpanded={order.length > 0}
     onExpand={open => setOrder(open ? ranked.map(pageKey) : [])}>
-    <ul className="max-h-[min(10rem,18dvh)] space-y-1 overflow-y-auto overscroll-contain">{sorted.map(page =>
+    <ul className="max-h-[min(10rem,18dvh)] space-y-px overflow-y-auto overscroll-contain">{sorted.map(page =>
       <PageRow key={pageKey(page)} status={statuses.get(page)} {...{ page, sessionId, bookmarks, onOpenLibrary, running, onReference, onPageSelected, disabled }} />)}</ul>
   </ComposerDisclosure>;
 }
