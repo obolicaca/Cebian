@@ -135,6 +135,13 @@ common:
       0: "尚無訊息"
       1: "1 則訊息"
       n: "$1 則訊息"
+  workspace:
+    new: "新增"
+    newPane: "新增分欄"
+    maxPanesHint: "最多 3 欄"
+    closePane: "關閉分欄"
+    openInNewPane: "在新分欄開啟"
+    resizePanes: "調整分欄寬度"
 
 # ─── 頁面注入 UI（懸浮球、劃詞工具列） ───
 pageActions:
@@ -668,6 +675,11 @@ settings:
       hint: "設定任務執行時傳送按鈕要排隊還是插話。按 Enter 一律排隊。Mac 上按 ⌘+Shift+Enter 插話，其他平台按 Ctrl+Shift+Enter 插話。"
       queue: "排隊"
       steer: "插話"
+    closeBehavior:
+      label: "關閉側邊欄時"
+      hint: "設定關閉側邊欄後執行中對話的處理方式。自動任務始終會在背景繼續執行。"
+      continue: "背景繼續執行"
+      abort: "立即中斷"
     search:
       title: "網路搜尋"
       hint: "設定搜尋引擎的嘗試順序，第一個啟用的引擎為首選。AI 可依適用情境優先選擇其他引擎；搜尋遭到攔截、沒有結果或執行失敗時，Cebian 會依序嘗試其餘已啟用的引擎。"
@@ -2191,6 +2203,7 @@ errors:
   pageActionSaveFailed: "儲存失敗，請重試。"
   compactionSettingsSaveFailed: "儲存上下文壓縮設定失敗，請重試。"
   followUpSettingSaveFailed: "儲存任務執行中傳送訊息的設定失敗，請重試。"
+  closeBehaviorSettingSaveFailed: "儲存關閉側邊欄時的設定失敗，請重試。"
   queuedMessageGone: "這則訊息已不在佇列中，可能已傳出或在其他視窗被刪除。"
   appearanceSaveFailed: "儲存外觀設定失敗，請重試。"
   languageSwitchFailed: "切換語言失敗，請重試。"

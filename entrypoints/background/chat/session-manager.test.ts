@@ -67,6 +67,8 @@ function fakeSession(phase: 'idle' | 'running' | 'preparing', isStreaming = fals
 // prompt() 里用到的私有成员
 const internals = sessionManager as unknown as {
   sessions: Map<string, FakeSession>;
+  selectionTurns: Map<string, unknown>;
+  pendingStarts: Map<string, unknown>;
   getOrCreateAgent: () => Promise<FakeSession>;
   currentCompactionDecision: () => { kind: 'compact'; plan: { messages: [] } };
   summarizeForPlan: () => Promise<null>;
@@ -505,5 +507,38 @@ describe('queue on stop', () => {
     expect(sessionManager.getQueueState(SID)).toMatchObject({
       paused: true, queue: [{ text: 'first' }, { text: 'second' }],
     });
+  });
+});
+
+describe('activeSessionIds', () => {
+  it('包含运行中、尾段 isStreaming 及 pendingStarts 会话，排除空闲与划词浮窗会话', () => {
+    const runningId = '00000000-0000-4000-8000-0000000000b1';
+    const tailStreamingId = '00000000-0000-4000-8000-0000000000b2';
+    const idleId = '00000000-0000-4000-8000-0000000000b3';
+    const selectionId = '00000000-0000-4000-8000-0000000000b4';
+    const pendingId = '00000000-0000-4000-8000-0000000000b5';
+
+    internals.sessions.set(runningId, fakeSession('running', true));
+    internals.sessions.set(tailStreamingId, fakeSession('idle', true));
+    internals.sessions.set(idleId, fakeSession('idle', false));
+    internals.sessions.set(selectionId, fakeSession('running', true));
+    internals.selectionTurns.set(selectionId, {});
+    internals.pendingStarts.set(pendingId, {});
+
+    try {
+      const ids = new Set(sessionManager.activeSessionIds());
+      expect(ids.has(runningId)).toBe(true);
+      expect(ids.has(tailStreamingId)).toBe(true);
+      expect(ids.has(pendingId)).toBe(true);
+      expect(ids.has(idleId)).toBe(false);
+      expect(ids.has(selectionId)).toBe(false);
+    } finally {
+      internals.sessions.delete(runningId);
+      internals.sessions.delete(tailStreamingId);
+      internals.sessions.delete(idleId);
+      internals.sessions.delete(selectionId);
+      internals.selectionTurns.delete(selectionId);
+      internals.pendingStarts.delete(pendingId);
+    }
   });
 });

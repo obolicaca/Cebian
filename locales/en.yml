@@ -140,6 +140,13 @@ common:
       0: "No messages"
       1: "1 message"
       n: "$1 messages"
+  workspace:
+    new: "New"
+    newPane: "New pane"
+    maxPanesHint: "Max 3 panes"
+    closePane: "Close pane"
+    openInNewPane: "Open in new pane"
+    resizePanes: "Resize panes"
 
 # ─── In-page injected UI (floating ball, selection toolbar) ───
 pageActions:
@@ -673,6 +680,11 @@ settings:
       hint: "Choose what the send button does while a task runs. Enter always queues the message. Use ⌘+Shift+Enter on Mac or Ctrl+Shift+Enter on other platforms to steer."
       queue: "Queue"
       steer: "Steer"
+    closeBehavior:
+      label: "When closing the sidebar"
+      hint: "Choose what happens to running chats when the sidebar closes. Automatic tasks always keep running in the background."
+      continue: "Keep running in background"
+      abort: "Stop immediately"
     search:
       title: "Web search"
       hint: "Set the order in which search engines are tried; the first enabled engine is preferred. The AI may pick another engine first based on its best-for hint. When a search is blocked, returns nothing, or fails, Cebian tries the remaining enabled engines in order."
@@ -2206,6 +2218,7 @@ errors:
   pageActionSaveFailed: "Could not save the action."
   compactionSettingsSaveFailed: "Could not save the compaction settings. Try again."
   followUpSettingSaveFailed: "Could not save the \"Sending while a task runs\" setting. Try again."
+  closeBehaviorSettingSaveFailed: "Could not save the \"When closing the sidebar\" setting. Try again."
   queuedMessageGone: "This message is no longer in the queue — it may have been sent or removed in another window."
   appearanceSaveFailed: "Could not save the appearance settings. Try again."
   languageSwitchFailed: "Could not switch the language. Try again."

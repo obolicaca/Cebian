@@ -8,7 +8,6 @@ import { findTabReferences } from '@/lib/agent/tab-references';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import {
-  CLIENT_PORT,
   type BranchEntryInfo,
   type BroadcastMessage,
   type ClientMessage,
@@ -21,6 +20,7 @@ import {
   type SessionSnapshot,
   type TurnSettings,
 } from '@/lib/ipc/protocol';
+import { clientPort } from '@/lib/ipc/client-port';
 import { buildTextPrefix, type Attachment } from '@/lib/agent/attachments';
 import type { FollowUpDelivery } from '@/lib/persistence/storage';
 import { buildSlashPromptBlock, type SlashPrompt } from '@/lib/ai-config/slash-prompt';
@@ -35,7 +35,6 @@ import { recorderChannel } from '@/lib/recorder/sidepanel-channel';
 import { mcpAppResourceChannel } from '@/lib/mcp/sidepanel-channel';
 import { sessionListChannel } from '@/lib/agent/session-list-channel';
 import { publishTasks } from './useLiveTasks';
-import { myInstanceId } from '@/lib/ipc/instance-id';
 
 // ─── State ───
 
@@ -103,6 +102,76 @@ export interface AgentPortCallbacks {
   onSessionForked?: (sessionId: string, title: string) => void;
 }
 
+// ─── 页级全局通道桥接（只注册一次，避免多栏挂载重复覆盖全局单例或重复弹 toast） ───
+
+let globalChannelsBound = false;
+
+function ensureGlobalChannelsBound(): void {
+  if (globalChannelsBound) return;
+  globalChannelsBound = true;
+  clientPort.addBridge({
+    onPortChange(port) {
+      recorderChannel.setPort(port);
+      mcpAppResourceChannel.setPort(port);
+      // 会话列表通道在 setPort 时会同步补拉列表；clientPort 保证此处发生在 hello 与重连订阅之后。
+      sessionListChannel.setPort(port);
+      if (!port) publishTasks([]);
+    },
+    onMessage(msg) {
+      switch (msg.type) {
+        case 'task_activity':
+          publishTasks(msg.tasks);
+          break;
+        case 'session_list_result':
+          sessionListChannel.publishList(msg.sessions);
+          break;
+        case 'session_deleted':
+          sessionListChannel.publishDeleted(msg.sessionIds);
+          break;
+        case 'session_write_failed':
+          // 改名的失败提示放在这条常驻路径上：页头改名时历史面板通常关着，channel 那头
+          // 没有订阅者。useSessionList 对 rename 只做列表刷新、不再 toast，避免重复。
+          if (msg.op === 'rename') toast.error(t('common.session.renameFailed'));
+          sessionListChannel.publishWriteFailed(msg.op, msg.sessionIds, msg.error);
+          break;
+        case 'session_placement_changed':
+          sessionListChannel.publishPlacement(msg.sessionIds, msg.placement);
+          break;
+        case 'session_renamed':
+          sessionListChannel.publishRenamed(msg.sessionId, msg.title);
+          break;
+        case 'session_list_error':
+          sessionListChannel.publishError(msg.error);
+          break;
+        case 'turn_bookmark_result':
+          sessionListChannel.publishTurnBookmarkResult(msg.requestId, msg.error);
+          break;
+        case 'recorder_status':
+          recorderChannel.publishStatus({
+            isRecording: msg.isRecording,
+            startedAt: msg.startedAt,
+            eventCount: msg.eventCount,
+            truncated: msg.truncated,
+            initiatorInstanceId: msg.initiatorInstanceId,
+            activeWindowId: msg.activeWindowId,
+            networkState: msg.networkState,
+            networkCount: msg.networkCount,
+          });
+          break;
+        case 'recorder_session':
+          recorderChannel.publishSession(msg.session);
+          break;
+        case 'recorder_start_rejected':
+          recorderChannel.publishRejection({ reason: msg.reason });
+          break;
+        case 'mcp_resource_result':
+          mcpAppResourceChannel.handleResult(msg);
+          break;
+      }
+    },
+  });
+}
+
 // ─── Hook ───
 
 const approvalPreferenceKey = 'cebian.chat.lastApprovalPolicy';
@@ -125,7 +194,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     sessionTitle: '',
     approvalPolicy: newChatApprovalPolicy(),
     approvalPolicySaving: false,
-    connected: false,
+    connected: clientPort.isConnected(),
     lastError: null,
     contextUsage: null,
     queue: [],
@@ -139,7 +208,6 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   // here has no live agent awaiting it.
   const [pendingPermissions, setPendingPermissions] = useState<Map<string, PermissionRequest>>(new Map());
 
-  const portRef = useRef<chrome.runtime.Port | null>(null);
   const followUpRequest = useRef<{
     requestId: string;
     sessionId: string;
@@ -152,6 +220,9 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     setState(prev => prev.followUpSuggestion ? { ...prev, followUpSuggestion: null } : prev);
   }, []);
   const promptAcksRef = useRef(new Map<string, (accepted: boolean, tabFailure?: { ids: string[]; reason: string }) => void>());
+  // 当前正在同步 postMessage 的 requestId：若同步发送失败触发断连，该条会由调用方重连重试，
+  // 不应被 onDisconnected 误报「发送未确认」toast。
+  const inFlightSyncRequestIdRef = useRef<string | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   // 保存确认可能早于订阅快照。只略过本次请求的旧快照，后续状态帧仍可同步档位。
   const approvalWriteRef = useRef<string | null>(null);
@@ -177,8 +248,6 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   // 是后台在收到 subscribe 时读的行，若别的窗口在这之后改了名，广播先到、快照后到，快照里的
   // 旧标题会把新名盖回去——快照到达时若已有更新的改名，以改名为准。
   const renamedSinceSubscribeRef = useRef<{ sessionId: string; title: string } | null>(null);
-  const connectedWaitersRef = useRef<Set<(connected: boolean) => void>>(new Set());
-  const scheduleRetryRef = useRef<(() => void) | null>(null);
   // 流式副本漂移时的重同步：重发 subscribe 拉权威快照（session_state）。
   // 幂等 + 1s 时间去重——它可能从 setState updater 里被调用（含 StrictMode
   // 双调用），重复触发的代价只是一帧多余的快照。
@@ -193,19 +262,16 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     if (now - lastResyncAtRef.current < 1_000) return;
     lastResyncAtRef.current = now;
     approvalSnapshotRef.current = 'pending';
-    portRef.current?.postMessage({ type: 'subscribe', sessionId } satisfies ClientMessage);
+    clientPort.post({ type: 'subscribe', sessionId } satisfies ClientMessage);
   };
   // Stable callback refs to avoid re-creating the port listener
   const callbacksRef = useRef(callbacks);
   callbacksRef.current = callbacks;
 
-  // Connect to background on mount, with auto-reconnect on disconnect.
+  // Attach this pane/chat instance to the page-scoped shared CLIENT_PORT multiplexer.
   useEffect(() => {
     let unmounted = false;
-    let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    let retryCount = 0;
-    const MAX_RETRY_DELAY = 30_000;
-    const BASE_DELAY = 500;
+    ensureGlobalChannelsBound();
 
     const readApprovalSnapshot = (value: unknown) => {
       const superseded = approvalSnapshotRef.current === 'superseded';
@@ -215,14 +281,17 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       return confirmedApprovalPolicy.current;
     };
 
+    const settleTakeWaiters = () => {
+      const requests = Array.from(takeRequestsRef.current.values());
+      takeRequestsRef.current.clear();
+      for (const request of requests) request.resolve({ status: 'unavailable' });
+    };
+
     const handleMessage = (msg: ServerMessage) => {
       if (unmounted) return;
       const isCurrentSession = (sessionId: string | null | undefined) =>
         sessionId != null && sessionId === sessionIdRef.current;
       switch (msg.type) {
-        case 'task_activity':
-          publishTasks(msg.tasks);
-          break;
         case 'follow_up_suggestion': {
           if (!isCurrentSession(msg.sessionId)) break;
           if (msg.suggestion && followUpRequest.current && followUpRequest.current.sourceEntryId !== msg.suggestion.sourceEntryId) resetFollowUp();
@@ -240,23 +309,12 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
         }
         case 'prompt_ack': {
           const resolve = promptAcksRef.current.get(msg.requestId);
+          if (!resolve) break;
           promptAcksRef.current.delete(msg.requestId);
-          resolve?.(msg.accepted, msg.tabFailure);
+          resolve(msg.accepted, msg.tabFailure);
           if (!msg.accepted && msg.error) toast.error(msg.error);
           break;
         }
-        case 'connected': {
-          retryCount = 0;
-          // 新端口上不可能收到旧端口的分叉回包：无论旧端口是怎么失效的（onDisconnect
-          // 或发送抛错后被置空），都在这里复位在途标记，避免分叉被永久拒绝。
-          forkPendingRef.current = false;
-          setState(prev => ({ ...prev, connected: true, lastError: null }));
-          const waiters = Array.from(connectedWaitersRef.current);
-          connectedWaitersRef.current.clear();
-          for (const resolve of waiters) resolve(true);
-          break;
-        }
-
         case 'approval_policy_updated': {
           if (!isCurrentSession(msg.sessionId)) break;
           if (approvalSnapshotRef.current === 'pending') {
@@ -418,11 +476,14 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           break;
 
         case 'session_forked':
+          if (!forkPendingRef.current) break;
+          if (msg.sourceSessionId && !isCurrentSession(msg.sourceSessionId)) break;
           forkPendingRef.current = false;
           callbacksRef.current.onSessionForked?.(msg.sessionId, msg.title);
           break;
 
         case 'session_fork_failed':
+          if (!forkPendingRef.current || !isCurrentSession(msg.sourceSessionId)) break;
           forkPendingRef.current = false;
           // 不写 lastError：那条会被渲染成「本轮对话出错」的错误条并清掉运行态，而分叉
           // 失败与正在进行的对话无关，toast 一下即可。
@@ -461,40 +522,12 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           break;
         }
 
-        case 'session_list_result':
-          sessionListChannel.publishList(msg.sessions);
-          break;
-
-        case 'session_deleted':
-          sessionListChannel.publishDeleted(msg.sessionIds);
-          break;
-
-        case 'session_write_failed':
-          // 改名的失败提示放在这条常驻路径上：页头改名时历史面板通常关着，channel 那头
-          // 没有订阅者。useSessionList 对 rename 只做列表刷新、不再 toast，避免重复。
-          if (msg.op === 'rename') toast.error(t('common.session.renameFailed'));
-          sessionListChannel.publishWriteFailed(msg.op, msg.sessionIds, msg.error);
-          break;
-
-        case 'session_placement_changed':
-          sessionListChannel.publishPlacement(msg.sessionIds, msg.placement);
-          break;
-
         case 'session_renamed':
-          // 当前会话被改名（本窗口或别的窗口）：更新页头；同时转给历史面板同步列表项。
+          // 当前会话被改名（本窗口或别的窗口）：更新页头；历史列表已由全局桥接统一同步。
           if (isCurrentSession(msg.sessionId)) {
             renamedSinceSubscribeRef.current = { sessionId: msg.sessionId, title: msg.title };
             setState(prev => ({ ...prev, sessionTitle: msg.title }));
           }
-          sessionListChannel.publishRenamed(msg.sessionId, msg.title);
-          break;
-
-        case 'session_list_error':
-          sessionListChannel.publishError(msg.error);
-          break;
-
-        case 'turn_bookmark_result':
-          sessionListChannel.publishTurnBookmarkResult(msg.requestId, msg.error);
           break;
 
         case 'error':
@@ -514,188 +547,89 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
           break;
 
         case 'queue_taken': {
+          // 按唯一排队项 id 认领，不按当前 sessionId 过滤：取回在途切换会话时原栏仍需收到回包，
+          // 由 ChatInput 把已出队草稿暂存到 deferredEdits 并释放编辑锁。
           const request = takeRequestsRef.current.get(msg.id);
+          if (!request) break;
           takeRequestsRef.current.delete(msg.id);
-          request?.resolve(msg.prompt ? { status: 'taken', prompt: msg.prompt } : { status: 'gone' });
+          request.resolve(msg.prompt ? { status: 'taken', prompt: msg.prompt } : { status: 'gone' });
           break;
         }
-
-        case 'recorder_status':
-          recorderChannel.publishStatus({
-            isRecording: msg.isRecording,
-            startedAt: msg.startedAt,
-            eventCount: msg.eventCount,
-            truncated: msg.truncated,
-            initiatorInstanceId: msg.initiatorInstanceId,
-            activeWindowId: msg.activeWindowId,
-            networkState: msg.networkState,
-            networkCount: msg.networkCount,
-          });
-          break;
-
-        case 'recorder_session':
-          recorderChannel.publishSession(msg.session);
-          break;
-
-        case 'recorder_start_rejected':
-          recorderChannel.publishRejection({ reason: msg.reason });
-          break;
-
-        case 'mcp_resource_result':
-          mcpAppResourceChannel.handleResult(msg);
-          break;
       }
     };
 
-    function scheduleRetry() {
-      if (unmounted) return;
-      const delay = Math.min(BASE_DELAY * 2 ** retryCount, MAX_RETRY_DELAY);
-      retryCount++;
-      if (retryCount === 5) {
+    const detach = clientPort.attach({
+      getSessionId: () => sessionIdRef.current,
+      onBeforeResubscribe: () => {
+        approvalSnapshotRef.current = 'pending';
+      },
+      onMessage: handleMessage,
+      onConnected: () => {
+        if (unmounted) return;
+        // 新端口上不可能收到旧端口的分叉回包：无论旧端口是怎么失效的，都在这里复位在途标记。
+        forkPendingRef.current = false;
+        setState(prev => ({ ...prev, connected: true, lastError: null }));
+      },
+      onDisconnected: () => {
+        if (unmounted) return;
+        // 在途分叉的回包随端口一起丢了，别让标记把后续分叉永久卡死。
+        forkPendingRef.current = false;
+        resetFollowUp();
+        settleTakeWaiters();
+        if (inFlightSyncRequestIdRef.current) {
+          promptAcksRef.current.get(inFlightSyncRequestIdRef.current)?.(false);
+          promptAcksRef.current.delete(inFlightSyncRequestIdRef.current);
+          inFlightSyncRequestIdRef.current = null;
+        }
+        if (settlePromptAcks()) toast.error(t('chat.session.promptUnconfirmed'));
+        approvalWriteRef.current = null;
+        setState(prev => ({ ...prev, connected: false, approvalPolicySaving: false }));
+      },
+      onReconnectSlow: () => {
+        if (unmounted) return;
         setState(prev => ({
           ...prev,
           lastError: t('chat.session.reconnecting'),
         }));
-      }
-      if (retryTimer) clearTimeout(retryTimer);
-      retryTimer = setTimeout(() => {
-        retryTimer = null;
-        connect();
-      }, delay);
-    }
+      },
+    });
 
-    scheduleRetryRef.current = scheduleRetry;
-
-    function settleTakeWaiters() {
-      const requests = Array.from(takeRequestsRef.current.values());
-      takeRequestsRef.current.clear();
-      for (const request of requests) request.resolve({ status: 'unavailable' });
-    }
-
-    function connect() {
-      if (unmounted) return;
-      const sessionToRestore = sessionIdRef.current;
-
-      let port: chrome.runtime.Port;
-      try {
-        port = chrome.runtime.connect({ name: CLIENT_PORT });
-      } catch {
-        scheduleRetry();
-        return;
-      }
-      portRef.current = port;
-      // Expose to the recorder channel so useRecorder can post start/stop.
-      recorderChannel.setPort(port);
-      // Expose to the MCP App resource channel so useMCPAppResource can
-      // fetch `ui://` HTML for inline iframe rendering.
-      mcpAppResourceChannel.setPort(port);
-
-      port.onMessage.addListener(message => {
-        if (port === portRef.current) handleMessage(message);
-      });
-
-      let disconnected = false;
-      const handleDisconnect = () => {
-        if (unmounted) return;
-        if (disconnected) return;
-        disconnected = true;
-        if (portRef.current === port) {
-          portRef.current = null;
-          recorderChannel.setPort(null);
-          mcpAppResourceChannel.setPort(null);
-          sessionListChannel.setPort(null);
-          publishTasks([]);
-          // 在途分叉的回包随端口一起丢了，别让标记把后续分叉永久卡死。
-          forkPendingRef.current = false;
-          resetFollowUp();
-          settleTakeWaiters();
-          if (settlePromptAcks()) toast.error(t('chat.session.promptUnconfirmed'));
-          approvalWriteRef.current = null;
-          setState(prev => ({ ...prev, connected: false, approvalPolicySaving: false }));
-        }
-        scheduleRetry();
-      };
-      port.onDisconnect.addListener(handleDisconnect);
-
-      // Tell the background which sidepanel/tab instance this port belongs
-      // to so the recorder can gate stop() and detect initiator-disconnect.
-      // Sent synchronously — the instance id is generated at module load
-      // and doesn't require an async Chrome API — so the BG sees the hello
-      // before any other message we might post on this port.
-      try {
-        port.postMessage({
-          type: 'hello',
-          instanceId: myInstanceId,
-        } satisfies ClientMessage);
-        if (sessionToRestore) {
-          approvalSnapshotRef.current = 'pending';
-          port.postMessage({ type: 'subscribe', sessionId: sessionToRestore } satisfies ClientMessage);
-        }
-        // 会话列表通道：交出端口后 HistoryPanel 才能拉列表 / 删除，不必自己开端口。
-        // 必须放在 hello 之后——它是三个 channel 里唯一会在 setPort 时同步发消息的
-        // （断线重连且面板正开着时会补拉一次列表），先挂上就会抢在 hello 前面。
-        sessionListChannel.setPort(port);
-      } catch {
-        handleDisconnect();
-      }
-    }
-
-    connect();
+    const nowConnected = clientPort.isConnected();
+    setState(prev => (prev.connected === nowConnected ? prev : { ...prev, connected: nowConnected }));
 
     return () => {
       unmounted = true;
-      if (retryTimer) clearTimeout(retryTimer);
-      scheduleRetryRef.current = null;
-      const waiters = Array.from(connectedWaitersRef.current);
-      connectedWaitersRef.current.clear();
-      for (const resolve of waiters) resolve(false);
+      const activeId = sessionIdRef.current;
       resetFollowUp();
       settleTakeWaiters();
       settlePromptAcks();
-      portRef.current?.disconnect();
-      portRef.current = null;
-      recorderChannel.setPort(null);
-      mcpAppResourceChannel.setPort(null);
-      sessionListChannel.setPort(null);
-      publishTasks([]);
+      detach();
+      // 仅当共享端口仍活着且同页已无其它分栏关注该会话时精准退订，避免影响兄弟栏或干扰整栏关闭策略。
+      if (activeId && !clientPort.hasSessionSubscriber(activeId)) {
+        clientPort.post({ type: 'unsubscribe', sessionId: activeId });
+      }
     };
   }, [settlePromptAcks, resetFollowUp]);
 
   // ─── Actions ───
 
   const postMessage = useCallback((msg: ClientMessage) => {
-    portRef.current?.postMessage(msg);
+    return clientPort.post(msg);
   }, []);
 
   const consumeFollowUp = useCallback((sessionId: string, sourceEntryId: string, action: 'accept' | 'dismiss') => {
-    const port = portRef.current;
-    if (!port || sessionIdRef.current !== sessionId || followUpRequest.current) return Promise.resolve(false);
+    if (!clientPort.hasPort() || sessionIdRef.current !== sessionId || followUpRequest.current) return Promise.resolve(false);
     const requestId = crypto.randomUUID();
     return new Promise<boolean>(resolve => {
       followUpRequest.current = { requestId, sessionId, sourceEntryId, resolve };
-      try {
-        port.postMessage({ type: 'consume_follow_up_suggestion', sessionId, sourceEntryId, action, requestId } satisfies ClientMessage);
-      } catch {
+      if (!clientPort.post({ type: 'consume_follow_up_suggestion', sessionId, sourceEntryId, action, requestId } satisfies ClientMessage)) {
         resetFollowUp();
       }
     });
   }, [resetFollowUp]);
 
   const waitForConnected = useCallback((timeoutMs: number): Promise<boolean> => {
-    if (portRef.current) return Promise.resolve(true);
-
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = (connected: boolean) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        connectedWaitersRef.current.delete(finish);
-        resolve(connected && !!portRef.current);
-      };
-      const timeout = setTimeout(() => finish(false), timeoutMs);
-      connectedWaitersRef.current.add(finish);
-    });
+    return clientPort.waitForConnected(timeoutMs);
   }, []);
 
   const dispatchPrompt = useCallback((
@@ -711,39 +645,24 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     composerDisplay?: ComposerDisplay,
   ): boolean => {
     if (sessionIdRef.current !== expectedSessionId || approvalWriteRef.current) return false;
-
-    const port = portRef.current;
-    if (!port) return false;
+    if (!clientPort.hasPort()) return false;
 
     const existingSessionId = sessionIdRef.current;
     const sessionId = existingSessionId ?? sessionIdHint ?? crypto.randomUUID();
 
-    try {
-      port.postMessage({ type: 'prompt', sessionId, text, attachments, slashPrompts, selectedSkills, composerDisplay, requestId, delivery, model: turn?.model, actionModel: turn?.actionModel, thinkingLevel: turn?.thinkingLevel, approvalPolicy: turn?.approvalPolicy });
-    } catch {
-      if (portRef.current === port) {
-        // The current post threw synchronously. Its caller will retry it;
-        // earlier requests cannot receive an acknowledgement on this port.
-        if (requestId) {
-          promptAcksRef.current.get(requestId)?.(false);
-          promptAcksRef.current.delete(requestId);
-        }
-        if (settlePromptAcks()) toast.error(t('chat.session.promptUnconfirmed'));
-        resetFollowUp();
-        portRef.current = null;
-        recorderChannel.setPort(null);
-        mcpAppResourceChannel.setPort(null);
-        sessionListChannel.setPort(null);
-        publishTasks([]);
-        setState(prev => ({ ...prev, connected: false }));
-        scheduleRetryRef.current?.();
-      }
-      return false;
-    }
-
-    // 真正投递成功后再写入新 sessionId，避免重连等待期间订阅一个尚未创建的会话。
+    // 先写入新 sessionId 以便同步消息回调能命中路由；若投递失败则立即回滚，避免重连订阅未创建会话。
     if (!existingSessionId) {
       sessionIdRef.current = sessionId;
+    }
+    inFlightSyncRequestIdRef.current = requestId ?? null;
+    const posted = clientPort.post({ type: 'prompt', sessionId, text, attachments, slashPrompts, selectedSkills, composerDisplay, requestId, delivery, model: turn?.model, actionModel: turn?.actionModel, thinkingLevel: turn?.thinkingLevel, approvalPolicy: turn?.approvalPolicy });
+    inFlightSyncRequestIdRef.current = null;
+
+    if (!posted) {
+      if (!existingSessionId && sessionIdRef.current === sessionId) {
+        sessionIdRef.current = null;
+      }
+      return false;
     }
 
     // 排队 / 插话：消息进后台队列，以 queue_updated 显示在输入框上方；真正进转录时才出现在
@@ -779,7 +698,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       };
     });
     return true;
-  }, [settlePromptAcks, resetFollowUp]);
+  }, []);
 
   const send = useCallback(async (
     text: string,
@@ -854,14 +773,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     void (async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
         if (!await waitForConnected(3000)) break;
-        try {
-          const port = portRef.current;
-          if (!port) continue;
-          port.postMessage({ type: 'cancel', sessionId });
-          return;
-        } catch {
-          // The port can disconnect between connection and post.
-        }
+        if (clientPort.post({ type: 'cancel', sessionId })) return;
       }
       if (sessionId === sessionIdRef.current) setState((prev) => ({ ...prev, lastError: t('chat.session.notConnected') }));
     })();
@@ -888,11 +800,14 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     const inFlight = takeRequestsRef.current.get(id);
     if (inFlight) return inFlight.promise;
     const sessionId = sessionIdRef.current;
-    if (!sessionId || !portRef.current) return Promise.resolve({ status: 'unavailable' });
+    if (!sessionId || !clientPort.hasPort()) return Promise.resolve({ status: 'unavailable' });
     let resolve!: (result: QueueTakeResult) => void;
     const promise = new Promise<QueueTakeResult>((r) => { resolve = r; });
     takeRequestsRef.current.set(id, { promise, resolve });
-    postMessage({ type: 'queue_take', sessionId, id });
+    if (!postMessage({ type: 'queue_take', sessionId, id })) {
+      takeRequestsRef.current.delete(id);
+      return Promise.resolve({ status: 'unavailable' });
+    }
     return promise;
   }, [postMessage]);
 
@@ -902,7 +817,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   const editMessage = useCallback((entryId: string, { text, composerDisplay }: MessageEdit, turn?: TurnSettings) => {
     const sessionId = sessionIdRef.current;
     if (!sessionId || approvalWriteRef.current) return;
-    if (!portRef.current) {
+    if (!clientPort.hasPort()) {
       setState(prev => ({ ...prev, lastError: t('chat.session.notConnected') }));
       return;
     }
@@ -931,7 +846,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   const switchBranch = useCallback((targetEntryId: string) => {
     const sessionId = sessionIdRef.current;
     if (!sessionId) return;
-    if (!portRef.current) {
+    if (!clientPort.hasPort()) {
       setState(prev => ({ ...prev, lastError: t('chat.session.notConnected') }));
       return;
     }
@@ -940,21 +855,13 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   }, [postMessage, resetFollowUp]);
 
   const revealSource = useCallback((sessionId: string, anchors: string[], requestId: number) => {
-    if (!portRef.current || sessionIdRef.current !== sessionId) return false;
-    try {
-      postMessage({ type: 'reveal_source', sessionId, anchors, requestId });
-      return true;
-    } catch {
-      return false;
-    }
+    if (!clientPort.hasPort() || sessionIdRef.current !== sessionId) return false;
+    return postMessage({ type: 'reveal_source', sessionId, anchors, requestId });
   }, [postMessage]);
 
   const deleteMessage = useCallback((sessionId: string, entryId: string) => {
     if (sessionIdRef.current !== sessionId) return;
-    try {
-      if (!portRef.current) throw new Error('Agent port disconnected');
-      postMessage({ type: 'delete_message', sessionId, entryId });
-    } catch {
+    if (!postMessage({ type: 'delete_message', sessionId, entryId })) {
       toast.error(t('chat.message.deleteFailed'));
     }
   }, [postMessage]);
@@ -964,7 +871,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   const compact = useCallback(() => {
     const sessionId = sessionIdRef.current;
     if (!sessionId) return;
-    if (!portRef.current) {
+    if (!clientPort.hasPort()) {
       setState(prev => ({ ...prev, lastError: t('chat.session.notConnected') }));
       return;
     }
@@ -979,18 +886,15 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   const forkSession = useCallback((entryId: string) => {
     const sessionId = sessionIdRef.current;
     if (!sessionId) return;
-    if (!portRef.current) {
+    if (!clientPort.hasPort()) {
       toast.error(t('chat.session.notConnected'));
       return;
     }
     if (forkPendingRef.current) return;
     forkPendingRef.current = true;
-    try {
-      postMessage({ type: 'session_fork', sessionId, entryId });
-    } catch (err) {
-      // 端口已死（SW 重启 / 断连）：这次没发出去，标记必须收回，重连由 onDisconnect 驱动。
+    if (!postMessage({ type: 'session_fork', sessionId, entryId })) {
+      // 端口已死（SW 重启 / 断连）：这次没发出去，标记必须收回，重连由 clientPort 驱动。
       forkPendingRef.current = false;
-      console.warn('[AgentPort] session_fork post failed:', err);
       toast.error(t('chat.session.notConnected'));
     }
   }, [postMessage]);
@@ -1001,7 +905,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   ) => {
     const sessionId = sessionIdRef.current;
     if (!sessionId || approvalWriteRef.current) return;
-    if (!portRef.current) {
+    if (!clientPort.hasPort()) {
       setState(prev => ({ ...prev, lastError: t('chat.session.notConnected') }));
       return;
     }
@@ -1051,17 +955,14 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       setState(prev => ({ ...prev, approvalPolicy }));
       return;
     }
-    const port = portRef.current;
-    if (!port) {
+    if (!clientPort.hasPort()) {
       toast.error(t('chat.session.notConnected'));
       return;
     }
     const requestId = crypto.randomUUID();
     approvalWriteRef.current = requestId;
     setState(prev => ({ ...prev, approvalPolicySaving: true }));
-    try {
-      port.postMessage({ type: 'set_approval_policy', sessionId: expectedSessionId, approvalPolicy, requestId } satisfies ClientMessage);
-    } catch {
+    if (!clientPort.post({ type: 'set_approval_policy', sessionId: expectedSessionId, approvalPolicy, requestId } satisfies ClientMessage)) {
       approvalWriteRef.current = null;
       setState(prev => ({ ...prev, approvalPolicySaving: false }));
       toast.error(t('chat.session.notConnected'));
@@ -1069,15 +970,20 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   }, []);
 
   const subscribe = useCallback((sessionId: string) => {
-    const isSessionChange = sessionIdRef.current !== sessionId;
+    const previousSessionId = sessionIdRef.current;
+    const isSessionChange = previousSessionId !== sessionId;
+    sessionIdRef.current = sessionId;
+    if (isSessionChange && previousSessionId && !clientPort.hasSessionSubscriber(previousSessionId)) {
+      postMessage({ type: 'unsubscribe', sessionId: previousSessionId });
+    }
     if (isSessionChange) {
       resetFollowUp();
+      forkPendingRef.current = false;
       approvalWriteRef.current = null;
       confirmedApprovalPolicy.current = 'ask';
       setPendingTools(new Map());
       setPendingPermissions(new Map());
     }
-    sessionIdRef.current = sessionId;
     renamedSinceSubscribeRef.current = null;
     approvalSnapshotRef.current = 'pending';
     setState(prev => isSessionChange
@@ -1101,7 +1007,9 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
   }, [postMessage, resetFollowUp]);
 
   const unsubscribe = useCallback(() => {
+    const previousSessionId = sessionIdRef.current;
     resetFollowUp();
+    forkPendingRef.current = false;
     sessionIdRef.current = null;
     approvalSnapshotRef.current = null;
     approvalWriteRef.current = null;
@@ -1116,7 +1024,7 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
       sessionTitle: '',
       approvalPolicy: policy,
       approvalPolicySaving: false,
-      connected: true,
+      connected: clientPort.isConnected(),
       lastError: null,
       contextUsage: null,
       queue: [],
@@ -1124,7 +1032,9 @@ export function useBackgroundAgent(callbacks: AgentPortCallbacks) {
     });
     setPendingTools(new Map());
     setPendingPermissions(new Map());
-    postMessage({ type: 'unsubscribe' });
+    if (previousSessionId && !clientPort.hasSessionSubscriber(previousSessionId)) {
+      postMessage({ type: 'unsubscribe', sessionId: previousSessionId });
+    }
   }, [postMessage, resetFollowUp]);
 
   const resolveTool = useCallback((toolName: string, response: any) => {

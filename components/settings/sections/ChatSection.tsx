@@ -18,6 +18,9 @@ import {
   followUpDelivery,
   showConversationPages,
   type FollowUpDelivery,
+  sidepanelCloseBehavior,
+  resolveSidePanelCloseBehavior,
+  type SidePanelCloseBehavior,
   compactionModel,
   compactionSettings,
   providerCredentials,
@@ -252,12 +255,51 @@ function FollowUpDeliveryPanel() {
   );
 }
 
+const CLOSE_BEHAVIOR_OPTIONS: RadioOption<SidePanelCloseBehavior>[] = [
+  { value: 'continue', getLabel: () => t('settings.chat.closeBehavior.continue') },
+  { value: 'abort', getLabel: () => t('settings.chat.closeBehavior.abort') },
+];
+
+/** 「关闭侧边栏时」：运行中的普通对话继续在后台完成，或立即中断（自动任务始终豁免）。 */
+function CloseBehaviorPanel() {
+  const labelId = useId();
+  const hintId = useId();
+  // undefined = 还没读出来，期间禁用、不让操作
+  const [rawBehavior] = useStorageItem(sidepanelCloseBehavior, undefined);
+  const behavior = resolveSidePanelCloseBehavior(rawBehavior);
+  // 直接写 storage、由 watch 推回界面（同 FollowUpDeliveryPanel）：写失败时选项不会停在假状态
+  const write = (next: SidePanelCloseBehavior) => {
+    void sidepanelCloseBehavior.setValue(next).catch((err) => {
+      console.warn('[chat] update sidepanel close behavior failed:', err);
+      toast.error(t('errors.closeBehaviorSettingSaveFailed'));
+    });
+  };
+
+  return (
+    <div className="space-y-2">
+      <Label id={labelId} className="text-sm">{t('settings.chat.closeBehavior.label')}</Label>
+      <InlineRadioGroup
+        value={behavior}
+        options={CLOSE_BEHAVIOR_OPTIONS}
+        onChange={write}
+        labelId={labelId}
+        describedBy={hintId}
+        disabled={rawBehavior === undefined}
+      />
+      <p id={hintId} className="text-xs text-muted-foreground">
+        {t('settings.chat.closeBehavior.hint')}
+      </p>
+    </div>
+  );
+}
+
 /**
- * 「对话」主面板：每次对话怎么运作。五块内容都只影响对话本身，故合为一节：
+ * 「对话」主面板：每次对话怎么运作。这些配置都只影响对话本身，故合为一节：
  * - 自定义指引：追加到系统提示词末尾的用户规则。
  * - 上下文压缩：总开关 + 触发阈值 + 压缩专用模型，见 `CompactionPanel`。
  * - 自动标题：首轮结束后用一次短补全替换默认标题（可关；model null = 跟随对话主模型）。
  * - 任务运行中发送消息：发送按钮默认排队还是插话，见 `FollowUpDeliveryPanel`。
+ * - 关闭侧边栏时：运行中普通对话后台继续或立即中断，见 `CloseBehaviorPanel`。
  * - 联网搜索：`web_search` 工具用哪些引擎、按什么顺序回退。
  */
 function ChatPanel({ onEditEngine }: { onEditEngine: (id: string) => void }) {
@@ -341,6 +383,7 @@ function ChatPanel({ onEditEngine }: { onEditEngine: (id: string) => void }) {
         <Switch id="show-conversation-pages" checked={showPages} onCheckedChange={setShowPages} />
       </div>
       <FollowUpDeliveryPanel />
+      <CloseBehaviorPanel />
 
       <SearchEnginesPanel onEditEngine={onEditEngine} />
     </div>

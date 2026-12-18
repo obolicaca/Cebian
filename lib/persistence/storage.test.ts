@@ -13,6 +13,9 @@ import {
   resolveOrganizeSettings,
   resolvePageInteractionSettings,
   pageInteractionSettings,
+  sidepanelCloseBehavior,
+  resolveSidePanelCloseBehavior,
+  workspaceLayout,
 } from '@/lib/persistence/storage';
 
 // organize 配置的回填：早期只存 { enabled }，后续加了 organize 子结构。WXT 的 fallback
@@ -272,5 +275,35 @@ describe('resolveChatAppearance', () => {
     expect(await chatAppearance.getValue()).toEqual(DEFAULT);
     // 读 fallback 不落盘：原始 key 仍缺失，备份 merge 才能把整个对象补进来
     expect(await fakeBrowser.storage.local.get('chatAppearance')).toEqual({});
+  });
+});
+
+describe('sidepanelCloseBehavior 存储项', () => {
+  it('默认后台继续运行，且非法值回退 continue', async () => {
+    fakeBrowser.reset();
+    expect(await sidepanelCloseBehavior.getValue()).toBe('continue');
+    expect(resolveSidePanelCloseBehavior(undefined)).toBe('continue');
+    expect(resolveSidePanelCloseBehavior('continue')).toBe('continue');
+    expect(resolveSidePanelCloseBehavior('abort')).toBe('abort');
+    expect(resolveSidePanelCloseBehavior('unexpected')).toBe('continue');
+
+    await sidepanelCloseBehavior.setValue('abort');
+    expect(await sidepanelCloseBehavior.getValue()).toBe('abort');
+  });
+});
+
+describe('workspaceLayout 存储项', () => {
+  it('默认返回 null，并支持本地持久化读写工作区布局', async () => {
+    fakeBrowser.reset();
+    expect(await workspaceLayout.getValue()).toBeNull();
+    const layout = {
+      panes: [
+        { id: 'pane-1', sessionId: 's1', widthRatio: 0.4 },
+        { id: 'pane-main', sessionId: 's2', widthRatio: 0.6 },
+      ],
+      activePaneId: 'pane-1',
+    };
+    await workspaceLayout.setValue(layout);
+    expect(await workspaceLayout.getValue()).toEqual(layout);
   });
 });

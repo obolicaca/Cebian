@@ -67,6 +67,19 @@ function setInstanceId(port: chrome.runtime.Port, instanceId: string): void {
   if (state) state.instanceId = instanceId;
 }
 
+/** 判断端口是否来自侧边栏/独立标签页（`/sidepanel.html`），区别于设置页连接。 */
+function isSidePanelPort(port: chrome.runtime.Port): boolean {
+  return port.sender?.url?.split(/[?#]/, 1)[0] === chrome.runtime.getURL('/sidepanel.html');
+}
+
+/** 是否仍有已连接的侧边栏端口（用于判断刚断开的是否为最后一个聊天 UI 实例）。 */
+function hasSidePanelPorts(): boolean {
+  for (const port of ports.keys()) {
+    if (isSidePanelPort(port)) return true;
+  }
+  return false;
+}
+
 // ─── 连接生命周期 ───
 
 /** 订阅「新端口已登记」。回调里可发域首帧、接路由。返回取消订阅函数。 */
@@ -92,7 +105,7 @@ function setupPortRegistry(): void {
     // 只受理 UI 实例的长连接；其它端口（划词流式）由各自的 handler 处理。
     if (port.name !== CLIENT_PORT || port.sender?.id !== chrome.runtime.id) return;
     const path = port.sender.url?.split(/[?#]/, 1)[0];
-    if (path !== chrome.runtime.getURL('/sidepanel.html') && path !== chrome.runtime.getURL('/settings.html')) return;
+    if (!isSidePanelPort(port) && path !== chrome.runtime.getURL('/settings.html')) return;
 
     ports.set(port, { instanceId: null });
     // 传输层握手：告诉对端「已登记」。域相关的首帧由订阅者各自发送。
@@ -118,4 +131,6 @@ export {
   broadcastAll,
   getPortState,
   setInstanceId,
+  isSidePanelPort,
+  hasSidePanelPorts,
 };

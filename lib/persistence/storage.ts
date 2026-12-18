@@ -10,6 +10,7 @@ import type { SearchEnginesConfig } from '@/lib/search/types';
 import { DEFAULT_RECORDER_OPTIONS } from '@/lib/recorder/constants';
 import type { RecorderOptions } from '@/lib/recorder/types';
 import type { LanguagePreference } from '@/lib/i18n/locales';
+import type { WorkspaceLayoutState } from '@/entrypoints/sidepanel/workspace-layout';
 
 // ─── Provider credential types ───
 
@@ -351,6 +352,22 @@ export const followUpDelivery = storage.defineItem<FollowUpDelivery>(
   { fallback: 'queue' },
 );
 
+/**
+ * 关闭侧边栏时对运行中普通对话任务的处理策略：
+ * - `continue`（默认）：留在后台继续运行至完成；
+ * - `abort`：立即中断无观众的普通对话任务（自动任务始终豁免）。
+ */
+export type SidePanelCloseBehavior = 'continue' | 'abort';
+
+export function resolveSidePanelCloseBehavior(raw: unknown): SidePanelCloseBehavior {
+  return raw === 'abort' ? 'abort' : 'continue';
+}
+
+export const sidepanelCloseBehavior = storage.defineItem<SidePanelCloseBehavior>(
+  'local:sidepanelCloseBehavior',
+  { fallback: 'continue' },
+);
+
 /** 录制选项（录操作 / 网络请求），记住上次的选择。 */
 export const recorderOptions = storage.defineItem<RecorderOptions>(
   'local:recorderOptions',
@@ -689,12 +706,23 @@ export interface SidePanelHandoff {
   /** Compatibility with handoffs written by an older extension page. */
   historyAutomatic?: boolean | null;
   libraryView?: string | null;
+  /** 展开/返回多栏工作区时携带的完整 1–3 栏布局快照；普通单会话交接省略此字段。 */
+  layout?: WorkspaceLayoutState;
   sessionId: string;
   windowId: number;
 }
 
 export const pendingSidePanelHandoff = storage.defineItem<SidePanelHandoff | null>(
   'local:pendingSidePanelHandoff',
+  { fallback: null },
+);
+
+/**
+ * 侧边栏 1–3 栏工作区的本机布局持久化（栏数、顺序、宽度比例、绑定的 sessionId 与激活栏）。
+ * 纯设备本地 UI 状态，不含密钥，备份归类为 exclude；`null` 表示尚未保存过布局。
+ */
+export const workspaceLayout = storage.defineItem<WorkspaceLayoutState | null>(
+  'local:workspaceLayout',
   { fallback: null },
 );
 

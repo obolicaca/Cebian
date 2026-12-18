@@ -12,7 +12,26 @@ import { isFolderRelativePath } from '@/lib/agent/folder-attachment';
 import { t } from '@/lib/i18n';
 import { toast } from 'sonner';
 
-export function ComposerUploadButton({ disabled, accept, folderMaxBytes, onFiles, onFolder, onLibrary, focusEditor }: {
+/** 过滤非法或重复路径并按路径排序；空目录提示后返回 null。 */
+function filterFolderSelection(folder: FolderSelection): FolderSelection | null {
+  if (!folder.files.length) {
+    toast.info(t('chat.composer.emptyFolder'));
+    return null;
+  }
+  const seen = new Set<string>();
+  const unavailable: string[] = [];
+  const files = folder.files.filter(({ path, file }) => {
+    if (!isFolderRelativePath(path) || seen.has(path)) {
+      unavailable.push(path || file.name);
+      return false;
+    }
+    seen.add(path);
+    return true;
+  }).sort((a, b) => a.path.localeCompare(b.path));
+  return { ...folder, files, unavailable };
+}
+
+function ComposerUploadButton({ disabled, accept, folderMaxBytes, onFiles, onFolder, onLibrary, focusEditor }: {
   disabled: boolean;
   accept: string;
   folderMaxBytes?: number;
@@ -27,18 +46,8 @@ export function ComposerUploadButton({ disabled, accept, folderMaxBytes, onFiles
   const [selection, setSelection] = useState<FolderSelection>();
 
   const reviewFolder = (folder: FolderSelection) => {
-    if (!folder.files.length) { toast.info(t('chat.composer.emptyFolder')); return; }
-    const seen = new Set<string>();
-    const unavailable: string[] = [];
-    const files = folder.files.filter(({ path, file }) => {
-      if (!isFolderRelativePath(path) || seen.has(path)) {
-        unavailable.push(path || file.name);
-        return false;
-      }
-      seen.add(path);
-      return true;
-    }).sort((a, b) => a.path.localeCompare(b.path));
-    setSelection({ ...folder, files, unavailable });
+    const reviewed = filterFolderSelection(folder);
+    if (reviewed) setSelection(reviewed);
   };
   const showFileError = (error: unknown) => {
     console.warn('[Upload picker]', error);
@@ -91,3 +100,5 @@ export function ComposerUploadButton({ disabled, accept, folderMaxBytes, onFiles
     </>
   );
 }
+
+export { ComposerUploadButton };

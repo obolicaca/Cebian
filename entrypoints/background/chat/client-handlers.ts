@@ -5,9 +5,9 @@ import { snapshotTabReferences } from '../agent/tab-references';
 import { findTabReferences } from '@/lib/agent/tab-references';
 
 // chat 域的客户端消息 handler：会话订阅 / 发送 / 取消 / 重试 / 工具与授权裁决 /
-// 历史列表、删除、分叉与改名，以及「最后一个 viewer 断连后延迟取消 agent」的 grace-cancel 策略。
+// 历史列表、删除、分叉与改名，以及端口断连后按 `sidepanelCloseBehavior` 决定后台继续或中断的策略。
 //
-// grace-cancel 住在这里而不是 `viewers.ts`：viewers 只放路由状态与投递，若它自己调
+// 断连策略住在这里而不是 `viewers.ts`：viewers 只放路由状态与投递，若它自己调
 // `sessionManager.cancel()` 会与 session-manager 成运行时环（session-manager 广播要经
 // viewers）。handler 层没有这个问题 —— session-manager 不 import 本文件。
 
@@ -20,10 +20,11 @@ import { sessionManager } from './session-manager';
 import { sessionStore, type LoadedSession } from './session-store';
 import { isExtensionPageSender } from '@/lib/ipc/sender';
 import type { SessionSnapshot } from '@/lib/ipc/protocol';
-import { setViewing, stopViewing, isViewing, hasViewer, broadcastToViewers } from './viewers';
+import { addViewing, removeViewing, clearViewing, isViewing, hasViewer, broadcastToViewers } from './viewers';
 import { flushStreamOps } from './stream-broadcast';
 import { registerClientHandlers, type ClientHandlerMap } from '../ipc/client-router';
-import { onPortConnect, onPortDisconnect, post, broadcastAll } from '../ipc/port-registry';
+import { onPortConnect, onPortDisconnect, post, broadcastAll, isSidePanelPort, hasSidePanelPorts } from '../ipc/port-registry';
+import { sidepanelCloseBehavior, resolveSidePanelCloseBehavior } from '@/lib/persistence/storage';
 import { taskActivity } from '@/lib/agent/task-activity';
 import { vfs } from '@/lib/persistence/vfs';
 import { releaseFolderUploads, retainFolderUploads } from '@/lib/persistence/folder-uploads';
@@ -33,51 +34,42 @@ import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { normalizeSessionTitle } from '@/lib/agent/session-title';
 import { isValidSessionId } from '@/lib/utils';
 
-// ─── Grace cancel ───
+// ─── 关闭侧边栏时的断连策略 ───
 
 /**
- * Grace period after the last viewer of a session disconnects before the
- * agent is cancelled. Lets the user close the sidepanel briefly (switch tabs,
- * copy text, navigate away) without killing an in-flight response.
- *
- * The agent's keepalive (`SessionManager.updateKeepAlive`) prevents the SW
- * from being terminated while `isRunning === true`, so the timer is
- * guaranteed to fire as long as the agent is still working.
+ * 端口断开后按用户配置决定是否中止无观众的普通对话任务：
+ * - `continue`（默认）：不取消，所有运行中任务在后台继续跑完；
+ * - `abort`：立即取消该端口曾观看的无观众普通对话；若已无任何活跃 UI 端口，一并收口
+ *   此前通过关单栏转入后台的普通对话。自动任务由 `cancelUnviewedChat` 始终豁免。
  */
-const AGENT_GRACE_PERIOD_MS = 60_000;
+async function handleChatPortDisconnect(port: chrome.runtime.Port): Promise<void> {
+  const viewed = clearViewing(port);
+  const sidepanel = isSidePanelPort(port);
+  if (viewed.length === 0 && !sidepanel) return;
 
-/**
- * Pending grace cancels keyed by sessionId. When the last viewer
- * disconnects we don't cancel the agent immediately — we schedule a
- * cancel `AGENT_GRACE_PERIOD_MS` later so a quick reconnect (user closes
- * then reopens the sidepanel) keeps the stream alive.
- */
-const graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
-
-function scheduleGraceCancel(sessionId: string): void {
-  // Replace any existing timer so the most recent disconnect wins.
-  const existing = graceTimers.get(sessionId);
-  if (existing) clearTimeout(existing);
-  const timer = setTimeout(() => {
-    graceTimers.delete(sessionId);
-    // Defensive: the viewer table is the source of truth. In a single-threaded
-    // SW runtime `clearTimeout` reliably cancels a pending timer, so this
-    // check normally always passes — but it costs nothing to verify.
-    if (!hasViewer(sessionId)) {
-      void cancelUnviewedChat(sessionId, hasViewer).catch(err =>
-        console.warn(`[grace-cancel] agent cancel failed for ${sessionId}:`, err),
-      );
-    }
-  }, AGENT_GRACE_PERIOD_MS);
-  graceTimers.set(sessionId, timer);
-}
-
-function cancelGrace(sessionId: string): void {
-  const t = graceTimers.get(sessionId);
-  if (t) {
-    clearTimeout(t);
-    graceTimers.delete(sessionId);
+  let behavior: ReturnType<typeof resolveSidePanelCloseBehavior> = 'continue';
+  try {
+    behavior = resolveSidePanelCloseBehavior(await sidepanelCloseBehavior.getValue());
+  } catch (err) {
+    console.warn('[close-abort] failed to read sidepanelCloseBehavior:', err);
+    return;
   }
+  if (behavior !== 'abort') return;
+
+  const candidates = new Set<string>(viewed);
+  if (sidepanel && !hasSidePanelPorts()) {
+    for (const id of sessionManager.activeSessionIds()) candidates.add(id);
+  }
+  await Promise.allSettled(
+    Array.from(candidates, async (sessionId) => {
+      if (hasViewer(sessionId)) return;
+      try {
+        await cancelUnviewedChat(sessionId, hasViewer);
+      } catch (err) {
+        console.warn(`[close-abort] agent cancel failed for ${sessionId}:`, err);
+      }
+    }),
+  );
 }
 
 // ─── Handlers ───
@@ -109,10 +101,7 @@ function toSessionSnapshot(loaded: LoadedSession): SessionSnapshot {
 const chatClientHandlers: ClientHandlerMap = {
   async subscribe(port, msg) {
     post(port, { type: 'task_activity', tasks: taskActivity.snapshot() });
-    setViewing(port, msg.sessionId);
-    // A new viewer arrived — cancel any pending grace timer for this
-    // session so we don't kill an agent that's about to be observed again.
-    cancelGrace(msg.sessionId);
+    addViewing(port, msg.sessionId);
     // Send current agent state if the agent is running for this session
     if (sessionManager.getSessionState(msg.sessionId)) {
       // Title isn't part of the in-memory agent state — load it from DB
@@ -123,7 +112,7 @@ const chatClientHandlers: ClientHandlerMap = {
       // 它是本函数最后一个悬挂点，必须先于快照取样——见下
       const branchInfo = await sessionManager.getBranchInfo(msg.sessionId).catch(() => undefined);
       // 快照必须在**所有 await 之后**同步取样、取样与 post 之间不再悬挂：
-      // 上面 setViewing 后本 port 已在收流式广播，任何夹在取样与 post 之间
+      // 上面 addViewing 后本 port 已在收流式广播，任何夹在取样与 post 之间
       // 的 await 都可能让先送达的新帧被这份旧快照回退。
       // 取样前先把待发的增量帧 flush 出去（见 flushStreamOps 注释）：快照
       // 已包含这些增量，若留在缓冲里，快照之后到期的 trailing 帧会把同一
@@ -167,8 +156,7 @@ const chatClientHandlers: ClientHandlerMap = {
         sessionId: msg.sessionId,
         session: loaded ? toSessionSnapshot(loaded) : null,
       });
-      // 冷加载也要能看到占用环：会话在最后一个观众离开约 60s 后就被回收、SW 也会闲置
-      // 终止，所以「关掉侧边栏过一会儿再点开长会话」走的正是这条路。
+      // 冷加载也要能看到占用环：SW 闲置终止或用户配置关闭中断后再点开长会话，走的正是这条路。
       if (loaded) sessionManager.pushStoredContextUsage(msg.sessionId, loaded.record);
     }
     // 排队列表独立于 agent 是否在跑（停止后队列还在），两条路径都补发一帧（issue #96）。
@@ -188,8 +176,12 @@ const chatClientHandlers: ClientHandlerMap = {
     }
   },
 
-  unsubscribe(port) {
-    stopViewing(port);
+  unsubscribe(port, msg) {
+    if (typeof msg.sessionId === 'string' && msg.sessionId) {
+      removeViewing(port, msg.sessionId);
+    } else {
+      clearViewing(port);
+    }
   },
 
   async set_approval_policy(port, msg) {
@@ -213,7 +205,7 @@ const chatClientHandlers: ClientHandlerMap = {
 
   prompt(port, msg) {
     const sessionId = msg.sessionId ?? crypto.randomUUID();
-    setViewing(port, sessionId);
+    addViewing(port, sessionId);
     // Start the agent (async — events will be broadcast).
     // For new sessions, sessionManager.prompt() persists the session and
     // broadcasts 'session_created' before starting, so the client can
@@ -284,14 +276,12 @@ const chatClientHandlers: ClientHandlerMap = {
   },
 
   queue_send_now(port, msg) {
-    setViewing(port, msg.sessionId);
+    addViewing(port, msg.sessionId);
     sessionManager.sendQueuedNow(msg.sessionId, msg.id).catch((err) => postPromptError(port, msg.sessionId, err));
   },
 
   cancel(port, msg) {
     if (!port.sender || !isExtensionPageSender(port.sender) || !isViewing(port, msg.sessionId)) return;
-    // User-initiated cancel — immediate, no grace period.
-    cancelGrace(msg.sessionId);
     void stopChat(msg.sessionId).catch(err =>
       console.warn(`[cancel] agent cancel failed for ${msg.sessionId}:`, err),
     );
@@ -302,7 +292,7 @@ const chatClientHandlers: ClientHandlerMap = {
     // ServerMessage just like `prompt` so the sidepanel can surface
     // "no user message found" / "agent already running" / model setup
     // failures consistently.
-    setViewing(port, msg.sessionId);
+    addViewing(port, msg.sessionId);
     // 同 prompt：透传本轮重试携带的 model / thinkingLevel 作 override；
     // entryId 指定要重试的轮（缺省 = 最后一轮）。
     void sessionManager.retry(msg.sessionId, {
@@ -321,7 +311,7 @@ const chatClientHandlers: ClientHandlerMap = {
   edit_message(port, msg) {
     // 编辑已发送的 user 消息并从该点重新生成（issue #44）。错误经 `error`
     // ServerMessage 冒泡，与 prompt / retry 一致。
-    setViewing(port, msg.sessionId);
+    addViewing(port, msg.sessionId);
     void sessionManager.editMessage(msg.sessionId, msg.entryId, { text: msg.text, composerDisplay: msg.composerDisplay }, {
       model: msg.model,
       thinkingLevel: msg.thinkingLevel,
@@ -337,7 +327,7 @@ const chatClientHandlers: ClientHandlerMap = {
 
   compact(port, msg) {
     // 手动压缩（issue #85）。错误经 `error` ServerMessage 冒泡，与 retry / switch_branch 一致。
-    setViewing(port, msg.sessionId);
+    addViewing(port, msg.sessionId);
     sessionManager.compact(msg.sessionId).catch((err) => {
       post(port, {
         type: 'error',
@@ -384,7 +374,7 @@ const chatClientHandlers: ClientHandlerMap = {
 
   switch_branch(port, msg) {
     // 切换分支：后台 moveLane + 重投影，结果经 session_state（带 branchInfo）广播。
-    setViewing(port, msg.sessionId);
+    addViewing(port, msg.sessionId);
     sessionManager.switchBranch(msg.sessionId, msg.targetEntryId).catch((err) => {
       post(port, {
         type: 'error',
@@ -419,7 +409,7 @@ const chatClientHandlers: ClientHandlerMap = {
 
   /**
    * 删除一个或多个会话。逐个串行处理而非并发：每条都要动 VFS 与 Dexie 事务，一起放出去
-   * 只会互相抢锁，各自的 `destroySession` / grace timer 副作用也该彼此隔离。
+   * 只会互相抢锁，各自的 `destroySession` 内存态清理副作用也该彼此隔离。
    *
    * 单条失败不影响其余：整条 handler 抛出会让 router 回一个通用 error，而已经删掉的
    * 那些得不到广播，UI 就会显示出一份与库不符的列表。但失败也**不能**只写日志——客户端
@@ -450,8 +440,6 @@ const chatClientHandlers: ClientHandlerMap = {
           lastError = t('common.historySearch.taskStillRunning');
           continue;
         }
-        // Cancel any pending grace timer — the session is going away.
-        cancelGrace(sessionId);
         // Best-effort workspace cleanup. `vfs.rm({force:true})` already
         // tolerates ENOENT, so no exists pre-check is needed. Tolerate any
         // other VFS error and continue with DB deletion — a leaked workspace
@@ -574,7 +562,7 @@ const chatClientHandlers: ClientHandlerMap = {
     } catch (err) {
       console.warn(`[session_fork] failed to copy workspace ${srcWorkspace} → ${dstWorkspace}:`, err);
     }
-    post(port, { type: 'session_forked', sessionId: forked.id, title: forked.title });
+    post(port, { type: 'session_forked', sessionId: forked.id, sourceSessionId: sessionId, title: forked.title });
   },
 
   async set_turn_bookmark(port, { requestId, sessionId, entryId, value }) {
@@ -626,10 +614,9 @@ const chatClientHandlers: ClientHandlerMap = {
 };
 
 /**
- * 注册 chat 域 handler，并接上断连策略：viewer 出表后若该会话再无人观看，
- * 调度 grace-cancel（而非立即取消），让「关掉侧边栏又马上打开」不打断流式回复。
- * 注意只有**断连**走这条；`unsubscribe` 同样调 `stopViewing`，但用户还在（只是换了
- * 页面），不触发 grace-cancel。
+ * 注册 chat 域 handler，并接上断连策略：端口断开时清理其全部会话订阅，按用户设置的
+ * `sidepanelCloseBehavior` 决定后台继续（默认）或立即中断无观众普通对话（自动任务豁免）。
+ * 注意只有**断连**走这条；`unsubscribe` 只移除订阅，不触发中断。
  *
  * 在 `index.ts` 启动序列里、`setupPortRegistry()` 之前同步调用。
  */
@@ -639,13 +626,12 @@ function setupChatClientHandlers(): void {
   registerClientHandlers(chatClientHandlers);
 
   onPortDisconnect((port) => {
-    const sessionId = stopViewing(port);
-    if (sessionId && !hasViewer(sessionId)) {
-      scheduleGraceCancel(sessionId);
-    }
+    void handleChatPortDisconnect(port).catch((err) => {
+      console.warn('[close-abort] disconnect handler failed:', err);
+    });
   });
 }
 
 // ─── 公开 API ───
 
-export { setupChatClientHandlers, chatClientHandlers };
+export { setupChatClientHandlers, chatClientHandlers, handleChatPortDisconnect };

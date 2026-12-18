@@ -18,6 +18,7 @@ import {
   autoTitleSettings,
   followUpSettings,
   followUpDelivery,
+  sidepanelCloseBehavior,
   showConversationPages,
   chatAppearance,
   customProviders,
@@ -41,6 +42,7 @@ import {
   floatingBallPosition,
   recorderOptions,
   pendingSidePanelHandoff,
+  workspaceLayout,
   type MCPServerConfig,
   type ProviderCredentials,
   type WebDavConfig,
@@ -294,6 +296,7 @@ export const BACKUP_REGISTRY: BackupEntry<any>[] = [
   entry({ item: followUpSettings, storageClass: 'settings' }),
   entry({ item: showConversationPages, storageClass: 'settings' }),
   entry({ item: followUpDelivery, storageClass: 'settings' }),
+  entry({ item: sidepanelCloseBehavior, storageClass: 'settings' }),
   // 对话区外观（字号 / 字体，无密钥）。无 fillMissing：merge 下本地没存过才从备份补入整个对象。
   entry({ item: chatAppearance, storageClass: 'settings' }),
   entry({
@@ -389,6 +392,8 @@ export const BACKUP_REGISTRY: BackupEntry<any>[] = [
   entry({ item: magpieThinkingCatalog, storageClass: 'exclude' }),
   // 「在侧边栏继续」的一次性交接标记（派生，备份无意义）。
   entry({ item: pendingSidePanelHandoff, storageClass: 'exclude' }),
+  // 多栏工作区布局（设备本地 UI 状态，无密钥）。
+  entry({ item: workspaceLayout, storageClass: 'exclude' }),
   // Python 执行授权仅在当前浏览器配置中有效。
   entry({ item: pythonAlwaysAllow, storageClass: 'exclude' }),
   entry({ item: settingsFilePanelWidth, storageClass: 'exclude' }),

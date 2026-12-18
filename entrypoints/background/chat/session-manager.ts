@@ -716,6 +716,19 @@ class SessionManager {
     return [...this.sessions.values()].some((s) => s.phase !== 'idle');
   }
 
+  /** 返回当前所有正在运行或待启动的普通/自动任务会话 id（去重，排除网页划词浮窗会话），供关闭侧栏「立即中断」策略统一收口。 */
+  activeSessionIds(): string[] {
+    const ids = new Set<string>();
+    for (const [id, session] of this.sessions) {
+      if (this.selectionTurns.has(id)) continue;
+      if (session.phase !== 'idle' || session.agent.state.isStreaming) ids.add(id);
+    }
+    for (const id of this.pendingStarts.keys()) {
+      if (!this.selectionTurns.has(id)) ids.add(id);
+    }
+    return Array.from(ids);
+  }
+
   /**
    * 解析「本会话该用哪个模型」成 pi-ai 运行时 `Model`。读存储（凭据 + 自定义 provider）
    * 后委托纯函数 `resolveModel`。

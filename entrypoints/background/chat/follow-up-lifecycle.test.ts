@@ -12,7 +12,7 @@ import { chatClientHandlers } from './client-handlers';
 import { sessionStore } from './session-store';
 import * as factory from '../agent/factory';
 import { generateFollowUpSuggestion } from './follow-up-generator';
-import { setViewing, stopViewing } from './viewers';
+import { addViewing, clearViewing } from './viewers';
 
 vi.mock('../agent/prompt-composer', () => ({ composeUserMessage: async (s: string) => s, composeSystemPrompt: async () => 'system' }));
 vi.mock('../providers/credentials', () => ({ resolveProviderApiKey: async () => 'test' }));
@@ -26,7 +26,7 @@ const viewer = { postMessage } as unknown as chrome.runtime.Port;
 async function start(origin?: 'task', firstTool?: 'run_code' | 'ask_user') {
   vi.spyOn(chrome.i18n, 'getMessage').mockImplementation(key => key);
 
-  setViewing(viewer, id);
+  addViewing(viewer, id);
   await autoTitleSettings.setValue({ enabled: false, model: null });
   await sessionStore.create({ id, model: model.id, provider: model.provider, title: 'Test', userInstructions: '', thinkingLevel: 'off', origin });
   const original = factory.createCebianAgent;
@@ -66,7 +66,7 @@ async function start(origin?: 'task', firstTool?: 'run_code' | 'ask_user') {
 }
 
 afterEach(async () => {
-  stopViewing(viewer);
+  clearViewing(viewer);
   sessionManager.destroySession(id);
   await sessionStore.delete(id);
   vi.restoreAllMocks();
@@ -85,7 +85,7 @@ it('generates only for the last queued prompt and consumes the suggestion once a
   const sourceEntryId = sessionManager.getSessionState(id)!.messages.at(-1)!.entryId!;
   const secondPost = vi.fn();
   const secondViewer = { postMessage: secondPost } as unknown as chrome.runtime.Port;
-  setViewing(secondViewer, id);
+  addViewing(secondViewer, id);
   try {
     const consume = chatClientHandlers.consume_follow_up_suggestion!;
     const request = { type: 'consume_follow_up_suggestion' as const, sessionId: id, sourceEntryId };
@@ -100,7 +100,7 @@ it('generates only for the last queued prompt and consumes the suggestion once a
     expect(postMessage).toHaveBeenCalledWith(hidden);
     expect(secondPost).toHaveBeenCalledWith(hidden);
   } finally {
-    stopViewing(secondViewer);
+    clearViewing(secondViewer);
   }
 });
 

@@ -38,6 +38,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 点击输入框中的资料库文件、图片、文件夹、技能或提示词，可查看对应的原件。提示词预览保留模板变量。
 - 本地附件支持临时预览和逐层浏览文件夹。可选择保存位置、修改名称，将单个文件或整个文件夹保存到资料库。同名文件可确认覆盖，部分失败时可重试。
 - 图片编辑器顶部工具栏新增「保存到资料库」。可将当前画面保存为 PNG，继续编辑后再用 ✓ 将另一个版本应用到对话附件。
+- 支持 1 至 3 栏并排独立多模型 AI 侧边栏：点击左上角 `+` 菜单可新建对话或在左侧新增分栏，点击分栏以侧边主题色细边框高亮当前栏，支持直接拖拽栏头换位、拖拽分割线调宽（最小 280px、双击恢复等宽）、栏内独立历史列表防重复打开与「在新分栏打开」、网页划词与悬浮球按当前激活栏优先投递（侧边栏关闭时回落最右侧主栏）、展开/返回独立标签页完整承接布局，以及 `Alt+1/2/3`、`Alt+N`、`Alt+W`、`Esc` 快捷键。
+- 在「设置 → 对话」新增「关闭侧边栏时」策略，可配置关闭侧边栏后运行中的对话任务默认在后台继续执行，或立即中断（自动任务始终不受影响）。
 
 - Bookmark a page from the conversation with the button that replaces “Continue with this page”. Filter favorites by Webpage in the library, click the title to open the page, or click its source to return to the chat.
 - A green dot on the floating ball means the agent is working in this tab. An orange dot means it needs your approval or answer. These indicators work with the side panel closed and have a separate switch in Settings → Page interaction → Floating ball.
@@ -56,6 +58,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Click a library file, image, folder, skill or prompt in the composer to preview the original. Prompt previews show the template variables.
 - Preview local attachments and browse nested folders. Choose a destination and name to save a file or a whole folder to the library. Confirm replacements for existing files and retry partial uploads.
 - Use Save to library in the image editor’s top toolbar to save the current image as a PNG. Keep editing and use ✓ to apply a different version to the chat attachment.
+- Added an independent 1–3 pane side-by-side multi-model AI sidebar: use the top-left `+` menu to start a new chat or open a new pane on the left, click any pane to highlight it with a theme-colored side border, drag pane headers directly to reorder, resize split dividers (280px minimum, double-click to equalize), browse per-pane embedded history with duplicate-open protection and “Open in new pane”, route webpage selection actions and floating ball deliveries to the active pane (falling back to the rightmost main pane when closed), carry the full layout across Expand/Return tab handoffs, and navigate with `Alt+1/2/3`, `Alt+N`, `Alt+W`, and `Esc`.
+- Added a “When closing the sidebar” setting in Settings → Chat to keep running chats in the background by default or stop them immediately (automatic tasks are always exempt).
 
 ### 变更 / Changed
 

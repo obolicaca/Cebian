@@ -1,6 +1,17 @@
 import { createPortal } from 'react-dom';
-import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
-import { Routes, Route, Navigate, matchPath, useNavigate, useLocation } from 'react-router-dom';
+import {
+  type DragEvent,
+  Fragment,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
+import { matchPath, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { browser } from 'wxt/browser';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -8,37 +19,78 @@ import { Toaster } from '@/components/ui/sonner';
 import { DialogOutlet } from '@/components/dialogs/outlet';
 import { ConfirmOutlet } from '@/components/dialogs/confirm-outlet';
 import { UpdateNoticeOutlet } from '@/components/dialogs/update-notice-outlet';
-import { liveQuery } from 'dexie';
-import type { TaskDraft } from '@/lib/tools/draft-task';
-import type { TaskRun, TaskPage } from '@/lib/tasks/types';
-import { taskDb } from '@/lib/persistence/task-db';
 import { OnceTasksPanel } from '@/components/tasks/OnceTasksPanel';
 import { Header } from '@/components/layout/Header';
-import { HistoryPanel } from '@/components/layout/HistoryPanel';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { useChangelogOnUpdate } from '@/hooks/useChangelogOnUpdate';
 import { useChatAppearance } from '@/hooks/useChatAppearance';
 import { useFileDropGuard } from '@/hooks/useFileDropZone';
-import { pendingSidePanelHandoff, themePreference, type HistoryTab, type SidePanelHandoff } from '@/lib/persistence/storage';
-import { ChatLinkStyleContext, FileIconStyleContext, TaskRunningDotsContext, chatAppearanceStyle } from '@/lib/ui/chat-appearance';
+import { openExtensionTab } from '@/lib/browser/tab-actions';
 import { sessionListChannel } from '@/lib/agent/session-list-channel';
 import { t } from '@/lib/i18n';
-import { ChatPage } from './pages/chat';
-import { useSidePanelToggle } from './useSidePanelToggle';
-import { useSidePanelHandoff } from './useSidePanelHandoff';
-import { openExtensionTab } from '@/lib/browser/tab-actions';
 import { initialLibraryView, libraryView, parseLibraryView, rememberLibraryTab } from '@/lib/library/view';
+import { db } from '@/lib/persistence/db';
+import {
+  pendingSidePanelHandoff,
+  themePreference,
+  workspaceLayout,
+  type HistoryTab,
+  type SidePanelHandoff,
+} from '@/lib/persistence/storage';
+import type { TaskPage, TaskRun } from '@/lib/tasks/types';
+import type { TaskDraft } from '@/lib/tools/draft-task';
+import {
+  chatAppearanceStyle,
+  ChatLinkStyleContext,
+  FileIconStyleContext,
+  TaskRunningDotsContext,
+} from '@/lib/ui/chat-appearance';
+import { PaneColumn } from './PaneColumn';
+import { SplitDivider } from './SplitDivider';
+import { useSidePanelHandoff } from './useSidePanelHandoff';
+import { useSidePanelToggle } from './useSidePanelToggle';
+import {
+  collectOpenSessionIds,
+  createDefaultWorkspaceLayout,
+  findPaneBySessionId,
+  getMainPane,
+  isMainPane,
+  MAX_PANES,
+  normalizeWorkspaceLayout,
+  parseWorkspaceLayoutParam,
+  resolveExternalTargetPaneId,
+  serializeWorkspaceLayoutParam,
+  workspaceLayoutReducer,
+  type WorkspaceLayoutState,
+} from './workspace-layout';
 
 // Lazy-load Settings: pulls in CodeMirror, react-arborist, lightning-fs,
 // all provider/MCP forms, etc. — a large chunk that's only needed once
 // the user opens /settings. Keeping it out of the sidepanel's initial
 // bundle is the single biggest first-paint win.
 const SettingsRoutes = lazy(() =>
-  import('./pages/settings').then(m => ({ default: m.SettingsRoutes })),
+  import('./pages/settings').then((m) => ({ default: m.SettingsRoutes })),
 );
 const LibraryPanel = lazy(() =>
-  import('@/components/layout/LibraryPanel').then(m => ({ default: m.LibraryPanel })),
+  import('@/components/layout/LibraryPanel').then((m) => ({ default: m.LibraryPanel })),
 );
+
+const PANE_DRAG_MIME = 'application/x-cebian-pane-id';
+const EMPTY_FOCUS_REQUEST: { id: number; text?: string } = { id: 0 };
+
+/**
+ * 当前页面生命周期内的实时工作区布局缓存：
+ * 在设置页切换界面语言会触发 LocaleRoot 重挂载 App，优先恢复内存中的最新布局，
+ * 避免独立标签页重新读取过期的 URL 查询参数把当前改动冲掉。
+ */
+let cachedPageLayout: WorkspaceLayoutState | null = null;
+
+interface PaneHistoryState {
+  open: boolean;
+  tab: HistoryTab;
+}
+
+const DEFAULT_PANE_HISTORY: PaneHistoryState = { open: false, tab: 'regular' };
 
 /** Resolve 'system' to the actual theme based on OS preference (defaults to 'light'). */
 function resolveTheme(pref: 'dark' | 'light' | 'system'): 'dark' | 'light' {
@@ -50,58 +102,245 @@ function applyTheme(resolved: 'dark' | 'light') {
   document.documentElement.setAttribute('data-theme', resolved);
 }
 
-/**
- * 最近访问过的聊天路由，退出设置时回到这里；缺省 /chat/new 兜底首次进设置的情况。
- * 放在模块级而非 useRef：在设置里切换界面语言会让 App 整体 remount（见 LocaleRoot），
- * ref 会被重置成 /chat/new，「返回」就丢了原会话。
- */
-let lastChatPath = '/chat/new';
+function parseSessionIdFromChatPath(path: string): string | null {
+  const matched = matchPath('/chat/:sessionId', path)?.params.sessionId;
+  return matched && matched !== 'new' ? matched : null;
+}
 
 function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | 'windowId' | 'openerTabId'> }) {
   const [theme, setTheme] = useStorageItem(themePreference, 'system');
   const [themeReady, setThemeReady] = useState(false);
   // 对话区字号 / 字体：与主题一样先读出再渲染，避免首帧按默认字号画完再跳变
   const appearance = useChatAppearance();
+
+  const [layout, dispatchLayout] = useReducer(workspaceLayoutReducer, undefined, () => createDefaultWorkspaceLayout());
+  const [layoutReady, setLayoutReady] = useState(false);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const persistedOnceRef = useRef(false);
+
+  // 记录用户在本实例打开后是否主动点击 / 切换过某个分栏：
+  // 已主动聚焦则外部触发投递给当前激活栏；冷启动唤醒尚未聚焦时回落最右侧主栏。
+  const [hasUserFocusedPane, setHasUserFocusedPane] = useState(false);
+  const hasUserFocusedPaneRef = useRef(hasUserFocusedPane);
+  hasUserFocusedPaneRef.current = hasUserFocusedPane;
+
+  // 仅当由用户按 Tab 导航触发焦点切换时为 true，供 PaneColumn 区分键盘切栏与编程式 autoFocus。
+  const keyboardNavigatingRef = useRef(false);
+  useEffect(() => {
+    let resetFrame = 0;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      keyboardNavigatingRef.current = true;
+      cancelAnimationFrame(resetFrame);
+      resetFrame = requestAnimationFrame(() => { keyboardNavigatingRef.current = false; });
+    };
+    const clearKeyboard = () => {
+      keyboardNavigatingRef.current = false;
+      cancelAnimationFrame(resetFrame);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('pointerdown', clearKeyboard, true);
+    return () => {
+      cancelAnimationFrame(resetFrame);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('pointerdown', clearKeyboard, true);
+    };
+  }, []);
+  const isKeyboardNavigating = useCallback(() => keyboardNavigatingRef.current, []);
+
+  // 单会话通知 / 回退独立标签页（/sidepanel.html?session=...）不覆写本地多栏持久化布局。
+  const [isSingleSessionStandaloneTab] = useState(() => {
+    if (!standaloneTab) return false;
+    const search = new URLSearchParams(globalThis.location.search);
+    return !parseWorkspaceLayoutParam(search.get('layout')) && !!search.get('session');
+  });
+
   const [initialTaskPage] = useState<TaskPage | undefined>(() => {
     const page = new URLSearchParams(globalThis.location.search).get('tasks');
     return page === 'mine' || page === 'records' || page === 'templates' ? page : undefined;
   });
   const [tasksOpen, setTasksOpen] = useState(!!initialTaskPage);
   const [tasksPage, setTasksPage] = useState<TaskPage>(initialTaskPage ?? 'mine');
-  const [draft,setDraft] = useState<TaskDraft>();
-  const [run,setRun] = useState<TaskRun>();
+  const [draft, setDraft] = useState<TaskDraft>();
   useEffect(() => {
     const openDraft = (event: Event) => {
       const data = (event as CustomEvent<typeof draft>).detail;
       if (!data?.confirmationId || !data.input) return;
-      setDraft(data); setTasksPage('mine'); setTasksOpen(true);
+      setDraft(data);
+      setTasksPage('mine');
+      setTasksOpen(true);
     };
     window.addEventListener('cebian:task-draft', openDraft);
     return () => window.removeEventListener('cebian:task-draft', openDraft);
   }, []);
+
   const [initialHistory] = useState<HistoryTab | null>(() => {
     const tab = new URLSearchParams(globalThis.location.search).get('history');
     return tab === 'regular' || tab === 'automatic' || tab === 'archived' ? tab : null;
   });
-  const [historyOpen, setHistoryOpen] = useState(initialHistory !== null);
-  const [historyTab, setHistoryTab] = useState<HistoryTab>(initialHistory ?? 'regular');
+  const [historyByPane, setHistoryByPane] = useState<Record<string, PaneHistoryState>>({});
+  const [newChatFocusByPane, setNewChatFocusByPane] = useState<Record<string, { id: number; text?: string }>>({});
+  const [cancelRequestByPane, setCancelRequestByPane] = useState<Record<string, number>>({});
+
   const [initialLibrary] = useState(() => parseLibraryView(new URLSearchParams(globalThis.location.search).get('library')));
   const [libraryOpen, setLibraryOpen] = useState(!!initialLibrary);
   const [library, setLibrary] = useState(() => initialLibrary ?? initialLibraryView());
   const [sourceAnchor, setSourceAnchor] = useState<{ sessionId: string; anchors: string[]; requestId: number }>();
-  const [chatTitle, setChatTitle] = useState('');
-  const [newChatFocusRequest, setNewChatFocusRequest] = useState<{ id: number; text?: string }>({ id: 0 });
+
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const paneElementsRef = useRef<Map<string, HTMLElement>>(new Map());
+  const [draggingPaneId, setDraggingPaneId] = useState<string | null>(null);
+  const [dropHint, setDropHint] = useState<{ paneId: string; side: 'left' | 'right' } | null>(null);
 
   const navigate = useNavigate();
   const location = useLocation();
+  const locationPathRef = useRef(location.pathname);
+  locationPathRef.current = location.pathname;
+  const inSettings = location.pathname.startsWith('/settings');
 
-  // 参与悬浮球的 open/close toggle：上报开启态 + 订阅「自关」指令。
-  useSidePanelToggle(!standaloneTab);
+  // 参与悬浮球的 open/close toggle：等工作区水合完成后再应答 CHECK_SIDEPANEL_KIND，
+  // 确保背景直发 OPEN_SIDEPANEL_SESSION_KIND 时布局与交接监听均已就绪。
+  useSidePanelToggle(!standaloneTab && layoutReady);
 
-  // 「在侧边栏继续」交接：仅当 handoff 的 windowId 命中本窗口时跳转（多窗口不误跳）。
+  // 初始化工作区布局：同页 remount 优先取内存缓存，否则依次承接 `?layout=`、`?session=` 或本地持久化布局，
+  // 并核对 Dexie 现存会话（已删除的会话安全回退为空白新对话）。
+  useEffect(() => {
+    let cancelled = false;
+    const search = new URLSearchParams(globalThis.location.search);
+    const paramLayout = parseWorkspaceLayoutParam(search.get('layout'));
+    const paramSession = search.get('session');
+    const cached = cachedPageLayout;
+
+    const loadExistingIds = () =>
+      db.sessions
+        .toCollection()
+        .primaryKeys()
+        .then((ids) => new Set(ids))
+        .catch(() => undefined);
+
+    void (async () => {
+      const [storedLayout, existingIds] = await Promise.all([
+        cached || paramLayout || paramSession ? Promise.resolve(null) : workspaceLayout.getValue().catch(() => null),
+        loadExistingIds(),
+      ]);
+      if (cancelled) return;
+
+      let nextLayout: WorkspaceLayoutState;
+      if (cached) {
+        nextLayout = normalizeWorkspaceLayout(cached, existingIds);
+      } else if (paramLayout) {
+        nextLayout = normalizeWorkspaceLayout(paramLayout, existingIds);
+        setHasUserFocusedPane(true);
+      } else if (paramSession) {
+        const validSession = !existingIds || existingIds.has(paramSession) ? paramSession : null;
+        nextLayout = createDefaultWorkspaceLayout(validSession);
+      } else if (storedLayout) {
+        nextLayout = normalizeWorkspaceLayout(storedLayout, existingIds);
+      } else {
+        nextLayout = createDefaultWorkspaceLayout();
+      }
+
+      cachedPageLayout = nextLayout;
+      dispatchLayout({ type: 'replaceLayout', layout: nextLayout });
+      if (initialHistory && !cached) {
+        setHistoryByPane({ [nextLayout.activePaneId]: { open: true, tab: initialHistory } });
+      }
+      setLayoutReady(true);
+    })();
+
+    return () => { cancelled = true; };
+  }, [initialHistory]);
+
+  // 布局变化后同步内存缓存并持久化到本地 storage（跳过首帧水合与单会话独立标签页）。
+  useEffect(() => {
+    if (!layoutReady) return;
+    cachedPageLayout = layout;
+    if (!persistedOnceRef.current) {
+      persistedOnceRef.current = true;
+      return;
+    }
+    if (isSingleSessionStandaloneTab) return;
+    void workspaceLayout.setValue(layout).catch((error) => {
+      console.warn('[workspace] persisting layout failed:', error);
+    });
+  }, [isSingleSessionStandaloneTab, layout, layoutReady]);
+
+  // 全局监听会话删除广播（含来自其他窗口的删除），安全重置受影响分栏为空白新对话。
+  useEffect(() => sessionListChannel.subscribeDeleted((ids) => {
+    for (const id of ids) {
+      dispatchLayout({ type: 'clearDeletedSession', sessionId: id });
+    }
+  }), []);
+
+  const exitSettingsIfNeeded = useCallback(() => {
+    if (locationPathRef.current.startsWith('/settings')) {
+      navigate('/chat/new', { replace: true });
+    }
+  }, [navigate]);
+
+  const scrollPaneIntoView = useCallback((paneId: string) => {
+    requestAnimationFrame(() => {
+      paneElementsRef.current.get(paneId)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    });
+  }, []);
+
+  /** 将 DOM 焦点迁入目标分栏的可见输入框，避免继续打字或按 Esc 仍留在上一栏。 */
+  const focusPaneEditor = useCallback((paneId: string, skipIfHistoryOpen = false) => {
+    const paneEl = paneElementsRef.current.get(paneId);
+    if (!skipIfHistoryOpen) {
+      const editorEl = Array.from(
+        paneEl?.querySelectorAll<HTMLElement>('[contenteditable="true"], [role="textbox"]') ?? [],
+      ).find((el) => !el.closest('[inert], .hidden'));
+      if (editorEl) editorEl.focus({ preventScroll: true });
+      if ((!editorEl || document.activeElement !== editorEl) && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    } else if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, []);
+
+  const setPaneHistoryOpen = useCallback((paneId: string, open: boolean) => {
+    setHistoryByPane((prev) => {
+      const current = prev[paneId] ?? DEFAULT_PANE_HISTORY;
+      if (current.open === open) return prev;
+      return { ...prev, [paneId]: { ...current, open } };
+    });
+  }, []);
+
+  const setPaneHistoryTab = useCallback((paneId: string, tab: HistoryTab) => {
+    setHistoryByPane((prev) => {
+      const current = prev[paneId] ?? DEFAULT_PANE_HISTORY;
+      if (current.tab === tab) return prev;
+      return { ...prev, [paneId]: { ...current, tab } };
+    });
+  }, []);
+
+  const closeAllPaneHistories = useCallback(() => {
+    setHistoryByPane((prev) => {
+      let changed = false;
+      const next: Record<string, PaneHistoryState> = {};
+      for (const [id, entry] of Object.entries(prev)) {
+        if (entry.open) {
+          changed = true;
+          next[id] = { ...entry, open: false };
+        } else {
+          next[id] = entry;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  // 「在侧边栏继续」与「返回侧边栏」交接：等待布局水合后再消费，避免被初始加载覆盖。
   const goToSession = useCallback(
-    (sessionId: string, { taskPage, historyTab: restoredTab, historyAutomatic, libraryView: serializedLibrary }:
-      Pick<SidePanelHandoff, 'taskPage' | 'historyTab' | 'historyAutomatic' | 'libraryView'> = {}) => {
+    (
+      sessionId: string,
+      view: Pick<SidePanelHandoff, 'taskPage' | 'historyTab' | 'historyAutomatic' | 'libraryView' | 'layout'> = {},
+      meta?: { coldOpen: boolean },
+    ) => {
+      const { taskPage, historyTab: restoredTab, historyAutomatic, libraryView: serializedLibrary, layout: handedLayout } = view;
       const restoredLibrary = parseLibraryView(serializedLibrary);
       setLibraryOpen(!!restoredLibrary);
       if (restoredLibrary) setLibrary(restoredLibrary);
@@ -110,24 +349,48 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
         setDraft(undefined);
         setTasksPage(taskPage);
       }
-      const history = restoredTab !== undefined ? restoredTab
-        : historyAutomatic == null ? historyAutomatic : historyAutomatic ? 'automatic' : 'regular';
-      if (history !== undefined) {
-        setHistoryOpen(history !== null);
-        if (history) setHistoryTab(history);
-      }
-      navigate(`/chat/${sessionId}`);
-    },
-    [navigate],
-  );
-  useSidePanelHandoff(goToSession, !standaloneTab);
 
-  // 记住最近访问过的聊天路由（/chat/new 或 /chat/:sessionId），供退出设置时回到原处。
-  useEffect(() => {
-    if (location.pathname.startsWith('/chat/')) {
-      lastChatPath = location.pathname;
-    }
-  }, [location.pathname]);
+      const history = restoredTab !== undefined
+        ? restoredTab
+        : historyAutomatic == null
+          ? historyAutomatic
+          : historyAutomatic ? 'automatic' : 'regular';
+
+      if (handedLayout) {
+        const normalized = normalizeWorkspaceLayout(handedLayout);
+        dispatchLayout({ type: 'replaceLayout', layout: normalized });
+        setHasUserFocusedPane(true);
+        if (history !== undefined) {
+          if (history === null) closeAllPaneHistories();
+          else setHistoryByPane({ [normalized.activePaneId]: { open: true, tab: history } });
+        }
+        scrollPaneIntoView(normalized.activePaneId);
+        exitSettingsIfNeeded();
+        return;
+      }
+
+      const currentLayout = layoutRef.current;
+      const targetPaneId = resolveExternalTargetPaneId(
+        currentLayout,
+        !meta?.coldOpen && hasUserFocusedPaneRef.current,
+      );
+      const normalizedSession = sessionId && sessionId !== 'new' ? sessionId : null;
+      const existing = normalizedSession ? findPaneBySessionId(currentLayout, normalizedSession) : undefined;
+      const resolvedPaneId = existing ? existing.id : targetPaneId;
+
+      dispatchLayout({ type: 'setPaneSession', paneId: targetPaneId, sessionId: normalizedSession });
+      dispatchLayout({ type: 'focusPane', paneId: resolvedPaneId });
+      if (history === undefined || history === null) {
+        setPaneHistoryOpen(resolvedPaneId, false);
+      } else {
+        setHistoryByPane((prev) => ({ ...prev, [resolvedPaneId]: { open: true, tab: history } }));
+      }
+      scrollPaneIntoView(resolvedPaneId);
+      exitSettingsIfNeeded();
+    },
+    [closeAllPaneHistories, exitSettingsIfNeeded, scrollPaneIntoView, setPaneHistoryOpen],
+  );
+  useSidePanelHandoff(goToSession, !standaloneTab, layoutReady);
 
   // 侧边栏打开后，若后台在升级时留了「待展示更新日志」标记，则打开更新日志页。
   useChangelogOnUpdate();
@@ -163,75 +426,195 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
     setTheme(next);
   };
 
-  const handleNewChat = useCallback((text?: string) => {
-    setTasksOpen(false);
-    setNewChatFocusRequest(request => ({ id: request.id + 1, text }));
-    if (location.pathname === '/chat/new') return;
-    setChatTitle('');
-    navigate('/chat/new');
-  }, [location.pathname, navigate]);
+  const handleFocusPane = useCallback((paneId: string) => {
+    setHasUserFocusedPane(true);
+    dispatchLayout({ type: 'focusPane', paneId });
+  }, []);
 
-  const handleSelectSession = useCallback((sessionId: string) => {
-    setHistoryOpen(false);
+  const handleNewChat = useCallback((paneId: string, text?: string) => {
+    setTasksOpen(false);
+    setHasUserFocusedPane(true);
+    setPaneHistoryOpen(paneId, false);
+    dispatchLayout({ type: 'setPaneSession', paneId, sessionId: null });
+    dispatchLayout({ type: 'focusPane', paneId });
+    setNewChatFocusByPane((prev) => ({
+      ...prev,
+      [paneId]: { id: (prev[paneId]?.id ?? 0) + 1, text },
+    }));
+  }, [setPaneHistoryOpen]);
+
+  const handleAddPane = useCallback((sessionId: string | null = null) => {
+    setHasUserFocusedPane(true);
+    dispatchLayout({ type: 'addPane', sessionId });
+    requestAnimationFrame(() => {
+      workspaceRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+    });
+  }, []);
+
+  const handleClosePane = useCallback((paneId: string) => {
+    dispatchLayout({ type: 'closePane', paneId });
+    setHistoryByPane((prev) => {
+      if (!(paneId in prev)) return prev;
+      const next = { ...prev };
+      delete next[paneId];
+      return next;
+    });
+    setNewChatFocusByPane((prev) => {
+      if (!(paneId in prev)) return prev;
+      const next = { ...prev };
+      delete next[paneId];
+      return next;
+    });
+    setCancelRequestByPane((prev) => {
+      if (!(paneId in prev)) return prev;
+      const next = { ...prev };
+      delete next[paneId];
+      return next;
+    });
+  }, []);
+
+  const handleSelectSession = useCallback((paneId: string, sessionId: string) => {
     setTasksOpen(false);
     setLibraryOpen(false);
-    // If we're already viewing this session, do nothing — clearing chatTitle
-    // and navigate-to-same-path would wipe the header without triggering a
-    // resubscribe/IPC roundtrip to repopulate it.
-    if (location.pathname === `/chat/${sessionId}`) return;
-    setChatTitle('');
-    navigate(`/chat/${sessionId}`);
-  }, [location.pathname, navigate]);
+    setHasUserFocusedPane(true);
+    const existing = findPaneBySessionId(layoutRef.current, sessionId);
+    const resolvedPaneId = existing ? existing.id : paneId;
+    setPaneHistoryOpen(paneId, false);
+    if (existing) setPaneHistoryOpen(existing.id, false);
+    dispatchLayout({ type: 'setPaneSession', paneId, sessionId });
+    dispatchLayout({ type: 'focusPane', paneId: resolvedPaneId });
+    scrollPaneIntoView(resolvedPaneId);
+    if (existing) {
+      // 等目标分栏历史面板收起解除 inert 后把焦点迁入对应分栏输入框，完成直接跳转。
+      requestAnimationFrame(() => focusPaneEditor(existing.id));
+    }
+  }, [focusPaneEditor, scrollPaneIntoView, setPaneHistoryOpen]);
+
+  const handleDeleteSession = useCallback((deletedId: string) => {
+    dispatchLayout({ type: 'clearDeletedSession', sessionId: deletedId });
+  }, []);
+
+  const handlePaneChatNavigation = useCallback((paneId: string, path: string) => {
+    const nextSessionId = parseSessionIdFromChatPath(path);
+    dispatchLayout({ type: 'setPaneSession', paneId, sessionId: nextSessionId });
+  }, []);
 
   const openLibrary = useCallback((favoriteId?: string) => {
     if (favoriteId) {
       rememberLibraryTab('favorites');
       setLibrary({ ...libraryView('favorites'), selected: favoriteId });
     }
-    setHistoryOpen(false);
+    closeAllPaneHistories();
     setTasksOpen(false);
     setLibraryOpen(true);
-  }, []);
+  }, [closeAllPaneHistories]);
 
   const openLibrarySource = useCallback((sessionId: string, anchors: string[]) => {
-    setSourceAnchor(previous => ({ sessionId, anchors, requestId: (previous?.requestId ?? 0) + 1 }));
-    handleSelectSession(sessionId);
+    setSourceAnchor((previous) => ({ sessionId, anchors, requestId: (previous?.requestId ?? 0) + 1 }));
+    handleSelectSession(layoutRef.current.activePaneId, sessionId);
   }, [handleSelectSession]);
 
-  function openRunConversation(record: TaskRun) {
+  const openRunConversation = useCallback((record: TaskRun) => {
     if (!record.sessionId) return;
-    setRun(record);
-    handleSelectSession(record.sessionId);
-  }
+    handleSelectSession(getMainPane(layoutRef.current).id, record.sessionId);
+  }, [handleSelectSession]);
 
-  const handleDeleteSession = useCallback((deletedId: string) => {
-    // If the deleted session is the one currently open, redirect to new chat
-    if (location.pathname === `/chat/${deletedId}`) {
-      navigate('/chat/new', { replace: true });
+  const openTasks = useCallback((page: 'mine' | 'records') => {
+    setDraft(undefined);
+    setTasksPage(page);
+    setTasksOpen(true);
+  }, []);
+
+  const handleOpenSettings = useCallback((section?: string) => {
+    navigate(section ? `/settings/${section}` : '/settings');
+  }, [navigate]);
+
+  const handleExitSettings = useCallback(() => {
+    navigate('/chat/new', { replace: true });
+  }, [navigate]);
+
+  const handlePageQuote = useCallback((paneId: string) => {
+    setTasksOpen(false);
+    setLibraryOpen(false);
+    setPaneHistoryOpen(paneId, false);
+    dispatchLayout({ type: 'focusPane', paneId });
+    scrollPaneIntoView(paneId);
+    exitSettingsIfNeeded();
+  }, [exitSettingsIfNeeded, scrollPaneIntoView, setPaneHistoryOpen]);
+
+  const handleLearningDraft = useCallback((paneId: string, leaveTranscript: boolean) => {
+    setPaneHistoryOpen(paneId, false);
+    setTasksOpen(false);
+    setLibraryOpen(false);
+    dispatchLayout({ type: 'focusPane', paneId });
+    if (leaveTranscript) dispatchLayout({ type: 'setPaneSession', paneId, sessionId: null });
+    scrollPaneIntoView(paneId);
+    exitSettingsIfNeeded();
+  }, [exitSettingsIfNeeded, scrollPaneIntoView, setPaneHistoryOpen]);
+
+  const handleResizeDivider = useCallback((dividerIndex: number, deltaPx: number) => {
+    const containerWidth = workspaceRef.current?.clientWidth ?? 0;
+    dispatchLayout({ type: 'resizeDivider', dividerIndex, deltaPx, containerWidth });
+  }, []);
+
+  const handleResetWidths = useCallback(() => {
+    dispatchLayout({ type: 'resetWidths' });
+  }, []);
+
+  const handleHeaderDragStart = useCallback((paneId: string, event: DragEvent<HTMLElement>) => {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData(PANE_DRAG_MIME, paneId);
+    setDraggingPaneId(paneId);
+    setDropHint(null);
+  }, []);
+
+  const handleHeaderDragEnd = useCallback(() => {
+    setDraggingPaneId(null);
+    setDropHint(null);
+  }, []);
+
+  const handlePaneDragOver = useCallback((targetPaneId: string, event: DragEvent<HTMLElement>) => {
+    if (!draggingPaneId) return;
+    if (draggingPaneId === targetPaneId) {
+      setDropHint((prev) => (prev === null ? prev : null));
+      return;
     }
-  }, [location.pathname, navigate]);
+    if (!event.dataTransfer.types.includes(PANE_DRAG_MIME)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const rect = event.currentTarget.getBoundingClientRect();
+    const side: 'left' | 'right' = event.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+    setDropHint((prev) => (prev?.paneId === targetPaneId && prev.side === side ? prev : { paneId: targetPaneId, side }));
+  }, [draggingPaneId]);
 
-  // 页头改名：当前路由上的会话 id（/chat/new 不可改名）。走 sessionListChannel 复用同一条
-  // 端口。**不做乐观更新**：页头由后台成功后的 session_renamed 广播驱动（hook →
-  // sessionTitle → onTitleChange）；失败时页头自然停在旧标题上，这就是回滚——历史面板
-  // 关着时它的失败 toast 没人听，页头若乐观改了就再没机会纠正。
-  const currentSessionId = matchPath('/chat/:sessionId', location.pathname)?.params.sessionId;
-  useEffect(() => {
-    if (!currentSessionId || currentSessionId==='new') { setRun(undefined); return; }
-    const sub = liveQuery(()=>taskDb.runs.where('sessionId').equals(currentSessionId).first()).subscribe(setRun);
-    return ()=>sub.unsubscribe();
-  },[currentSessionId]);
-  const currentRun = run?.sessionId === currentSessionId ? run : undefined;
-  const openTasks = (page:'mine'|'records') => { setDraft(undefined); setTasksPage(page); setTasksOpen(true); };
+  const handlePaneDrop = useCallback((targetPaneId: string, event: DragEvent<HTMLElement>) => {
+    const sourcePaneId = draggingPaneId ?? event.dataTransfer.getData(PANE_DRAG_MIME);
+    setDraggingPaneId(null);
+    setDropHint(null);
+    if (!sourcePaneId || sourcePaneId === targetPaneId) return;
+    if (!event.dataTransfer.types.includes(PANE_DRAG_MIME)) return;
+    event.preventDefault();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const side: 'left' | 'right' = event.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+    setHasUserFocusedPane(true);
+    dispatchLayout({ type: 'reorderPanes', fromId: sourcePaneId, toId: targetPaneId, side });
+  }, [draggingPaneId]);
+
   const handleExpandChat = async () => {
     try {
       const window = await browser.windows.getCurrent();
       if (window.id === undefined) throw new Error('Browser window unavailable');
       const [opener] = await browser.tabs.query({ active: true, windowId: window.id });
+      const currentLayout = layoutRef.current;
+      const activePane = currentLayout.panes.find((pane) => pane.id === currentLayout.activePaneId) ?? getMainPane(currentLayout);
+      const activeHistory = historyByPane[activePane.id];
+      await workspaceLayout.setValue(currentLayout).catch(() => {});
+
       const url = new URL(browser.runtime.getURL('/sidepanel.html'));
-      if (currentSessionId && currentSessionId !== 'new') url.searchParams.set('session', currentSessionId);
+      url.searchParams.set('layout', serializeWorkspaceLayoutParam(currentLayout));
+      if (activePane.sessionId) url.searchParams.set('session', activePane.sessionId);
       if (tasksOpen) url.searchParams.set('tasks', tasksPage);
-      if (historyOpen) url.searchParams.set('history', historyTab);
+      if (activeHistory?.open) url.searchParams.set('history', activeHistory.tab);
       if (libraryOpen) url.searchParams.set('library', JSON.stringify(library));
       if (window.state === 'normal') url.searchParams.set('restore', 'normal');
       await openExtensionTab(url.href, { windowId: window.id, openerTabId: opener?.id });
@@ -240,20 +623,26 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
       toast.error(t('errors.openTabFailed'));
     }
   };
+
   const handleReturnToSidePanel = async () => {
     const windowId = standaloneTab?.windowId;
     if (!standaloneTab || windowId === undefined) return;
     try {
+      const currentLayout = layoutRef.current;
+      const activePane = currentLayout.panes.find((pane) => pane.id === currentLayout.activePaneId) ?? getMainPane(currentLayout);
+      const activeHistory = historyByPane[activePane.id];
       // Chrome requires sidePanel.open to start inside the click's user gesture.
       await chrome.sidePanel.open(standaloneTab.openerTabId === undefined
         ? { windowId }
         : { tabId: standaloneTab.openerTabId }).catch(() => chrome.sidePanel.open({ windowId }));
+      await workspaceLayout.setValue(currentLayout).catch(() => {});
       await pendingSidePanelHandoff.setValue({
         windowId,
-        sessionId: currentSessionId ?? 'new',
+        sessionId: activePane.sessionId ?? 'new',
         taskPage: tasksOpen ? tasksPage : undefined,
-        historyTab: historyOpen ? historyTab : null,
+        historyTab: activeHistory?.open ? activeHistory.tab : null,
         libraryView: libraryOpen ? JSON.stringify(library) : null,
+        layout: currentLayout,
       });
       const candidates = (await browser.tabs.query({ windowId })).filter((tab) => tab.id !== standaloneTab.id);
       const target = candidates.find((tab) => tab.id === standaloneTab.openerTabId) ?? candidates[0];
@@ -267,38 +656,83 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
       toast.error(t('errors.openTabFailed'));
     }
   };
-  const canRename = !!currentSessionId && currentSessionId !== 'new' && chatTitle !== '';
-  const handleRenameTitle = useCallback((title: string) => {
-    if (!currentSessionId || currentSessionId === 'new') return;
-    if (!sessionListChannel.rename(currentSessionId, title)) {
-      toast.error(t('chat.session.notConnected'));
-    }
-  }, [currentSessionId]);
 
-  const inSettings = location.pathname.startsWith('/settings');
-  const chatLocation = inSettings ? lastChatPath : location;
-  const handleChatNavigation = useCallback((path: string, replace = false) => {
-    if (inSettings) {
-      lastChatPath = path;
-      return;
-    }
-    navigate(path, { replace });
-  }, [inSettings, navigate]);
+  // 工作区快捷键（仅在侧边栏聚焦且未打开设置 / 任务 / 收藏库 / 弹窗时生效）：
+  // Alt+1/2/3 切换激活分栏；Alt+N 新增左侧分栏；Alt+W 关闭当前非主栏；Esc 中断当前激活栏任务。
+  useEffect(() => {
+    if (!layoutReady || inSettings || tasksOpen || libraryOpen) return;
 
-  // 退出设置：回到进设置前的聊天路由（记不到则 /chat/new 兜底）。
-  const handleExitSettings = useCallback(() => {
-    navigate(lastChatPath, { replace: true });
-  }, [navigate]);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
 
-  const revealLearningDraft = useCallback((leaveTranscript: boolean) => {
-    setHistoryOpen(false);
-    setTasksOpen(false);
-    setLibraryOpen(false);
-    if (leaveTranscript) navigate('/chat/new');
-    else if (inSettings) handleExitSettings();
-  }, [navigate, inSettings, handleExitSettings]);
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        const current = layoutRef.current;
+        if (event.code === 'Digit1' || event.code === 'Digit2' || event.code === 'Digit3') {
+          const index = Number(event.code.slice(5)) - 1;
+          const target = current.panes[index];
+          if (target) {
+            event.preventDefault();
+            setHasUserFocusedPane(true);
+            dispatchLayout({ type: 'focusPane', paneId: target.id });
+            const paneEl = paneElementsRef.current.get(target.id);
+            paneEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+            focusPaneEditor(target.id, !!historyByPane[target.id]?.open);
+          }
+          return;
+        }
+        if (event.code === 'KeyN') {
+          if (event.repeat) return;
+          if (current.panes.length < MAX_PANES) {
+            event.preventDefault();
+            handleAddPane(null);
+          }
+          return;
+        }
+        if (event.code === 'KeyW') {
+          if (event.repeat) return;
+          if (current.panes.length > 1 && !isMainPane(current, current.activePaneId)) {
+            event.preventDefault();
+            handleClosePane(current.activePaneId);
+          }
+          return;
+        }
+      }
 
-  if (!themeReady || !appearance) return null;
+      if (
+        event.key === 'Escape' &&
+        !event.repeat &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        !event.defaultPrevented
+      ) {
+        const activeId = layoutRef.current.activePaneId;
+        if (historyByPane[activeId]?.open) {
+          event.preventDefault();
+          setPaneHistoryOpen(activeId, false);
+          return;
+        }
+        if (document.querySelector('[role="listbox"], [role="toolbar"], .cebian-selection-chat, [data-composer-popup]')) return;
+        const activeEl = document.activeElement;
+        if (activeEl instanceof HTMLInputElement && (activeEl.type === 'text' || activeEl.type === 'search')) return;
+        setCancelRequestByPane((prev) => ({ ...prev, [activeId]: (prev[activeId] ?? 0) + 1 }));
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [focusPaneEditor, handleAddPane, handleClosePane, historyByPane, inSettings, layoutReady, libraryOpen, setPaneHistoryOpen, tasksOpen]);
+
+  const openSessionIds = useMemo(() => collectOpenSessionIds(layout), [layout]);
+  const externalTargetPaneId = resolveExternalTargetPaneId(layout, hasUserFocusedPane);
+  const paneCount = layout.panes.length;
+  const canAddPane = paneCount < MAX_PANES;
+  const workspaceVisible = !inSettings && !tasksOpen && !libraryOpen;
+  const mainPane = getMainPane(layout);
+
+  if (!themeReady || !appearance || !layoutReady) return null;
 
   const displayActions = {
     theme,
@@ -312,52 +746,106 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
   return (
     <TooltipProvider delayDuration={300}>
       <TaskRunningDotsContext.Provider value={appearance.showTaskRunningDots}>
-      <div className="flex flex-col h-screen overflow-hidden relative" style={chatAppearanceStyle(appearance)}>
-        <div className="contents" inert={historyOpen || libraryOpen}>
-          {!inSettings && (
-            <Header
-              currentSessionId={currentSessionId}
-              title={tasksOpen ? 'Cebian' : chatTitle || currentRun?.name}
-              onRename={!tasksOpen && canRename ? handleRenameTitle : undefined}
-              isNewChat={location.pathname === '/chat/new'}
-              displayActions={displayActions}
-              onOpenSettings={() => navigate('/settings')}
-              onNewChat={() => handleNewChat()}
-              onBackFromTasks={tasksOpen ? () => setTasksOpen(false) : undefined}
-              onOpenTasks={() => openTasks('mine')}
-              onOpenHistory={() => setHistoryOpen(true)}
-              onOpenLibrary={() => openLibrary()}
-            />
-          )}
+        <div className="flex flex-col h-screen overflow-hidden relative" style={chatAppearanceStyle(appearance)}>
+          <div className="contents" inert={libraryOpen}>
+            {!inSettings && tasksOpen && (
+              <Header
+                currentSessionId={mainPane.sessionId ?? undefined}
+                title="Cebian"
+                displayActions={displayActions}
+                onOpenSettings={() => handleOpenSettings()}
+                onNewChat={() => handleNewChat(mainPane.id)}
+                onBackFromTasks={() => setTasksOpen(false)}
+                onOpenHistory={() => {
+                  setTasksOpen(false);
+                  setPaneHistoryOpen(mainPane.id, true);
+                }}
+              />
+            )}
 
-          {/* Keep the composer and its in-memory attachments mounted while settings is open. */}
-          <div className={inSettings || tasksOpen ? 'hidden' : 'contents'} inert={inSettings || tasksOpen}>
-            <Routes location={chatLocation}>
-              <Route path="/chat/:sessionId" element={
-                <FileIconStyleContext.Provider value={appearance.fileIconStyle}>
-                  <ChatLinkStyleContext.Provider value={appearance.linkStyle}>
-                    <ChatPage
-                      visible={!historyOpen && !tasksOpen && !libraryOpen && !inSettings}
-                      taskTranscript={!!currentRun}
-                      transcriptRun={currentRun}
-                      newChatFocusRequest={newChatFocusRequest}
-                      pageQuoteTabId={standaloneTab?.id}
-                      onPageQuote={inSettings ? handleExitSettings : undefined}
-                      onLearningDraft={revealLearningDraft}
-                      onOpenSettings={(section) => navigate(section ? `/settings/${section}` : '/settings')}
-                      onNavigateChat={handleChatNavigation}
-                      onTitleChange={setChatTitle}
-                      onOpenLibrary={openLibrary}
-                      sourceAnchor={sourceAnchor}
-                    />
-                  </ChatLinkStyleContext.Provider>
-                </FileIconStyleContext.Provider>
-              } />
-              <Route path="*" element={<Navigate to="/chat/new" replace />} />
-            </Routes>
-          </div>
+            {/* Keep all mounted pane composers and in-memory attachments alive while settings or tasks are open. */}
+            <FileIconStyleContext.Provider value={appearance.fileIconStyle}>
+              <ChatLinkStyleContext.Provider value={appearance.linkStyle}>
+                <div
+                  ref={workspaceRef}
+                  onDragLeave={(event) => {
+                    if (!draggingPaneId) return;
+                    const related = event.relatedTarget;
+                    if (!(related instanceof Node) || !event.currentTarget.contains(related)) {
+                      setDropHint(null);
+                    }
+                  }}
+                  className={
+                    inSettings || tasksOpen
+                      ? 'hidden'
+                      : paneCount > 1
+                        ? 'flex flex-1 min-h-0 overflow-x-auto overflow-y-hidden'
+                        : 'flex flex-1 min-h-0 overflow-hidden'
+                  }
+                  inert={inSettings || tasksOpen}
+                >
+                  {layout.panes.map((pane, index) => {
+                    const paneRole = index === paneCount - 1 ? 'main' : 'extra';
+                    const paneHistory = historyByPane[pane.id] ?? DEFAULT_PANE_HISTORY;
+                    return (
+                      <Fragment key={pane.id}>
+                        <PaneColumn
+                          pane={pane}
+                          paneRole={paneRole}
+                          paneCount={paneCount}
+                          isActive={pane.id === layout.activePaneId}
+                          isExternalTarget={pane.id === externalTargetPaneId}
+                          workspaceVisible={workspaceVisible}
+                          displayActions={displayActions}
+                          canAddPane={canAddPane}
+                          historyOpen={paneHistory.open}
+                          historyTab={paneHistory.tab}
+                          openSessionIds={openSessionIds}
+                          newChatFocusRequest={newChatFocusByPane[pane.id] ?? EMPTY_FOCUS_REQUEST}
+                          cancelRequest={cancelRequestByPane[pane.id] ?? 0}
+                          pageQuoteTabId={standaloneTab?.id}
+                          sourceAnchor={sourceAnchor}
+                          isDragging={draggingPaneId === pane.id}
+                          dropSide={dropHint?.paneId === pane.id ? dropHint.side : null}
+                          paneRef={(element) => {
+                            if (element) paneElementsRef.current.set(pane.id, element);
+                            else paneElementsRef.current.delete(pane.id);
+                          }}
+                          onFocusPane={handleFocusPane}
+                          isKeyboardNavigating={isKeyboardNavigating}
+                          onNewChat={handleNewChat}
+                          onNewPane={() => handleAddPane(null)}
+                          onClosePane={handleClosePane}
+                          onSelectSession={handleSelectSession}
+                          onOpenInNewPane={canAddPane ? (sessionId) => handleAddPane(sessionId) : undefined}
+                          onDeleteSession={handleDeleteSession}
+                          onNavigateChat={handlePaneChatNavigation}
+                          onHistoryOpenChange={setPaneHistoryOpen}
+                          onHistoryTabChange={setPaneHistoryTab}
+                          onOpenSettings={handleOpenSettings}
+                          onOpenTasks={() => openTasks('mine')}
+                          onOpenLibrary={openLibrary}
+                          onPageQuote={handlePageQuote}
+                          onLearningDraft={handleLearningDraft}
+                          onHeaderDragStart={handleHeaderDragStart}
+                          onHeaderDragEnd={handleHeaderDragEnd}
+                          onPaneDragOver={handlePaneDragOver}
+                          onPaneDrop={handlePaneDrop}
+                        />
+                        {index < paneCount - 1 && (
+                          <SplitDivider
+                            dividerIndex={index}
+                            onResize={handleResizeDivider}
+                            onResetWidths={handleResetWidths}
+                          />
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </div>
+              </ChatLinkStyleContext.Provider>
+            </FileIconStyleContext.Provider>
 
-          {inSettings && (
             <Routes>
               <Route
                 path="/settings/*"
@@ -367,40 +855,55 @@ function App({ standaloneTab }: { standaloneTab?: Pick<chrome.tabs.Tab, 'id' | '
                   </Suspense>
                 }
               />
+              <Route path="/chat/*" element={null} />
+              <Route path="*" element={<Navigate to="/chat/new" replace />} />
             </Routes>
+
+            {tasksOpen && (
+              <OnceTasksPanel
+                key={draft?.confirmationId ?? 'tasks'}
+                initialDraft={draft?.input}
+                scheduleHint={draft?.scheduleHint}
+                confirmationId={draft?.confirmationId}
+                page={tasksPage}
+                onPageChange={setTasksPage}
+                onClose={() => setTasksOpen(false)}
+                onOpenSession={openRunConversation}
+                onCreateInChat={() => handleNewChat(mainPane.id, t('chat.scheduledTasks.creationPrompt'))}
+              />
+            )}
+          </div>
+
+          {libraryOpen && (
+            <Suspense
+              fallback={
+                <div
+                  className="absolute inset-0 z-40 grid place-items-center bg-background text-sm text-muted-foreground"
+                  role="status"
+                >
+                  {t('common.loading')}
+                </div>
+              }
+            >
+              <FileIconStyleContext.Provider value={appearance.fileIconStyle}>
+                <ChatLinkStyleContext.Provider value={appearance.linkStyle}>
+                  <LibraryPanel
+                    view={library}
+                    onView={setLibrary}
+                    displayActions={displayActions}
+                    onClose={() => setLibraryOpen(false)}
+                    onSource={openLibrarySource}
+                  />
+                </ChatLinkStyleContext.Provider>
+              </FileIconStyleContext.Provider>
+            </Suspense>
           )}
 
-           {tasksOpen && <OnceTasksPanel key={draft?.confirmationId ?? 'tasks'} initialDraft={draft?.input} scheduleHint={draft?.scheduleHint}
-            confirmationId={draft?.confirmationId} page={tasksPage} onPageChange={setTasksPage} onClose={() => setTasksOpen(false)}
-            onOpenSession={openRunConversation}
-            onCreateInChat={() => handleNewChat(t('chat.scheduledTasks.creationPrompt'))} />}
+          {createPortal(<Toaster theme={resolveTheme(theme)} />, document.body)}
+          <DialogOutlet />
+          <ConfirmOutlet />
+          <UpdateNoticeOutlet />
         </div>
-        <HistoryPanel
-          open={historyOpen}
-          tab={historyTab}
-          onTabChange={setHistoryTab}
-          displayActions={displayActions}
-          onClose={() => setHistoryOpen(false)}
-          onOpenRun={openRunConversation}
-          onSelectSession={handleSelectSession}
-          onDeleteSession={handleDeleteSession}
-          onOpenLibrary={openLibrary}
-        />
-        {libraryOpen && <Suspense fallback={<div className="absolute inset-0 z-40 grid place-items-center bg-background text-sm text-muted-foreground"
-          role="status">{t('common.loading')}</div>}>
-          <FileIconStyleContext.Provider value={appearance.fileIconStyle}>
-            <ChatLinkStyleContext.Provider value={appearance.linkStyle}>
-              <LibraryPanel view={library} onView={setLibrary} displayActions={displayActions}
-                onClose={() => setLibraryOpen(false)} onSource={openLibrarySource} />
-            </ChatLinkStyleContext.Provider>
-          </FileIconStyleContext.Provider>
-        </Suspense>}
-
-        {createPortal(<Toaster theme={resolveTheme(theme)} />, document.body)}
-        <DialogOutlet />
-        <ConfirmOutlet />
-        <UpdateNoticeOutlet />
-      </div>
       </TaskRunningDotsContext.Provider>
     </TooltipProvider>
   );
