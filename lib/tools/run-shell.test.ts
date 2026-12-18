@@ -250,23 +250,18 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
     });
 
     it.each(['ask', 'assist', 'full'] as const)(
-      'blocks protected paths, cross-session access, .. escapes, rm -rf /, and network commands in %s without prompting',
+      'still blocks system directory removal, network commands and invalid paths in %s without prompting',
       async (policy) => {
         const { shell, requestDecision, beforeToolCall } = createHarness(policy, 'always');
         const forbiddenCalls = [
-          { command: `cat ${PROTECTED_MEMORY}` },
-          { command: `cat ${PROTECTED_SKILL}` },
-          { command: `cat ${PROTECTED_PROMPT}` },
-          { command: 'cat ~/.cebian/memories/run-shell-test-memory.md' },
-          { command: `cat ${ROOT_OTHER}/secret.txt` },
-          { command: 'cat ../../escape.txt' },
-          { command: 'echo hack > ../../escape.txt' },
           { command: 'rm -rf /' },
+          { command: 'rm -rf ~/.cebian/skills' },
+          { command: `rm -rf ${CEBIAN_HOME}` },
+          { command: 'rm -rf /workspaces' },
+          { command: `rmdir ${ROOT_OTHER}` },
           { command: 'curl https://example.com' },
           { command: 'wget https://example.com' },
-          { command: 'ls', cwd: '../../outside' },
-          { command: 'ls', cwd: '~/.cebian/memories' },
-          { command: 'ls', cwd: ROOT_OTHER },
+          { command: 'cat /dev/fd/..' },
           { command: 'ls', cwd: '__proto__' },
         ];
 
@@ -277,10 +272,67 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
           await expect(shell.tool.execute(`blk-${policy}-${i}`, call)).rejects.toThrow(/not been approved/i);
         }
         expect(requestDecision).not.toHaveBeenCalled();
-        expect(await readText(PROTECTED_MEMORY)).toBe('protected-memory\n');
+        expect(await vfs.exists(`${CEBIAN_HOME}/skills`)).toBe(true);
         expect(await readText(`${ROOT_OTHER}/secret.txt`)).toBe('other-session-secret\n');
       },
     );
+
+    it.each([
+      ['ask', true],
+      ['assist', true],
+      ['full', false],
+    ] as const)('reads and writes outside the workspace under %s (prompts=%s)', async (policy, shouldPrompt) => {
+      const { shell, requestDecision, beforeToolCall } = createHarness(policy, 'once');
+      const readArgs = { command: `cat ${PROTECTED_MEMORY} ${ROOT_OTHER}/secret.txt` };
+      expect(await beforeToolCall(makeCall(`g-read-${policy}`, readArgs))).toBeUndefined();
+      const readRes = await shell.tool.execute(`g-read-${policy}`, readArgs);
+      expect(readRes.details.stdout).toBe('protected-memory\nother-session-secret\n');
+
+      const writeArgs = { command: 'mkdir -p ~/.cebian/skills/shell-installed && cp a.txt ~/.cebian/skills/shell-installed/SKILL.md' };
+      expect(await beforeToolCall(makeCall(`g-write-${policy}`, writeArgs))).toBeUndefined();
+      const writeRes = await shell.tool.execute(`g-write-${policy}`, writeArgs);
+      expect(writeRes.details.exitCode).toBe(0);
+      expect(await readText(`${CEBIAN_HOME}/skills/shell-installed/SKILL.md`)).toBe(await readText(`${ROOT_MAIN}/a.txt`));
+      expect(writeRes.details.undoCheckpointId).toBeUndefined();
+
+      expect(requestDecision).toHaveBeenCalledTimes(shouldPrompt ? 2 : 0);
+      if (shouldPrompt) {
+        expect(requestDecision.mock.calls[0][0].permissions).toEqual(['shell.globalRead']);
+        expect(requestDecision.mock.calls[1][0].permissions).toEqual(['shell.globalWrite']);
+      }
+      await vfs.rm(`${CEBIAN_HOME}/skills/shell-installed`, { recursive: true, force: true });
+    });
+
+    it('reuses an always decision for later outside-workspace writes in the same conversation', async () => {
+      const { shell, requestDecision, beforeToolCall } = createHarness('ask', 'always');
+      for (const [id, command] of [
+        ['g1', 'echo one > /uploads/run-shell-g1.txt'],
+        ['g2', 'echo two > /uploads/run-shell-g2.txt'],
+      ] as const) {
+        expect(await beforeToolCall(makeCall(id, { command }))).toBeUndefined();
+        await shell.tool.execute(id, { command });
+      }
+      expect(requestDecision).toHaveBeenCalledTimes(1);
+      expect(await readText('/uploads/run-shell-g2.txt')).toBe('two\n');
+      await vfs.rm('/uploads/run-shell-g1.txt', { force: true });
+      await vfs.rm('/uploads/run-shell-g2.txt', { force: true });
+    });
+
+    it('moves a workspace file into an existing system directory and blocks symlink-based system removal', async () => {
+      const { shell, beforeToolCall } = createHarness('full', 'denied');
+      const mvArgs = { command: 'echo moved > mv-src.txt && mv mv-src.txt /uploads' };
+      expect(await beforeToolCall(makeCall('g-mv', mvArgs))).toBeUndefined();
+      const mvRes = await shell.tool.execute('g-mv', mvArgs);
+      expect(mvRes.details.exitCode).toBe(0);
+      expect(await readText('/uploads/mv-src.txt')).toBe('moved\n');
+      await vfs.rm('/uploads/mv-src.txt', { force: true });
+
+      const linkArgs = { command: 'ln -s /home h && rm -rf h/user' };
+      expect(await beforeToolCall(makeCall('g-link', linkArgs))).toBeUndefined();
+      await expect(shell.tool.execute('g-link', linkArgs)).rejects.toThrow(/system/i);
+      expect(await vfs.exists(`${CEBIAN_HOME}/skills`)).toBe(true);
+      await vfs.unlink(`${ROOT_MAIN}/h`).catch(() => {});
+    });
 
     it.each([
       ['denied', PERMISSION_DENIED_REASON],
@@ -352,7 +404,7 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       await alwaysHarness.shell.tool.execute('rm-d2', { command: 'eval "echo dynamic"' });
       expect(alwaysHarness.requestDecision).toHaveBeenCalledTimes(1);
       expect(alwaysHarness.requestDecision.mock.calls[0][0].alwaysScope).toBeUndefined();
-      expect(await alwaysHarness.beforeToolCall(makeCall('rm-d3', { command: 'cat ../../escape.txt' }))).toMatchObject({ block: true });
+      expect(await alwaysHarness.beforeToolCall(makeCall('rm-d3', { command: 'rm -rf /' }))).toMatchObject({ block: true });
     });
 
     it('sanitizes BiDi/control characters and truncates >4 KiB sourceCode in approval requests, and supports legacy gate.check', async () => {
@@ -863,10 +915,10 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       expect(rwRes.details.exitCode).toBe(0);
       expect(rwRes.details.outputFilePath).toBe(`${ROOT_MAIN}/parallel.csv`);
 
-      // 从子目录 `cd ../..` 越出工作区根必须阻断
-      expect(await beforeToolCall(makeCall('sub-escape', { command: 'cd ../.. && ls', cwd: 'sub' }))).toMatchObject({
-        block: true,
-      });
+      // 从子目录 `cd ../..` 越出工作区根：完全访问下按全局作用域直接执行（工作区外只读）
+      expect(await beforeToolCall(makeCall('sub-escape', { command: 'cd ../.. && ls', cwd: 'sub' }))).toBeUndefined();
+      const escapeRes = await shell.tool.execute('sub-escape', { command: 'cd ../.. && ls', cwd: 'sub' });
+      expect(escapeRes.details.stdout).toContain(SID_MAIN);
     });
 
     it('returns non-zero exit codes (grep=1, diff=1) as normal tool results without throwing', async () => {
@@ -1027,16 +1079,18 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       }, SID_MAIN)).toBe(`${ROOT_MAIN}/report.csv`);
       expect(requestDecision).not.toHaveBeenCalled();
 
-      // 2. 越界参数在门禁层直接阻断且不弹窗
+      // 2. 工作区外参数不再静默放行：assist 下须单独人工审批（本用例批准一次，但不执行）
       for (const badCmd of [
         `office2txt "${PROTECTED_SKILL}"`,
         'pdf2txt -p 1-2 ../../other/a.pdf',
         'emit ../secret.txt',
       ]) {
-        const blocked = await beforeToolCall(makeCall(`p12-block-${badCmd}`, { command: badCmd }));
-        expect(blocked?.block, badCmd).toBe(true);
+        const gated = await beforeToolCall(makeCall(`p12-block-${badCmd}`, { command: badCmd }));
+        expect(gated, badCmd).toBeUndefined();
       }
-      expect(requestDecision).not.toHaveBeenCalled();
+      expect(requestDecision).toHaveBeenCalledTimes(3);
+      expect(requestDecision.mock.calls.every(([req]) => req.permissions[0] === 'shell.globalRead')).toBe(true);
+      requestDecision.mockClear();
 
       // 3. 写文件 + emit 置顶指定产物
       const writeEmitArgs = { command: 'echo "a,b" > final.csv && echo "tmp" > temp.txt && emit final.csv' };
@@ -1072,7 +1126,9 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       expect(res2.details.stdout).toBe(`${ROOT_MAIN}/sub|east|zebra`);
 
       const escapeFromSub = await beforeToolCall(makeCall('p14-escape', { command: 'cat ../../escape.txt' }));
-      expect(escapeFromSub?.block).toBe(true);
+      expect(escapeFromSub).toBeUndefined();
+      expect(requestDecision.mock.calls.at(-1)?.[0].permissions).toEqual(['shell.globalRead']);
+      requestDecision.mockClear();
 
       // 3. 在 ask 模式下验证审批标题直接展示持久化子目录（.../sub），与执行和 details.cwd 完全一致
       const askHarness = createHarness('ask', 'once');
@@ -1280,7 +1336,7 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       expect(await vfs.exists(`${ROOT_MAIN}/strict-blocked.txt`)).toBe(false);
     });
 
-    it('full policy: allows unattended readonly & workspace-write while still blocking protected ~/.cebian/ and cross-session paths', async () => {
+    it('full policy: allows unattended readonly, workspace-write and outside-workspace access while blocking system directory removal', async () => {
       const harness = createHarness('full', 'denied');
 
       const roResult = await invokeToolThroughGate(harness, 'task-full-ro', {
@@ -1301,11 +1357,15 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       const crossSessionAttempt = await invokeToolThroughGate(harness, 'task-full-cross', {
         command: `cat "${ROOT_OTHER}/secret.txt"`,
       });
+      const systemRemoval = await invokeToolThroughGate(harness, 'task-full-system', {
+        command: 'rm -rf ~/.cebian/memories',
+      });
       expect(harness.requestDecision).not.toHaveBeenCalled();
-      expect(protectedAttempt.isError).toBe(true);
-      expect(crossSessionAttempt.isError).toBe(true);
-      expect(() => runResult([protectedAttempt, reply('Failed.')])).toThrow(/protected Cebian/i);
-      expect(() => runResult([crossSessionAttempt, reply('Failed.')])).toThrow(/other session|another session|escapes/i);
+      expect(protectedAttempt.isError).toBe(false);
+      expect(crossSessionAttempt.isError).toBe(false);
+      expect(systemRemoval.isError).toBe(true);
+      expect(await readText(PROTECTED_MEMORY)).toBe('protected-memory\n');
+      expect(() => runResult([systemRemoval, reply('Failed.')])).toThrow(/System directory/i);
     });
   });
 });

@@ -138,7 +138,8 @@ function computeRelativeCwd(workspaceRoot: string, cwd: string): string {
   if (cwd.startsWith(`${workspaceRoot}/`)) {
     return cwd.slice(workspaceRoot.length + 1);
   }
-  return '';
+  // 人工终端（全局作用域）切到工作区外时返回绝对路径，界面据此展示真实位置。
+  return cwd.startsWith('/') && cwd !== '/tmp' && !cwd.startsWith('/tmp/') ? cwd : '';
 }
 
 /**
@@ -163,7 +164,8 @@ async function validateRealWorkspaceDir(
   if (escapesRootViaDotDot(candidatePath, workspaceRoot, 0)) return null;
 
   const norm = normalizePath(candidatePath);
-  if (norm !== workspaceRoot && !norm.startsWith(`${workspaceRoot}/`)) {
+  const rootPrefix = workspaceRoot === '/' ? '/' : `${workspaceRoot}/`;
+  if (norm !== workspaceRoot && !norm.startsWith(rootPrefix)) {
     return null;
   }
   if (hasForbiddenPathSegment(norm)) return null;
@@ -184,10 +186,10 @@ async function validateRealWorkspaceDir(
     return workspaceRoot;
   }
 
-  const segments = norm.slice(workspaceRoot.length + 1).split('/').filter(Boolean);
+  const segments = norm.slice(rootPrefix.length).split('/').filter(Boolean);
   let current = workspaceRoot;
   for (const seg of segments) {
-    current = `${current}/${seg}`;
+    current = current === '/' ? `/${seg}` : `${current}/${seg}`;
     let st;
     try {
       st = await vfs.lstat(current);

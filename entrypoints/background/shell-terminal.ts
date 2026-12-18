@@ -12,7 +12,7 @@
 
 import { isExtensionPageSender } from '@/lib/ipc/sender';
 import { resolveVirtualShellSettings, virtualShellSettings } from '@/lib/persistence/storage';
-import { resolveSessionWorkspacePath, workspaceRootForSession } from '@/lib/persistence/vfs-paths';
+import { hasForbiddenPathSegment, normalizePath, workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import {
   MAX_SHELL_COMMAND_BYTES,
   createSessionShellRunner,
@@ -83,6 +83,15 @@ function abortReasonMessage(reason: unknown, fallback = 'Command cancelled by us
 
 function utf8ByteLength(text: string): number {
   return textEncoder.encode(text).byteLength;
+}
+
+/** 终端显式 `cwd`：绝对 / `~` 路径可指向任意 VFS 目录，相对路径基于会话工作区。 */
+function resolveTerminalCwd(sessionId: string, cwd: string): string {
+  if (cwd.includes('\0') || hasForbiddenPathSegment(cwd)) {
+    throw new Error(`Invalid workspace path: ${cwd}`);
+  }
+  const abs = cwd.startsWith('/') || cwd === '~' || cwd.startsWith('~/');
+  return normalizePath(abs ? cwd : `${workspaceRootForSession(sessionId)}/${cwd}`);
 }
 
 function isSecurityViolationMessage(message: string): boolean {
@@ -319,7 +328,7 @@ function createShellTerminalController(
       }
       if (cwd.length > 0) {
         try {
-          validatedCwd = resolveSessionWorkspacePath(sessionId, cwd);
+          validatedCwd = resolveTerminalCwd(sessionId, cwd);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           return { ok: false, error: message, securityBlocked: true };
@@ -380,6 +389,8 @@ function createShellTerminalController(
       const runResult = await runner.exec({
         command,
         mode,
+        // 人工终端直接以全局作用域执行：可读写整个 VFS，系统初始目录本身不可删除 / 改名。
+        scope: 'global',
         ...(validatedCwd !== undefined ? { cwd: validatedCwd, persistExplicitCwd: true } : {}),
         callId: `term-${requestId}`,
         signal: controller.signal,

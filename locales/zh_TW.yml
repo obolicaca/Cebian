@@ -1814,6 +1814,8 @@ chat:
       shellReadonly: "在目前對話的虛擬工作區中離線執行唯讀 Shell 指令"
       shellWrite: "透過 Shell 指令在目前對話的虛擬工作區中建立或修改檔案"
       shellDestructive: "在目前對話的虛擬工作區中執行刪除檔案或動態求值的 Shell 指令"
+      shellGlobalRead: "用 Shell 指令讀取目前對話工作區以外的檔案（整個虛擬檔案系統）"
+      shellGlobalWrite: "用 Shell 指令讀寫目前對話工作區以外的檔案（整個虛擬檔案系統），系統初始目錄不可刪除或改名"
       pageExecuteJs: "在你的網頁中執行腳本 —— 讀取和變更頁面內容，並借助你的登入狀態進行操作"
       vfsRead: "讀取該技能自己工作區資料夾中的檔案"
       vfsWrite: "讀寫該技能自己工作區資料夾中的檔案"

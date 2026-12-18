@@ -115,6 +115,7 @@ describe('lib/shell/session-state', () => {
     expect(computeRelativeCwd(ROOT, ROOT)).toBe('');
     expect(computeRelativeCwd(ROOT, `${ROOT}/sub/nested`)).toBe('sub/nested');
     expect(computeRelativeCwd(ROOT, '/tmp')).toBe('');
+    expect(computeRelativeCwd(ROOT, '/home/user/.cebian/skills')).toBe('/home/user/.cebian/skills');
 
     expect(await validateRealWorkspaceDir(ROOT, ROOT)).toBe(ROOT);
     expect(await validateRealWorkspaceDir(ROOT, `${ROOT}/sub/nested`)).toBe(`${ROOT}/sub/nested`);

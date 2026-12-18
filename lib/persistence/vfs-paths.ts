@@ -248,6 +248,35 @@ function resolveSessionWorkspacePath(
   return candidate;
 }
 
+/** VFS 系统初始目录：全局读写模式下允许在其内部读写，但目录节点本身禁止删除、改名、覆盖或改权限。 */
+const SYSTEM_VFS_DIRS: readonly string[] = [
+  '/',
+  '/home',
+  '/home/user',
+  CEBIAN_HOME,
+  `${CEBIAN_HOME}/skills`,
+  `${CEBIAN_HOME}/prompts`,
+  `${CEBIAN_HOME}/memories`,
+  WORKSPACES_ROOT,
+  UPLOADS_ROOT,
+  '/tmp',
+];
+
+/**
+ * 判断路径是否为不可删除 / 改名的系统路径：系统初始目录，或任一会话工作区根目录
+ * （`/workspaces/{sessionId}`，由会话生命周期管理）。仅匹配路径本身，不含其子孙。
+ */
+function isSystemVfsPath(path: string): boolean {
+  if (path.includes('\0')) return true;
+  const norm = normalizePath(path);
+  if (SYSTEM_VFS_DIRS.includes(norm)) return true;
+  if (norm.startsWith(`${WORKSPACES_ROOT}/`)) {
+    const rest = norm.slice(WORKSPACES_ROOT.length + 1);
+    return !rest.includes('/') && isValidSessionId(rest);
+  }
+  return false;
+}
+
 export {
   CEBIAN_HOME,
   CEBIAN_MEMORIES_COMMIT_MARKER,
@@ -266,6 +295,7 @@ export {
   isContextArchivePath,
   isProtectedCebianPath,
   isShellOutputsPath,
+  isSystemVfsPath,
   isWithinPath,
   isWorkspacePathForSession,
   normalizePath,

@@ -161,6 +161,8 @@ function describePermission(permission: string): string {
   if (permission === 'shell.readonly') return t('chat.permission.perm.shellReadonly');
   if (permission === 'shell.write') return t('chat.permission.perm.shellWrite');
   if (permission === 'shell.destructive') return t('chat.permission.perm.shellDestructive');
+  if (permission === 'shell.globalRead') return t('chat.permission.perm.shellGlobalRead');
+  if (permission === 'shell.globalWrite') return t('chat.permission.perm.shellGlobalWrite');
   const perm = parsePermission(permission);
   if (!perm) return permission;
 

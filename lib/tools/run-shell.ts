@@ -8,7 +8,7 @@ import { approvalLabel, sanitizeApprovalCode, type ApprovalAction } from '@/lib/
 import type { ToolGate } from '@/lib/agent/tool-permissions';
 import { t } from '@/lib/i18n';
 import { resolveVirtualShellSettings, virtualShellSettings } from '@/lib/persistence/storage';
-import { resolveSessionWorkspacePath, workspaceRootForSession } from '@/lib/persistence/vfs-paths';
+import { normalizePath, resolveSessionWorkspacePath, workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { classifyShellCommand } from '@/lib/shell/classifier';
 import {
   DEFAULT_SHELL_TIMEOUT_MS,
@@ -22,6 +22,7 @@ import type {
   RunShellDetails,
   ShellAccessMode,
   ShellDocumentExtractor,
+  ShellFsScope,
   ShellRiskLevel,
   ShellUndoOptions,
   ShellUndoResult,
@@ -65,6 +66,7 @@ interface PreparedShellApproval {
   command: string;
   resolvedCwd: string;
   mode: ShellAccessMode;
+  scope: ShellFsScope;
   timeoutMs?: number;
   signature: string;
   generation: number;
@@ -80,6 +82,7 @@ type PreparedClassification =
     input: RunShellInput;
     resolvedCwd: string;
     mode: ShellAccessMode;
+    scope: ShellFsScope;
   };
 
 const textEncoder = new TextEncoder();
@@ -158,6 +161,12 @@ function approvalTitle(level: Exclude<ShellRiskLevel, 'blocked'>, resolvedCwd: s
     default:
       return assertNever(level);
   }
+}
+
+/** 全局作用域的执行目录：绝对 / `~` 路径指向任意 VFS 目录，相对路径基于会话工作区。 */
+function resolveGlobalShellCwd(sessionId: string, cwd: string): string {
+  const abs = cwd.startsWith('/') || cwd === '~' || cwd.startsWith('~/');
+  return normalizePath(abs ? cwd : `${workspaceRootForSession(sessionId)}/${cwd}`);
 }
 
 function formatShellToolOutput(result: ShellRunResult): string {
@@ -290,19 +299,37 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
       cwd: effectiveCwd,
       strictReadOnly: settings.strictReadOnly,
     });
+    let scope: ShellFsScope = 'workspace';
+    let finalClassification = classification;
     if (classification.level === 'blocked') {
+      // 越出当前工作区时按全局作用域复判：可读写整个 VFS（须人工审批），
+      // 联网命令、非法路径、删除 / 改名系统初始目录等在全局作用域下仍被阻断。
+      const global = classifyShellCommand(input.command, {
+        sessionId,
+        cwd: effectiveCwd,
+        strictReadOnly: settings.strictReadOnly,
+        scope: 'global',
+      });
+      // 全局复判仍阻断时，其原因（联网、删除系统目录等）比「越出工作区」更准确，直接采用。
+      scope = global.level === 'blocked' ? 'workspace' : 'global';
+      finalClassification = global;
+    }
+    if (finalClassification.level === 'blocked') {
       return {
         kind: 'blocked',
-        reason: classification.reason ?? 'Shell command is blocked by virtual shell security policy.',
+        reason: finalClassification.reason ?? 'Shell command is blocked by virtual shell security policy.',
       };
     }
 
-    const resolvedCwd = resolveSessionWorkspacePath(sessionId, effectiveCwd);
-    const mode = modeForRisk(classification.level);
+    const resolvedCwd = scope === 'global'
+      ? resolveGlobalShellCwd(sessionId, effectiveCwd)
+      : resolveSessionWorkspacePath(sessionId, effectiveCwd);
+    const mode = modeForRisk(finalClassification.level);
     approvals.set(toolCallId, {
       command: input.command,
       resolvedCwd,
       mode,
+      scope,
       timeoutMs: input.timeoutMs,
       signature,
       generation: capturedGen,
@@ -311,10 +338,11 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
 
     return {
       kind: 'ready',
-      level: classification.level,
+      level: finalClassification.level,
       input,
       resolvedCwd,
       mode,
+      scope,
     };
   }
 
@@ -328,7 +356,10 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
       'office2txt <file> (extract Office text into pipes), pdf2txt [-p|--pages <range>] <file> (extract workspace PDF text into pipes), ' +
       'and emit <file> (pin a workspace output file to the chat card for preview/download). ' +
       'Working directory (cd) and exported variables (export) persist across consecutive calls in this session unless explicit cwd is passed or reset. ' +
-      'Strictly offline with no host OS or network access; protected ~/.cebian directories and other sessions\' workspaces are blocked. ' +
+      'Strictly offline with no host OS or network access. Paths outside this workspace (absolute VFS paths such as /uploads, ' +
+      '/workspaces/<otherId> or ~/.cebian/skills, where ~ means /home/user for such commands) are allowed but always require user approval ' +
+      'unless Full access is on; system directories themselves (/, /home, /home/user, ~/.cebian and its skills/prompts/memories, /workspaces, ' +
+      '/uploads, /tmp and each /workspaces/<sessionId> root) can never be deleted, renamed or replaced, though files inside them can be created and edited. ' +
       'Prefer read-only pipelines when analyzing files. Non-zero exit codes (e.g. grep with 0 matches or diff with differences) return normally with exitCode/stdout/stderr; ' +
       'oversized output is automatically truncated and spilled to .shell-outputs/<toolCallId>.log inside the workspace.',
     parameters,
@@ -349,6 +380,7 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
       const result = await getRunner().exec({
         command: approval.command,
         mode: approval.mode,
+        scope: approval.scope,
         cwd: approval.resolvedCwd,
         callId: toolCallId,
         timeoutMs: approval.timeoutMs,
@@ -372,7 +404,20 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
       }
       const workspaceRoot = workspaceRootForSession(sessionId);
       const sourceCode = sanitizeApprovalCode(prepared.input.command);
-      const grantScope = [prepared.input.command, prepared.resolvedCwd, prepared.mode] as const;
+      const grantScope = [prepared.input.command, prepared.resolvedCwd, prepared.mode, prepared.scope] as const;
+      if (prepared.scope === 'global') {
+        // 读写当前工作区以外的 VFS 路径：「请求批准」「帮我批准」下一律人工审批，「完全访问」自动放行；
+        // 「总是允许」按「工作区外只读 / 读写」类别在本会话内复用。
+        const write = prepared.mode === 'readwrite';
+        return {
+          kind: 'manual',
+          title: `Run shell command outside the workspace (${write ? 'read/write' : 'read-only'}) in ${approvalLabel(prepared.resolvedCwd)}`,
+          permissions: [write ? 'shell.globalWrite' : 'shell.globalRead'],
+          sourceCode,
+          grantScope,
+          conversationScope: [write ? 'shell:global-write' : 'shell:global-read'],
+        };
+      }
       switch (prepared.level) {
         case 'readonly':
           return {
@@ -413,7 +458,9 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
         needsGrant: true,
         request: {
           title: t('chat.permission.runShell'),
-          permissions: [riskPermission(prepared.level)],
+          permissions: [prepared.scope === 'global'
+            ? (prepared.mode === 'readwrite' ? 'shell.globalWrite' : 'shell.globalRead')
+            : riskPermission(prepared.level)],
           requestId: crypto.randomUUID(),
           sourceCode: sanitizeApprovalCode(prepared.input.command),
           allowAlways: false,

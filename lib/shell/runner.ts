@@ -7,6 +7,7 @@ import { isFolderRelativePath } from '@/lib/agent/folder-attachment';
 import { vfs } from '@/lib/persistence/vfs';
 import {
   hasForbiddenPathSegment,
+  normalizePath,
   resolveSessionWorkspacePath,
   shellOutputsDirForSession,
   workspaceRootForSession,
@@ -29,6 +30,7 @@ import type {
   ShellBeforeWorkspaceWriteHook,
   ShellDocumentExtractor,
   ShellFileChange,
+  ShellFsScope,
   ShellSecurityViolation,
   ShellSessionState,
   ShellUndoOptions,
@@ -72,6 +74,11 @@ interface ShellRunRequest {
   command: string;
   /** 运行期文件系统模式：只读放行或严格只读模式必须锁定为 `'readonly'`。 */
   mode: ShellAccessMode;
+  /**
+   * 文件系统作用域（默认 `workspace`）。`global` 允许读写整个 VFS（系统初始目录本身不可删除 / 改名），
+   * `HOME` 指向 `/home/user`，`cwd` 可为任意 VFS 目录；工作区外变更不进入会话撤销检查点。
+   */
+  scope?: ShellFsScope;
   /** 可选执行子目录（相对会话工作区或工作区内绝对路径，默认工作区根）。 */
   cwd?: string;
   /** 是否在显式传入 `cwd` 且命令未执行 `cd` 离开时，将该真实工作区目录同步持久化为后续默认 `cwd`（默认 `false`，供交互式 VFS 终端开启）。 */
@@ -111,8 +118,8 @@ interface SessionShellRunner {
   exec(request: ShellRunRequest): Promise<ShellRunResult>;
   /** 获取当前会话持久化的工作目录与已导出变量名快照（同步无 IO）。 */
   getState(): ShellSessionState;
-  /** 校验并返回当前有效的持久化工作目录（若原目录已被删除/替换，则静默回退至工作区根）。 */
-  resolveCurrentCwd(): Promise<string>;
+  /** 校验并返回当前有效的持久化工作目录（若原目录已被删除/替换，则静默回退至工作区根）。`workspace` 作用域下工作区外的持久化目录返回工作区根。 */
+  resolveCurrentCwd(scope?: ShellFsScope): Promise<string>;
   /** 撤销指定写时复制检查点，把工作区恢复到该命令执行前状态。 */
   undoCheckpoint(checkpointId: string, options?: ShellUndoOptions): Promise<ShellUndoResult>;
   /** 重置会话持久化 `cwd`、导出环境变量、内存 `/tmp` 与撤销检查点，保留持久化工作区文件。 */
@@ -327,6 +334,15 @@ function resolveEffectiveTimeoutMs(timeoutMs?: number): number {
     : clampExecutionLimit(timeoutMs, MAX_SHELL_TIMEOUT_MS, 'timeoutMs');
 }
 
+/** 全局作用域的显式 `cwd`：绝对 / `~` 路径指向任意 VFS 目录，相对路径基于会话工作区。 */
+function resolveGlobalCwd(workspaceRoot: string, rawCwd: string): string {
+  if (rawCwd.includes('\0') || hasForbiddenPathSegment(rawCwd)) {
+    throw new Error(`Invalid working directory: ${rawCwd}`);
+  }
+  const abs = rawCwd.startsWith('/') || rawCwd === '~' || rawCwd.startsWith('~/');
+  return normalizePath(abs ? rawCwd : `${workspaceRoot}/${rawCwd}`);
+}
+
 function buildSpillLogContent(rawStdout: string, rawStderr: string): string {
   if (rawStdout && !rawStderr) return rawStdout;
   if (!rawStdout && rawStderr) return rawStderr;
@@ -481,7 +497,7 @@ function createSessionShellRunner(
     };
   }
 
-  async function resolveCurrentCwd(): Promise<string> {
+  async function resolveCurrentCwd(scope: ShellFsScope = 'workspace'): Promise<string> {
     if (disposed) {
       throw new Error('Shell runner has been disposed.');
     }
@@ -490,7 +506,13 @@ function createSessionShellRunner(
     if (candidate === workspaceRoot) {
       return workspaceRoot;
     }
-    const validated = await validateRealWorkspaceDir(workspaceRoot, candidate);
+    const insideWorkspace = candidate.startsWith(`${workspaceRoot}/`);
+    // 人工终端（全局作用域）可能将 `cwd` 持久化到工作区外；工作区作用域的命令在工作区根执行，
+    // 但不清除该持久化位置，保证终端下次仍从原目录继续。
+    if (!insideWorkspace && scope === 'workspace') {
+      return workspaceRoot;
+    }
+    const validated = await validateRealWorkspaceDir(insideWorkspace ? workspaceRoot : '/', candidate);
     if (!validated) {
       if (generation === capturedGen && !disposed && persistedCwd === candidate) {
         persistedCwd = workspaceRoot;
@@ -614,9 +636,12 @@ function createSessionShellRunner(
     }
 
     const effectiveTimeoutMs = resolveEffectiveTimeoutMs(request.timeoutMs);
+    const globalScope = request.scope === 'global';
+    // 持久化 `cwd` 的合法范围：全局作用域可为任意真实 VFS 目录，否则限定当前会话工作区。
+    const cwdRoot = globalScope ? '/' : workspaceRoot;
     const hasExplicitCwd = request.cwd !== undefined && request.cwd !== '';
     const explicitResolvedCwd = hasExplicitCwd
-      ? resolveSessionWorkspacePath(sessionId, request.cwd!)
+      ? (globalScope ? resolveGlobalCwd(workspaceRoot, request.cwd!) : resolveSessionWorkspacePath(sessionId, request.cwd!))
       : undefined;
 
     const executionLimits: ShellExecutionLimits = {
@@ -676,7 +701,7 @@ function createSessionShellRunner(
       }
 
       const runGeneration = generation;
-      const resolvedCwd = explicitResolvedCwd ?? await resolveCurrentCwd();
+      const resolvedCwd = explicitResolvedCwd ?? await resolveCurrentCwd(globalScope ? 'global' : 'workspace');
       if (request.signal?.aborted) {
         throw toAbortError(request.signal.reason);
       }
@@ -685,13 +710,18 @@ function createSessionShellRunner(
       }
 
       const undoRecording = request.mode === 'readwrite' ? undoStore.beginRecording() : undefined;
+      const isWorkspaceEvent = (event: Parameters<ShellBeforeWorkspaceWriteHook>[0]) =>
+        (event.path === workspaceRoot || event.path.startsWith(`${workspaceRoot}/`))
+        && (event.sourcePath === undefined
+          || event.sourcePath === workspaceRoot
+          || event.sourcePath.startsWith(`${workspaceRoot}/`));
       const composedBeforeWriteHook: ShellBeforeWorkspaceWriteHook | undefined =
         undoRecording || request.onBeforeWorkspaceWrite
           ? async (event) => {
               if (request.onBeforeWorkspaceWrite) {
                 await request.onBeforeWorkspaceWrite(event);
               }
-              if (undoRecording) {
+              if (undoRecording && (!globalScope || isWorkspaceEvent(event))) {
                 await undoRecording.onBeforeWorkspaceWrite(event);
               }
             }
@@ -700,6 +730,7 @@ function createSessionShellRunner(
       const adapter = new ShellVfsAdapter({
         sessionId,
         mode: request.mode,
+        scope: globalScope ? 'global' : 'workspace',
         tmpMaxBytes,
         tmpFs: sessionTmpFs,
         onBeforeWorkspaceWrite: composedBeforeWriteHook,
@@ -787,7 +818,7 @@ function createSessionShellRunner(
         // 固定核心环境变量覆写在持久化变量之上，确保任何历史 export 都无法劫持 HOME / PWD / TMPDIR。
         const execEnv: Record<string, string> = {
           ...startPersistedEnv,
-          HOME: workspaceRoot,
+          HOME: globalScope ? '/home/user' : workspaceRoot,
           PWD: resolvedCwd,
           TMPDIR: '/tmp',
         };
@@ -906,7 +937,7 @@ function createSessionShellRunner(
               hasCandidateCwd = true;
               candidateCwd = workspaceRoot;
             } else if (postExecEnv.PWD !== persistedCwd) {
-              const validatedPostCwd = await validateRealWorkspaceDir(workspaceRoot, postExecEnv.PWD);
+              const validatedPostCwd = await validateRealWorkspaceDir(cwdRoot, postExecEnv.PWD);
               assertStillActive();
               if (validatedPostCwd !== null) {
                 hasCandidateCwd = true;
@@ -922,7 +953,7 @@ function createSessionShellRunner(
               hasCandidateCwd = true;
               candidateCwd = workspaceRoot;
             } else if (explicitResolvedCwd !== persistedCwd) {
-              const validatedExplicitCwd = await validateRealWorkspaceDir(workspaceRoot, explicitResolvedCwd);
+              const validatedExplicitCwd = await validateRealWorkspaceDir(cwdRoot, explicitResolvedCwd);
               assertStillActive();
               if (validatedExplicitCwd !== null) {
                 hasCandidateCwd = true;
@@ -938,7 +969,7 @@ function createSessionShellRunner(
             && !disposed
           ) {
             const existingCwd = persistedCwd;
-            const stillValid = await validateRealWorkspaceDir(workspaceRoot, existingCwd);
+            const stillValid = await validateRealWorkspaceDir(cwdRoot, existingCwd);
             assertStillActive();
             if (!stillValid) {
               removedPersistedCwd = existingCwd;
@@ -951,7 +982,8 @@ function createSessionShellRunner(
         if (undoRecording) {
           const undoOutcome = await undoRecording.finalize({
             signal: request.signal,
-            storeCheckpoint: request.recordUndoCheckpoint ?? true,
+            // 全局作用域可能写入工作区外，无法完整撤销：仅报告工作区内变更，不生成撤销检查点。
+            storeCheckpoint: globalScope ? false : (request.recordUndoCheckpoint ?? true),
           });
           assertStillActive();
           if (undoOutcome.changedFiles.length > 0) {
@@ -1034,7 +1066,10 @@ function createSessionShellRunner(
       if (result.ok && persistedCwd !== workspaceRoot && !disposed) {
         const capturedGen = generation;
         const candidateCwd = persistedCwd;
-        const stillValid = await validateRealWorkspaceDir(workspaceRoot, candidateCwd);
+        const stillValid = await validateRealWorkspaceDir(
+          candidateCwd.startsWith(`${workspaceRoot}/`) ? workspaceRoot : '/',
+          candidateCwd,
+        );
         if (!stillValid && generation === capturedGen && !disposed && persistedCwd === candidateCwd) {
           persistedCwd = workspaceRoot;
         }

@@ -25,6 +25,7 @@ import {
   escapesRootViaDotDot,
   hasForbiddenPathSegment,
   isProtectedCebianPath,
+  isSystemVfsPath,
   isWithinPath,
   normalizePath,
   workspaceRootForSession,
@@ -33,6 +34,7 @@ import { assertNever, base64ToBytes, bytesToBase64, isValidSessionId } from '@/l
 import type {
   ShellAccessMode,
   ShellBeforeWorkspaceWriteHook,
+  ShellFsScope,
   ShellSecurityViolation,
   ShellSecurityViolationCode,
   ShellWorkspaceMutationEvent,
@@ -48,6 +50,8 @@ interface ShellVfsAdapterOptions {
   sessionId: string;
   /** 访问模式：`readonly` 强制硬锁所有变更操作；`readwrite` 允许写入当前会话工作区与内存 `/tmp`。 */
   mode: ShellAccessMode;
+  /** 文件系统作用域：默认 `workspace`；`global` 允许访问整个 VFS（系统初始目录本身不可删除 / 改名）。 */
+  scope?: ShellFsScope;
   /** 内存 `/tmp` 保留字节总上限，默认 16 MB。 */
   tmpMaxBytes?: number;
   /** 可选外部共享的会话级 `/tmp` 内存存储；未传时由适配器独立创建。 */
@@ -100,6 +104,11 @@ const BENIGN_ANCESTOR_IGNORE_FILES: ReadonlySet<string> = new Set([
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
+
+/** 拼接目录与子项名，兼容全局作用域的根目录 `/`（避免产生 `//x`）。 */
+function joinPath(dir: string, name: string): string {
+  return dir === '/' ? `/${name}` : `${dir}/${name}`;
+}
 
 function fsError(code: string, operation: string, targetPath: string, detail: string): Error & { code: string } {
   return Object.assign(new Error(`${code}: ${detail}, ${operation} '${targetPath}'`), { code });
@@ -281,8 +290,10 @@ function migrateSubtreeMap<T>(map: Map<string, T>, srcPath: string, destPath: st
  */
 class ShellVfsAdapter implements IFileSystem {
   readonly sessionId: string;
+  /** 沙箱挂载根：`workspace` 作用域为会话工作区，`global` 作用域为 VFS 根 `/`。 */
   readonly workspaceRoot: string;
   readonly mode: ShellAccessMode;
+  readonly scope: ShellFsScope;
 
   private readonly tmpMaxBytes: number;
   private readonly onBeforeWorkspaceWrite?: ShellBeforeWorkspaceWriteHook;
@@ -303,7 +314,8 @@ class ShellVfsAdapter implements IFileSystem {
       throw new RangeError(`tmpMaxBytes must be a positive safe integer, got: ${tmpMaxBytes}`);
     }
     this.sessionId = options.sessionId;
-    this.workspaceRoot = workspaceRootForSession(options.sessionId);
+    this.scope = options.scope ?? 'workspace';
+    this.workspaceRoot = this.scope === 'global' ? '/' : workspaceRootForSession(options.sessionId);
     this.mode = options.mode;
     this.tmpMaxBytes = tmpMaxBytes;
     this.onBeforeWorkspaceWrite = options.onBeforeWorkspaceWrite;
@@ -451,7 +463,7 @@ class ShellVfsAdapter implements IFileSystem {
     const entries: DirentEntry[] = [];
     for (const name of dir.names) {
       try {
-        const childStat = await vfs.lstat(`${dir.resolvedPath}/${name}`);
+        const childStat = await vfs.lstat(joinPath(dir.resolvedPath, name));
         entries.push({
           name,
           isFile: childStat.isFile(),
@@ -726,6 +738,7 @@ class ShellVfsAdapter implements IFileSystem {
 
   async rm(path: string, options?: RmOptions): Promise<void> {
     const target = this.resolveWriteTarget(path, 'rm');
+    this.assertNotSystemPath(target.absPath, 'rm', path);
     if (target.absPath === this.workspaceRoot || target.absPath === TMP_ROOT) {
       this.recordAndThrow('path-escape', 'rm', path, 'cannot remove sandbox mount root');
     }
@@ -871,8 +884,8 @@ class ShellVfsAdapter implements IFileSystem {
       const entries = await this.readdir(srcReal);
       for (const name of entries) {
         await this.cpInternal(
-          `${srcReal}/${name}`,
-          `${destDirReal}/${name}`,
+          joinPath(srcReal, name),
+          joinPath(destDirReal, name),
           { recursive: true },
           depth + 1,
           true,
@@ -888,6 +901,8 @@ class ShellVfsAdapter implements IFileSystem {
   async mv(src: string, dest: string): Promise<void> {
     const srcTarget = this.resolveWriteTarget(src, 'mv');
     const destTarget = this.resolveWriteTarget(dest, 'mv');
+    this.assertNotSystemPath(srcTarget.absPath, 'mv', src);
+    this.assertNotSystemPath(destTarget.absPath, 'mv', dest);
     if (
       srcTarget.absPath === this.workspaceRoot
       || srcTarget.absPath === TMP_ROOT
@@ -949,6 +964,9 @@ class ShellVfsAdapter implements IFileSystem {
         throw fsError('ENOENT', 'mv', dest, 'no such file or directory');
       }
       if (srcWalked.resolvedPath === destWalked.resolvedPath) return;
+      // 路径经中间符号链接解析后可能指向系统目录（如 `ln -s /home h; mv h/user x`），按真实路径复核。
+      this.assertNotSystemPath(srcWalked.resolvedPath, 'mv', src);
+      this.assertNotSystemPath(destWalked.resolvedPath, 'mv', dest);
       if (destWalked.resolvedPath.startsWith(`${srcWalked.resolvedPath}/`)) {
         throw fsError('EINVAL', 'mv', dest, `cannot move '${src}' into itself`);
       }
@@ -1019,6 +1037,7 @@ class ShellVfsAdapter implements IFileSystem {
       : await this.resolveTmpPath(srcAbs, 'mv', false);
     const { parentReal: destParentReal, physicalPath: destPhysical } =
       await this.resolveDestParentPhysical(destAbs, 'mv', dest);
+    this.assertNotSystemPath(destPhysical, 'mv', dest);
 
     let destLstat: FsStat | null = null;
     try {
@@ -1095,6 +1114,7 @@ class ShellVfsAdapter implements IFileSystem {
 
   async chmod(path: string, mode: number): Promise<void> {
     const target = this.resolveWriteTarget(path, 'chmod');
+    this.assertNotSystemPath(target.absPath, 'chmod', path);
     if (target.kind === 'tmp') {
       const resolved = await this.resolveTmpPath(target.absPath, 'chmod', true);
       await this.tmpFs.chmod(resolved, mode);
@@ -1233,6 +1253,12 @@ class ShellVfsAdapter implements IFileSystem {
     }
   }
 
+  private assertNotSystemPath(absPath: string, operation: string, rawPath: string): void {
+    if (this.scope === 'global' && isSystemVfsPath(absPath)) {
+      this.recordAndThrow('system-path', operation, rawPath, 'system directories cannot be removed, renamed or replaced');
+    }
+  }
+
   private recordAndThrow(
     code: ShellSecurityViolationCode,
     operation: string,
@@ -1295,6 +1321,10 @@ class ShellVfsAdapter implements IFileSystem {
     const norm = this.normalizeInputPath(rawPath);
     if (hasForbiddenPathSegment(norm)) {
       this.recordAndThrow('invalid-path', operation, rawPath, 'path contains forbidden prototype segment');
+    }
+
+    if (this.scope === 'global') {
+      return this.resolveGlobalTarget(rawPath, norm, operation, access);
     }
 
     if (isProtectedCebianPath(norm)) {
@@ -1374,6 +1404,46 @@ class ShellVfsAdapter implements IFileSystem {
     }
 
     this.recordAndThrow('path-escape', operation, rawPath, 'path is outside allowed sandbox roots');
+  }
+
+  /**
+   * 全局作用域的路径解析：整个持久化 VFS 均按「工作区」挂载（沙箱根为 `/`），
+   * `/tmp` 仍路由到会话内存文件系统，`/dev/null` 与进程替换探测沿用工作区作用域规则。
+   * 系统初始目录本身的删除 / 改名由 {@link assertNotSystemPath} 拦截。
+   */
+  private resolveGlobalTarget(
+    rawPath: string,
+    norm: string,
+    operation: string,
+    access: PathAccessKind,
+  ): ResolvedTarget {
+    if (norm === TMP_ROOT || norm.startsWith(`${TMP_ROOT}/`)) {
+      return { kind: 'tmp', absPath: norm };
+    }
+    if (norm === DEV_NULL) {
+      if (
+        access === 'read'
+        || access === 'stat'
+        || access === 'readdir'
+        || (access === 'write' && (operation === 'writeFile' || operation === 'appendFile'))
+      ) {
+        return { kind: 'devNull' };
+      }
+      this.recordAndThrow('invalid-path', operation, rawPath, `operation on ${DEV_NULL} is not allowed`);
+    }
+    if (
+      !this.devFdProbed
+      && rawPath === norm
+      && access === 'write'
+      && operation === 'writeFile'
+      && isBenignDevFdProbe(norm)
+    ) {
+      return { kind: 'benignDevFdProbe', absPath: norm };
+    }
+    if (norm === '/dev' || norm.startsWith('/dev/')) {
+      this.recordAndThrow('path-escape', operation, rawPath, 'device paths are not available');
+    }
+    return { kind: 'workspace', absPath: norm };
   }
 
   private resolveStandardTarget(
@@ -1535,7 +1605,7 @@ class ShellVfsAdapter implements IFileSystem {
     let total = 0;
     for (const name of entries) {
       if (name === '.' || name === '..') continue;
-      const childPath = `${dirPath}/${name}`;
+      const childPath = joinPath(dirPath, name);
       let st: VfsStats;
       try {
         st = await vfs.lstat(childPath);
@@ -1647,8 +1717,8 @@ class ShellVfsAdapter implements IFileSystem {
 
     for (const name of entries) {
       if (name === '.' || name === '..') continue;
-      const childSrc = `${srcDir}/${name}`;
-      const childDest = `${destDir}/${name}`;
+      const childSrc = joinPath(srcDir, name);
+      const childDest = joinPath(destDir, name);
       let isSymlink: boolean;
       let isDirectory: boolean;
       try {
@@ -1728,12 +1798,14 @@ class ShellVfsAdapter implements IFileSystem {
   ): Promise<{ resolvedPath: string; leafStat: TStat | null; missingParent?: string }> {
     const initialSegments = absPath === root
       ? []
-      : absPath.slice(root.length + 1).split('/').filter(Boolean);
+      : absPath.slice(root === '/' ? 1 : root.length + 1).split('/').filter(Boolean);
     if (initialSegments.length === 0) {
       return { resolvedPath: root, leafStat: rootStat };
     }
 
-    const rootSegs = root.slice(1).split('/');
+    // 全局作用域的挂载根为 `/`：根段为空，拼接时避免产生 `//x`。
+    const rootSegs = root === '/' ? [] : root.slice(1).split('/');
+    const joinSeg = (dir: string, seg: string) => (dir === '/' ? `/${seg}` : `${dir}/${seg}`);
     const pending = [...initialSegments];
     let current = root;
     let hops = 0;
@@ -1751,7 +1823,7 @@ class ShellVfsAdapter implements IFileSystem {
       }
       this.assertSyntacticallySafe(seg, options.operation);
 
-      const next = `${current}/${seg}`;
+      const next = joinSeg(current, seg);
       let st: TStat;
       try {
         st = await ops.lstat(next);
@@ -2049,6 +2121,8 @@ class ShellVfsAdapter implements IFileSystem {
    * （`vfs.rm` 底层使用 `stat`，会跟随目录符号链接，故适配器内单独实现安全删除。）
    */
   private async removeWorkspaceEntrySafely(absPath: string, stat: VfsStats): Promise<void> {
+    // 删除落在真实（已解析符号链接的）路径上，防止经中间符号链接删除系统目录。
+    this.assertNotSystemPath(absPath, 'rm', absPath);
     if (stat.isSymbolicLink() || stat.isFile()) {
       await vfs.unlink(absPath);
       return;
@@ -2057,7 +2131,7 @@ class ShellVfsAdapter implements IFileSystem {
     const entries = await vfs.readdir(absPath);
     for (const name of entries) {
       if (name === '.' || name === '..') continue;
-      const childPath = `${absPath}/${name}`;
+      const childPath = joinPath(absPath, name);
       let childStat: VfsStats;
       try {
         childStat = await vfs.lstat(childPath);

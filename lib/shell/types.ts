@@ -6,6 +6,13 @@
 /** 虚拟 Shell 文件系统适配器的运行期访问模式。 */
 type ShellAccessMode = 'readonly' | 'readwrite';
 
+/**
+ * 虚拟 Shell 文件系统作用域：
+ * - `workspace`：仅当前会话工作区 + 内存 `/tmp`（默认）；
+ * - `global`：整个 VFS + 内存 `/tmp`，系统初始目录与会话工作区根目录本身禁止删除 / 改名 / 改权限。
+ */
+type ShellFsScope = 'workspace' | 'global';
+
 /** 命令静态风险分类结果，映射至三档审批策略（ask / assist / full）。 */
 type ShellRiskLevel =
   | 'readonly'
@@ -20,7 +27,8 @@ type ShellSecurityViolationCode =
   | 'cross-session'
   | 'path-escape'
   | 'symlink-escape'
-  | 'invalid-path';
+  | 'invalid-path'
+  | 'system-path';
 
 /** 文件系统适配器记录的结构化安全违例详情。 */
 interface ShellSecurityViolation {
@@ -139,6 +147,7 @@ export type {
   ShellExtractKind,
   ShellFileChange,
   ShellFileChangeKind,
+  ShellFsScope,
   ShellPdfExtractOptions,
   ShellRiskLevel,
   ShellSecurityViolation,

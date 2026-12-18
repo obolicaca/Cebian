@@ -12,6 +12,7 @@ import {
   escapesRootViaDotDot,
   hasForbiddenPathSegment,
   isProtectedCebianPath,
+  isSystemVfsPath,
   isWithinPath,
   normalizePath,
   resolveSessionWorkspacePath,
@@ -19,7 +20,7 @@ import {
 } from '@/lib/persistence/vfs-paths';
 import { assertNever, isValidSessionId } from '@/lib/utils';
 import { parseShellAst, type ShellAst } from './engine';
-import type { ShellRiskLevel } from './types';
+import type { ShellFsScope, ShellRiskLevel } from './types';
 
 // 从 `just-bash/browser` 公开的 `ShellAst` 派生 AST 节点类型，避免触碰包内私有路径。
 type ScriptNode = ShellAst;
@@ -46,6 +47,11 @@ interface ClassifyShellCommandOptions {
   cwd?: string;
   /** 开启「严格只读模式」后，任何非 `readonly` 命令均直接判为 `blocked`。 */
   strictReadOnly?: boolean;
+  /**
+   * 路径边界作用域：默认 `workspace`（越出当前会话工作区即 `blocked`）；
+   * `global` 允许整个 VFS，仅拦截非法路径与对系统初始目录本身的删除 / 改名。
+   */
+  scope?: ShellFsScope;
 }
 
 interface ShellClassification {
@@ -77,6 +83,8 @@ type EvaluatedWord =
 interface ClassifierContext {
   readonly sessionId: string;
   readonly workspaceRoot: string;
+  /** 全局作用域：`workspaceRoot` 为 `/`，跳过受保护目录 / 跨会话拦截。 */
+  readonly globalScope: boolean;
   currentCwd: string;
   depth: number;
   level: ShellRiskLevel;
@@ -588,6 +596,19 @@ function inspectVarRefSubscript(ctx: ClassifierContext, word: WordNode): void {
 }
 
 /** 校验初始 `cwd` 是否合法并落在当前会话工作区内；越界时返回清晰的阻断原因。 */
+/** 全局作用域的初始 `cwd`：相对路径基于当前会话工作区，绝对 / `~` 路径可指向任意 VFS 目录。 */
+function validateGlobalInitialCwd(
+  sessionRoot: string,
+  cwd?: string,
+): { ok: true; resolvedCwd: string } | { ok: false; reason: string } {
+  if (cwd === undefined || cwd === '') return { ok: true, resolvedCwd: sessionRoot };
+  if (cwd.includes('\0') || hasForbiddenPathSegment(cwd)) {
+    return { ok: false, reason: `Working directory contains forbidden path segment: ${cwd}` };
+  }
+  const abs = cwd.startsWith('/') || cwd === '~' || cwd.startsWith('~/');
+  return { ok: true, resolvedCwd: normalizePath(abs ? cwd : `${sessionRoot}/${cwd}`) };
+}
+
 function validateInitialCwd(
   sessionId: string,
   workspaceRoot: string,
@@ -619,6 +640,39 @@ function validateInitialCwd(
   }
 }
 
+/** 全局作用域的静态路径校验：允许任意 VFS 路径，仅拦截非法路径与删除 / 改名系统初始目录本身。 */
+function checkGlobalStaticPath(
+  ctx: ClassifierContext,
+  rawPath: string,
+  options: { allowDevNull?: boolean; forbidRootRemoval?: boolean },
+): 'workspace' | 'tmp' | 'devNull' | 'blocked' {
+  if (rawPath === DEV_NULL) {
+    if (options.allowDevNull) return 'devNull';
+    block(ctx, `Operation on ${DEV_NULL} is blocked.`);
+    return 'blocked';
+  }
+  if (rawPath.startsWith('~') && rawPath !== '~' && !rawPath.startsWith('~/')) {
+    block(ctx, `Unsupported tilde path: ${rawPath}`);
+    return 'blocked';
+  }
+  const abs = rawPath === '~' || rawPath.startsWith('~/') || rawPath.startsWith('/')
+    ? normalizePath(rawPath)
+    : normalizePath(`${ctx.currentCwd}/${rawPath}`);
+  if (hasForbiddenPathSegment(abs)) {
+    block(ctx, `Path contains forbidden segment: ${rawPath}`);
+    return 'blocked';
+  }
+  if (abs === '/dev' || abs.startsWith('/dev/')) {
+    block(ctx, `Device paths are not available: ${rawPath}`);
+    return 'blocked';
+  }
+  if (options.forbidRootRemoval && isSystemVfsPath(abs)) {
+    block(ctx, `System directory cannot be removed or renamed: ${rawPath}`);
+    return 'blocked';
+  }
+  return isWithinPath(abs, TMP_ROOT) ? 'tmp' : 'workspace';
+}
+
 /**
  * 校验单个静态路径是否落在沙箱允许范围（当前会话工作区、`/tmp` 或受限 `/dev/null`）内。
  * 越界、受保护目录、跨会话路径或非法段直接升级为 `blocked`。
@@ -639,6 +693,9 @@ function checkStaticPathBoundary(
   if (rawPath.includes('\0') || hasForbiddenPathSegment(rawPath)) {
     block(ctx, `Path contains forbidden segment or NUL byte: ${rawPath}`);
     return 'blocked';
+  }
+  if (ctx.globalScope) {
+    return checkGlobalStaticPath(ctx, rawPath, options);
   }
   if (rawPath.startsWith('~\\')) {
     block(ctx, `Path escapes session workspace: ${rawPath}`);
@@ -763,6 +820,8 @@ function checkDynamicPathHint(
       return;
     }
   }
+  // 全局作用域下动态路径可指向任意 VFS 位置；系统目录保护由运行期适配器兜底。
+  if (ctx.globalScope) return;
 
   // `$HOME` 在运行期绑定到 `workspaceRoot`（深度 0），未重赋值时 `$HOME/../...` 必定越界；
   // 一旦 `HOME` 被改写或清除，则无法静态确定 `$HOME/...` 边界，保守升级。
@@ -948,6 +1007,7 @@ function checkForWordPathHazard(ctx: ClassifierContext, evaluated: EvaluatedWord
       block(ctx, `Path escapes session workspace: ${val}`);
       return;
     }
+    if (ctx.globalScope) continue;
     if (isProtectedCebianPath(val)) {
       block(ctx, `Access to protected Cebian directory is blocked: ${val}`);
       return;
@@ -4960,8 +5020,12 @@ function classifyShellCommand(
     return { level: 'blocked', reason: 'Shell command contains invalid NUL byte.' };
   }
 
-  const workspaceRoot = workspaceRootForSession(options.sessionId);
-  const cwdCheck = validateInitialCwd(options.sessionId, workspaceRoot, options.cwd);
+  const globalScope = options.scope === 'global';
+  const sessionRoot = workspaceRootForSession(options.sessionId);
+  const workspaceRoot = globalScope ? '/' : sessionRoot;
+  const cwdCheck = globalScope
+    ? validateGlobalInitialCwd(sessionRoot, options.cwd)
+    : validateInitialCwd(options.sessionId, workspaceRoot, options.cwd);
   if (!cwdCheck.ok) {
     return { level: 'blocked', reason: cwdCheck.reason };
   }
@@ -4976,6 +5040,7 @@ function classifyShellCommand(
   const ctx: ClassifierContext = {
     sessionId: options.sessionId,
     workspaceRoot,
+    globalScope,
     currentCwd: cwdCheck.resolvedCwd,
     depth: 0,
     level: 'readonly',

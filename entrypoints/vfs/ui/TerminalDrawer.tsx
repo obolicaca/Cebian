@@ -315,7 +315,7 @@ function TerminalDrawer({
   const isStrictReadOnly = Boolean(terminalState?.strictReadOnly);
   const effectiveRelativeCwd = pendingLaunchCwd ?? terminalState?.relativeCwd ?? '';
   const effectiveCwd = effectiveRelativeCwd
-    ? `${workspaceRoot}/${effectiveRelativeCwd}`
+    ? (effectiveRelativeCwd.startsWith('/') ? effectiveRelativeCwd : `${workspaceRoot}/${effectiveRelativeCwd}`)
     : workspaceRoot;
 
   // 挂载/卸载生命周期：卸载时清理拖拽监听并尽最大努力通知后台中止在途命令
@@ -663,7 +663,9 @@ function TerminalDrawer({
       : `term-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const launchCwd = pendingLaunchCwd;
     const cwdLabel = launchCwd ?? terminalState?.relativeCwd ?? '';
-    const baseCwd = cwdLabel ? `${workspaceRoot}/${cwdLabel}` : workspaceRoot;
+    const baseCwd = cwdLabel
+      ? (cwdLabel.startsWith('/') ? cwdLabel : `${workspaceRoot}/${cwdLabel}`)
+      : workspaceRoot;
     setPendingLaunchCwd(undefined);
 
     const entryId = requestId;

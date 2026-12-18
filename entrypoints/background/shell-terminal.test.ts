@@ -154,7 +154,7 @@ describe('createShellTerminalController', () => {
         sessionId: SESSION_A,
         requestId: 'r4',
         command: 'ls',
-        cwd: `/workspaces/${SESSION_B}`,
+        cwd: '__proto__',
       },
       extensionSender(),
     );
@@ -305,7 +305,7 @@ describe('createShellTerminalController', () => {
     await vfs.writeFile(`${CEBIAN_MEMORIES_DIR}/private.md`, 'top-secret\n');
 
     try {
-      // 1. 越界访问受保护目录与其他会话工作区被硬拦截
+      // 1. 人工终端可直接读写整个 VFS；系统初始目录本身不可删除 / 改名
       const readProtected = await controller.handleMessage(
         {
           kind: SHELL_TERMINAL_MSG_KIND,
@@ -316,7 +316,7 @@ describe('createShellTerminalController', () => {
         },
         extensionSender(),
       );
-      expect(readProtected).toMatchObject({ ok: false, securityBlocked: true });
+      expect(readProtected).toMatchObject({ ok: true, result: { stdout: 'top-secret\n' } });
 
       const readCrossSession = await controller.handleMessage(
         {
@@ -328,7 +328,7 @@ describe('createShellTerminalController', () => {
         },
         extensionSender(),
       );
-      expect(readCrossSession).toMatchObject({ ok: false, securityBlocked: true });
+      expect(readCrossSession).toMatchObject({ ok: true, result: { stdout: 'other-session\n' } });
 
       const writeEscape = await controller.handleMessage(
         {
@@ -336,11 +336,12 @@ describe('createShellTerminalController', () => {
           action: 'exec',
           sessionId: SESSION_A,
           requestId: 'sec-3',
-          command: 'echo pwn > ../../escape.txt',
+          command: 'rm -rf /home/user/.cebian/memories',
         },
         extensionSender(),
       );
       expect(writeEscape).toMatchObject({ ok: false, securityBlocked: true });
+      expect(await vfs.exists(`${CEBIAN_MEMORIES_DIR}/private.md`)).toBe(true);
 
       // 2. strictReadOnly 模式允许读命令，但硬拦截任何写入（含 eval 绕过）
       await virtualShellSettings.setValue({ enabled: true, strictReadOnly: true });
@@ -665,7 +666,7 @@ describe('createShellTerminalController', () => {
           action: 'exec',
           sessionId: SESSION_A,
           requestId: 'mut-partial',
-          command: 'echo partial > partial.txt && cat /home/user/.cebian/memories/nope.md',
+          command: 'echo partial > partial.txt && rm -rf /home/user/.cebian/memories',
         },
         extensionSender(),
       );
