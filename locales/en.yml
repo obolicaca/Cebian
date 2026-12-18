@@ -715,7 +715,7 @@ settings:
     virtualShell:
       enabled:
         label: "Enable virtual shell sandbox"
-        hint: "Let the AI run offline Unix commands (grep, rg, jq, awk, sed, diff, and more) inside this conversation's virtual workspace to filter files and process text locally."
+        hint: "Let the AI run Unix commands (grep, rg, jq, awk, sed, diff, and more) inside this conversation's virtual workspace to filter files and process text locally."
       mode:
         label: "Execution mode"
         readwrite: "Read & write"
@@ -727,9 +727,9 @@ settings:
         privacyTitle: "Safety & privacy boundary"
         privacyWorkspace: "Runs strictly inside the current conversation's browser virtual workspace (VFS) with an ephemeral in-memory /tmp."
         privacyNoHost: "Zero access to your computer's real hard drive, local files, or operating system processes."
-        privacyOffline: "100% offline — no network requests, no curl or wget, and no remote code loading."
-        privacyProtected: "Protected directories (~/.cebian memories, skills, prompts) and other conversations' workspaces are isolated and blocked."
-        commandsTitle: "Built-in offline commands"
+        privacyOffline: "No host OS access or remote code loading; only curl and wget can reach the network, and each AI network command needs your approval (automatic under Full access)."
+        privacyProtected: "AI commands that read or write outside this conversation's workspace (such as ~/.cebian or other conversations) need your approval; system directories themselves can never be deleted or renamed."
+        commandsTitle: "Built-in commands"
         groups:
           search: "Search & diff"
           transform: "JSON & text transform"
@@ -1817,11 +1817,12 @@ chat:
       pythonOffline: "Run this Python script offline in an isolated browser worker"
       javascriptOffline: "Run this JavaScript in an isolated browser worker"
       codeCrossLanguage: "Run Python and JavaScript entry files from this project"
-      shellReadonly: "Run read-only shell commands offline in this conversation's virtual workspace"
+      shellReadonly: "Run read-only shell commands in this conversation's virtual workspace"
       shellWrite: "Create or modify files in this conversation's virtual workspace via shell commands"
       shellDestructive: "Run shell commands that delete files or evaluate dynamic commands in this conversation's virtual workspace"
       shellGlobalRead: "Read files outside this conversation's workspace (the whole virtual file system) with shell commands"
       shellGlobalWrite: "Read and write files outside this conversation's workspace (the whole virtual file system) with shell commands; system directories cannot be deleted or renamed"
+      shellNetwork: "Access the network with curl or wget from shell commands"
       pageExecuteJs: "Run scripts in your web pages — read and change page content, and act through your logged-in sessions"
       vfsRead: "Read files in this skill's own workspace folder"
       vfsWrite: "Read and write files in this skill's own workspace folder"

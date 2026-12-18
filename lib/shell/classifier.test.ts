@@ -261,10 +261,6 @@ describe('classifyShellCommand (real just-bash AST static risk classifier)', () 
       ['find . -exec rm -rf / \\;', /outside allowed session workspace/i],
       ['find . -exec cat ~/.cebian/memories/note.md \\;', /protected Cebian/i],
       ['chmod -x ../../escape.txt', /escapes session workspace/i],
-      ['curl https://example.com', /Network command 'curl'/i],
-      ['wget https://example.com', /Network command 'wget'/i],
-      ['/usr/bin/curl https://example.com', /Network command 'curl'/i],
-      ['env curl https://example.com', /Network command 'curl'/i],
     ];
 
     for (const [cmd, pattern] of blockedCases) {
@@ -302,10 +298,18 @@ describe('classifyShellCommand (real just-bash AST static risk classifier)', () 
     expect(blockedSyntax.level).toBe('blocked');
     expect(blockedSyntax.reason).toMatch(/strict read-only/i);
 
-    // 本身已属于 blocked 的越界/联网命令保留原始精确原因
+    // 联网命令属于高风险操作，严格只读模式下同样阻断
     const blockedNetwork = classify('curl https://example.com', { strictReadOnly: true });
     expect(blockedNetwork.level).toBe('blocked');
-    expect(blockedNetwork.reason).toMatch(/Network command 'curl'/i);
+    expect(blockedNetwork.reason).toMatch(/strict read-only/i);
+  });
+
+  it('classifies curl / wget as networked high-risk commands and still checks their output paths', () => {
+    for (const cmd of ['curl https://example.com', 'wget https://example.com', 'env curl -s https://a.example | jq .']) {
+      expect(classify(cmd), cmd).toEqual({ level: 'destructiveOrDynamic', network: true });
+    }
+    expect(classify('curl -o ../../escape.txt https://example.com').level).toBe('blocked');
+    expect(classify('grep x logs.txt')).toEqual({ level: 'readonly' });
   });
 
   it('handles test/[ -a infix vs unary, -v subscripts, HOME reassignment, and quoted tilde asymmetry', () => {

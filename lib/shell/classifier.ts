@@ -58,6 +58,8 @@ interface ShellClassification {
   level: ShellRiskLevel;
   /** 仅当 `level === 'blocked'` 时提供面向用户与 LLM 的清晰阻断原因。 */
   reason?: string;
+  /** 命令是否需要网络访问（调用了 `curl` / `wget`）。 */
+  network?: boolean;
 }
 
 type EvaluatedWord =
@@ -85,6 +87,8 @@ interface ClassifierContext {
   readonly workspaceRoot: string;
   /** 全局作用域：`workspaceRoot` 为 `/`，跳过受保护目录 / 跨会话拦截。 */
   readonly globalScope: boolean;
+  /** 脚本是否调用了联网命令（`curl` / `wget`）。 */
+  usesNetwork: boolean;
   currentCwd: string;
   depth: number;
   level: ShellRiskLevel;
@@ -131,8 +135,8 @@ const RISK_RANK: Record<ShellRiskLevel, number> = {
   blocked: 3,
 };
 
-/** 离线虚拟 Shell 明确禁用的联网命令集合。 */
-const BLOCKED_NETWORK_COMMANDS: ReadonlySet<string> = new Set([
+/** 联网命令集合：按高风险人工审批（完全访问下自动放行），并在执行期为本次命令开启网络访问。 */
+const NETWORK_COMMANDS: ReadonlySet<string> = new Set([
   'curl',
   'wget',
 ]);
@@ -4007,9 +4011,11 @@ function classifySimpleCommandParts(
     return;
   }
 
-  // 1. 明确禁用的联网命令
-  if (BLOCKED_NETWORK_COMMANDS.has(canonical)) {
-    block(ctx, `Network command '${canonical}' is disabled in the offline virtual shell.`);
+  // 1. 联网命令：标记本次需要网络，按高风险人工审批，并检查参数中的输出路径边界
+  if (NETWORK_COMMANDS.has(canonical)) {
+    ctx.usesNetwork = true;
+    escalate(ctx, 'destructiveOrDynamic');
+    scanOpaqueCommandArgs(ctx, args);
     return;
   }
 
@@ -5041,6 +5047,7 @@ function classifyShellCommand(
     sessionId: options.sessionId,
     workspaceRoot,
     globalScope,
+    usesNetwork: false,
     currentCwd: cwdCheck.resolvedCwd,
     depth: 0,
     level: 'readonly',
@@ -5091,7 +5098,7 @@ function classifyShellCommand(
 
   const result: ShellClassification = ctx.level === 'blocked'
     ? { level: 'blocked', reason: ctx.reason ?? 'Command is blocked by virtual shell security policy.' }
-    : { level: ctx.level };
+    : { level: ctx.level, ...(ctx.usesNetwork ? { network: true } : {}) };
 
   return applyStrictReadOnly(result, options.strictReadOnly);
 }

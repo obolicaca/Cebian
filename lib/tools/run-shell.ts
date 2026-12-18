@@ -37,9 +37,9 @@ const parameters = Type.Object({
     minLength: 1,
     maxLength: MAX_SHELL_COMMAND_BYTES,
     description:
-      'Shell command or pipeline to execute offline inside this conversation\'s virtual workspace ' +
+      'Shell command or pipeline to execute inside this conversation\'s virtual workspace ' +
       '(supports pipes, redirections, grep, rg, jq, awk, sed, diff, sort, uniq, find, wc, cut, tr, head, tail, gzip, ' +
-      'plus Cebian built-ins: office2txt <file>, pdf2txt [-p|--pages <range>] <file>, and emit <file>; no network access). ' +
+      'plus Cebian built-ins: office2txt <file>, pdf2txt [-p|--pages <range>] <file>, and emit <file>; curl/wget can reach the network after approval). ' +
       'Directory changes via cd and exported variables (export) persist across consecutive calls in this session.',
   }),
   cwd: Type.Optional(Type.String({
@@ -67,6 +67,7 @@ interface PreparedShellApproval {
   resolvedCwd: string;
   mode: ShellAccessMode;
   scope: ShellFsScope;
+  network: boolean;
   timeoutMs?: number;
   signature: string;
   generation: number;
@@ -83,6 +84,7 @@ type PreparedClassification =
     resolvedCwd: string;
     mode: ShellAccessMode;
     scope: ShellFsScope;
+    network: boolean;
   };
 
 const textEncoder = new TextEncoder();
@@ -325,11 +327,13 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
       ? resolveGlobalShellCwd(sessionId, effectiveCwd)
       : resolveSessionWorkspacePath(sessionId, effectiveCwd);
     const mode = modeForRisk(finalClassification.level);
+    const network = finalClassification.network === true;
     approvals.set(toolCallId, {
       command: input.command,
       resolvedCwd,
       mode,
       scope,
+      network,
       timeoutMs: input.timeoutMs,
       signature,
       generation: capturedGen,
@@ -343,6 +347,7 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
       resolvedCwd,
       mode,
       scope,
+      network,
     };
   }
 
@@ -350,13 +355,13 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
     name: TOOL_RUN_SHELL,
     label: 'Run Shell',
     description:
-      'Execute an offline Unix shell command or pipeline inside this conversation\'s virtual workspace (/workspaces/<sessionId>) ' +
+      'Execute a Unix shell command or pipeline inside this conversation\'s virtual workspace (/workspaces/<sessionId>) ' +
       'with an ephemeral in-memory /tmp. Use it for fast multi-file search, log/JSON/CSV filtering, sorting, diffing, and batch text transforms ' +
       '(grep, rg, jq, awk, sed, diff, sort, uniq, find, wc, cut, tr, head, tail, gzip, etc.), plus Cebian built-ins: ' +
       'office2txt <file> (extract Office text into pipes), pdf2txt [-p|--pages <range>] <file> (extract workspace PDF text into pipes), ' +
       'and emit <file> (pin a workspace output file to the chat card for preview/download). ' +
       'Working directory (cd) and exported variables (export) persist across consecutive calls in this session unless explicit cwd is passed or reset. ' +
-      'Strictly offline with no host OS or network access. Paths outside this workspace (absolute VFS paths such as /uploads, ' +
+      'Network access is available only through curl/wget (each networked command needs user approval unless Full access is on). Paths outside this workspace (absolute VFS paths such as /uploads, ' +
       '/workspaces/<otherId> or ~/.cebian/skills, where ~ means /home/user for such commands) are allowed but always require user approval ' +
       'unless Full access is on; system directories themselves (/, /home, /home/user, ~/.cebian and its skills/prompts/memories, /workspaces, ' +
       '/uploads, /tmp and each /workspaces/<sessionId> root) can never be deleted, renamed or replaced, though files inside them can be created and edited. ' +
@@ -381,6 +386,7 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
         command: approval.command,
         mode: approval.mode,
         scope: approval.scope,
+        network: approval.network,
         cwd: approval.resolvedCwd,
         callId: toolCallId,
         timeoutMs: approval.timeoutMs,
@@ -404,7 +410,19 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
       }
       const workspaceRoot = workspaceRootForSession(sessionId);
       const sourceCode = sanitizeApprovalCode(prepared.input.command);
-      const grantScope = [prepared.input.command, prepared.resolvedCwd, prepared.mode, prepared.scope] as const;
+      const grantScope = [prepared.input.command, prepared.resolvedCwd, prepared.mode, prepared.scope, prepared.network] as const;
+      if (prepared.network) {
+        // 联网命令（curl / wget）：「请求批准」「帮我批准」下人工审批，「完全访问」自动放行；
+        // 「总是允许」按「联网 + 文件作用域」在本会话内复用。
+        return {
+          kind: 'manual',
+          title: `Run networked shell command (curl/wget) in ${approvalLabel(prepared.resolvedCwd)}`,
+          permissions: ['shell.network', ...(prepared.scope === 'global' ? ['shell.globalWrite'] : [])],
+          sourceCode,
+          grantScope,
+          conversationScope: ['shell:network', prepared.scope],
+        };
+      }
       if (prepared.scope === 'global') {
         // 读写当前工作区以外的 VFS 路径：「请求批准」「帮我批准」下一律人工审批，「完全访问」自动放行；
         // 「总是允许」按「工作区外只读 / 读写」类别在本会话内复用。
@@ -458,7 +476,9 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
         needsGrant: true,
         request: {
           title: t('chat.permission.runShell'),
-          permissions: [prepared.scope === 'global'
+          permissions: [prepared.network
+            ? 'shell.network'
+            : prepared.scope === 'global'
             ? (prepared.mode === 'readwrite' ? 'shell.globalWrite' : 'shell.globalRead')
             : riskPermission(prepared.level)],
           requestId: crypto.randomUUID(),

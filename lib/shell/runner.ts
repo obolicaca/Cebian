@@ -79,6 +79,8 @@ interface ShellRunRequest {
    * `HOME` 指向 `/home/user`，`cwd` 可为任意 VFS 目录；工作区外变更不进入会话撤销检查点。
    */
   scope?: ShellFsScope;
+  /** 是否为本次命令开启网络访问（`curl` / `wget`），默认关闭。 */
+  network?: boolean;
   /** 可选执行子目录（相对会话工作区或工作区内绝对路径，默认工作区根）。 */
   cwd?: string;
   /** 是否在显式传入 `cwd` 且命令未执行 `cd` 离开时，将该真实工作区目录同步持久化为后续默认 `cwd`（默认 `false`，供交互式 VFS 终端开启）。 */
@@ -831,6 +833,7 @@ function createSessionShellRunner(
           env: execEnv,
           executionLimits,
           customCommands,
+          network: request.network === true,
         });
         initialBashEnv = bash.getEnv();
 

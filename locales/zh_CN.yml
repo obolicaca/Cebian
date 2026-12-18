@@ -710,7 +710,7 @@ settings:
     virtualShell:
       enabled:
         label: "启用虚拟 Shell 沙箱"
-        hint: "允许 AI 在当前对话的虚拟工作区中离线运行常见 Unix 命令（grep、rg、jq、awk、sed、diff 等），在本地快速筛选文件与处理文本。"
+        hint: "允许 AI 在当前对话的虚拟工作区中运行常见 Unix 命令（grep、rg、jq、awk、sed、diff 等），在本地快速筛选文件与处理文本。"
       mode:
         label: "运行模式"
         readwrite: "读写模式"
@@ -722,9 +722,9 @@ settings:
         privacyTitle: "安全与隐私边界"
         privacyWorkspace: "仅在当前对话的浏览器虚拟工作区（VFS）与纯内存临时目录 /tmp 中运行。"
         privacyNoHost: "无法访问你电脑的真实硬盘、本地文件或操作系统进程。"
-        privacyOffline: "纯离线运行 —— 不发起网络请求，不提供 curl 或 wget，也不加载远程代码。"
-        privacyProtected: "受保护的全局目录（~/.cebian 记忆、技能、提示词）及其他对话的工作区均严格隔离并拦截。"
-        commandsTitle: "内置离线命令"
+        privacyOffline: "不访问宿主机，也不加载远程代码；仅 curl 与 wget 可联网，AI 每次联网都需你批准（「完全访问」下自动放行）。"
+        privacyProtected: "AI 读写当前对话工作区以外的位置（如 ~/.cebian 或其他对话）需你批准；系统初始目录本身永不可删除或改名。"
+        commandsTitle: "内置命令"
         groups:
           search: "搜索与对比"
           transform: "JSON 与文本处理"
@@ -1811,11 +1811,12 @@ chat:
       pythonOffline: "在隔离的浏览器 Worker 中离线执行此 Python 脚本"
       javascriptOffline: "在隔离的浏览器 Worker 中执行此 JavaScript 脚本"
       codeCrossLanguage: "运行此项目内的 Python 和 JavaScript 入口文件"
-      shellReadonly: "在当前对话的虚拟工作区中离线执行只读 Shell 命令"
+      shellReadonly: "在当前对话的虚拟工作区中执行只读 Shell 命令"
       shellWrite: "通过 Shell 命令在当前对话的虚拟工作区中创建或修改文件"
       shellDestructive: "在当前对话的虚拟工作区中执行删除文件或动态求值的 Shell 命令"
       shellGlobalRead: "用 Shell 命令读取当前对话工作区以外的文件（整个虚拟文件系统）"
       shellGlobalWrite: "用 Shell 命令读写当前对话工作区以外的文件（整个虚拟文件系统），系统初始目录不可删除或改名"
+      shellNetwork: "用 Shell 命令（curl / wget）访问网络"
       pageExecuteJs: "在你的网页中执行脚本 —— 读取和修改页面内容，并借助你的登录态进行操作"
       vfsRead: "读取该技能自己工作区文件夹中的文件"
       vfsWrite: "读写该技能自己工作区文件夹中的文件"

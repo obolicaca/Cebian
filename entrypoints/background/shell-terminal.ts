@@ -391,6 +391,8 @@ function createShellTerminalController(
         mode,
         // 人工终端直接以全局作用域执行：可读写整个 VFS，系统初始目录本身不可删除 / 改名。
         scope: 'global',
+        // 人工终端可直接使用 curl / wget 联网。
+        network: true,
         ...(validatedCwd !== undefined ? { cwd: validatedCwd, persistExplicitCwd: true } : {}),
         callId: `term-${requestId}`,
         signal: controller.signal,

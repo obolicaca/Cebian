@@ -3,19 +3,21 @@
 // 硬约束：
 // 1. 仅导入浏览器入口 `just-bash/browser`，绝不引入 Node 专属文件系统或 WASM 运行时；
 // 2. 始终启用 `executionLimitProfile: 'hardened'` 防止死循环与资源耗尽；
-// 3. 始终关闭联网（`network` / `fetch`）、`python` 与 `javascript` 执行入口；
+// 3. 默认关闭联网；仅当执行器显式传入 `network: true`（经审批的 `curl` / `wget`）时经浏览器 `fetch` 开启；`python` 与 `javascript` 始终关闭；
 // 4. 关闭浏览器端无效的全局补丁 `defenseInDepth`，避免跨实例配置冲突；
 // 5. 在无 DOM 解析器的运行环境（如 Chrome MV3 Service Worker）自动剔除依赖 DOM 的 `html-to-markdown`。
 
 import {
   Bash,
   getCommandNames,
+  getNetworkCommandNames,
   type BashOptions,
   type CommandName,
   type CustomCommand,
   type IFileSystem,
   type InitialFiles,
 } from 'just-bash/browser';
+import { shellNetworkFetch } from './network-fetch';
 
 type ShellExecutionLimits = NonNullable<BashOptions['executionLimits']>;
 type ShellAst = ReturnType<Bash['transform']>['ast'];
@@ -33,6 +35,8 @@ interface ShellEngineOptions {
   executionLimits?: ShellExecutionLimits;
   customCommands?: CustomCommand[];
   sleep?: (ms: number) => Promise<void>;
+  /** 是否为本次执行开启网络访问（注册 `curl` / `wget`），仅在用户审批或完全访问后由执行器开启。 */
+  network?: boolean;
 }
 
 const DOM_ONLY_COMMANDS: ReadonlySet<string> = new Set(['html-to-markdown']);
@@ -68,13 +72,17 @@ function getParserEngine(): Bash {
 }
 
 /**
- * 创建严格离线、启用 `hardened` 资源上限的虚拟 Shell 实例。
+ * 创建启用 `hardened` 资源上限的虚拟 Shell 实例。
  *
- * 刻意不暴露 `network` / `fetch` / `python` / `javascript` 选项，
- * 并在构造参数中显式置空/关闭，防止任何运行时透传绕过离线隔离。
+ * 默认离线；仅当调用方显式传入 `network: true`（命令经审批含 `curl` / `wget`）时开启网络。
+ * `python` / `javascript` / 自定义 `fetch` 始终关闭。
  */
 function createShellEngine(options: ShellEngineOptions = {}): Bash {
-  const commands = supportsDomHtmlParser() ? undefined : [...getAvailableShellCommands()];
+  const network = options.network === true;
+  const baseCommands = supportsDomHtmlParser() ? undefined : [...getAvailableShellCommands()];
+  const commands = baseCommands && network
+    ? [...baseCommands, ...(getNetworkCommandNames() as unknown as CommandName[])]
+    : baseCommands;
   return new Bash({
     fs: options.fs,
     files: options.files,
@@ -89,7 +97,7 @@ function createShellEngine(options: ShellEngineOptions = {}): Bash {
     python: false,
     javascript: false,
     network: undefined,
-    fetch: undefined,
+    fetch: network ? (shellNetworkFetch as unknown as BashOptions['fetch']) : undefined,
   });
 }
 

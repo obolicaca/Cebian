@@ -250,7 +250,7 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
     });
 
     it.each(['ask', 'assist', 'full'] as const)(
-      'still blocks system directory removal, network commands and invalid paths in %s without prompting',
+      'still blocks system directory removal and invalid paths in %s without prompting',
       async (policy) => {
         const { shell, requestDecision, beforeToolCall } = createHarness(policy, 'always');
         const forbiddenCalls = [
@@ -259,8 +259,6 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
           { command: `rm -rf ${CEBIAN_HOME}` },
           { command: 'rm -rf /workspaces' },
           { command: `rmdir ${ROOT_OTHER}` },
-          { command: 'curl https://example.com' },
-          { command: 'wget https://example.com' },
           { command: 'cat /dev/fd/..' },
           { command: 'ls', cwd: '__proto__' },
         ];
@@ -276,6 +274,36 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
         expect(await readText(`${ROOT_OTHER}/secret.txt`)).toBe('other-session-secret\n');
       },
     );
+
+    it.each([
+      ['ask', true],
+      ['assist', true],
+      ['full', false],
+    ] as const)('runs curl with network access under %s (prompts=%s)', async (policy, shouldPrompt) => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }));
+      try {
+        const { shell, requestDecision, beforeToolCall } = createHarness(policy, 'once');
+        const args = { command: 'curl -s https://api.example.com/data.json | jq -r .ok' };
+        expect(await beforeToolCall(makeCall(`net-${policy}`, args))).toBeUndefined();
+        expect(requestDecision).toHaveBeenCalledTimes(shouldPrompt ? 1 : 0);
+        if (shouldPrompt) expect(requestDecision.mock.calls[0][0].permissions).toEqual(['shell.network']);
+        const res = await shell.tool.execute(`net-${policy}`, args);
+        expect(res.details.stdout.trim()).toBe('true');
+        expect(fetchSpy).toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    });
+
+    it('keeps commands without curl/wget offline', async () => {
+      const { shell, beforeToolCall } = createHarness('full', 'denied');
+      const args = { command: 'echo hi' };
+      expect(await beforeToolCall(makeCall('offline', args))).toBeUndefined();
+      const runner = shell.getRunner();
+      const res = await runner.exec({ command: 'curl -s https://api.example.com', mode: 'readonly' });
+      expect(res.exitCode).not.toBe(0);
+    });
 
     it.each([
       ['ask', true],
