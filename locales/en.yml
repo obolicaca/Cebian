@@ -1279,10 +1279,6 @@ settings:
         unexpected: "The WebDAV server returned an unexpected response"
   editor:
     selectFile: "Select a file to start editing"
-    saving: "Saving…"
-    saveFailed: "Save failed"
-    unsaved: "Unsaved"
-    saved: "Saved"
   files:
     backToList: "Back to file list"
     selectOrCreate: "Select or create a file from the left"
@@ -1585,6 +1581,7 @@ chat:
     screenshotRegion: "Region screenshot"
     screenshotViewport: "Window screenshot"
     screenshotFullPage: "Scrolling screenshot"
+    screenshotFullPageVfsUnavailable: "Extension pages don't support scrolling screenshots. Use a region or window screenshot instead."
     historyReferenceUnavailable: "This chat has no available messages to reference."
     historyPreviewUser: "User"
     historyPreviewAssistant: "Assistant"
@@ -1611,6 +1608,7 @@ chat:
     elementPickFailed: "Failed to pick element"
     elementPickUnsupported: "Element picker isn't supported on this page"
     elementPickNavigated: "Element picker cancelled — the page navigated"
+    vfsPreviewIframeHint: "⏎ enter preview to pick"
     imageAlreadyAdded: "Image already added"
     screenshotFailed: "Screenshot failed"
     screenshotInterrupted: "Screenshot interrupted. Click Screenshot to try again."
@@ -2244,6 +2242,22 @@ dialogs:
 
 # ─── VFS browser entrypoint ───
 vfs:
+  editor:
+    saving: "Saving…"
+    saveFailed: "Save failed"
+    unsaved: "Unsaved"
+    saved: "Saved"
+    loadFailed: "Failed to read the file; editing is unavailable"
+    conflictTitle: "File changed externally"
+    conflictDescription: "This file was modified by another page or the agent while you were editing. Loading the latest version discards your unsaved changes; keeping yours overwrites the external changes."
+    loadLatest: "Load latest"
+    keepMine: "Keep mine"
+    deleteRow: "Delete this row"
+    appendRow: "Append a row"
+    editRestInSource: "Edit the rest beyond the preview limit in the source view"
+    clickToEditSource: "Click to edit the source"
+    blockReadonly: "This block contains math or raw HTML; edit it in the source view"
+    structureChanged: "The edit crossed block boundaries and cannot be saved faithfully; edit in the source view"
   library:
     title: "Library"
     uploads: "Uploaded files"
@@ -2293,6 +2307,7 @@ vfs:
     rowMore: "More actions for $1"
     viewSource: "View original conversation"
     viewWebSource: "Open original webpage"
+    viewFileSource: "View source file"
     removeFavorite: "Remove from favorites"
     favorite: "Favorite"
     downloadFolder: "Download as ZIP"

@@ -1274,10 +1274,6 @@ settings:
         unexpected: "WebDAV 服务器返回了意外响应"
   editor:
     selectFile: "选择一个文件开始编辑"
-    saving: "保存中…"
-    saveFailed: "保存失败"
-    unsaved: "未保存"
-    saved: "已保存"
   files:
     backToList: "返回文件列表"
     selectOrCreate: "从左侧选择或创建文件"
@@ -1580,6 +1576,7 @@ chat:
     screenshotRegion: "区域截图"
     screenshotViewport: "窗口截图"
     screenshotFullPage: "滚动长截图"
+    screenshotFullPageVfsUnavailable: "扩展页不支持整页截图，请改用区域或窗口截图。"
     historyReferenceUnavailable: "这条历史对话没有可引用的消息。"
     historyPreviewUser: "用户"
     historyPreviewAssistant: "助手"
@@ -1606,6 +1603,7 @@ chat:
     elementPickFailed: "元素选择失败"
     elementPickUnsupported: "当前页面不支持元素选取"
     elementPickNavigated: "页面已跳转，元素选取已取消"
+    vfsPreviewIframeHint: "⏎ 点击进入预览选取"
     imageAlreadyAdded: "该图片已添加"
     screenshotFailed: "截图失败"
     screenshotInterrupted: "截图已中断，点击「截图」可重试。"
@@ -2229,6 +2227,22 @@ dialogs:
 
 # ─── VFS 浏览入口 ───
 vfs:
+  editor:
+    saving: "保存中…"
+    saveFailed: "保存失败"
+    unsaved: "未保存"
+    saved: "已保存"
+    loadFailed: "文件读取失败，无法编辑"
+    conflictTitle: "文件已被外部修改"
+    conflictDescription: "该文件在你编辑期间被其他页面或 Agent 修改。加载最新内容会丢弃你的未保存改动；保留我的会覆盖外部修改。"
+    loadLatest: "加载最新"
+    keepMine: "保留我的"
+    deleteRow: "删除此行"
+    appendRow: "追加一行"
+    editRestInSource: "超出预览范围的部分请到源码视图编辑"
+    clickToEditSource: "点击编辑源码"
+    blockReadonly: "此块含公式或原始 HTML，请到源码视图编辑"
+    structureChanged: "编辑跨越了段落结构，无法保真写回；请到源码视图修改"
   library:
     title: "资料库"
     uploads: "上传文件"
@@ -2278,6 +2292,7 @@ vfs:
     rowMore: "$1的更多操作"
     viewSource: "查看原对话"
     viewWebSource: "打开来源网页"
+    viewFileSource: "查看源文件"
     removeFavorite: "取消收藏"
     favorite: "收藏"
     downloadFolder: "打包下载"

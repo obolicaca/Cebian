@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Bookmark, Copy, Check, Sparkles, Languages, ScrollText, Wand2, GripVertical, Quote, Search, MessageSquare } from 'lucide-react';
 import { favoritePageSelection, openSearchEngine, quotePageSelection } from '@/lib/page-actions/channel';
@@ -17,6 +16,7 @@ import { setupToolbarTooltips } from '@/lib/ui/toolbar-tooltip.js';
 import { useStorageItem } from '@/hooks/useStorageItem';
 import { useIsDark } from '@/hooks/useIsDark';
 import { useThemePreset } from '@/hooks/useThemePreset';
+import { useToolbarDrag } from '@/hooks/useToolbarDrag';
 import {
   pageActionsConfig,
   pageInteractionSettings,
@@ -305,8 +305,13 @@ export function SelectionToolbar() {
     lines: SelectionLines;
   } | null>(null);
   const quoting = useRef(false);
-  // 拖拽 / 复制反馈的清理句柄：组件卸载（含拖拽中途）时统一收尾，避免残留监听 / 定时器。
-  const dragCleanupRef = useRef<(() => void) | null>(null);
+  // 拖拽由共享 hook 承载；复制反馈的清理句柄：组件卸载时统一收尾。
+  const { startDrag, dragCleanupRef } = useToolbarDrag({
+    barRef,
+    gap: GAP,
+    basePosition: () => dragPos ?? computed,
+    onMove: setDragPos,
+  });
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -375,60 +380,6 @@ export function SelectionToolbar() {
     setupToolbarTooltips(bar, bar, scope.signal);
     return () => scope.abort();
   }, [showToolbar]);
-
-  const startDrag = useCallback(
-    (e: ReactPointerEvent) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      dragCleanupRef.current?.();
-      const base = dragPos ?? computed;
-      if (!base) return;
-      const pointerId = e.pointerId;
-      const startX = e.clientX;
-      const startY = e.clientY;
-      const el = e.currentTarget as HTMLElement;
-      try {
-        el.setPointerCapture(pointerId);
-      } catch {
-        // 某些环境下 setPointerCapture 可能抛（指针已释放），不影响 window 级拖拽监听
-      }
-      const onMove = (ev: PointerEvent) => {
-        if (ev.pointerId !== pointerId) return;
-        const bar = barRef.current;
-        const maxLeft = Math.max(GAP, window.innerWidth - (bar?.offsetWidth ?? 0) - GAP);
-        const maxTop = Math.max(GAP, window.innerHeight - (bar?.offsetHeight ?? 0) - GAP);
-        setDragPos({
-          left: Math.min(maxLeft, Math.max(GAP, base.left + (ev.clientX - startX))),
-          top: Math.min(maxTop, Math.max(GAP, base.top + (ev.clientY - startY))),
-        });
-      };
-      const cleanup = () => {
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onEnd);
-        window.removeEventListener('pointercancel', onEnd);
-        window.removeEventListener('blur', cleanup);
-        el.removeEventListener('lostpointercapture', onLostCapture);
-        dragCleanupRef.current = null;
-      };
-      const onEnd = (ev: PointerEvent) => {
-        if (ev.pointerId !== pointerId) return;
-        cleanup();
-      };
-      const onLostCapture = (ev: PointerEvent) => {
-        if (ev.pointerId !== pointerId) return;
-        queueMicrotask(() => {
-          if (dragCleanupRef.current === cleanup) cleanup();
-        });
-      };
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onEnd);
-      window.addEventListener('pointercancel', onEnd);
-      window.addEventListener('blur', cleanup);
-      el.addEventListener('lostpointercapture', onLostCapture);
-      dragCleanupRef.current = cleanup;
-    },
-    [dragPos, computed],
-  );
 
   const handleCopy = useCallback(() => {
     if (!anchor) return;

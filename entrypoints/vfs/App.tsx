@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
+import { browser } from 'wxt/browser';
 import { toast } from 'sonner';
 import { mimeFromPath } from '@/lib/content/mime';
 import { watchAttachmentPreview, type AttachmentFolder } from '@/lib/ui/attachment-preview';
@@ -27,9 +28,15 @@ import { attachmentCrumbs, buildCrumbs, type Crumb } from './lib/breadcrumb';
 import { loadView, releaseView } from './lib/load-view';
 import { Breadcrumbs } from './ui/Breadcrumbs';
 import { DirView } from './ui/DirView';
+import { FileEditor, type EditorState } from './ui/FileEditor';
 import { FileView } from './ui/FileView';
 import { TerminalDrawer } from './ui/TerminalDrawer';
 import { Toolbar } from './ui/Toolbar';
+import { SelectionToolbar } from './ui/SelectionToolbar';
+import { registerPreviewBridge } from './picker-host';
+import type { PreviewPick, PreviewSelection } from '@/lib/ui/vfs-preview-protocol';
+import { ConfirmOutlet } from '@/components/dialogs/confirm-outlet';
+import { isEditableFileType } from '@/lib/ui/editable-file';
 import type { DualViewType, ViewMode, ViewState } from './types';
 
 const ATTACHMENT_PREFIX = '#attachment=';
@@ -45,6 +52,10 @@ export default function App() {
   // 必须继续（显式下载不打断）。handler 在点击时从闭包捕获目标路径，与后续 view 无关。
   const [isDownloading, setIsDownloading] = useState(false);
   const [mode, setMode] = useState<ViewMode>('preview');
+  const [editorState, setEditorState] = useState<EditorState>({ status: 'idle', dirty: false });
+  // HTML 预览沙箱中继：划词选区（宿主视口坐标）与指针选取请求 / 提示。
+  const [previewSelection, setPreviewSelection] = useState<PreviewSelection | null>(null);
+  const [previewPicker, setPreviewPicker] = useState<{ hint: string } | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [terminalPrefill, setTerminalPrefill] = useState<{
     sessionId: string;
@@ -124,6 +135,35 @@ export default function App() {
   const handlePrefillConsumed = useCallback(() => {
     setTerminalPrefill((prev) => (prev?.sessionId === terminalSessionId ? null : prev));
   }, [terminalSessionId]);
+
+  // 沙箱指针选取桥：picker-host 收到 sidepanel 的 enter-iframe 后经这里把选取转进沙箱。
+  const previewActiveRef = useRef(false);
+  const handlePreviewPick = useCallback((pick: PreviewPick) => {
+    setPreviewPicker(null);
+    // 与网页选取结果同形（cebian:picker-result 契约）：rect 已由 HtmlPreview 换算成
+    // 宿主视口坐标；sidepanel 从 sender.tab 补齐 tabId / tabUrl / windowId。
+    void browser.runtime.sendMessage({
+      type: 'cebian:picker-result',
+      selector: pick.selector,
+      tagName: pick.tagName,
+      path: pick.path,
+      attributes: pick.attributes,
+      textContent: pick.textContent,
+      rect: pick.rect,
+    }).catch(() => {});
+  }, []);
+  const handlePreviewPickCancel = useCallback(() => {
+    setPreviewPicker(null);
+    void browser.runtime.sendMessage({ type: 'cebian:picker-cancel' }).catch(() => {});
+  }, []);
+
+  useEffect(() => registerPreviewBridge((action, hint) => {
+    if (!previewActiveRef.current) return false;
+    if (action === 'start') setPreviewPicker({ hint: hint ?? '' });
+    else setPreviewPicker(null);
+    return true;
+  }), []);
+
   useLayoutEffect(() => {
     if (main.current && view.local) main.current.scrollTop = view.local.folder?.scrollTop ?? 0;
   }, [view]);
@@ -282,6 +322,25 @@ export default function App() {
     );
   }, [view]);
   const dualType: DualViewType | null = view.kind === 'file' ? dualViewTypeOf(view.media) : null;
+  const editableFile = view.kind === 'file' && !view.local && isEditableFileType(view.media.type);
+  // 划词工具条只服务真实 VFS 文件（目录 / 附件快照不弹）；HTML 预览的划词走沙箱中继。
+  const selectionPath = view.kind === 'file' && !view.local ? view.path : undefined;
+  const htmlPreview = view.kind === 'file' && view.media.type === 'html' && mode === 'preview';
+  // 沙箱选取桥只在「真实 VFS 文件的 HTML 预览」时接管（附件快照 / Firefox 静态沙箱不接）。
+  previewActiveRef.current = htmlPreview && !view.local;
+  // 离开 HTML 预览（切文件 / 切源码视图）时收起沙箱选区与选取态。
+  useEffect(() => {
+    if (!htmlPreview) {
+      setPreviewSelection(null);
+      setPreviewPicker(null);
+    }
+  }, [htmlPreview, view.path]);
+  const htmlRelay = htmlPreview && !view.local ? {
+    onSelect: setPreviewSelection,
+    onPick: handlePreviewPick,
+    onPickCancel: handlePreviewPickCancel,
+    pickerRequest: previewPicker,
+  } : undefined;
 
   if (!themeReady) return null;
 
@@ -304,6 +363,7 @@ export default function App() {
             onDownload={handleDownload}
             terminalOpen={Boolean(terminalSessionId && terminalOpen)}
             onToggleTerminal={terminalSessionId ? handleToggleTerminal : undefined}
+            editorState={editableFile ? editorState : undefined}
           />
         </header>
 
@@ -327,12 +387,26 @@ export default function App() {
           )}
 
           {view.kind === 'file' && (
-            <FileView
-              key={view.media.type === 'pdf' || view.media.type === 'spreadsheet' ? refreshVersion : undefined}
-              path={view.path}
-              media={view.media}
-              mode={mode}
-            />
+            editableFile ? (
+              <FileEditor
+                key={view.path}
+                path={view.path}
+                media={view.media}
+                mode={mode}
+                isDark={resolved === 'dark'}
+                onStateChange={setEditorState}
+                onModeChange={setMode}
+                htmlRelay={htmlRelay}
+              />
+            ) : (
+              <FileView
+                key={view.media.type === 'pdf' || view.media.type === 'spreadsheet' ? refreshVersion : undefined}
+                path={view.path}
+                media={view.media}
+                mode={mode}
+                htmlRelay={htmlRelay}
+              />
+            )
           )}
 
           {view.kind === 'error' && (
@@ -353,6 +427,8 @@ export default function App() {
           )}
         </main>
 
+        <SelectionToolbar root={main} path={selectionPath} htmlPreview={htmlPreview} previewSelection={previewSelection} />
+
         {terminalSessionId && terminalOpen && (
           <TerminalDrawer
             key={terminalSessionId}
@@ -367,6 +443,7 @@ export default function App() {
           />
         )}
         <Toaster theme={resolved} />
+        <ConfirmOutlet />
       </div>
     </TooltipProvider>
   );

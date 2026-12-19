@@ -2,36 +2,9 @@
 // 逻辑（需要选区的 DOM 上下文）。刻意有界：控制 token、成本与隐私。
 
 import { truncate } from '@/lib/utils';
+import { windowAroundSelection } from '@/lib/ui/selection-context';
 
 const MAX_CONTEXT = 800;
-const SIDE_WINDOW = 350;
-
-/**
- * 以「实际选区」为中心，从块级元素的渲染文本里截一个窗口。用 Range 求选区在块内的偏移
- * （而非 indexOf 找首次出现），故重复短语 / 表格单元格也定位准确。全程 try/catch，
- * 任何 DOM 异常都退回空串（采集上下文永不致命）。
- */
-function windowAroundRange(block: Element, range: Range): string {
-  try {
-    const blockRange = document.createRange();
-    blockRange.selectNodeContents(block);
-    const full = blockRange.toString();
-    if (!full) return '';
-
-    const prefix = document.createRange();
-    prefix.selectNodeContents(block);
-    prefix.setEnd(range.startContainer, range.startOffset);
-    const center = prefix.toString().length;
-    const selLen = range.toString().length;
-
-    const start = Math.max(0, center - SIDE_WINDOW);
-    const end = Math.min(full.length, center + selLen + SIDE_WINDOW);
-    const slice = full.slice(start, end).replace(/\s+/g, ' ').trim();
-    return (start > 0 ? '…' : '') + slice + (end < full.length ? '…' : '');
-  } catch {
-    return '';
-  }
-}
 
 /**
  * 采集有界上下文字符串：`Page title: …` + 选区所在块级元素的周边文本（以选区为中心
@@ -55,7 +28,7 @@ function gatherContext(): string {
         const block = el?.closest(
           'p,li,article,section,td,blockquote,h1,h2,h3,h4,h5,h6,div',
         );
-        if (block) surrounding = windowAroundRange(block, range);
+        if (block) surrounding = windowAroundSelection(block, range);
       }
     }
   } catch {

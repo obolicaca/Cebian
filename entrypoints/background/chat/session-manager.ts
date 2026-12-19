@@ -103,7 +103,7 @@ import type {
 } from '@/lib/ipc/protocol';
 import { PromptQueue } from './prompt-queue';
 import { extractUserText, getAssistantText, getRawUserText, replaceUserText, truncateForRetry, sanitizeAgentMessages } from '@/lib/agent/message-helpers';
-import { quoteToken } from '@/lib/agent/quote-tokens';
+import { quoteToken, type QuoteSource } from '@/lib/agent/quote-tokens';
 import { wrapUserRequest } from '@/lib/agent/prompt-envelope';
 import { collectTitleSource, defaultSessionTitle } from '@/lib/agent/session-title';
 import { FollowUpRuntime, reportFollowUpError } from './follow-up-runtime';
@@ -1392,6 +1392,7 @@ class SessionManager {
     systemPrompt: string,
     signal: AbortSignal,
     onDelta: (delta: string) => void,
+    quoteSource?: QuoteSource,
   ): Promise<void> {
     signal.throwIfAborted();
     if (this.isBusy(sessionId)) throw new Error('Selection chat is already running');
@@ -1411,17 +1412,20 @@ class SessionManager {
         ?? (await sessionStore.load(sessionId))?.messages ?? [];
       signal.throwIfAborted();
       const first = messages.find((message) => message.role === 'user');
-      const context = quoteToken(selectedText) + '\n\n';
+      // VFS 划词带来源（文件名 + 预览地址）；同一会话重试可能不带来源，两种前缀都认。
+      const context = quoteToken(selectedText, quoteSource) + '\n\n';
+      const plainContext = quoteToken(selectedText) + '\n\n';
       const legacy = `Selected text:\n${JSON.stringify(selectedText)}\n\nInstruction:\n`;
       const firstText = first ? extractUserText(first as Message) : '';
-      if (first && !firstText.startsWith(context) && !firstText.startsWith(legacy)) {
+      if (first && !firstText.startsWith(context) && !firstText.startsWith(plainContext) && !firstText.startsWith(legacy)) {
         throw new Error('Invalid selection chat session');
       }
       const turn: TurnSettings = { model, thinkingLevel: 'off' };
       if (retry && first) {
         const lastUser = messages.findLast((message) => message.role === 'user');
         const previous = lastUser ? getRawUserText(lastUser as Message).trim() : '';
-        const expected = lastUser === first ? (firstText.startsWith(context) ? context : legacy) + instruction : instruction;
+        const prefix = firstText.startsWith(context) ? context : firstText.startsWith(plainContext) ? plainContext : legacy;
+        const expected = lastUser === first ? prefix + instruction : instruction;
         if (!lastUser || (previous !== expected.trim() && previous !== wrapUserRequest(expected))) {
           throw new Error('Selection chat changed before retry');
         }

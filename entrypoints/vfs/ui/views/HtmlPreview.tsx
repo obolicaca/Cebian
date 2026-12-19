@@ -1,5 +1,17 @@
 import { useLayoutEffect, useRef } from 'react';
 import { supportsHtmlPreviewScripts } from '../../lib/preview-capabilities';
+import {
+  VFS_PREVIEW_PICKER_CANCEL,
+  VFS_PREVIEW_PICKER_RESULT,
+  VFS_PREVIEW_PICKER_START,
+  VFS_PREVIEW_PICKER_STOP,
+  VFS_PREVIEW_SELECTION,
+  isPreviewPickMessage,
+  isPreviewSelectionMessage,
+  translateRect,
+  type PreviewPick,
+  type PreviewSelection,
+} from '@/lib/ui/vfs-preview-protocol';
 
 /** 沙箱代理页地址（`entrypoints/vfs-preview.sandbox/` → manifest `sandbox.pages`）。 */
 const SANDBOX_URL = browser.runtime.getURL('/vfs-preview.html' as never);
@@ -23,11 +35,49 @@ const HOST_SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups';
  *
  *  Firefox 不支持 manifest `sandbox.pages`，代理页会以扩展 origin 运行、脚本又被扩展页 CSP
  *  拦掉——干脆不走代理，直接用一个无脚本的 srcdoc iframe 做静态渲染。 */
-function HtmlPreview({ html, title }: { html: string; title: string }) {
+interface HtmlPreviewProps {
+  html: string;
+  title: string;
+  /** 编辑态：沙箱内渲染禁脚本干净副本并开启 contenteditable，改动经 onEdit 回传。 */
+  editable?: boolean;
+  onEdit?: (html: string) => void;
+  /** Ctrl+点击链接时打开（编辑态普通点击不跳转）。 */
+  onOpenLink?: (href: string) => void;
+  /** 沙箱内划词中继：矩形已换算成宿主视口坐标；null 表示收起。 */
+  onPreviewSelect?: (selection: PreviewSelection | null) => void;
+  /** 沙箱内指针选取结果（rect 已换算成宿主视口坐标）。 */
+  onPreviewPick?: (pick: PreviewPick) => void;
+  /** 沙箱内指针选取被用户取消（Esc）。 */
+  onPreviewPickCancel?: () => void;
+  /** 非空时请求沙箱启动指针选取；变回 undefined 时静默拆除。 */
+  pickerRequest?: { hint: string } | null;
+}
+
+function HtmlPreview({ html, title, editable = false, onEdit, onOpenLink, onPreviewSelect, onPreviewPick, onPreviewPickCancel, pickerRequest }: HtmlPreviewProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const htmlRef = useRef(html);
   const readyRef = useRef(false);
+  const editableRef = useRef(editable);
+  const onEditRef = useRef(onEdit);
+  const onOpenLinkRef = useRef(onOpenLink);
+  const onPreviewSelectRef = useRef(onPreviewSelect);
+  const onPreviewPickRef = useRef(onPreviewPick);
+  const onPreviewPickCancelRef = useRef(onPreviewPickCancel);
+  const pickerRequestRef = useRef(pickerRequest);
+  // 编辑态下沙箱回传的是用户改动，不能再喂回 render（会重建 iframe 丢光标）。
+  const suppressRenderRef = useRef(false);
   htmlRef.current = html;
+  editableRef.current = editable;
+  onEditRef.current = onEdit;
+  onOpenLinkRef.current = onOpenLink;
+  onPreviewSelectRef.current = onPreviewSelect;
+  onPreviewPickRef.current = onPreviewPick;
+  onPreviewPickCancelRef.current = onPreviewPickCancel;
+  pickerRequestRef.current = pickerRequest;
+
+  const postToSandbox = (message: unknown) => {
+    frameRef.current?.contentWindow?.postMessage(message, '*');
+  };
 
   useLayoutEffect(() => {
     if (!supportsHtmlPreviewScripts) return;
@@ -35,14 +85,49 @@ function HtmlPreview({ html, title }: { html: string; title: string }) {
     if (!frame) return;
     const send = () => {
       // targetOrigin 只能是 '*'：沙箱页 origin 不透明，没有可指定的值；收件方是我们自己创建的窗口。
-      frame.contentWindow?.postMessage({ type: 'vfs-preview-render', html: htmlRef.current }, '*');
+      frame.contentWindow?.postMessage({ type: 'vfs-preview-render', html: htmlRef.current, editable: editableRef.current }, '*');
+      // 沙箱自发重载后选取态已丢失：宿主若仍在选取，重新下发启动。
+      if (pickerRequestRef.current) {
+        frame.contentWindow?.postMessage({ type: VFS_PREVIEW_PICKER_START, hint: pickerRequestRef.current.hint }, '*');
+      }
     };
     const onMessage = (event: MessageEvent) => {
       // 只认自己那个 iframe 发来的消息；不透明 origin 下 event.origin 是 'null'，不能用于鉴权。
       if (event.source !== frame.contentWindow) return;
-      if ((event.data as { type?: unknown } | null)?.type === 'vfs-preview-ready') {
+      const data = event.data as { type?: unknown; html?: unknown; href?: unknown } | null;
+      if (data?.type === 'vfs-preview-ready') {
         readyRef.current = true;
         send();
+      } else if (data?.type === 'vfs-preview-edit' && typeof data.html === 'string') {
+        suppressRenderRef.current = true;
+        onEditRef.current?.(data.html);
+      } else if (data?.type === 'vfs-preview-open-link' && typeof data.href === 'string') {
+        onOpenLinkRef.current?.(data.href);
+      } else if (isPreviewSelectionMessage(data)) {
+        // 沙箱视口 → 宿主视口：加 iframe 自身偏移。
+        const offset = frame.getBoundingClientRect();
+        if (!data.first || !data.last) {
+          onPreviewSelectRef.current?.(null);
+        } else {
+          onPreviewSelectRef.current?.({
+            text: data.text,
+            first: translateRect(data.first, offset.left, offset.top),
+            last: translateRect(data.last, offset.left, offset.top),
+          });
+        }
+      } else if (isPreviewPickMessage(data)) {
+        const offset = frame.getBoundingClientRect();
+        onPreviewPickRef.current?.({
+          ...data,
+          rect: {
+            x: data.rect.x + Math.round(offset.left),
+            y: data.rect.y + Math.round(offset.top),
+            width: data.rect.width,
+            height: data.rect.height,
+          },
+        });
+      } else if (data?.type === VFS_PREVIEW_PICKER_CANCEL) {
+        onPreviewPickCancelRef.current?.();
       }
     };
     window.addEventListener('message', onMessage);
@@ -56,8 +141,20 @@ function HtmlPreview({ html, title }: { html: string; title: string }) {
 
   useLayoutEffect(() => {
     if (!supportsHtmlPreviewScripts || !readyRef.current) return;
-    frameRef.current?.contentWindow?.postMessage({ type: 'vfs-preview-render', html }, '*');
-  }, [html]);
+    if (suppressRenderRef.current) {
+      suppressRenderRef.current = false;
+      return;
+    }
+    frameRef.current?.contentWindow?.postMessage({ type: 'vfs-preview-render', html, editable }, '*');
+  }, [html, editable]);
+
+  // 指针选取的启动 / 拆除指令（沙箱未就绪时由 ready 握手补发）。
+  useLayoutEffect(() => {
+    if (!supportsHtmlPreviewScripts || !readyRef.current) return;
+    postToSandbox(pickerRequest
+      ? { type: VFS_PREVIEW_PICKER_START, hint: pickerRequest.hint }
+      : { type: VFS_PREVIEW_PICKER_STOP });
+  }, [pickerRequest]);
 
   const className = 'absolute inset-0 w-full h-full border-0 bg-white';
   if (!supportsHtmlPreviewScripts) {

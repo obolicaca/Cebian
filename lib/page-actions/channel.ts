@@ -3,6 +3,7 @@
 
 import { browser } from 'wxt/browser';
 import type { ModelIdentity } from '@/lib/persistence/storage';
+import { vfsLiveUrl } from '@/lib/persistence/vfs-paths';
 import {
   PAGE_ACTION_KIND,
   PAGE_ACTION_PORT,
@@ -15,6 +16,7 @@ import {
   type PageActionMessage,
   type PageActionRequest,
   type PageSearchSource,
+  type VfsSelectionSource,
 } from './types';
 
 async function post(msg: PageActionMessage): Promise<void> {
@@ -24,9 +26,11 @@ async function post(msg: PageActionMessage): Promise<void> {
   } catch {}
 }
 
-export async function favoritePageSelection(text: string, title: string, markdown?: string): Promise<boolean> {
+export async function favoritePageSelection(text: string, title: string, markdown?: string, vfsPath?: string): Promise<boolean> {
+  const pageUrl = vfsLiveUrl();
   return (await browser.runtime.sendMessage({
-    kind: PAGE_ACTION_KIND, type: 'favorite_selection', text, markdown, title,
+    kind: PAGE_ACTION_KIND, type: 'favorite_selection', text, markdown, title, ...(vfsPath !== undefined && { vfsPath }),
+    ...(pageUrl && { pageUrl }),
   } satisfies PageActionMessage)) === true;
 }
 
@@ -95,10 +99,18 @@ export async function continueSelectionChat(sessionId: string): Promise<boolean>
   }
 }
 
-export async function quotePageSelection(text: string, requestId: string, editable = false): Promise<boolean> {
+export async function quotePageSelection(
+  text: string,
+  requestId: string,
+  editable = false,
+  source?: VfsSelectionSource,
+): Promise<boolean> {
+  const pageUrl = vfsLiveUrl();
   try {
     return (await browser.runtime.sendMessage({
       kind: PAGE_ACTION_KIND, type: 'quote_selection', text: text.slice(0, 20_000), requestId, editable,
+      ...(source && { source }),
+      ...(pageUrl && { pageUrl }),
     })) === true;
   } catch {
     return false;
@@ -209,7 +221,8 @@ export function runPageAction(
     settle(() => handlers.onError());
   });
 
-  port.postMessage(request);
+  const pageUrl = vfsLiveUrl();
+  port.postMessage(pageUrl ? { ...request, pageUrl } : request);
 
   return () => {
     settled = true;

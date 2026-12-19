@@ -27,12 +27,15 @@ import type { TemplateScene } from '@/lib/ai-config/template';
 
 // ─── Language resolver ───
 
-function getLanguageExtension(lang?: string) {
+type CodeMirrorLanguage = 'markdown' | 'yaml' | 'javascript';
+
+function getLanguageExtension(lang?: CodeMirrorLanguage) {
   switch (lang) {
     case 'markdown': return markdown();
     case 'yaml': return yaml();
     case 'javascript': return javascript();
-    default: return markdown();
+    // 未指定语言：纯文本编辑，不做语法高亮（调用方按文件类型决定是否传语言包）。
+    default: return [];
   }
 }
 
@@ -51,7 +54,7 @@ const customHighlightStyle = HighlightStyle.define([
 interface CodeMirrorEditorProps {
   value: string;
   onChange: (value: string) => void;
-  language?: 'markdown' | 'yaml' | 'javascript';
+  language?: CodeMirrorLanguage;
   isDark?: boolean;
   placeholder?: string;
   readOnly?: boolean;
@@ -67,7 +70,7 @@ interface CodeMirrorEditorProps {
 export function CodeMirrorEditor({
   value,
   onChange,
-  language = 'markdown',
+  language,
   isDark = true,
   placeholder = '',
   readOnly = false,
@@ -182,3 +185,5 @@ export function CodeMirrorEditor({
     </div>
   );
 }
+
+export type { CodeMirrorLanguage };

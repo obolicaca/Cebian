@@ -16,6 +16,37 @@ it('accepts explicit editable quote drafts and rejects malformed delivery flags'
   expect(isPageActionMessage(draft)).toBe(true);
 });
 
+describe('quote_selection — VFS 文件来源', () => {
+  const base = { kind: PAGE_ACTION_KIND, type: 'quote_selection', text: 'selected', requestId: crypto.randomUUID() };
+
+  it('合法 source（非空标题 + 绝对 VFS 路径）通过', () => {
+    expect(isPageActionMessage({ ...base, source: { title: 'notes.md', path: '/workspaces/sid/notes.md' } })).toBe(true);
+  });
+
+  it('畸形 source 拒绝', () => {
+    expect(isPageActionMessage({ ...base, source: { title: '', path: '/a.md' } })).toBe(false);
+    expect(isPageActionMessage({ ...base, source: { title: 'a.md', path: 'a.md' } })).toBe(false);
+    expect(isPageActionMessage({ ...base, source: { title: 'a.md', path: '/' } })).toBe(false);
+    expect(isPageActionMessage({ ...base, source: { title: 'a.md', path: '/a\0b' } })).toBe(false);
+    expect(isPageActionMessage({ ...base, source: 'a.md' })).toBe(false);
+  });
+});
+
+describe('favorite_selection — VFS 文件来源', () => {
+  const base = { kind: PAGE_ACTION_KIND, type: 'favorite_selection', text: 'selected', title: 'notes.md' };
+
+  it('合法 vfsPath 通过', () => {
+    expect(isPageActionMessage({ ...base, vfsPath: '/workspaces/sid/notes.md' })).toBe(true);
+    expect(isPageActionMessage(base)).toBe(true);
+  });
+
+  it('畸形 vfsPath 拒绝', () => {
+    expect(isPageActionMessage({ ...base, vfsPath: 'notes.md' })).toBe(false);
+    expect(isPageActionMessage({ ...base, vfsPath: '/' })).toBe(false);
+    expect(isPageActionMessage({ ...base, vfsPath: 42 })).toBe(false);
+  });
+});
+
 describe('isPageActionId — 内容脚本 → background 的 id 格式白名单', () => {
   it('内置 id 通过', () => {
     for (const id of BUILTIN_PAGE_ACTION_IDS) {

@@ -3,6 +3,7 @@ import { parseAllDocuments } from 'yaml';
 import { t } from '@/lib/i18n';
 import { TextView } from './TextView';
 import { readOfficeNotebook } from '@/lib/content/read-office-notebook';
+import { CsvTableEditor } from './CsvTableEditor';
 
 const MarkdownView = lazy(() => import('./MarkdownView').then(module => ({ default: module.MarkdownView })));
 
@@ -55,13 +56,28 @@ export function formatJsonSource(source: string): string {
   return parts.join('');
 }
 
-export default function StructuredView({ ext, content }: { ext: string; content: string }) {
+interface StructuredViewProps {
+  ext: string;
+  content: string;
+  /** 存在时 CSV/TSV 表格可编辑，其余结构化格式点击跳源码。 */
+  onChange?: (value: string) => void;
+  /** 点击预览跳到可编辑源码视图（JSON/YAML 等）。 */
+  onEditSource?: () => void;
+  /** 冲突确认等场景冻结编辑。 */
+  readOnly?: boolean;
+}
+
+export default function StructuredView({ ext, content, onChange, onEditSource, readOnly }: StructuredViewProps) {
   return useMemo(() => {
     try {
       if (content.length > 2_000_000) return <p className="p-4">{t('vfs.structuredLimit')}</p>;
       if (ext === 'csv' || ext === 'tsv') {
-        const { rows, rowLimit, columnLimit } = tablePreview(content, ext === 'csv' ? ',' : '\t');
-        return <div className="overflow-x-auto p-4"><table className="border-collapse text-sm"><tbody>
+        const delimiter = ext === 'csv' ? ',' : '\t';
+        const { rows, rowLimit, columnLimit } = tablePreview(content, delimiter);
+        if (onChange) {
+          return <CsvTableEditor rows={rows} content={content} delimiter={delimiter} rowLimit={rowLimit} columnLimit={columnLimit} onChange={onChange} readOnly={readOnly} />;
+        }
+        return <div className="overflow-x-auto p-4" data-quote-source=""><table className="border-collapse text-sm"><tbody>
           {rows.map((row, i) => <tr key={i} className="even:bg-muted/40">{row.map((cell, j) =>
             <td key={j} className="border px-3 py-1.5 align-top whitespace-pre-wrap">{cell}</td>)}</tr>)}
         </tbody></table>{rowLimit && <p>{t('vfs.previewRowLimit')}</p>}{columnLimit && <p>{t('vfs.previewColumnLimit')}</p>}</div>;
@@ -85,9 +101,15 @@ export default function StructuredView({ ext, content }: { ext: string; content:
           catch (error) { throw new SyntaxError(`${i + 1}: ${error instanceof Error ? error.message : error}`); }
         }).join('\n\n');
       } else formatted = formatJsonSource(source);
-      return <TextView content={formatted} />;
+      return onEditSource
+        ? <div role="button" tabIndex={0} className="cursor-text" data-quote-source="" onClick={onEditSource}
+            onKeyDown={event => { if (event.key === 'Enter') onEditSource(); }}
+            title={t('vfs.editor.clickToEditSource')}>
+            <TextView content={formatted} />
+          </div>
+        : <div data-quote-source=""><TextView content={formatted} /></div>;
     } catch (error) {
       return <p className="p-4 text-sm" role="status">{t('vfs.invalidData', [error instanceof Error ? error.message : String(error)])}</p>;
     }
-  }, [content, ext]);
+  }, [content, ext, onChange, onEditSource, readOnly]);
 }

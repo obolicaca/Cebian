@@ -23,7 +23,7 @@ import { useIsDark } from '@/hooks/useIsDark';
 import { useThemePreset } from '@/hooks/useThemePreset';
 import { runPageAction, continueSelectionChat, continueInSidePanel, openSearchEngine, quotePageSelection } from '@/lib/page-actions/channel';
 import { searchResultMarkdown } from '@/lib/page-actions/search-markdown';
-import { NO_PAGE_ACTION_MODEL, PAGE_ACTION_MODEL_ACCESS_DENIED, SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS, type PageActionId, type PageSearchSource } from '@/lib/page-actions/types';
+import { NO_PAGE_ACTION_MODEL, PAGE_ACTION_MODEL_ACCESS_DENIED, SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS, type PageActionId, type PageSearchSource, type VfsSelectionSource } from '@/lib/page-actions/types';
 import { oneLine, truncate } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import type { ModelIdentity } from '@/lib/persistence/storage';
@@ -281,9 +281,9 @@ function SelectionActionIcon({ tooltip, container, ...button }: ComponentPropsWi
   );
 }
 
-export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, model }: Pick<
+export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, model, source }: Pick<
   ResultCardProps, 'text' | 'lines' | 'onClose' | 'copyText' | 'inSidebar'
-> & { model?: ModelIdentity | null }) {
+> & { model?: ModelIdentity | null; source?: VfsSelectionSource }) {
   const isDark = useIsDark();
   const preset = useThemePreset();
   const [sessionId] = useState(() => Array.from(crypto.getRandomValues(new Uint8Array(16)),
@@ -332,7 +332,7 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
       finish();
     };
     try {
-      cancel.current = runPageAction({ actionId: 'chat', text: text.slice(0, 20_000), params: { sessionId, instruction, retry, ...model } }, {
+      cancel.current = runPageAction({ actionId: 'chat', text: text.slice(0, 20_000), params: { sessionId, instruction, retry, ...model, ...(source && { vfsSource: source }) } }, {
         onDelta: (delta) => updateTurn((turn) => ({ ...turn, answer: turn.answer + delta })),
         onSources: () => {},
         onDone: finish,

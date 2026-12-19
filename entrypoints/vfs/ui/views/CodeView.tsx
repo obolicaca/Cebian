@@ -50,11 +50,11 @@ function CodeView({ content, lines, bytes, lang }: CodeViewProps) {
       )}
       {html !== null ? (
         // 用户文本已由 highlight.js 转义，剩余标签与 class 全部由它的 renderer 生成。
-        <pre className={codeClass}>
+        <pre className={codeClass} data-quote-source="">
           <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />
         </pre>
       ) : (
-        <pre className={codeClass}>{content}</pre>
+        <pre className={codeClass} data-quote-source="">{content}</pre>
       )}
     </div>
   );

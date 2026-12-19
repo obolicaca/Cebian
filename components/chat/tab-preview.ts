@@ -1,5 +1,8 @@
-import { createWebTab, executeInTabWithArgs } from '@/lib/browser/tab-actions';
+import { createWebTab, executeInTabWithArgs, openExtensionTab } from '@/lib/browser/tab-actions';
 import { compactTabText, isReferenceableTab, tabLink, type TabReference } from '@/lib/agent/tab-references';
+import { isVfsPageUrl, vfsPathFromUrl } from '@/lib/persistence/vfs-paths';
+import { vfs } from '@/lib/persistence/vfs';
+import { isBinaryContent } from '@/lib/tools/fs-helpers';
 import { t } from '@/lib/i18n';
 import { copyText } from '@/lib/ui/clipboard';
 import { toast } from 'sonner';
@@ -31,6 +34,8 @@ export async function openTabReference(reference: Pick<TabReference, 'tabId' | '
       // The original tab can close while it is being activated.
     }
   }
+  // 扩展页不能经 createWebTab 的 URL 直开路径（部分 Chromium 变体会丢弃扩展 URL），走扩展页专用开法。
+  if (isVfsPageUrl(url)) return openExtensionTab(url, {});
   return (await createWebTab({ url })).id;
 }
 
@@ -45,6 +50,19 @@ export function handleTabLinkClick(event: MouseEvent, reference: TabReference) {
 
 async function readDescription(reference: TabReference): Promise<string> {
   if (reference.summary) return reference.summary;
+  // VFS 页无法 executeScript：文件页直接读 VFS 正文做预览，目录 / 快照 / 读取失败不展示描述。
+  // 引用 token 固化的文件路径优先（页内 hash 切换不更新 tab.url）。
+  const path = reference.vfsPath ?? vfsPathFromUrl(reference.url);
+  if (path !== undefined) {
+    try {
+      if ((await vfs.stat(path)).isDirectory()) return '';
+      const bytes = await vfs.readFile(path) as unknown as Uint8Array;
+      if (isBinaryContent(bytes)) return '';
+      return new TextDecoder().decode(bytes.slice(0, 4096)).trim();
+    } catch {
+      return '';
+    }
+  }
   try {
     const description = await executeInTabWithArgs(reference.tabId, (url) => {
       if (location.href !== url) return '';

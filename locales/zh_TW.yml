@@ -1274,10 +1274,6 @@ settings:
         unexpected: "WebDAV 伺服器回傳了非預期的回應"
   editor:
     selectFile: "選擇一個檔案開始編輯"
-    saving: "儲存中…"
-    saveFailed: "儲存失敗"
-    unsaved: "未儲存"
-    saved: "已儲存"
   files:
     backToList: "返回檔案列表"
     selectOrCreate: "從左側選擇或建立檔案"
@@ -1580,6 +1576,7 @@ chat:
     screenshotRegion: "區域截圖"
     screenshotViewport: "視窗截圖"
     screenshotFullPage: "捲動長截圖"
+    screenshotFullPageVfsUnavailable: "擴充功能頁面不支援整頁截圖，請改用區域或視窗截圖。"
     historyReferenceUnavailable: "這條歷史對話沒有可引用的訊息。"
     historyPreviewUser: "使用者"
     historyPreviewAssistant: "助理"
@@ -1606,6 +1603,7 @@ chat:
     elementPickFailed: "元素選擇失敗"
     elementPickUnsupported: "當前頁面不支援元素選取"
     elementPickNavigated: "頁面已跳轉，元素選取已取消"
+    vfsPreviewIframeHint: "⏎ 點擊進入預覽選取"
     imageAlreadyAdded: "此圖片已新增"
     screenshotFailed: "螢幕截圖失敗"
     screenshotInterrupted: "截圖已中斷，點選「截圖」即可重試。"
@@ -2229,6 +2227,22 @@ dialogs:
 
 # ─── VFS 瀏覽入口 ───
 vfs:
+  editor:
+    saving: "儲存中…"
+    saveFailed: "儲存失敗"
+    unsaved: "未儲存"
+    saved: "已儲存"
+    loadFailed: "檔案讀取失敗，無法編輯"
+    conflictTitle: "檔案已被外部修改"
+    conflictDescription: "該檔案在你編輯期間被其他頁面或 Agent 修改。載入最新內容會捨棄你的未儲存變更；保留我的會覆寫外部修改。"
+    loadLatest: "載入最新"
+    keepMine: "保留我的"
+    deleteRow: "刪除此列"
+    appendRow: "追加一列"
+    editRestInSource: "超出預覽範圍的部分請到原始碼檢視編輯"
+    clickToEditSource: "點擊編輯原始碼"
+    blockReadonly: "此區塊含公式或原始 HTML，請到原始碼檢視編輯"
+    structureChanged: "編輯跨越了段落結構，無法保真寫回；請到原始碼檢視修改"
   library:
     title: "資料庫"
     uploads: "上傳檔案"
@@ -2278,6 +2292,7 @@ vfs:
     rowMore: "$1的更多操作"
     viewSource: "查看原對話"
     viewWebSource: "開啟來源網頁"
+    viewFileSource: "檢視來源檔案"
     removeFavorite: "取消收藏"
     favorite: "收藏"
     downloadFolder: "打包下載"

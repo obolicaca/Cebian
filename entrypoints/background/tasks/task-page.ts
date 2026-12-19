@@ -2,6 +2,7 @@ import { taskDb } from '@/lib/persistence/task-db';
 import { t } from '@/lib/i18n';
 import { matchesTaskUrl } from '@/lib/tasks/schedule';
 import { findTabReferences, tabReferenceToken } from '@/lib/agent/tab-references';
+import { isVfsPageUrl } from '@/lib/persistence/vfs-paths';
 import type { Attachment, ElementAttachment } from '@/lib/agent/attachments';
 import type { Task, TaskRun } from '@/lib/tasks/types';
 import { snapshotTabReferences } from '../agent/tab-references';
@@ -219,6 +220,9 @@ async function withTaskPages<T>(
       ? triggerPage : page(url);
     let referencedTarget = false;
     for (const { ref, from, to } of findTabReferences(text).reverse()) {
+      // VFS 引用由快照层直读文件正文，无需绑定 / 导航网页标签；identity() 会剥掉 hash，
+      // 若走普通网页绑定会把所有 VFS 路径折叠成同一个 vfs.html 页面。
+      if (isVfsPageUrl(ref.url)) continue;
       const bound = await resolveReference(ref.url);
       if (bound === triggerPage) referencedTarget = true;
       text = text.slice(0, from) + tabReferenceToken({

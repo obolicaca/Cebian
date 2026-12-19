@@ -3,12 +3,19 @@ import type { EditorResult } from '@/lib/image-editor/model';
 
 export const CAPTURE_PORT = 'cebian-screenshot';
 export const EDIT_CAPTURE = 'cebian-edit-screenshot';
+// background → VFS 页内宿主的单向启动通知（扩展页无法注入 content script，改由页内常驻宿主反向连接 EDIT_CAPTURE）。
+export const OPEN_VFS_CAPTURE_EDITOR = 'openCaptureEditor';
 const HEARTBEAT_MS = 15_000;
 const EDITOR_CLOSE_MS = 5_000;
 type CaptureMode = 'region' | 'viewport' | 'fullPage';
 type OpenCaptureEditor = { kind: 'start'; source: string; url?: string; mode: CaptureMode; canSaveToLibrary?: boolean };
+type OpenVfsCaptureEditor = { kind: typeof OPEN_VFS_CAPTURE_EDITOR };
 
-type CaptureEnd = 'closed' | 'interrupted' | 'unsupported' | 'busy';
+type CaptureEnd = 'closed' | 'interrupted' | 'busy';
+/** 不可用原因的 i18n key（与 capture-target / 通用兜底文案保持一致的封闭集合）。 */
+type CaptureUnsupportedReason = 'chat.composer.screenshotUnsupported' | 'chat.composer.screenshotFullPageVfsUnavailable';
+// unsupported 可携带可展示原因的 i18n key（如 VFS 目标拒绝整页截图）；其余结束态保持字符串。
+type CaptureOutcome = CaptureEnd | { kind: 'unsupported'; reason: CaptureUnsupportedReason };
 type LibraryDismissed = { kind: 'libraryDismissed'; ok: boolean };
 type CaptureRequest =
   | LibraryDismissed
@@ -19,7 +26,8 @@ export type CaptureUpdate =
   | { kind: 'cancelLibrarySave' }
   | { kind: 'saveToLibrary'; png: string; switchedFromComposer?: boolean }
   | { kind: 'apply'; original: string; result: EditorResult }
-  | { kind: 'error' | 'ready' | 'pong' | CaptureEnd };
+  | { kind: 'unsupported'; reason?: string }
+  | { kind: 'error' | 'ready' | 'pong' | Exclude<CaptureEnd, 'unsupported'> };
 
 // Chromium 的扩展消息上限为 64 MiB，需计入 JSON 外壳和 Base64 膨胀。
 const PNG_PREFIX = 'data:image/png;base64,';
@@ -91,7 +99,7 @@ export async function capturePage(
   signal: AbortSignal,
   onApply: (source: string, result: EditorResult) => string | void,
   saveToLibrary?: (png: Blob, dismiss: AbortSignal, switchedFromComposer?: boolean) => Promise<void>,
-): Promise<CaptureEnd> {
+): Promise<CaptureOutcome> {
   let windowId: number | undefined;
   try {
     windowId = (await chrome.windows.getCurrent()).id;
@@ -111,7 +119,7 @@ export async function capturePage(
     let settled = false;
     let applied = false;
     let libraryDismissal: AbortController | undefined;
-    const interrupted = (): CaptureEnd => applied ? 'closed' : 'interrupted';
+    const interrupted = (): CaptureOutcome => applied ? 'closed' : 'interrupted';
     const startup = setTimeout(() => finish(interrupted()), mode === 'fullPage' ? 90_000 : 20_000);
     let closeTimeout: ReturnType<typeof setTimeout> | undefined;
     let heartbeat: ReturnType<typeof setTimeout> | undefined;
@@ -125,7 +133,7 @@ export async function capturePage(
       }, HEARTBEAT_MS);
     }
 
-    function finish(outcome: CaptureEnd | Error, disconnect = true) {
+    function finish(outcome: CaptureOutcome | Error, disconnect = true) {
       if (settled) return;
       settled = true;
       libraryDismissal?.abort();
@@ -217,9 +225,15 @@ export async function capturePage(
           finish(interrupted());
           break;
         case 'closed':
-        case 'unsupported':
         case 'busy':
           finish(update.kind);
+          break;
+        case 'unsupported':
+          finish({
+            kind: 'unsupported',
+            reason: update.reason === 'chat.composer.screenshotFullPageVfsUnavailable'
+              ? update.reason : 'chat.composer.screenshotUnsupported',
+          });
           break;
       }
     });
@@ -229,4 +243,4 @@ export async function capturePage(
 }
 
 export { encodeScreenshotPng, isScreenshotPng, watchSaveEscape };
-export type { CaptureMode, LibraryDismissed, OpenCaptureEditor };
+export type { CaptureMode, CaptureOutcome, LibraryDismissed, OpenCaptureEditor, OpenVfsCaptureEditor };

@@ -1,7 +1,9 @@
 import { acquireDebugger } from '@/lib/browser/debugger-session';
 import { saveDownload } from '@/lib/browser/downloads';
 import { isInjectablePage } from '@/lib/browser/tab-actions';
-import { CAPTURE_PORT, EDIT_CAPTURE, disconnectScreenshotPort, postScreenshotMessage, isScreenshotPng, type CaptureMode, type CaptureUpdate, type OpenCaptureEditor } from '@/lib/image-editor/protocol';
+import { isExtensionPageSender } from '@/lib/ipc/sender';
+import { isVfsPageUrl, screenshotModeUnavailable } from '@/lib/image-editor/capture-target';
+import { CAPTURE_PORT, EDIT_CAPTURE, OPEN_VFS_CAPTURE_EDITOR, disconnectScreenshotPort, postScreenshotMessage, isScreenshotPng, type CaptureMode, type CaptureUpdate, type OpenCaptureEditor, type OpenVfsCaptureEditor } from '@/lib/image-editor/protocol';
 import { captureFullPage, FULL_PAGE_RESTORE_IDLE_MS } from './full-page-screenshot';
 
 // Chromium permits at most two captureVisibleTab calls per second, across all tabs.
@@ -26,6 +28,8 @@ async function captureTarget(sender: chrome.runtime.MessageSender | undefined, p
   const query = windowId === undefined ? { lastFocusedWindow: true } : { windowId };
   const [active] = await chrome.tabs.query({ ...query, active: true });
   if (active && isInjectablePage(active.url)) return { tab: active, switchedFromComposer: false };
+  // VFS 预览页无法注入 content script，但 captureVisibleTab 可用：原地捕获，标注由页内宿主承接。
+  if (active && isVfsPageUrl(active.url)) return { tab: active, switchedFromComposer: false };
   // A standalone chat can be tiled in Split View or opened from a web tab.
   if (!origin || origin.id !== active?.id || !origin.url?.startsWith(chrome.runtime.getURL(''))) {
     return;
@@ -68,13 +72,29 @@ async function capture(tab: chrome.tabs.Tab & { id: number }, mode: CaptureMode,
 
 export function setupScreenshotCapture() {
   const activeCaptures = new Map<number, symbol>();
+  // VFS 页内宿主收到启动通知后反向连接 EDIT_CAPTURE；按 tabId 一次性认领，网页路径不受影响。
+  const pendingVfsEditors = new Map<number, (port: chrome.runtime.Port) => void>();
 
   chrome.runtime.onConnect.addListener((client) => {
     const sender = client.sender;
+    if (client.name === EDIT_CAPTURE) {
+      const viewerTabId = sender?.tab?.id;
+      const accept = viewerTabId !== undefined && sender !== undefined && isExtensionPageSender(sender) && isVfsPageUrl(sender.url)
+        ? pendingVfsEditors.get(viewerTabId) : undefined;
+      if (accept && viewerTabId !== undefined) {
+        pendingVfsEditors.delete(viewerTabId);
+        accept(client);
+      } else {
+        disconnectScreenshotPort(client);
+      }
+      return;
+    }
     if (client.name !== CAPTURE_PORT || sender?.url?.split(/[?#]/, 1)[0] !== chrome.runtime.getURL('/sidepanel.html')) return;
     let editor: chrome.runtime.Port | undefined;
     let tabId: number | undefined;
     let original: string;
+    let tabUrl: string | undefined;
+    let captureMode: CaptureMode = 'region';
     let switchedFromComposer = false;
     let disconnected = false;
     let started = false;
@@ -90,6 +110,7 @@ export function setupScreenshotCapture() {
     let releaseDeadline: ReturnType<typeof setTimeout> | undefined;
     function freeCapture() {
       clearTimeout(releaseDeadline);
+      if (tabId !== undefined && pendingVfsEditors.get(tabId) === acceptVfsEditor) pendingVfsEditors.delete(tabId);
       if (tabId !== undefined && activeCaptures.get(tabId) === owner) activeCaptures.delete(tabId);
     }
     function release() {
@@ -115,10 +136,10 @@ export function setupScreenshotCapture() {
       release();
       disconnectScreenshotPort(client);
     }
-    function finish(kind: 'closed' | 'interrupted' | 'unsupported' | 'busy' | 'error') {
+    function finish(kind: 'closed' | 'interrupted' | 'unsupported' | 'busy' | 'error', reason?: string) {
       if (completed || disconnected) return;
       completed = true;
-      sendToClient({ kind });
+      sendToClient(reason === undefined ? { kind } : { kind: 'unsupported', reason });
       if (!pageChanged) returnToComposer();
     }
     function sendToEditor(message: unknown) {
@@ -132,6 +153,55 @@ export function setupScreenshotCapture() {
       void chrome.tabs.get(tabId).then((page) => {
         if (page.active && page.windowId === chat?.windowId) return chrome.tabs.update(chatId, { active: true });
       }).catch(() => {});
+    }
+
+    // 编辑会话的转发逻辑网页 / VFS 共用：attach 后才发送 start，保证 ready 等消息不丢。
+    function attachEditor(port: chrome.runtime.Port, source: string, url: string | undefined, mode: CaptureMode) {
+      editor = port;
+      port.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError;
+        finish('interrupted');
+      });
+      port.onMessage.addListener((message) => {
+        if (disconnected || completed) return;
+        if (message.kind === 'saveToLibrary') {
+          if (saving) return;
+          if (!canSaveToLibrary || !isScreenshotPng(message.png)) {
+            sendToEditor({ kind: 'libraryDismissed', ok: false });
+            return;
+          }
+          void openLibrary(message.png);
+        } else if (message.kind === 'cancelLibrarySave') {
+          if (saving === 'activating') cancelDuringActivation = true;
+          else if (saving === 'pending') sendToClient({ kind: 'cancelLibrarySave' });
+        } else if (message.kind === 'download') {
+          const { png, filename } = message;
+          void (async () => {
+            let saved: boolean | undefined;
+            try {
+              if (typeof png === 'string' && png.startsWith('data:image/png;base64,') &&
+                  typeof filename === 'string' && filename.endsWith('.png') && !/[\\/]/.test(filename)) {
+                saved = await saveDownload(png, filename);
+              }
+            } finally {
+              if (!disconnected && !completed) sendToEditor({ kind: 'downloaded', ok: saved === true, cancelled: saved === false });
+            }
+          })().catch(() => { /* The editor displays the failed acknowledgment. */ });
+        } else if (message.kind === 'apply') sendToClient({ kind: 'apply', original, result: message.result });
+        else if (message.kind === 'ready') sendToClient({ kind: 'ready' });
+        else if (message.kind === 'closed' || message.kind === 'error' || message.kind === 'interrupted') {
+          finish(message.kind);
+        }
+      });
+      sendToEditor({ kind: 'start', source, url, mode, canSaveToLibrary } satisfies OpenCaptureEditor);
+    }
+
+    function acceptVfsEditor(port: chrome.runtime.Port) {
+      if (disconnected || completed) {
+        disconnectScreenshotPort(port);
+        return;
+      }
+      attachEditor(port, original, tabUrl, captureMode);
     }
 
     async function switchSaveTab(toChat: boolean) {
@@ -185,9 +255,14 @@ export function setupScreenshotCapture() {
       const captureTabId = targetTab?.tab.id;
       if (!targetTab || captureTabId === undefined) return finish('unsupported');
       const tab = targetTab.tab;
+      const vfsTarget = isVfsPageUrl(tab.url);
+      const unavailable = screenshotModeUnavailable(mode, vfsTarget);
+      if (unavailable) return finish('unsupported', unavailable);
       switchedFromComposer = targetTab.switchedFromComposer;
       if (activeCaptures.has(captureTabId)) return finish('busy');
       tabId = captureTabId;
+      tabUrl = tab.url;
+      captureMode = mode;
       activeCaptures.set(captureTabId, owner);
       preparing = true;
       const checkActivation = (active: { tabId: number; windowId: number }) => {
@@ -214,72 +289,50 @@ export function setupScreenshotCapture() {
       try {
         if (switchedFromComposer) await chrome.tabs.update(captureTabId, { active: true });
         if (disconnected) return;
-        const frame = await chrome.webNavigation.getFrame({ tabId: captureTabId, frameId: 0 });
-        if (!frame || frame.url !== tab.url) return finish('interrupted');
+        // 扩展页（VFS）不在 webNavigation 的帧存储里，getFrame 恒为 null；其稳定性只用
+        // tabs.get 校验（激活态 / 窗口 / URL），注入目标对 VFS 无意义（标注由页内宿主承接）。
+        const frame = vfsTarget ? undefined : await chrome.webNavigation.getFrame({ tabId: captureTabId, frameId: 0 });
+        if (!vfsTarget && (!frame || frame.url !== tab.url)) return finish('interrupted');
         const assertCurrent = async () => {
           controller.signal.throwIfAborted();
-          const [current, active] = await Promise.all([
-            chrome.webNavigation.getFrame({ tabId: captureTabId, frameId: 0 }),
-            chrome.tabs.get(captureTabId),
-          ]);
+          const active = await chrome.tabs.get(captureTabId);
           controller.signal.throwIfAborted();
-          if (pageChanged || !active.active || active.windowId !== tab.windowId || active.url !== tab.url ||
-              !current || current.url !== frame.url || current.documentId !== frame.documentId) {
+          const frameStable = vfsTarget ? true : await (async () => {
+            const current = await chrome.webNavigation.getFrame({ tabId: captureTabId, frameId: 0 });
+            return !!current && current.url === frame!.url && current.documentId === frame!.documentId;
+          })();
+          if (pageChanged || !active.active || active.windowId !== tab.windowId || active.url !== tab.url || !frameStable) {
             pageChanged = true;
             throw new Error('The webpage changed during capture');
           }
         };
-        const documentId = frame.documentId;
+        const documentId = frame?.documentId;
         const target = documentId ? { tabId: captureTabId, documentIds: [documentId] } : { tabId: captureTabId, frameIds: [0] };
         original = await capture({ ...tab, id: captureTabId }, mode, target, assertCurrent, controller.signal);
         if (disconnected) return;
+        if (vfsTarget) {
+          // 扩展页不可注入：先登记认领回调再通知页内宿主，宿主反向连接 EDIT_CAPTURE。
+          pendingVfsEditors.set(captureTabId, acceptVfsEditor);
+          try {
+            await chrome.tabs.sendMessage(captureTabId, { kind: OPEN_VFS_CAPTURE_EDITOR } satisfies OpenVfsCaptureEditor);
+          } catch {
+            // 页内没有宿主（旧版本页面未刷新等）：按中断收尾，可重试。
+            return finish('interrupted');
+          }
+          return;
+        }
         await chrome.scripting.executeScript({ target, files: ['/content-scripts/screenshot.js'] });
         if (disconnected) return;
         await assertCurrent();
-        editor = chrome.tabs.connect(captureTabId, documentId
+        const port = chrome.tabs.connect(captureTabId, documentId
           ? { name: EDIT_CAPTURE, documentId }
           : { name: EDIT_CAPTURE, frameId: 0 });
+        attachEditor(port, original, tab.url, mode);
       } finally {
         chrome.tabs.onActivated.removeListener(checkActivation);
         preparing = false;
         if (disconnected) freeCapture();
       }
-      editor.onDisconnect.addListener(() => {
-        void chrome.runtime.lastError;
-        finish('interrupted');
-      });
-      editor.onMessage.addListener((message) => {
-        if (disconnected || completed) return;
-        if (message.kind === 'saveToLibrary') {
-          if (saving) return;
-          if (!canSaveToLibrary || !isScreenshotPng(message.png)) {
-            sendToEditor({ kind: 'libraryDismissed', ok: false });
-            return;
-          }
-          void openLibrary(message.png);
-        } else if (message.kind === 'cancelLibrarySave') {
-          if (saving === 'activating') cancelDuringActivation = true;
-          else if (saving === 'pending') sendToClient({ kind: 'cancelLibrarySave' });
-        } else if (message.kind === 'download') {
-          const { png, filename } = message;
-          void (async () => {
-            let saved: boolean | undefined;
-            try {
-              if (typeof png === 'string' && png.startsWith('data:image/png;base64,') &&
-                  typeof filename === 'string' && filename.endsWith('.png') && !/[\\/]/.test(filename)) {
-                saved = await saveDownload(png, filename);
-              }
-            } finally {
-              if (!disconnected && !completed) sendToEditor({ kind: 'downloaded', ok: saved === true, cancelled: saved === false });
-            }
-          })().catch(() => { /* The editor displays the failed acknowledgment. */ });
-        } else if (message.kind === 'apply') sendToClient({ kind: 'apply', original, result: message.result });
-        else if (message.kind === 'ready') sendToClient({ kind: 'ready' });
-        else if (message.kind === 'closed' || message.kind === 'error' || message.kind === 'interrupted') {
-          finish(message.kind);
-        }
-      });
-      sendToEditor({ kind: 'start', source: original, url: tab.url, mode, canSaveToLibrary } satisfies OpenCaptureEditor);
     }
     client.onMessage.addListener((message) => {
       if (completed || disconnected) return;

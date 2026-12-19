@@ -14,6 +14,7 @@ import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, use
 import { AtSign, Box, Check, Eraser, FoldVertical, History, PanelRightClose, Scissors, Send, Settings, Square, SquarePen, MousePointer2, Paperclip, Smartphone, FileText, ListPlus, CornerDownRight, type LucideIcon } from 'lucide-react';
 import { attachmentName, imageAttachmentSrc } from './attachment-pill';
 import { capturePage, type CaptureMode } from '@/lib/image-editor/protocol';
+import { isVfsPageUrl } from '@/lib/image-editor/capture-target';
 import { editedAttachment } from '@/lib/image-editor/attachment';
 import { editImage } from '@/components/image-editor/session';
 import { LibraryUpload, viewSavedItem } from '@/components/layout/LibraryUpload';
@@ -60,7 +61,7 @@ import { listTabsNewestFirst } from '@/lib/browser/tab-opening-order';
 import { scanPrompts, scanSkillIndex, type PromptMeta, type SkillMeta } from '@/lib/ai-config/scanner';
 import { resolveSelectedSkills, type SelectedSkill } from '@/lib/ai-config/selected-skills';
 import { findPromptTokens, findSkillTokens, findSlashToken, stripSkillTokens, tokensToSkills, type SkillToken, type SlashToken } from '@/lib/ai-config/skill-tokens';
-import { findQuoteTokens, quoteToken } from '@/lib/agent/quote-tokens';
+import { findQuoteTokens, quoteToken, type QuoteSource } from '@/lib/agent/quote-tokens';
 import { ComposerEditor, isComposerLineBreak, type ComposerEditorHandle } from '@/components/chat/ComposerEditor';
 import { selectPrompt } from './prompt-reference';
 import type { PromptBinding } from './prompt-bindings';
@@ -80,6 +81,7 @@ import { formatCompactCount, isApplePlatform } from '@/lib/utils';
 import { saveDownload } from '@/lib/browser/downloads';
 import { t } from '@/lib/i18n';
 import { findTabReferences, isReferenceableTab, splitTabReferenceContext, tabLink, tabReferenceToken } from '@/lib/agent/tab-references';
+import { vfsFileName, vfsPathFromUrl } from '@/lib/persistence/vfs-paths';
 import type { ApprovalPolicy } from '@/lib/agent/approval-policy';
 import type { PromptDispatchResult, QueueTakeResult } from '@/hooks/useBackgroundAgent';
 
@@ -157,7 +159,7 @@ interface ChatInputProps {
 export interface ChatInputHandle {
   focus: () => void;
   fill: (text: string) => void;
-  insertQuote: (text: string) => boolean;
+  insertQuote: (text: string, source?: QuoteSource) => boolean;
   insertLearningDraft: (text: string) => boolean;
   /** 聊天页拖放区放下的文件；`folders` 是被排除的文件夹名，只用来提示。 */
   addFiles: (files: readonly File[], folders: readonly string[]) => void;
@@ -284,6 +286,10 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   const referencedTabs = new Set(findTabReferences(value).map(({ ref }) => `${ref.tabId}:${ref.url}`));
   const selectableTabs = visibleTabs.filter((tab) => tab.id !== undefined);
   const tabTitle = (tab: chrome.tabs.Tab) => {
+    // VFS 预览页的标签标题是固定的「VFS — Cebian」，用 hash 里的文件名代替；根目录回落原标题。
+    const vfsPath = tab.url ? vfsPathFromUrl(tab.url) : undefined;
+    const vfsName = vfsPath === '/' ? '' : vfsPath && vfsFileName(vfsPath);
+    if (vfsName) return vfsName;
     const link = tab.url && tabLink(tab.url);
     return (tab.title !== tab.url && tab.title) || (link && tabDomain(tab)) || t('chat.composer.tabUntitled');
   };
@@ -298,7 +304,9 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   const insertTabs = (tabs: chrome.tabs.Tab[]) => {
     if (!tabMenu || !tabs.length) return;
     const tokens = tabs.flatMap((tab) => tab.id === undefined ? [] : [
-      tabReferenceToken({ id: crypto.randomUUID(), tabId: tab.id, title: tabTitle(tab), url: tab.url ?? '' }),
+      tabReferenceToken({ id: crypto.randomUUID(), tabId: tab.id, title: tabTitle(tab), url: tab.url ?? '',
+        // VFS 页 hash 路由不更新 tab.url：把创建引用那一刻的文件路径固化进 token。
+        ...(tab.url && vfsPathFromUrl(tab.url) !== undefined && { vfsPath: vfsPathFromUrl(tab.url) }) }),
     ]);
     const editor = editorRef.current;
     if (!editor || !tokens.length) return;
@@ -370,6 +378,22 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
   const [draft, setDraft] = useState<typeof composer>();
   const { supported: mobileSupported, isActiveTabMobile, toggle: toggleMobile } = useMobileEmulation();
+  // 当前窗口激活标签是否为本扩展 VFS 页：整页长截图对扩展页不可用，菜单里明示原因。
+  const [vfsTarget, setVfsTarget] = useState(false);
+  useEffect(() => {
+    const refresh = () => {
+      chrome.tabs.query({ active: true, currentWindow: true })
+        .then(([tab]) => setVfsTarget(isVfsPageUrl(tab?.url)))
+        .catch(() => setVfsTarget(false));
+    };
+    refresh();
+    chrome.tabs.onActivated.addListener(refresh);
+    chrome.tabs.onUpdated.addListener(refresh);
+    return () => {
+      chrome.tabs.onActivated.removeListener(refresh);
+      chrome.tabs.onUpdated.removeListener(refresh);
+    };
+  }, []);
   const editorRef = useRef<ComposerEditorHandle>(null);
   const slashMenuRef = useRef<HTMLDivElement>(null);
   const slashTriggerRef = useRef<HTMLButtonElement>(null);
@@ -1762,7 +1786,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       if (signal.aborted) return;
       if (outcome === 'interrupted') toast.info(t('chat.composer.screenshotInterrupted'));
       else if (outcome === 'busy') toast.info(t('chat.composer.imageEditInProgress'));
-      else if (outcome === 'unsupported') toast.info(t('chat.composer.screenshotUnsupported'));
+      else if (typeof outcome === 'object' && outcome.kind === 'unsupported') toast.info(t(outcome.reason));
     });
   };
 
@@ -1896,11 +1920,11 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       }
       return true;
     },
-    insertQuote: (text) => {
+    insertQuote: (text, source) => {
       if (isDispatchingRef.current || !editorRef.current) return false;
       const editor = editorRef.current;
       const { end } = editor.getSelection();
-      editor.replaceRange(end, end, quoteToken(text) + ' ');
+      editor.replaceRange(end, end, quoteToken(text, source) + ' ');
       editor.focus();
       return true;
     },
@@ -1993,7 +2017,8 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
           const editor = editorRef.current;
           if (!editor || isDispatchingRef.current) return;
           const { start, end } = editor.getSelection();
-          const token = tabReferenceToken({ id: crypto.randomUUID(), tabId: page.tabId, title: page.title, url: page.url });
+          const token = tabReferenceToken({ id: crypto.randomUUID(), tabId: page.tabId, title: page.title, url: page.url,
+            ...(vfsPathFromUrl(page.url) !== undefined && { vfsPath: vfsPathFromUrl(page.url) }) });
           editor.replaceRange(start, end, token + ' ');
         }} />}
       {queue.length > 0 && <QueuedMessages
@@ -2177,6 +2202,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
                   const id = tab.id;
                   const disabled = id === undefined;
                   const referenceOnly = !isReferenceableTab(tab.url);
+                  const vfsPath = tab.url ? vfsPathFromUrl(tab.url) : undefined;
                   const referenced = id !== undefined && referencedTabs.has(`${id}:${tab.url ?? ''}`);
                   const highlighted = activeReferenceChoice !== null && selectableTabs[activeReferenceChoice] === tab;
                   return (
@@ -2186,7 +2212,8 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
                       onFocus={() => { if (!disabled) setActiveReferenceChoice(selectableTabs.indexOf(tab)); }}
                       className={`${MENU_ROW_CLASS} items-center disabled:opacity-50`}>
                       <TabIdentity icon={tab.url && tabLink(tab.url) ? tab.favIconUrl : undefined} title={tabTitle(tab)}
-                        domain={disabled ? t('chat.composer.tabUnavailable') : referenceOnly ? t('chat.composer.tabBodyUnavailable') : tabDomain(tab)} />
+                        domain={disabled ? t('chat.composer.tabUnavailable') : referenceOnly ? t('chat.composer.tabBodyUnavailable')
+                          : vfsPath ?? tabDomain(tab)} />
                       <Check aria-label={referenced ? t('chat.composer.tabReferenced') : undefined} aria-hidden={!referenced}
                         data-tab-referenced={referenced || undefined}
                         className={`size-4 shrink-0 text-primary ${referenced ? '' : 'invisible'}`} />
@@ -2276,7 +2303,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
             </Button>
           </ComposerToolTooltip>
           <RecordButton composer={recordingComposer} disabled={isDispatching} />
-          <ScreenshotButton disabled={isDispatching} supportsImage={supportsImage} onCapture={handleScreenshot} />
+          <ScreenshotButton disabled={isDispatching} supportsImage={supportsImage} vfsTarget={vfsTarget} onCapture={handleScreenshot} />
           {!initialDraft && mobileSupported && (
             <ComposerToolTooltip label={t('chat.composer.mobileMode')}>
               <Button

@@ -9,6 +9,8 @@ import type { SelectionTranslation, SelectionSource } from './selection-translat
 // 这里只放「与执行上下文无关」的消息形状与守卫，供三边共享。
 
 import type { PageScope } from './match';
+import { hasForbiddenPathSegment, normalizePath, vfsFileUrl } from '@/lib/persistence/vfs-paths';
+import type { QuoteSource } from '@/lib/agent/quote-tokens';
 
 /** 页面交互 runtime 消息的统一 kind 标记（区分于 recorder 等其它 runtime 消息）。 */
 export const PAGE_ACTION_KIND = 'cebian_page_action';
@@ -33,8 +35,20 @@ export type PageActionMessage =
   | { kind: typeof PAGE_ACTION_KIND; type: 'continue_selection_chat'; sessionId: string }
   | { kind: typeof PAGE_ACTION_KIND; type: 'present' }
   | { kind: typeof PAGE_ACTION_KIND; type: 'open_search_engine'; text: string }
-  | { kind: typeof PAGE_ACTION_KIND; type: 'quote_selection'; text: string; requestId: string; editable?: boolean }
-  | { kind: typeof PAGE_ACTION_KIND; type: 'favorite_selection'; text: string; markdown?: string; title: string }
+  | {
+      kind: typeof PAGE_ACTION_KIND; type: 'quote_selection'; text: string; requestId: string; editable?: boolean;
+      /** VFS 页划词时携带：引用胶囊带上文件路径与标题，让模型知道改哪个文件。 */
+      source?: VfsSelectionSource;
+      /** VFS 页当前地址（含文件 hash）。页内 hash 路由不更新 sender.url，须显式声明。 */
+      pageUrl?: string;
+    }
+  | {
+      kind: typeof PAGE_ACTION_KIND; type: 'favorite_selection'; text: string; markdown?: string; title: string;
+      /** VFS 页划词收藏时携带：收藏记 vfs 来源（须与发起页 hash 一致，manager 校验）。 */
+      vfsPath?: string;
+      /** VFS 页当前地址（含文件 hash）。页内 hash 路由不更新 sender.url，须显式声明。 */
+      pageUrl?: string;
+    }
   | {
       kind: typeof PAGE_ACTION_KIND;
       type: 'continue_in_sidepanel';
@@ -86,10 +100,14 @@ export function isPageActionMessage(m: unknown): m is PageActionMessage {
   if (r.type === 'continue_selection_chat') return typeof r.sessionId === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(r.sessionId);
   if (r.type === 'open_search_engine') return typeof r.text === 'string' && !!r.text.trim() && r.text.length <= 20_000;
   if (r.type === 'favorite_selection') return typeof r.text === 'string' && !!r.text.trim()
-    && typeof r.title === 'string' && (r.markdown === undefined || typeof r.markdown === 'string');
+    && typeof r.title === 'string' && (r.markdown === undefined || typeof r.markdown === 'string')
+    && (r.vfsPath === undefined || isVfsSelectionPath(r.vfsPath))
+    && (r.pageUrl === undefined || (typeof r.pageUrl === 'string' && r.pageUrl.length <= 2048));
   if (r.type === 'quote_selection') return typeof r.text === 'string' && !!r.text.trim() && r.text.length <= 20_000
     && (r.editable === undefined || typeof r.editable === 'boolean')
-    && typeof r.requestId === 'string' && /^[0-9a-f-]{36}$/.test(r.requestId);
+    && typeof r.requestId === 'string' && /^[0-9a-f-]{36}$/.test(r.requestId)
+    && (r.source === undefined || isVfsQuoteSource(r.source))
+    && (r.pageUrl === undefined || (typeof r.pageUrl === 'string' && r.pageUrl.length <= 2048));
   if (r.type === 'sidepanel_present' || r.type === 'sidepanel_gone') {
     return typeof r.windowId === 'number';
   }
@@ -101,6 +119,35 @@ export function isPageActionMessage(m: unknown): m is PageActionMessage {
     );
   }
   return false;
+}
+
+/** VFS 划词消息里的路径守卫：绝对、非根、无 NUL / 原型链污染段。 */
+function isVfsSelectionPath(path: unknown): path is string {
+  return typeof path === 'string' && path.startsWith('/') && path !== '/'
+    && !path.includes('\0') && !hasForbiddenPathSegment(path);
+}
+
+/** VFS 划词来源：文件标题 + 绝对路径（消息 wire 形状，三端共用）。 */
+export interface VfsSelectionSource {
+  title: string;
+  path: string;
+}
+
+/** VFS 引用来源守卫：非空标题 + 合法路径。 */
+function isVfsQuoteSource(value: unknown): value is VfsSelectionSource {
+  if (typeof value !== 'object' || value === null) return false;
+  const source = value as Record<string, unknown>;
+  return typeof source.title === 'string' && !!source.title.trim() && isVfsSelectionPath(source.path);
+}
+
+/**
+ * 已校验的 VFS 来源 → 引用胶囊的 source（url 用 VFS 预览地址，收藏 / 历史里可回跳）。
+ * 形状合法但路径非法（相对 / 根 / 污染段）返回 undefined；manager 与 runner 共用这一判定。
+ */
+export function vfsQuoteSourceFromSelection(source: unknown): QuoteSource | undefined {
+  if (!isVfsQuoteSource(source)) return undefined;
+  const url = vfsFileUrl(normalizePath(source.path));
+  return url ? { title: source.title, url } : undefined;
 }
 
 /** background → 内容脚本的「抑制页面 UI」指令（录制进行中）。发往被观察的录制 tab，
@@ -244,6 +291,8 @@ export interface PageActionRequest {
   actionId: PageActionId;
   text: string;
   params: Record<string, unknown>;
+  /** VFS 页当前地址（含文件 hash）。页内 hash 路由不更新 port.sender.url，须显式声明。 */
+  pageUrl?: string;
 }
 
 /**
@@ -286,7 +335,8 @@ export function isPageActionRequest(m: unknown): m is PageActionRequest {
     isPageActionId(r.actionId) &&
     typeof r.text === 'string' &&
     typeof r.params === 'object' &&
-    r.params !== null
+    r.params !== null &&
+    (r.pageUrl === undefined || (typeof r.pageUrl === 'string' && r.pageUrl.length <= 2048))
   );
 }
 

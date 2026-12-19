@@ -2,7 +2,7 @@
  *  不是拿来对行号的。源码类文件走 CodeView。 */
 function TextView({ content }: { content: string }) {
   return (
-    <div className="max-w-3xl mx-auto px-6 py-6">
+    <div className="max-w-3xl mx-auto px-6 py-6" data-quote-source="">
       <pre className="text-[13px] leading-relaxed font-mono text-foreground/90 whitespace-pre-wrap wrap-break-word selection:bg-primary/20">
         {content}
       </pre>

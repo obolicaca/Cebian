@@ -1,5 +1,5 @@
 import { isSafeRelPath } from '@/lib/persistence/vfs';
-import { UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
+import { UPLOADS_ROOT, WORKSPACES_ROOT, normalizePath } from '@/lib/persistence/vfs-paths';
 import { isValidSessionId } from '@/lib/utils';
 import { isSnapshotSource, type Assets } from './favorite-assets';
 import type { LibraryFavorite } from './favorites';
@@ -41,7 +41,9 @@ function favoriteIdentity(favorite: LibraryFavorite): string {
   if (favorite.kind === 'conversation') return JSON.stringify(['conversation', favorite.sessionId]);
   if (favorite.kind === 'snippet') {
     const { source, text } = favorite;
-    const origin = source.kind === 'web' ? [source.url] : [source.sessionId, source.entryId];
+    const origin = source.kind === 'web' ? [source.url]
+      : source.kind === 'vfs' ? [normalizePath(source.path)]
+      : [source.sessionId, source.entryId];
     return JSON.stringify(['snippet', source.kind, ...origin, text.replace(/\r\n/g, '\n')]);
   }
   return JSON.stringify(['messages', favorite.sessionId, [...new Set(favorite.anchors)].sort()]);

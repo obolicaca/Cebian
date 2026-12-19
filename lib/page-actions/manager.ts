@@ -14,6 +14,8 @@ import { resolveSearchEnginesConfig, searchEnginesConfig } from '@/lib/persisten
 import { buildSearchUrl, enabledSearchEngines } from '@/lib/search/engines';
 import { safePageUrl } from '@/lib/agent/conversation-pages';
 import { saveSnippetFavorite } from '@/lib/library/favorites';
+import { isVfsPageUrl, vfsFileName, vfsFileUrl, vfsPathFromUrl } from '@/lib/persistence/vfs-paths';
+import type { QuoteSource } from '@/lib/agent/quote-tokens';
 import {
   isPageActionMessage,
   isPageActionRequest,
@@ -28,6 +30,7 @@ import {
   type PageActionStreamMessage,
   type PageActionOutcome,
   type PageSearchSource,
+  type VfsSelectionSource,
 } from './types';
 
 /**
@@ -36,7 +39,7 @@ import {
  */
 export type PageActionStreamRunner = (
   request: PageActionRequest,
-  handlers: { onTranslationModel?: (name: string) => void; onDelta: (delta: string) => void; onSources?: (sources: PageSearchSource[]) => void; signal: AbortSignal; sender?: Browser.runtime.MessageSender },
+  handlers: { onTranslationModel?: (name: string) => void; onDelta: (delta: string) => void; onSources?: (sources: PageSearchSource[]) => void; signal: AbortSignal; sender?: Browser.runtime.MessageSender; pageUrl?: string },
 ) => Promise<PageActionOutcome>;
 
 /** setupPageActions 需要的 background 侧回调（均由 background 注入）。 */
@@ -59,10 +62,43 @@ const pendingSelectionOwners = new Set<string>();
 
 function selectionOwner(sender?: Browser.runtime.MessageSender): string | undefined {
   if (sender?.id !== browser.runtime.id) return undefined;
-  const url = sender.url ?? '';
+  // 同一文档内 hash 路由（VFS 换文件）不换归属：剥掉 hash 后按文档身份认定。
+  const url = (sender.url ?? '').split('#', 1)[0];
   const fromSidebar = url.split(/[?#]/, 1)[0] === browser.runtime.getURL('/sidepanel.html');
-  if (!fromSidebar && (sender.tab?.id === undefined || !/^(https?|file):/i.test(url))) return undefined;
+  // 本扩展 VFS 预览页与网页 / 侧边栏同权：划词对话 / 续聊的会话归属都认它。
+  const fromVfs = isVfsPageUrl(url);
+  if (!fromSidebar && !fromVfs && (sender.tab?.id === undefined || !/^(https?|file):/i.test(url))) return undefined;
   return sender.documentId ?? JSON.stringify([sender.tab?.id, sender.frameId, url]);
+}
+
+/**
+ * VFS 页文件路径解析：页内 hash 路由不更新 `sender.url`（Chrome 只记文档加载地址），
+ * 发送方显式携带的 `pageUrl` 才是当前文件。只认本扩展自身上下文（网页内容脚本
+ * 伪造不了扩展 id）且声明地址确为 VFS 页；缺省回落 `sender.url`。
+ */
+function vfsMessagePagePath(
+  pageUrl: string | undefined,
+  sender: Browser.runtime.MessageSender | undefined,
+): string | undefined {
+  if (sender?.id !== browser.runtime.id) return undefined;
+  if (pageUrl !== undefined) return isVfsPageUrl(pageUrl) ? vfsPathFromUrl(pageUrl) : undefined;
+  return vfsPathFromUrl(sender.url ?? '');
+}
+
+/**
+ * VFS 引用来源准入：消息带 source 时只认「本扩展 VFS 文件页 + 路径与页面 hash 一致」，
+ * 防止网页内容脚本伪造文件路径。校验通过返回引用胶囊的 source，否则 undefined。
+ */
+function vfsQuoteSource(
+  source: VfsSelectionSource | undefined,
+  sender: Browser.runtime.MessageSender | undefined,
+  pageUrl?: string,
+): QuoteSource | undefined {
+  if (!source) return undefined;
+  const pagePath = vfsMessagePagePath(pageUrl, sender);
+  if (pagePath === undefined || pagePath !== source.path) return undefined;
+  const url = vfsFileUrl(pagePath);
+  return url ? { title: source.title, url } : undefined;
 }
 
 const selectionOwnerKey = (sessionId: string) => `cebian.selectionOwner.${sessionId}`;
@@ -232,6 +268,7 @@ function handlePageActionPort(
     runStream(msg, {
       signal: controller.signal,
       sender: port.sender,
+      pageUrl: msg.pageUrl,
       onTranslationModel: name => post({ type: 'translationModel', name }),
       onDelta: (delta) => post({ type: 'chunk', delta }),
       onSources: (sources) => post({ type: 'sources', sources }),
@@ -318,12 +355,13 @@ export function setupPageActions(handlers: PageActionHandlers): void {
         if (pending) return pending;
         const delivery = resolveQuoteDestination(sender.tab).then(async (destination) => {
           const key = PAGE_QUOTE_KEY_PREFIX + destination + '.' + Date.now() + '.' + msg.requestId;
+          const quoteSource = vfsQuoteSource(msg.source, sender, msg.pageUrl);
           if (msg.editable) {
             const expires = Date.now() + 30_000;
             await chrome.alarms.create(key, { when: expires });
-            await chrome.storage.session.set({ [key]: { draft: msg.text, expires } });
+            await chrome.storage.session.set({ [key]: { draft: msg.text, expires, ...(quoteSource && { source: quoteSource }) } });
           } else {
-            await chrome.storage.session.set({ [key]: msg.text });
+            await chrome.storage.session.set({ [key]: quoteSource ? { text: msg.text, source: quoteSource } : msg.text });
           }
           deliveredQuotes.add(requestKey);
           setTimeout(() => deliveredQuotes.delete(requestKey), 60_000);
@@ -337,6 +375,21 @@ export function setupPageActions(handlers: PageActionHandlers): void {
       }
       case 'favorite_selection': {
         const url = sender.url ?? sender.tab?.url;
+        // VFS 页划词收藏：sender 必须是本扩展 VFS 文件页，路径与页面 hash 一致；存 vfs 来源。
+        if (msg.vfsPath !== undefined) {
+          const pagePath = vfsMessagePagePath(msg.pageUrl, sender);
+          if (sender.tab?.id == null || pagePath === undefined || pagePath !== msg.vfsPath) {
+            sendResponse(false);
+            return;
+          }
+          const title = msg.title.trim() || vfsFileName(pagePath);
+          void saveSnippetFavorite({ text: msg.text, markdown: msg.markdown, source: { kind: 'vfs', path: pagePath, title } })
+            .then(() => sendResponse(true), error => {
+              console.warn('[library] VFS snippet save failed', error instanceof Error ? error.name : 'Unknown error');
+              sendResponse(false);
+            });
+          return true;
+        }
         if (sender.tab?.id == null || typeof url !== 'string' || !safePageUrl(url)) {
           sendResponse(false);
           return;

@@ -10,6 +10,7 @@ import { copyText } from '@/lib/ui/clipboard';
 import { t } from '@/lib/i18n';
 import { languageName } from '../lib/highlight';
 import { formatBytes } from '@/lib/utils';
+import { saveStatusLabel, type SaveStatus } from '@/hooks/useFileAutosave';
 import { supportsHtmlPreviewScripts } from '../lib/preview-capabilities';
 import type { FileMedia, ViewMode, ViewState } from '../types';
 
@@ -23,6 +24,8 @@ interface ToolbarProps {
   onDownload: () => void;
   terminalOpen?: boolean;
   onToggleTerminal?: () => void;
+  /** 可编辑文件的保存状态（由 FileEditor 上报）；非编辑场景为 undefined。 */
+  editorState?: { status: SaveStatus; dirty: boolean };
 }
 
 function ModeButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
@@ -138,6 +141,7 @@ function Toolbar({
   onDownload,
   terminalOpen = false,
   onToggleTerminal,
+  editorState,
 }: ToolbarProps) {
   const [savingSignal, setSavingSignal] = useState<AbortSignal>();
   const source = view.local?.file ?? view.local?.root;
@@ -151,9 +155,21 @@ function Toolbar({
   const media = view.kind === 'file' ? view.media : undefined;
   const textContent = media && 'content' in media ? media.content
     : view.local && media?.type === 'document' ? media.extracted : null;
+  const saveStatusText = editorState ? saveStatusLabel(editorState.status, editorState.dirty) : '';
 
   return (
     <div className="flex items-center gap-2 shrink-0">
+      {saveStatusText && (
+        <span
+          data-testid="vfs-save-status"
+          className={
+            'text-[11px] whitespace-nowrap transition-opacity ' +
+            (editorState?.status === 'error' ? 'text-destructive' : 'text-muted-foreground/70')
+          }
+        >
+          {saveStatusText}
+        </span>
+      )}
       {meta && (
         <>
           <span className="inline-flex items-center text-xs text-muted-foreground tabular-nums whitespace-nowrap">{meta}</span>

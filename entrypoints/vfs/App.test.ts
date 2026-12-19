@@ -19,6 +19,38 @@ const fileViewLifecycle = {
   unmounts: [] as Array<{ type: string; path: string }>,
 };
 
+// FileEditor 是 FileView 的编辑宿主：按 path 保持挂载（key=path），外部变更经 vfs
+// 广播原地对齐，不随静默刷新重挂。探针每个 path 记一次挂载；卸载不计——编辑会话
+// 的连续性由"同 path 不重复挂载"表达，与 FileView 按 refreshVersion 重挂的语义相对。
+vi.mock('./ui/FileEditor', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./ui/FileEditor')>();
+  const { useEffect } = await import('react');
+  return {
+    FileEditor(props: Parameters<typeof actual.FileEditor>[0]) {
+      useEffect(() => {
+        const entry = { type: props.media.type, path: props.path };
+        if (!fileViewLifecycle.mounts.some((m) => m.path === props.path)) {
+          fileViewLifecycle.mounts.push(entry);
+        }
+      }, []);
+      return actual.FileEditor(props);
+    },
+  };
+});
+
+// linkedom 没有 CodeMirror 需要的完整 DOM 观测 API；集成测试用轻量占位编辑器，
+// 编辑行为本身由 CodeMirror 自己的测试与人工验收覆盖。
+vi.mock('@/components/editor/CodeMirrorEditor', () => ({
+  CodeMirrorEditor({ value, onChange, readOnly }: { value: string; onChange: (v: string) => void; readOnly?: boolean }) {
+    return createElement('textarea', {
+      'data-testid': 'vfs-source-editor',
+      value,
+      readOnly,
+      onChange: (event: { target: { value: string } }) => onChange(event.target.value),
+    });
+  },
+}));
+
 const pdfLoaderMock = vi.fn();
 const parseOfficeDocumentMock = vi.fn();
 

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { Bookmark, Copy, Files, GripVertical, MessageSquare, Quote, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { t } from '@/lib/i18n';
 import { pageActionsConfig, pageInteractionSettings, resolvePageActionsConfig, resolvePageInteractionSettings, type ModelIdentity } from '@/lib/persistence/storage';
 import { findPageAction } from '@/lib/page-actions/actions';
 import { useStorageItem } from '@/hooks/useStorageItem';
+import { useToolbarDrag } from '@/hooks/useToolbarDrag';
 import { openSearchEngine } from '@/lib/page-actions/channel';
 import { copyText } from '@/lib/ui/clipboard';
 import { selectionToMarkdown } from '@/lib/ui/selection-markdown';
@@ -40,9 +41,26 @@ export function ReplySelectionToolbar({ root, onQuote, onFavorite, model }: {
   const [selected, setSelected] = useState<SelectedReply | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const dragPosRef = useRef<{ left: number; top: number } | null>(null);
-  const dragCleanupRef = useRef<(() => void) | null>(null);
-  const draggingRef = useRef(false);
+  const draggingRef = useRef<boolean>(false);
   const ignoredPointerUpRef = useRef<PointerEvent | null>(null);
+  const { startDrag, dragCleanupRef } = useToolbarDrag({
+    barRef: toolbarRef,
+    dragPosRef,
+    draggingRef,
+    gap: EDGE,
+    onMove: next => {
+      const bar = toolbarRef.current;
+      if (!bar) return;
+      bar.style.left = `${next.left}px`;
+      bar.style.top = `${next.top}px`;
+    },
+    onEnd: event => {
+      if (event.type === 'pointerup') ignoredPointerUpRef.current = event;
+    },
+    cursorFeedback: true,
+    captureEnd: true,
+    stopPropagation: true,
+  });
   const [search, setSearch] = useState<{ text: string; lines: SelectionLines } | null>(null);
   const [chat, setChat] = useState<{ text: string; lines: SelectionLines } | null>(null);
   const [storedActions] = useStorageItem(pageActionsConfig, undefined);
@@ -134,71 +152,6 @@ export function ReplySelectionToolbar({ root, onQuote, onFavorite, model }: {
     observer.observe(toolbar);
     return () => observer.disconnect();
   }, [selected]);
-
-  const startDrag = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    const toolbar = toolbarRef.current;
-    if (!toolbar) return;
-    e.preventDefault();
-    e.stopPropagation();
-    dragCleanupRef.current?.();
-    const rect = toolbar.getBoundingClientRect();
-    const base = { left: rect.left, top: rect.top };
-    const pointerId = e.pointerId;
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const el = e.currentTarget;
-    draggingRef.current = true;
-    el.style.cursor = 'grabbing';
-    try {
-      el.setPointerCapture(pointerId);
-    } catch {
-      // 某些环境下 setPointerCapture 可能抛（指针已释放），不影响 window 级拖拽监听
-    }
-    const onMove = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointerId) return;
-      const bar = toolbarRef.current;
-      if (!bar) return;
-      const maxLeft = Math.max(EDGE, window.innerWidth - bar.offsetWidth - EDGE);
-      const maxTop = Math.max(EDGE, window.innerHeight - bar.offsetHeight - EDGE);
-      const next = {
-        left: Math.min(maxLeft, Math.max(EDGE, base.left + (ev.clientX - startX))),
-        top: Math.min(maxTop, Math.max(EDGE, base.top + (ev.clientY - startY))),
-      };
-      dragPosRef.current = next;
-      bar.style.left = `${next.left}px`;
-      bar.style.top = `${next.top}px`;
-    };
-    const cleanup = () => {
-      draggingRef.current = false;
-      el.style.cursor = 'grab';
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onEnd, true);
-      window.removeEventListener('pointercancel', onEnd, true);
-      window.removeEventListener('blur', cleanup);
-      el.removeEventListener('lostpointercapture', onLostCapture);
-      dragCleanupRef.current = null;
-    };
-    const onEnd = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointerId) return;
-      if (ev.type === 'pointerup') {
-        ignoredPointerUpRef.current = ev;
-      }
-      cleanup();
-    };
-    const onLostCapture = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointerId) return;
-      queueMicrotask(() => {
-        if (dragCleanupRef.current === cleanup) cleanup();
-      });
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onEnd, true);
-    window.addEventListener('pointercancel', onEnd, true);
-    window.addEventListener('blur', cleanup);
-    el.addEventListener('lostpointercapture', onLostCapture);
-    dragCleanupRef.current = cleanup;
-  }, []);
 
   if (chat && chatEnabled) return <SelectionChatCard {...chat} model={model} onClose={() => setChat(null)} copyText={copyText} inSidebar />;
   if (search) return <ResultCard actionId="search" title={t('pageActions.toolbar.search')} text={search.text}

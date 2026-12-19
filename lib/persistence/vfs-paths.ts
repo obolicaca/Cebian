@@ -277,6 +277,72 @@ function isSystemVfsPath(path: string): boolean {
   return false;
 }
 
+/** 本扩展 VFS 预览页的基础地址（不含 hash）。扩展身份缺失或 chrome.runtime 不可用时返回 undefined。 */
+function vfsPageUrl(): string | undefined {
+  try {
+    return chrome.runtime.id ? chrome.runtime.getURL('/vfs.html') : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 是否本扩展 VFS 预览页 URL（文件 / 目录 / 附件快照均算）。跨票共用的单一判定处。 */
+function isVfsPageUrl(url: string | undefined): boolean {
+  const page = vfsPageUrl();
+  // 启动参数（?terminal=1&cmd=...）在首屏消费后会被清理，但消费前也是合法 VFS 页。
+  return !!page && !!url && url.split(/[?#]/, 1)[0] === page;
+}
+
+/**
+ * 生成指向某个 VFS 路径的预览页地址。hash 整串 `encodeURIComponent`（与 vfs 页内导航一致），
+ * 额外转义圆括号避免破坏 Markdown 链接语法（与工具产物链接的 `fileOutputHash` 同规则）。
+ */
+function vfsFileUrl(path: string): string | undefined {
+  const page = vfsPageUrl();
+  if (!page) return undefined;
+  const normalized = normalizePath(path);
+  // 根目录与页内 navigateTo('/') 一致地用空 hash，避免同一页面出现两种 URL 形态。
+  const hash = normalized === '/' ? '' : encodeURIComponent(normalized).replace(/[()]/gu, character => character === '(' ? '%28' : '%29');
+  return `${page}#${hash}`;
+}
+
+/**
+ * 从本扩展 VFS 预览页 URL 解析出规范化 VFS 路径；非本扩展 / 非 vfs 页 / 附件快照页
+ * （`#attachment=`）返回 undefined。目录无法从 URL 预判，同样返回路径，由调用方 stat 判定。
+ * 畸形 % 编码与 vfs 页首屏一致地回落根目录，避免抛错。
+ */
+function vfsPathFromUrl(url: string): string | undefined {
+  if (!isVfsPageUrl(url)) return undefined;
+  let hash: string;
+  try {
+    hash = new URL(url).hash.slice(1);
+  } catch {
+    return undefined;
+  }
+  if (hash.startsWith('attachment=')) return undefined;
+  try {
+    return normalizePath(decodeURIComponent(hash) || '/');
+  } catch {
+    return '/';
+  }
+}
+
+/** 规范化路径的最后一段（文件或目录名），根目录返回空串。用于引用标题等展示场景。 */
+function vfsFileName(path: string): string {
+  return normalizePath(path).split('/').pop() ?? '';
+}
+
+/** 本扩展 VFS 页的实时地址：`location.href`（含当前文件 hash）。非 VFS 上下文返回 undefined。
+ *  页内 hash 路由不更新 `sender.url`（Chrome 只记文档加载时的地址）也不触发
+ *  `tabs.onUpdated`，跨上下文校验当前文件路径必须经发送方显式携带。 */
+function vfsLiveUrl(): string | undefined {
+  try {
+    return isVfsPageUrl(location.href) ? location.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export {
   CEBIAN_HOME,
   CEBIAN_MEMORIES_COMMIT_MARKER,
@@ -296,10 +362,15 @@ export {
   isProtectedCebianPath,
   isShellOutputsPath,
   isSystemVfsPath,
+  isVfsPageUrl,
   isWithinPath,
   isWorkspacePathForSession,
   normalizePath,
   resolveSessionWorkspacePath,
   shellOutputsDirForSession,
+  vfsFileName,
+  vfsFileUrl,
+  vfsLiveUrl,
+  vfsPathFromUrl,
   workspaceRootForSession,
 };

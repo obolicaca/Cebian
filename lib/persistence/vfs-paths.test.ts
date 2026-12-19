@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FOLDER_UPLOAD_DIR } from '@/lib/agent/folder-attachment';
 import { listLibraryDirectory, listLibraryFiles, listLibraryTree } from '@/lib/library/files';
 import { normalizePath as vfsNormalizePath, vfs } from '@/lib/persistence/vfs';
@@ -13,9 +13,14 @@ import {
   isShellOutputsPath,
   isWithinPath,
   isWorkspacePathForSession,
+  isVfsPageUrl,
+  vfsLiveUrl,
   normalizePath,
   resolveSessionWorkspacePath,
   shellOutputsDirForSession,
+  vfsFileName,
+  vfsFileUrl,
+  vfsPathFromUrl,
   workspaceRootForSession,
 } from '@/lib/persistence/vfs-paths';
 import { resolveScopedPath, sessionSkillRoot } from '@/lib/tools/vfs-whitelist';
@@ -156,5 +161,81 @@ describe('vfs-paths shared helpers and boundary guards', () => {
     expect(() => resolveScopedPath('../my-skill/file.txt', skillRoot)).toThrow(/escapes/i);
     expect(() => resolveScopedPath('__proto__/a.txt', skillRoot)).toThrow(/invalid segment/i);
     expect(() => resolveScopedPath('a\0b.txt', skillRoot)).toThrow(/invalid segment/i);
+  });
+});
+
+describe('VFS 预览页 URL 判定与路径解析', () => {
+  const extensionId = 'cebian-test-id';
+  const pageUrl = `chrome-extension://${extensionId}/vfs.html`;
+  const fileUrl = (path: string) => pageUrl + '#' + encodeURIComponent(path);
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stubRuntime(id: string | undefined) {
+    vi.stubGlobal('chrome', { runtime: { id, getURL: (path: string) => `chrome-extension://${id}/${path.replace(/^\//u, '')}` } });
+  }
+
+  it('vfsFileUrl 生成本扩展 vfs 页地址，逐段编码且保留 / 分隔', () => {
+    stubRuntime(extensionId);
+    expect(vfsFileUrl('/workspaces/s/notes.md')).toBe(fileUrl('/workspaces/s/notes.md'));
+    expect(vfsFileUrl('/workspaces/s/报告 #1.md')).toBe(pageUrl + '#%2Fworkspaces%2Fs%2F' + encodeURIComponent('报告 #1.md'));
+    expect(vfsFileUrl('/tmp/a(1).md')).toContain('%281%29');
+    expect(vfsFileUrl('/')).toBe(pageUrl + '#');
+  });
+
+  it('vfsPathFromUrl 解析本扩展 vfs 页 hash：编码字符、.. 归约、空 hash 落根目录', () => {
+    stubRuntime(extensionId);
+    expect(vfsPathFromUrl(fileUrl('/workspaces/s/报告 #1.md'))).toBe('/workspaces/s/报告 #1.md');
+    expect(vfsPathFromUrl(pageUrl + '#%2Fworkspaces%2Fs%2Fa%2F..%2Fb.md')).toBe('/workspaces/s/b.md');
+    expect(vfsPathFromUrl(pageUrl)).toBe('/');
+    expect(vfsPathFromUrl(pageUrl + '#')).toBe('/');
+    expect(vfsPathFromUrl(pageUrl + '#%E0%A4%A')).toBe('/');
+  });
+
+  it('vfsPathFromUrl 拒绝快照页、其他扩展、其他页面与非扩展协议', () => {
+    stubRuntime(extensionId);
+    expect(vfsPathFromUrl(pageUrl + '#attachment=some-id')).toBeUndefined();
+    expect(vfsPathFromUrl(`chrome-extension://other-extension/vfs.html#${encodeURIComponent('/workspaces/s/a.md')}`)).toBeUndefined();
+    expect(vfsPathFromUrl(`chrome-extension://${extensionId}/settings.html#${encodeURIComponent('/a.md')}`)).toBeUndefined();
+    expect(vfsPathFromUrl(`https://example.test/vfs.html#${encodeURIComponent('/a.md')}`)).toBeUndefined();
+    expect(vfsPathFromUrl('not a url')).toBeUndefined();
+  });
+
+  it('扩展身份缺失或 getURL 不可用时安全回落，不抛错', () => {
+    stubRuntime(undefined);
+    expect(vfsPathFromUrl(fileUrl('/a.md'))).toBeUndefined();
+    expect(vfsFileUrl('/a.md')).toBeUndefined();
+    vi.stubGlobal('chrome', {});
+    expect(vfsPathFromUrl(fileUrl('/a.md'))).toBeUndefined();
+    expect(vfsFileUrl('/a.md')).toBeUndefined();
+  });
+
+  it('vfsFileName 取规范化路径的最后一段，根目录无文件名', () => {
+    expect(vfsFileName('/workspaces/s/报告 #1.md')).toBe('报告 #1.md');
+    expect(vfsFileName('/workspaces/s/')).toBe('s');
+    expect(vfsFileName('/')).toBe('');
+  });
+
+  it('isVfsPageUrl 只认本扩展 vfs 页（含目录 / 快照），其他扩展与其他页面拒绝', () => {
+    stubRuntime(extensionId);
+    expect(isVfsPageUrl(fileUrl('/workspaces/s/a.md'))).toBe(true);
+    expect(isVfsPageUrl(pageUrl)).toBe(true);
+    expect(isVfsPageUrl(pageUrl + '#attachment=some-id')).toBe(true);
+    expect(isVfsPageUrl(pageUrl + '?terminal=1&cmd=ls#/logs')).toBe(true);
+    expect(isVfsPageUrl(`chrome-extension://other-extension/vfs.html#${encodeURIComponent('/a.md')}`)).toBe(false);
+    expect(isVfsPageUrl(`chrome-extension://${extensionId}/sidepanel.html`)).toBe(false);
+    expect(isVfsPageUrl(`chrome-extension://${extensionId}/vfs.html.extra`)).toBe(false);
+    expect(isVfsPageUrl(`https://example.test/vfs.html#${encodeURIComponent('/a.md')}`)).toBe(false);
+    expect(isVfsPageUrl(undefined)).toBe(false);
+  });
+
+  it('vfsLiveUrl 只在 VFS 页上下文返回含 hash 的当前地址，其余上下文 undefined', () => {
+    stubRuntime(extensionId);
+    vi.stubGlobal('location', { href: fileUrl('/uploads/a.md') });
+    expect(vfsLiveUrl()).toBe(fileUrl('/uploads/a.md'));
+    vi.stubGlobal('location', { href: `chrome-extension://${extensionId}/sidepanel.html` });
+    expect(vfsLiveUrl()).toBeUndefined();
+    vi.stubGlobal('location', { href: 'https://example.test/page' });
+    expect(vfsLiveUrl()).toBeUndefined();
   });
 });

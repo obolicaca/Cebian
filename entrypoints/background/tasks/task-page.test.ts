@@ -89,6 +89,7 @@ function fakeChrome() {
         args: [string, string];
       }) => Promise<chrome.scripting.InjectionResult[]>>(),
     },
+    runtime: { id: 'test-extension-id', getURL: (path: string) => `chrome-extension://test-extension-id/${path.replace(/^\//u, '')}` },
   };
   vi.stubGlobal('chrome', api);
   return { ...api, addTab, open: tabs };
@@ -146,6 +147,17 @@ it('reuses a matching user tab and supplies the rebound request and model budget
   expect(snapshotTabReferences).toHaveBeenCalledWith(budget.mock.calls[0][0], 321, new Set());
   expect(browser.tabs.create).not.toHaveBeenCalled();
   expect(browser.tabs.remove).not.toHaveBeenCalled();
+});
+
+it('VFS 引用原样透传给快照层，不开网页标签也不改写 hash', async () => {
+  const vfsUrl = 'chrome-extension://test-extension-id/vfs.html#' + encodeURIComponent('/workspaces/s/notes.md');
+  const instruction = tabReferenceToken({ id: 'vfs', title: 'notes.md', url: vfsUrl, tabId: 55 });
+  await withTaskPages({ ...task, instruction }, { ...run, pageUrl: undefined }, budget, async text => {
+    expect(findTabReferences(text).map(({ ref }) => [ref.tabId, ref.url])).toEqual([[55, vfsUrl]]);
+  });
+  expect(snapshotTabReferences).toHaveBeenCalledWith(instruction, 321, new Set());
+  expect(browser.tabs.create).not.toHaveBeenCalled();
+  expect(browser.tabs.update).not.toHaveBeenCalled();
 });
 
 it('waits for the initial about:blank navigation before updating an unopened task page', async () => {

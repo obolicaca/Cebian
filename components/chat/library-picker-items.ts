@@ -3,10 +3,10 @@ import { extractComposerDisplay, extractUserText, getAssistantText, getRawUserTe
 import { getSessionLabels } from '@/lib/persistence/db';
 import { listLatestLibraryEntries, listLibraryDirectory, listLibraryTree, type LibraryFileEntry } from '@/lib/library/files';
 import { listLibraryFavorites } from '@/lib/library/favorites';
-import { UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
+import { UPLOADS_ROOT, WORKSPACES_ROOT, vfsFileUrl } from '@/lib/persistence/vfs-paths';
 import { t } from '@/lib/i18n';
 import { vfs } from '@/lib/persistence/vfs';
-import { snippetSourceLabel } from '@/lib/library/snippet';
+import { snippetSourceLabel, type SnippetSource } from '@/lib/library/snippet';
 import type { QuoteSource } from '@/lib/agent/quote-tokens';
 
 type LibraryPick = { kind: 'file' | 'folder'; path: string; name: string }
@@ -16,6 +16,15 @@ interface Item { id: string; label: string; source?: string; unsupported?: boole
 function rootLabel(path: string) {
   if (path === UPLOADS_ROOT) return t('vfs.library.uploads');
   if (path === WORKSPACES_ROOT) return t('vfs.library.workspaces');
+}
+/** 摘录来源的可回跳地址：web 用原网址，vfs 用文件预览地址，chat 无。 */
+function snippetSourceUrl(source: SnippetSource): { url?: string } {
+  if (source.kind === 'web') return { url: source.url };
+  if (source.kind === 'vfs') {
+    const url = vfsFileUrl(source.path);
+    return url ? { url } : {};
+  }
+  return {};
 }
 function fileItem(file: Pick<LibraryFileEntry, 'name' | 'path' | 'isDirectory' | 'sessionTitle'> & {mtimeMs?: number}): Item {
   const { name, path, isDirectory, sessionTitle } = file;
@@ -35,7 +44,11 @@ async function loadItems(tab: Tab, directory: string, searching: boolean): Promi
         id: f.id, label: f.title, source: source || snippetSourceLabel(f.source), time: f.savedAt,
         pick: {
           kind: 'snippet', title: f.title, text: f.markdown ?? f.text, markdown: !!f.markdown,
-          source: { title: source || f.source.title, ...(f.source.kind === 'web' && { url: f.source.url }) },
+          // web 来源带原网址；vfs 来源带文件预览地址（模型 / 用户都能回溯到文件）。
+          source: {
+            title: source || f.source.title,
+            ...snippetSourceUrl(f.source),
+          },
         },
       }];
       if (f.kind !== 'messages') return [];

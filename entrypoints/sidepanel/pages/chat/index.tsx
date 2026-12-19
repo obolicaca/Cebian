@@ -206,11 +206,18 @@ export function ChatPage({
         for (const key of keys) {
           const payload = stored[key];
           const text = typeof payload === 'string' ? payload :
-            payload && typeof payload === 'object' && 'draft' in payload ? payload.draft : undefined;
+            payload && typeof payload === 'object' && 'draft' in payload ? payload.draft :
+            payload && typeof payload === 'object' && 'text' in payload ? payload.text : undefined;
           if (typeof text !== 'string') continue;
           if (!handledPageQuotes.current.has(key)) {
-            if (typeof payload === 'string') {
-              if (!inputRef.current?.insertQuote(text)) break;
+            // VFS 划词引用带来源（文件名 + 预览地址）：胶囊与模型上下文都能回溯到文件。
+            const quoteSource = payload && typeof payload === 'object' && 'source' in payload &&
+              payload.source && typeof payload.source === 'object' &&
+              typeof (payload.source as { title?: unknown }).title === 'string' &&
+              typeof (payload.source as { url?: unknown }).url === 'string'
+              ? payload.source as { title: string; url: string } : undefined;
+            if (typeof payload === 'string' || (payload && typeof payload === 'object' && 'text' in payload)) {
+              if (!inputRef.current?.insertQuote(text, quoteSource)) break;
             } else if (payload && typeof payload === 'object' && 'expires' in payload &&
               typeof payload.expires === 'number' && payload.expires > Date.now()) {
               // The ordinary composer can still be hidden behind a task or an overlay.

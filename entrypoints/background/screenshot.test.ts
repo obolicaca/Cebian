@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { editImage } from '@/components/image-editor/session';
-import { CAPTURE_PORT, capturePage } from '@/lib/image-editor/protocol';
+import { CAPTURE_PORT, EDIT_CAPTURE, capturePage } from '@/lib/image-editor/protocol';
 import screenshot from '../screenshot.content/index';
 import { setupScreenshotCapture } from './screenshot';
 
@@ -171,3 +171,121 @@ it('shows standalone saves in chat and only returns to the capture while both ta
     vi.unstubAllGlobals();
   }
 });
+
+it('captures the active VFS tab in place and refuses full-page capture with a visible reason', async () => {
+  const onConnect = event();
+  const getURL = (path: string) => 'chrome-extension://test' + path;
+  const viewer = { id: 3, windowId: 7, url: getURL('/vfs.html#/uploads/a.md'), active: true };
+  const webpage = { id: 2, windowId: 7, url: 'https://example.org/', active: false };
+  const tabs = [viewer, webpage];
+  const executeScript = vi.fn(async () => {});
+  const activate = event();
+  const remove = event();
+  const commit = event();
+  // 双向端口对：bg.onMessage 收 host.postMessage 的消息；host.onMessage 收 bg.postMessage 的消息。
+  // onConnect 异步派发（模拟真实事件循环），让 connect 先返回宿主端。
+  const bgPostSpy = vi.fn();
+  let hostPort: { postMessage: (message: unknown) => void } | undefined;
+  const connect = vi.fn(({ name }: { name: string }) => {
+    const toBackground = event();
+    const toHost = event();
+    const onDisconnect = event();
+    const shared = { name, onDisconnect, disconnect: () => onDisconnect.emit() };
+    const bgPost = vi.fn((message: unknown) => { bgPostSpy(message); toHost.emit(message); });
+    const hostPost = vi.fn((message: unknown) => { toBackground.emit(message); });
+    queueMicrotask(() => {
+      onConnect.emit({ ...shared, sender: { id: 'test', tab: { ...viewer }, url: viewer.url }, onMessage: toBackground, postMessage: bgPost });
+    });
+    hostPort = { ...shared, postMessage: hostPost };
+    return hostPort;
+  });
+  // 真实宿主收到通知后才会反向连接：等 background 登记好认领回调再模拟该时序。
+  const sendMessage = vi.fn(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    connect({ name: EDIT_CAPTURE });
+  });
+  const client = {
+    name: CAPTURE_PORT, sender: { url: getURL('/sidepanel.html') }, onMessage: event(), onDisconnect: event(),
+    postMessage: vi.fn(), disconnect: vi.fn(),
+  };
+  vi.stubGlobal('chrome', {
+    runtime: { id: 'test', onConnect, getURL, connect },
+    tabs: {
+      query: async ({ active }: { active?: boolean }) => tabs.filter(tab => !active || tab.active),
+      get: async (id: number) => tabs.find(tab => tab.id === id),
+      update: async () => { throw Error('VFS capture must not switch tabs'); },
+      captureVisibleTab: async () => 'data:image/png;base64,original',
+      sendMessage, onActivated: activate, onRemoved: remove,
+    },
+    scripting: { executeScript },
+    webNavigation: { onCommitted: commit, getFrame: async () => ({ url: viewer.url, documentId: 'doc' }) },
+  });
+  try {
+    setupScreenshotCapture();
+    // VFS 目标不允许整页长截图：不捕获、不通知目标页，直接带原因结束。
+    onConnect.emit(client);
+    client.onMessage.emit({ kind: 'start', mode: 'fullPage' });
+    await vi.waitFor(() => expect(client.postMessage).toHaveBeenCalledWith({
+      kind: 'unsupported', reason: 'chat.composer.screenshotFullPageVfsUnavailable',
+    }));
+    expect(sendMessage).not.toHaveBeenCalled();
+    client.onDisconnect.emit();
+
+    // 可见区 / 区域截图：原地捕获 VFS 页，经 runtime 消息让页内宿主反向连接。
+    client.postMessage.mockClear();
+    onConnect.emit(client);
+    client.onMessage.emit({ kind: 'start', mode: 'region', canSaveToLibrary: true });
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith(viewer.id, { kind: 'openCaptureEditor' }));
+    expect(executeScript).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledWith({ name: EDIT_CAPTURE }));
+    await vi.waitFor(() => expect(bgPostSpy).toHaveBeenCalledWith({
+      kind: 'start', source: 'data:image/png;base64,original', url: viewer.url, mode: 'region', canSaveToLibrary: true,
+    }));
+    expect(viewer.active).toBe(true);
+    const result = { png: 'data:image/png;base64,edited', state: { crop: { x: 0, y: 0, w: 1, h: 1 }, marks: [] } };
+    hostPort!.postMessage({ kind: 'apply', result });
+    await vi.waitFor(() => expect(client.postMessage).toHaveBeenCalledWith({
+      kind: 'apply', original: 'data:image/png;base64,original', result,
+    }));
+    // 页内 Esc 取消 → closed。
+    hostPort!.postMessage({ kind: 'closed' });
+    await vi.waitFor(() => expect(client.postMessage).toHaveBeenCalledWith({ kind: 'closed' }));
+  } finally {
+    client.onDisconnect.emit();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('ends the VFS capture as interrupted when the viewer navigates away mid-session', async () => {
+  const onConnect = event();
+  const getURL = (path: string) => 'chrome-extension://test' + path;
+  const viewer = { id: 3, windowId: 7, url: getURL('/vfs.html'), active: true };
+  const sendMessage = vi.fn(async () => {});
+  const commit = event();
+  const client = {
+    name: CAPTURE_PORT, sender: { url: getURL('/sidepanel.html') }, onMessage: event(), onDisconnect: event(),
+    postMessage: vi.fn(), disconnect: vi.fn(),
+  };
+  vi.stubGlobal('chrome', {
+    runtime: { id: 'test', onConnect, getURL },
+    tabs: {
+      query: async () => [viewer], get: async () => viewer,
+      captureVisibleTab: async () => 'data:image/png;base64,original',
+      sendMessage, onActivated: event(), onRemoved: event(),
+    },
+    scripting: { executeScript: async () => {} },
+    webNavigation: { onCommitted: commit, getFrame: async () => ({ url: viewer.url, documentId: 'doc' }) },
+  });
+  try {
+    setupScreenshotCapture();
+    onConnect.emit(client);
+    client.onMessage.emit({ kind: 'start', mode: 'viewport' });
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
+    commit.emit({ tabId: viewer.id, frameId: 0 });
+    await vi.waitFor(() => expect(client.postMessage).toHaveBeenCalledWith({ kind: 'interrupted' }));
+  } finally {
+    client.onDisconnect.emit();
+    vi.unstubAllGlobals();
+  }
+});
+

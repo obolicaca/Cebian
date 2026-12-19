@@ -1,10 +1,26 @@
 import type { ElementAttachment } from '@/lib/agent/attachments';
 import { getActiveTabId } from '@/lib/browser/tab-actions';
+import { isVfsPageUrl } from '@/lib/persistence/vfs-paths';
 import { t } from '@/lib/i18n';
+
+// ─── 选取器运行时消息契约（sidepanel ↔ 网页注入函数 / VFS 页内宿主共用） ───
+
+/** sidepanel → VFS 页宿主：在本页启动选取（扩展页禁止 executeScript，只能消息启动）。 */
+const PICKER_START = 'cebian:picker-start';
+/** sidepanel → VFS 页宿主：静默拆除选取 overlay（取消方已 resolve，无需再回消息）。 */
+const PICKER_STOP = 'cebian:picker-stop';
+/** sidepanel → VFS 页宿主：把选取转进 HTML 预览沙箱（宿主再经页内桥启动内层选取）。 */
+const PICKER_ENTER_SANDBOX = 'cebian:picker-enter-sandbox';
+// 回流方向（页内 → sidepanel）沿用既有字面量 'cebian:picker-result' /
+// 'cebian:picker-cancel' / 'cebian:picker-enter-iframe'：注入函数必须自包含
+// （executeScript 序列化不允许闭包引用），监听 switch 与之保持同一组字面量。
 
 // ─── Injected picker script (self-contained, runs in content-script isolated world) ───
 // IMPORTANT: This function must be fully self-contained — no closures over external variables.
-// Translated strings must be passed via the executeScript `args` array.
+// Translated strings must be passed via the executeScript `args` array. Message `type`
+// literals must stay inline (serialization drops closures) and match the constants above.
+// The VFS picker host (entrypoints/vfs/picker-host.ts) imports and calls this same function
+// directly in the extension page, where chrome.runtime is equally available.
 
 function createPickerInPage(iframeEnterHint: string) {
   // Guard: prevent double injection. Also clean up any orphaned remnants from
@@ -378,11 +394,15 @@ export async function startElementPicker(): Promise<PickerResult> {
   const tabId = await getActiveTabId();
   if (myGeneration !== pickerGeneration) return { status: 'cancelled' };
 
+  // 目标是否本扩展 VFS 页：扩展页禁止 executeScript，改由页内常驻宿主接收消息启动。
+  let vfsTarget = false;
+
   // Pre-flight: refuse on system pages where executeScript will be denied.
   try {
     const tab = await chrome.tabs.get(tabId);
     if (myGeneration !== pickerGeneration) return { status: 'cancelled' };
-    if (isUnsupportedUrl(tab.url)) {
+    vfsTarget = isVfsPageUrl(tab.url);
+    if (!vfsTarget && isUnsupportedUrl(tab.url)) {
       return { status: 'error', reason: 'unsupported-page' };
     }
   } catch {
@@ -392,7 +412,13 @@ export async function startElementPicker(): Promise<PickerResult> {
   }
 
   return new Promise<PickerResult>((resolve) => {
+    // VFS 沙箱选取桥：本会话内有效。指针点在预览 iframe 上时经它把选取指令
+    // 定向发给 VFS 页宿主（宿主再转进沙箱）；取消时让宿主拆除沙箱 overlay。
+    let vfsPreviewEnter: ((hint: string) => boolean) | null = null;
+    let vfsPreviewStop: (() => void) | null = null;
     function cleanup() {
+      vfsPreviewEnter = null;
+      vfsPreviewStop = null;
       chrome.runtime.onMessage.removeListener(messageListener);
       chrome.tabs.onUpdated.removeListener(tabListener);
       currentCleanup = null;
@@ -439,6 +465,15 @@ export async function startElementPicker(): Promise<PickerResult> {
           break;
 
         case 'cebian:picker-enter-iframe':
+          // VFS 页的 iframe 是不透明 origin 的沙箱预览，注入不可行：经宿主桥让沙箱
+          // 在内层文档选取（结果经宿主转发回这里）；没有沙箱预览时静默取消。
+          if (vfsTarget) {
+            if (!vfsPreviewEnter?.(t('chat.composer.vfsPreviewIframeHint'))) {
+              cleanup();
+              resolve({ status: 'cancelled' });
+            }
+            break;
+          }
           enterIframe(tabId, msg, sender.frameId ?? 0).catch((err) => {
             console.warn('[Element Picker] Failed to enter iframe:', err);
           });
@@ -449,6 +484,13 @@ export async function startElementPicker(): Promise<PickerResult> {
     // Setup: wire up cleanup so external callers can cancel
     currentCleanup = () => {
       cleanup();
+      if (vfsTarget) {
+        // VFS 页宿主收到 picker-stop 后调用本地 cleanup 钩子拆除 overlay。
+        vfsPreviewStop?.();
+        chrome.tabs.sendMessage(tabId, { type: PICKER_STOP }).catch(() => {});
+        resolve({ status: 'cancelled' });
+        return;
+      }
       // Invoke the in-page cleanup hook in every frame so iframe pickers are
       // also torn down (the user may have entered an iframe before cancelling).
       // Fallback to removing the host/cursor directly in case the hook is
@@ -470,6 +512,29 @@ export async function startElementPicker(): Promise<PickerResult> {
 
     chrome.runtime.onMessage.addListener(messageListener);
     chrome.tabs.onUpdated.addListener(tabListener);
+
+    if (vfsTarget) {
+      // 桥注册在 sidepanel 这一侧（messageListener 所在上下文）：enter 把选取指令
+      // 定向发给 VFS 页宿主，宿主再经页内桥转进沙箱。宿主无沙箱预览时回 picker-cancel。
+      vfsPreviewEnter = hint => {
+        chrome.tabs.sendMessage(tabId, { type: PICKER_ENTER_SANDBOX, hint }).catch(() => {
+          cleanup();
+          resolve({ status: 'cancelled' });
+        });
+        return true;
+      };
+      vfsPreviewStop = () => { chrome.tabs.sendMessage(tabId, { type: PICKER_STOP }).catch(() => {}); };
+      // 页内宿主未挂载 / 页面已崩溃时 sendMessage 会 reject（无接收端），按注入失败上报。
+      chrome.tabs.sendMessage(tabId, {
+        type: PICKER_START,
+        iframeEnterHint: t('chat.composer.vfsPreviewIframeHint'),
+      }).catch((err) => {
+        console.error('[Element Picker] VFS picker host unreachable:', err);
+        cleanup();
+        resolve({ status: 'error', reason: 'injection-failed', message: (err as Error).message });
+      });
+      return;
+    }
 
     // Inject picker into the top frame
     chrome.scripting.executeScript({
@@ -524,3 +589,7 @@ async function enterIframe(tabId: number, msg: { iframeSrc: string; iframeIndex:
 export function cancelElementPicker() {
   currentCleanup?.();
 }
+
+// ─── 页内宿主复用面（entrypoints/vfs/picker-host.ts 使用） ───
+
+export { createPickerInPage, PICKER_START, PICKER_STOP, PICKER_ENTER_SANDBOX };

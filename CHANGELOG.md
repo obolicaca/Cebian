@@ -18,6 +18,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### 新增 / Added
+
+- VFS 文件管理器支持预览内直接编辑：HTML / Markdown 预览点击即改（HTML 编辑态加载禁脚本干净副本，普通点击放光标、Ctrl/Cmd+点击开链接；Markdown 保留 frontmatter，数学 / 内嵌 HTML 块提示到源码视图改），CSV 预览支持单元格编辑与增删行，纯文本 / 代码文件直接可编辑；JSON / YAML / SVG 点击预览跳到可编辑源码视图；图片 / 视频 / PDF / 附件快照保持只读；Firefox 的 HTML 预览退化为源码编辑。
+- VFS 文件编辑自动保存：停手 1 秒自动落盘，Ctrl/Cmd+S 立即保存，切换 / 隐藏 / 关闭时兜底保存，页头显示保存状态；文件被外部修改时无未保存改动则静默刷新，有未保存改动弹冲突确认（加载最新 / 保留我的）。
+- VFS 文件内容区支持划词工具条：与网页版同一套动作与配置（复制 / 解释 / 翻译 / 总结 / 引用 / 搜索 / 对话 / 收藏），HTML 预览沙箱内划词经中继同样可用；引用与对话携带 VFS 文件路径上下文，收藏新增 vfs 来源（记录文件路径，点击跳回该文件，老收藏不受影响）；目录与页头划词不弹。
+- 侧边栏 @ 引用 VFS 文件管理器标签页时直接携带文件正文（不再是「正文不可用」），点击引用胶囊可打开对应 VFS 文件。
+- VFS 文件管理器标签页支持输入框指针选取：在 VFS 页面内悬停高亮并点击元素即可生成元素附件（选择器 / 路径 / 属性 / 文本），Esc 或再次点击按钮取消；点击 HTML 预览 iframe 可进入沙箱内部选取元素，坐标换算回宿主视口。
+- VFS 文件管理器标签页支持侧边栏截图：捕获 VFS 页可见区或框选区域后在页内打开与网页一致的标注编辑器，应用后图片进入输入框附件；整页长截图对 VFS 目标禁用并说明原因，网页截图行为不变。
+
+- The VFS File Manager now supports in-preview editing: click to edit HTML / Markdown previews (HTML editing loads a script-free clean copy — plain clicks place the caret, Ctrl/Cmd+click opens links; Markdown keeps frontmatter intact and points math / raw-HTML blocks to the source view), CSV previews support cell editing plus adding/removing rows, and plain-text / code files are directly editable; clicking JSON / YAML / SVG previews jumps to the editable source view; images / videos / PDFs / attachment snapshots stay read-only; on Firefox, HTML previews fall back to source editing.
+- VFS file edits autosave: changes are written 1 second after you stop typing, Ctrl/Cmd+S saves immediately, switching / hiding / closing flushes pending edits, and the header shows save status; external file changes refresh silently when there are no unsaved edits, or prompt a conflict dialog (load latest / keep mine) otherwise.
+- The VFS file content area now shows the selection toolbar: the same actions and configuration as webpages (copy / explain / translate / summarize / quote / search / chat / favorite), including selections inside the HTML preview sandbox via relay; quotes and chats carry the VFS file path as context, and favorites gain a new vfs source kind (recording the file path so clicking jumps back to the file; existing favorites are unaffected); selections in the directory list or header do not trigger it.
+- @-mentioning a VFS File Manager tab in the sidebar now includes the file body directly (no longer "body unavailable"), and clicking the reference pill opens the corresponding VFS file.
+- The composer's element picker now works on VFS File Manager tabs: hover to highlight and click an element inside the VFS page to attach it (selector / path / attributes / text), with Esc or a second button click to cancel; clicking an HTML preview iframe enters the sandbox to pick inner elements, with coordinates translated back to the host viewport.
+- Sidebar screenshots now work on VFS File Manager tabs: capture the visible VFS page or a selected region, annotate in the same in-page editor as webpages, and apply the result as a composer image attachment; scrolling full-page capture is disabled for VFS targets with an explanation, and webpage capture behavior is unchanged.
+
+### 变更 / Changed
+
+- 设置页文件编辑器的自动保存防抖从 500ms 调整为 1 秒，与 VFS 文件编辑共用同一保存管线。
+
+- The settings file editor's autosave debounce changed from 500ms to 1 second, sharing the same save pipeline as VFS file editing.
+
 ## 1.12.2 - 2026-12-19
 
 ### 新增 / Added

@@ -1,5 +1,7 @@
+import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { findTabReferences, tabReferenceToken } from '@/lib/agent/tab-references';
+import { vfs } from '@/lib/persistence/vfs';
 import { readPageTool } from '@/lib/tools/read-page';
 import { snapshotTabReferences } from './tab-references';
 
@@ -8,6 +10,9 @@ vi.mock('@/lib/tools/read-page', () => ({ readPageTool: { execute: vi.fn() } }))
 const url = 'https://example.test/guide/windows';
 const tab = { url, title: 'Windows guide' };
 const reference = tabReferenceToken({ id: 'ref-1', tabId: 12, title: tab.title, url });
+const extensionId = 'cebian-test-id';
+const vfsPageUrl = `chrome-extension://${extensionId}/vfs.html`;
+const vfsFileUrl = (path: string) => vfsPageUrl + '#' + encodeURIComponent(path);
 const getTab = vi.fn();
 const read = vi.mocked(readPageTool.execute);
 const pageText = (text: string) => ({ content: [{ type: 'text' as const, text }], details: {} });
@@ -15,7 +20,10 @@ const pageText = (text: string) => ({ content: [{ type: 'text' as const, text }]
 beforeEach(() => {
   getTab.mockReset().mockResolvedValue(tab);
   read.mockReset();
-  vi.stubGlobal('chrome', { tabs: { get: getTab } });
+  vi.stubGlobal('chrome', {
+    tabs: { get: getTab },
+    runtime: { id: extensionId, getURL: (path: string) => `chrome-extension://${extensionId}/${path.replace(/^\//u, '')}` },
+  });
 });
 
 afterEach(() => {
@@ -114,5 +122,123 @@ describe('snapshotTabReferences', () => {
     const { context } = await snapshotTabReferences(reference);
     expect(JSON.parse(context)).toMatchObject([{ title: tab.title, url, bodyUnavailable: true }]);
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe('snapshotTabReferences — VFS 标签页', () => {
+  const vfsReference = (path: string, title = 'notes.md') =>
+    tabReferenceToken({ id: 'vfs-ref', tabId: 21, title, url: vfsFileUrl(path), vfsPath: path });
+
+  it('文件页正文直接来自 VFS，不经页面注入', async () => {
+    const name = `notes-${crypto.randomUUID()}.md`;
+    const path = `/workspaces/vfs-ref-test/${name}`;
+    await vfs.writeFile(path, '# 标题\n\n第一段正文\n\n第二段正文');
+    getTab.mockResolvedValue({ url: vfsFileUrl(path), title: 'VFS — Cebian' });
+    const { context, request } = await snapshotTabReferences(vfsReference(path) + ' 总结');
+    expect(JSON.parse(context)).toMatchObject([{ body: '# 标题\n\n第一段正文\n\n第二段正文', url: vfsFileUrl(path), truncated: false }]);
+    expect(read).not.toHaveBeenCalled();
+    expect(findTabReferences(request)[0].ref).toMatchObject({ source: 1, title: name, summary: '第一段正文 第二段正文' });
+    expect(findTabReferences(request)[0].ref.bodyUnavailable).toBeUndefined();
+    expect(request).toMatch(/ 总结$/u);
+    await vfs.unlink(path);
+  });
+
+  it('超长正文沿用网页的 limit / truncated 语义', async () => {
+    const path = `/workspaces/vfs-ref-test/long-${crypto.randomUUID()}.txt`;
+    const body = 'x'.repeat(4000) + '\n\n' + 'y'.repeat(4000);
+    await vfs.writeFile(path, body);
+    getTab.mockResolvedValue({ url: vfsFileUrl(path), title: 'VFS — Cebian' });
+    const { context } = await snapshotTabReferences(vfsReference(path));
+    const [snapshot] = JSON.parse(context);
+    expect(snapshot.truncated).toBe(true);
+    expect(snapshot.body).toBe('x'.repeat(4000));
+    await vfs.unlink(path);
+  });
+
+  it('空文件回落仅引用', async () => {
+    const path = `/workspaces/vfs-ref-test/empty-${crypto.randomUUID()}.txt`;
+    await vfs.writeFile(path, '   ');
+    getTab.mockResolvedValue({ url: vfsFileUrl(path), title: 'VFS — Cebian' });
+    const { context } = await snapshotTabReferences(vfsReference(path));
+    expect(JSON.parse(context)).toMatchObject([{ bodyUnavailable: true }]);
+    expect(read).not.toHaveBeenCalled();
+    await vfs.unlink(path);
+  });
+
+  it('目录页回落仅引用', async () => {
+    const path = '/workspaces/vfs-ref-test';
+    await vfs.writeFile(path + '/probe.txt', 'x');
+    await vfs.unlink(path + '/probe.txt');
+    getTab.mockResolvedValue({ url: vfsFileUrl(path), title: 'VFS — Cebian' });
+    const { context } = await snapshotTabReferences(vfsReference(path));
+    expect(JSON.parse(context)).toMatchObject([{ bodyUnavailable: true, url: vfsFileUrl(path) }]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('不存在的文件回落仅引用，不抛错', async () => {
+    const path = `/workspaces/vfs-ref-test/missing-${crypto.randomUUID()}.md`;
+    getTab.mockResolvedValue({ url: vfsFileUrl(path), title: 'VFS — Cebian' });
+    const { context } = await snapshotTabReferences(vfsReference(path));
+    expect(JSON.parse(context)).toMatchObject([{ bodyUnavailable: true }]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('附件快照页保持仅引用', async () => {
+    const snapshotUrl = vfsPageUrl + '#attachment=some-id';
+    getTab.mockResolvedValue({ url: snapshotUrl, title: 'VFS — Cebian' });
+    const token = tabReferenceToken({ id: 'snap', tabId: 21, title: '快照', url: snapshotUrl });
+    const { context } = await snapshotTabReferences(token);
+    expect(JSON.parse(context)).toMatchObject([{ bodyUnavailable: true, url: snapshotUrl }]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('标签页已导航到别处时不读取原路径正文', async () => {
+    const path = `/workspaces/vfs-ref-test/nav-${crypto.randomUUID()}.md`;
+    await vfs.writeFile(path, '不该被读到的正文');
+    getTab.mockResolvedValue({ url: 'https://example.test/other', title: 'Other' });
+    const { context } = await snapshotTabReferences(vfsReference(path));
+    expect(JSON.parse(context)).toMatchObject([{ bodyUnavailable: true }]);
+    expect(read).not.toHaveBeenCalled();
+    await vfs.unlink(path);
+  });
+
+  it('页内 hash 切换文件后仍按引用固化的路径读正文（tab.url 停留在加载时地址）', async () => {
+    const path = `/workspaces/vfs-ref-test/pinned-${crypto.randomUUID()}.md`;
+    await vfs.writeFile(path, '引用创建时的正文');
+    // 标签页在同一 VFS 文档内切到了别的文件：tab.url 不更新，仍是文档加载时的地址。
+    getTab.mockResolvedValue({ url: vfsFileUrl('/workspaces/vfs-ref-test/other.md'), title: 'VFS — Cebian' });
+    const { context } = await snapshotTabReferences(vfsReference(path));
+    expect(JSON.parse(context)).toMatchObject([{ body: '引用创建时的正文', url: vfsFileUrl(path) }]);
+    expect(read).not.toHaveBeenCalled();
+    await vfs.unlink(path);
+  });
+
+  it('老 token（无 vfsPath）按 url 解析路径，行为不变', async () => {
+    const path = `/workspaces/vfs-ref-test/legacy-${crypto.randomUUID()}.md`;
+    await vfs.writeFile(path, '旧引用正文');
+    getTab.mockResolvedValue({ url: vfsFileUrl(path), title: 'VFS — Cebian' });
+    const legacy = tabReferenceToken({ id: 'legacy', tabId: 21, title: 'legacy.md', url: vfsFileUrl(path) });
+    const { context } = await snapshotTabReferences(legacy);
+    expect(JSON.parse(context)).toMatchObject([{ body: '旧引用正文' }]);
+    await vfs.unlink(path);
+  });
+
+  it('其他扩展的 vfs 页保持仅引用', async () => {
+    const foreignUrl = `chrome-extension://other-extension/vfs.html#${encodeURIComponent('/workspaces/s/a.md')}`;
+    getTab.mockResolvedValue({ url: foreignUrl, title: 'Other VFS' });
+    const token = tabReferenceToken({ id: 'foreign', tabId: 22, title: 'Other VFS', url: foreignUrl });
+    const { context } = await snapshotTabReferences(token);
+    expect(JSON.parse(context)).toMatchObject([{ bodyUnavailable: true }]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('没有正文预算时 VFS 引用同样仅引用', async () => {
+    const path = `/workspaces/vfs-ref-test/budget-${crypto.randomUUID()}.md`;
+    await vfs.writeFile(path, '正文');
+    getTab.mockResolvedValue({ url: vfsFileUrl(path), title: 'VFS — Cebian' });
+    const { context } = await snapshotTabReferences(vfsReference(path), 0);
+    expect(JSON.parse(context)).toMatchObject([{ bodyUnavailable: true }]);
+    expect(read).not.toHaveBeenCalled();
+    await vfs.unlink(path);
   });
 });

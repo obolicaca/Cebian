@@ -4,7 +4,9 @@ export function historyReferenceTitle(title: string): string {
   return `“${escapeXml(title)}”`;
 }
 
-export function quoteToken(text: string): string {
+/** 带来源（VFS 文件等）时生成 snippet 胶囊：标题 + 来源随引用传给模型；否则保持裸引用胶囊。 */
+export function quoteToken(text: string, source?: QuoteSource): string {
+  if (source) return snippetQuoteToken(source.title, text, source);
   const encoded = JSON.stringify(text).replaceAll('<', '\\u003c').replaceAll('/', '\\u002f')
     .replaceAll('⟦', '\\u27e6').replaceAll('⟧', '\\u27e7');
   return `⟦cebian-quote:${encoded}⟧`;

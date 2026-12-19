@@ -50,6 +50,15 @@ describe('screenshot session transport', () => {
     expect(save).toHaveBeenCalledExactlyOnceWith(result.png, result);
   });
 
+  it('surfaces the displayable reason when the background refuses the capture mode', async () => {
+    const browser = fakePort();
+    const capture = capturePage('fullPage', new AbortController().signal, vi.fn());
+    await Promise.resolve();
+    browser.incoming({ kind: 'unsupported', reason: 'chat.composer.screenshotFullPageVfsUnavailable' });
+    await expect(capture).resolves.toEqual({ kind: 'unsupported', reason: 'chat.composer.screenshotFullPageVfsUnavailable' });
+    expect(browser.port.disconnect).toHaveBeenCalledOnce();
+  });
+
   it('settles if a heartbeat races a closed port', async () => {
     const browser = fakePort();
     const capture = capturePage('region', new AbortController().signal, vi.fn());
@@ -184,12 +193,20 @@ describe('screenshot session transport', () => {
     expect(save).toHaveBeenCalledOnce();
   });
 
-  it.each(['busy', 'unsupported'] as const)('returns %s as a normal result', async (kind) => {
+  it.each(['busy'] as const)('returns %s as a normal result', async (kind) => {
     const browser = fakePort();
     const capture = capturePage('region', new AbortController().signal, vi.fn());
     await Promise.resolve();
     browser.incoming({ kind });
     await expect(capture).resolves.toBe(kind);
+  });
+
+  it('unsupported 统一为带原因的对象（缺省原因回落通用文案）', async () => {
+    const browser = fakePort();
+    const capture = capturePage('region', new AbortController().signal, vi.fn());
+    await Promise.resolve();
+    browser.incoming({ kind: 'unsupported' });
+    await expect(capture).resolves.toEqual({ kind: 'unsupported', reason: 'chat.composer.screenshotUnsupported' });
   });
 });
 

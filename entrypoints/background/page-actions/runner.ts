@@ -34,12 +34,13 @@ import {
   stringParams,
   type ResolvedPageAction,
 } from '@/lib/page-actions/actions';
+import { isVfsPageUrl, normalizePath, vfsPathFromUrl } from '@/lib/persistence/vfs-paths';
 import type {
   PageActionId,
   PageActionOutcome,
   PageActionRequest,
 } from '@/lib/page-actions/types';
-import { NO_PAGE_ACTION_MODEL, SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS } from '@/lib/page-actions/types';
+import { NO_PAGE_ACTION_MODEL, SEARCH_BLOCKED, SEARCH_FAILED, SEARCH_NOT_CONFIGURED, SEARCH_NO_RESULTS, vfsQuoteSourceFromSelection } from '@/lib/page-actions/types';
 import { claimSelectionSession, type PageActionStreamRunner } from '@/lib/page-actions/manager';
 import { sessionManager } from '../chat/session-manager';
 import { enabledSearchEngines } from '@/lib/search/engines';
@@ -66,6 +67,20 @@ function envVars(request: PageActionRequest): Record<string, string> {
     date: new Date().toLocaleDateString(uiLanguage),
     ui_language: languageName(uiLanguage),
   });
+}
+
+/**
+ * VFS 划词对话的来源说明：选区来自本扩展 VFS 文件时，随 system 提示词告诉模型
+ * 文件的 VFS 路径（可用文件工具读写）。网页划词不带来源，返回空串保持既有行为。
+ * 路径合法性与引用胶囊共用 types 的单一判定（vfsQuoteSourceFromSelection）。
+ */
+export function selectionSourceLine(source: unknown): string {
+  if (!vfsQuoteSourceFromSelection(source)) return '';
+  const { title, path } = source as { title: string; path: string };
+  const normalized = normalizePath(path);
+  return `The quoted text was selected by the user from the VFS file "${title}" at path ${normalized}. `
+    + 'This file lives in your virtual file system: read it with your file tools when you need more context, '
+    + 'and edit it with your file tools when the user asks for changes.';
 }
 
 /** 取一个已解析动作；id 查不到定义就诚实报错（内容脚本可能带来陈旧 / 伪造的 id）。 */
@@ -182,6 +197,15 @@ export const runPageActionStream: PageActionStreamRunner = async (request, handl
     if (typeof sessionId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(sessionId) ||
         typeof instruction !== 'string' || !instruction.trim() || instruction.length > 20_000 ||
         !request.text.trim() || request.text.length > 20_000) throw new Error('Invalid selection chat');
+    // VFS 来源仅认本扩展 VFS 页发起的请求（网页内容脚本伪造不了扩展 id）。
+    // 页内 hash 路由不更新 sender.url：当前文件以发送方声明的 pageUrl 为准。
+    const declaredVfs = handlers.sender?.id === chrome.runtime.id
+      && (handlers.pageUrl !== undefined
+        ? isVfsPageUrl(handlers.pageUrl)
+        : vfsPathFromUrl(handlers.sender?.url ?? '') !== undefined);
+    const vfsSource = declaredVfs ? request.params.vfsSource : undefined;
+    const sourceLine = selectionSourceLine(vfsSource);
+    if (sourceLine) systemPrompt += '\n\n' + sourceLine;
     const existing = await sessionStore.loadMeta(sessionId);
     await claimSelectionSession(sessionId, handlers.sender, async () => !retry && !existing);
     const fromSidebar = handlers.sender?.url?.split(/[?#]/, 1)[0] === chrome.runtime.getURL('/sidepanel.html');
@@ -194,7 +218,7 @@ export const runPageActionStream: PageActionStreamRunner = async (request, handl
     const override = savedModel?.provider === identity.provider && savedModel.modelId === identity.modelId
       ? undefined : identity;
     await sessionManager.runSelectionTurn(sessionId, request.text, instruction, retry === true,
-      override, systemPrompt, handlers.signal, handlers.onDelta);
+      override, systemPrompt, handlers.signal, handlers.onDelta, vfsQuoteSourceFromSelection(vfsSource));
     return {};
   }
   const { model } = await resolveActionModel(settings, { selectionModel });

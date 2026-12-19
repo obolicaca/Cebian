@@ -16,7 +16,7 @@ import { unbookmarkPage } from '@/lib/ui/web-favorites';
 import { copyText } from '@/lib/ui/clipboard';
 import { formatBytes } from '@/lib/utils';
 import { vfs } from '@/lib/persistence/vfs';
-import { UPLOADS_ROOT, WORKSPACES_ROOT } from '@/lib/persistence/vfs-paths';
+import { UPLOADS_ROOT, WORKSPACES_ROOT, isWithinPath, vfsFileUrl } from '@/lib/persistence/vfs-paths';
 import { getSession, getSessionLabels } from '@/lib/persistence/db';
 import { downloadFile } from '@/lib/browser/downloads';
 import { createWebTab, openExtensionTab } from '@/lib/browser/tab-actions';
@@ -65,6 +65,8 @@ const folderType = ':folder';
 function librarySource(row: LibraryRow) {
   const favorite = row.favorite;
   if (favorite?.kind === 'snippet' && favorite.source.kind === 'web') return favorite.source;
+  // VFS 摘录：来源即文件本身，点击跳回该文件的预览页。
+  if (favorite?.kind === 'snippet' && favorite.source.kind === 'vfs') return favorite.source;
   const sessionId = favorite?.sessionId || row.file?.sessionId;
   const path = row.file?.path ?? favorite?.path;
   if (path && !LIBRARY_ROOTS.some(root => root === path)) {
@@ -159,7 +161,8 @@ function rowMatches(row: LibraryRow, view: LibraryView): boolean {
   if (row.favorite?.kind === 'web') return row.favorite.url.toLocaleLowerCase().includes(query);
   if (row.favorite?.kind === 'snippet') {
     const { text, source } = row.favorite;
-    return [text, source.title, source.kind === 'web' ? source.url : ''].some(value => value.toLocaleLowerCase().includes(query));
+    const origin = source.kind === 'web' ? source.url : source.kind === 'vfs' ? source.path : '';
+    return [text, source.title, origin].some(value => value.toLocaleLowerCase().includes(query));
   }
   return row.favorite?.messages?.some(message => {
     const text = message.role === 'user' ? extractUserText(message)
@@ -348,6 +351,23 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
       await openWebPage(source.url);
       return;
     }
+    if (source.kind === 'vfs') {
+      // 文件可能已被移动 / 删除：先确认存在再跳预览，缺失时如实提示。
+      const exists = await vfs.exists(source.path).catch(() => false);
+      if (request !== sourceRequest.current) return;
+      const url = exists ? vfsFileUrl(source.path) : undefined;
+      if (!url) {
+        toast.error(t('vfs.library.sourceMissing'));
+        return;
+      }
+      try {
+        const window = await browser.windows.getCurrent();
+        await openExtensionTab(url, { windowId: window.id });
+      } catch {
+        toast.error(t('errors.openTabFailed'));
+      }
+      return;
+    }
     if (source.kind === 'file') {
       const destination = preferDirectory ? await locateLibraryFile(source.path)
         : await resolveLibraryFileSource(source.path, source.sessionId, source.localUpload);
@@ -409,6 +429,8 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
   function rowMenu(row: LibraryRow): ReactNode {
     const source = librarySource(row);
     const web = source?.kind === 'web';
+    const vfsSnippet = source?.kind === 'vfs';
+    const inWorkspaces = vfsSnippet && isWithinPath(source.path, WORKSPACES_ROOT);
     const bookmark = row.favorite?.kind === 'web' ? row.favorite : undefined;
     const directory = source?.kind === 'file' && source.localUpload;
     return <DropdownMenu>
@@ -420,8 +442,8 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
           <ExternalLink />{t('vfs.library.viewWebSource')}
         </DropdownMenuItem>}
         {source && <DropdownMenuItem onSelect={() => void jump(row)}>
-          {web ? <ExternalLink /> : directory ? <Folder /> : <History />}
-          {t(web ? 'vfs.library.viewWebSource' : directory ? 'vfs.library.locate' : 'vfs.library.viewSource')}
+          {web ? <ExternalLink /> : directory || vfsSnippet ? <Folder /> : <History />}
+          {t(web ? 'vfs.library.viewWebSource' : directory || inWorkspaces ? 'vfs.library.locate' : vfsSnippet ? 'vfs.library.viewFileSource' : 'vfs.library.viewSource')}
         </DropdownMenuItem>}
         {(row.favorite || (row.file && !LIBRARY_ROOTS.some(root => root === row.file?.path))) && <DropdownMenuItem onSelect={() => void toggleFavorite(row)}>
           <Bookmark />{t(row.favorite ? 'vfs.library.removeFavorite' : 'vfs.library.favorite')}
@@ -462,10 +484,16 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
       <div className="flex flex-wrap items-center gap-2 border-b border-border py-4">
         <h2 className="flex-1 break-words font-semibold">{selected.title}</h2>
         {(selected.sessionId || selected.kind === 'snippet') && <Button size="sm" variant="ghost"
-          title={selected.kind === 'snippet' && selected.source.kind === 'web' ? selected.source.url : undefined}
+          title={selected.kind === 'snippet'
+            ? selected.source.kind === 'web' ? selected.source.url
+            : selected.source.kind === 'vfs' ? selected.source.path : undefined
+            : undefined}
           onClick={() => void jump(toFavoriteRow(selected, filesByPath, titles))}>
           {selected.kind === 'snippet' && selected.source.kind === 'web'
-            ? <><ExternalLink />{t('vfs.library.viewWebSource')}</> : <><History />{t('vfs.library.viewSource')}</>}
+            ? <><ExternalLink />{t('vfs.library.viewWebSource')}</>
+            : selected.kind === 'snippet' && selected.source.kind === 'vfs'
+            ? <><Folder />{t(isWithinPath(selected.source.path, WORKSPACES_ROOT) ? 'vfs.library.locate' : 'vfs.library.viewFileSource')}</>
+            : <><History />{t('vfs.library.viewSource')}</>}
         </Button>}
       </div>
       <LibrarySnapshot favorite={selected} onPreview={path => void preview(path)}
@@ -552,7 +580,7 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
                   const source = row.source || (view.query.trim() && path ? parentOf(path) : '');
                   const destination = librarySource(row);
                   const sourceLabel = source || (destination?.kind === 'file' && destination.localUpload
-                    ? t('vfs.library.locate') : t('vfs.library.viewSource'));
+                    ? t('vfs.library.locate') : destination?.kind === 'vfs' ? t('vfs.library.viewFileSource') : t('vfs.library.viewSource'));
                   const sourceTitle = destination?.kind === 'web' ? destination.url : row.favorite?.path || path || sourceLabel;
                   const sourceButton = (className: string) => <button type="button"
                     className={`${className} min-w-0 truncate rounded-sm text-xs text-muted-foreground decoration-muted-foreground/50 underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring`}
