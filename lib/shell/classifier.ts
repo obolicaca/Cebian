@@ -4014,7 +4014,8 @@ function classifySimpleCommandParts(
   // 1. 联网命令：标记本次需要网络，按高风险人工审批，并检查参数中的输出路径边界
   if (NETWORK_COMMANDS.has(canonical)) {
     ctx.usesNetwork = true;
-    escalate(ctx, 'destructiveOrDynamic');
+    // 联网命令可能写文件（-o / -O），按工作区写入计；删除与动态命令仍按更严格级别处理。
+    escalate(ctx, 'workspaceWrite');
     scanOpaqueCommandArgs(ctx, args);
     return;
   }

@@ -727,8 +727,8 @@ settings:
         privacyTitle: "Safety & privacy boundary"
         privacyWorkspace: "Runs strictly inside the current conversation's browser virtual workspace (VFS) with an ephemeral in-memory /tmp."
         privacyNoHost: "Zero access to your computer's real hard drive, local files, or operating system processes."
-        privacyOffline: "No host OS access or remote code loading; only curl and wget can reach the network, and each AI network command needs your approval (automatic under Full access)."
-        privacyProtected: "AI commands that read or write outside this conversation's workspace (such as ~/.cebian or other conversations) need your approval; system directories themselves can never be deleted or renamed."
+        privacyOffline: "No host OS access or remote code loading; only curl and wget can reach the network, following your approval mode."
+        privacyProtected: "AI commands can read and write outside this conversation's workspace (such as ~/.cebian or other conversations) according to your approval mode; system directories themselves can never be deleted or renamed."
         commandsTitle: "Built-in commands"
         groups:
           search: "Search & diff"
@@ -1807,7 +1807,7 @@ chat:
     allowAlways: "Always allow this skill"
     allowConversationAlways: "Always allow"
     allowConversationAlwaysDescription: "Automatically approve the same operation in this conversation"
-    allowRelatedAlways: "Automatically approve similar operations with the same permissions and target scope in this conversation"
+    allowRelatedAlways: "Automatically approve this kind of operation for the rest of this conversation"
     allowPageInteractionAlways: "Allow clicking, typing, key presses, scrolling, opening foreground tabs, reloading the tab, waiting, and interaction sequences across tabs, sites, and frames in this conversation"
     # Shown when the request can no longer be answered (e.g. the background
     # was restarted while it was pending).

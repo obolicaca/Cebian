@@ -162,10 +162,10 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
 
   describe('ask / assist / full approval matrix', () => {
     it.each([
-      ['ask', true],
+      ['ask', false],
       ['assist', false],
       ['full', false],
-    ] as const)('readonly command under %s policy (prompts=%s)', async (policy, shouldPrompt) => {
+    ] as const)('readonly command auto-runs under %s policy (prompts=%s)', async (policy, shouldPrompt) => {
       const { shell, requestDecision, beforeToolCall } = createHarness(policy, 'once');
       const args = { command: 'grep ERROR logs.txt | cut -d" " -f3- | sort | uniq -c | sort -rn' };
 
@@ -191,7 +191,7 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
 
     it.each([
       ['ask', true],
-      ['assist', true],
+      ['assist', false],
       ['full', false],
     ] as const)('workspaceWrite command under %s policy (prompts=%s)', async (policy, shouldPrompt) => {
       const { shell, requestDecision, beforeToolCall } = createHarness(policy, 'once');
@@ -241,7 +241,7 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
         const req = requestDecision.mock.calls[0][0];
         expect(req.permissions).toEqual(['shell.destructive']);
         expect(req.sourceCode).toBe('rm del1.txt');
-        expect(req.alwaysScope).toBeUndefined();
+        expect(req.alwaysScope).toBe('related');
       }
 
       const result = await shell.tool.execute('rm-1', args);
@@ -277,7 +277,7 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
 
     it.each([
       ['ask', true],
-      ['assist', true],
+      ['assist', false],
       ['full', false],
     ] as const)('runs curl with network access under %s (prompts=%s)', async (policy, shouldPrompt) => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
@@ -307,9 +307,9 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
 
     it.each([
       ['ask', true],
-      ['assist', true],
+      ['assist', false],
       ['full', false],
-    ] as const)('reads and writes outside the workspace under %s (prompts=%s)', async (policy, shouldPrompt) => {
+    ] as const)('reads freely and asks only for outside-workspace writes under %s (prompts=%s)', async (policy, shouldPrompt) => {
       const { shell, requestDecision, beforeToolCall } = createHarness(policy, 'once');
       const readArgs = { command: `cat ${PROTECTED_MEMORY} ${ROOT_OTHER}/secret.txt` };
       expect(await beforeToolCall(makeCall(`g-read-${policy}`, readArgs))).toBeUndefined();
@@ -323,10 +323,10 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       expect(await readText(`${CEBIAN_HOME}/skills/shell-installed/SKILL.md`)).toBe(await readText(`${ROOT_MAIN}/a.txt`));
       expect(writeRes.details.undoCheckpointId).toBeUndefined();
 
-      expect(requestDecision).toHaveBeenCalledTimes(shouldPrompt ? 2 : 0);
+      // 读取工作区以外属于「查看」类，任何档位自动放行；只有写入在「请求批准」下询问。
+      expect(requestDecision).toHaveBeenCalledTimes(shouldPrompt ? 1 : 0);
       if (shouldPrompt) {
-        expect(requestDecision.mock.calls[0][0].permissions).toEqual(['shell.globalRead']);
-        expect(requestDecision.mock.calls[1][0].permissions).toEqual(['shell.globalWrite']);
+        expect(requestDecision.mock.calls[0][0].permissions).toEqual(['shell.globalWrite']);
       }
       await vfs.rm(`${CEBIAN_HOME}/skills/shell-installed`, { recursive: true, force: true });
     });
@@ -344,6 +344,38 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       expect(await readText('/uploads/run-shell-g2.txt')).toBe('two\n');
       await vfs.rm('/uploads/run-shell-g1.txt', { force: true });
       await vfs.rm('/uploads/run-shell-g2.txt', { force: true });
+    });
+
+    it('assist auto-approves writes, outside writes, network and browser capture, and asks only for deletes', async () => {
+      const { requestDecision, beforeToolCall } = createHarness('assist', 'denied');
+      const toolCall = (name: string, id: string, args: unknown) => ({
+        ...makeCall(id, args), toolCall: { type: 'toolCall', id, name, arguments: args },
+      } as unknown as BeforeToolCallContext);
+      const autoCalls: BeforeToolCallContext[] = [
+        toolCall('fs_create_file', 'create', { path: `${ROOT_MAIN}/assist-new.txt`, content: 'x' }),
+        toolCall('fs_edit_file', 'edit', { path: `${ROOT_MAIN}/a.txt`, old_string: 'zebra', new_string: 'zebra' }),
+        makeCall('sh-write', { command: 'echo hi > assist-write.txt' }),
+        makeCall('sh-outside', { command: 'echo hi > /uploads/assist-outside.txt' }),
+        makeCall('sh-curl', { command: 'curl -s https://api.example.com/data.json' }),
+      ];
+      for (const call of autoCalls) {
+        expect(await beforeToolCall(call), call.toolCall.id).toBeUndefined();
+      }
+      vi.stubGlobal('chrome', {
+        tabs: { get: async () => ({ url: 'https://example.com/' }) },
+        webNavigation: { getFrame: async () => ({ url: 'https://example.com/', documentId: 'doc' }) },
+      });
+      try {
+        expect(await beforeToolCall(toolCall('screenshot', 'shot', { tabId: 1 }))).toBeUndefined();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      expect(requestDecision).not.toHaveBeenCalled();
+
+      // 「删除」类（文件工具与命令行一致）仍须询问
+      expect(await beforeToolCall(toolCall('fs_delete', 'fs-del', { path: `${ROOT_MAIN}/del1.txt` }))).toMatchObject({ block: true });
+      expect(await beforeToolCall(makeCall('sh-rm', { command: 'rm del1.txt' }))).toMatchObject({ block: true });
+      expect(requestDecision.mock.calls.map(([request]) => request.toolCallId)).toEqual(['fs-del', 'sh-rm']);
     });
 
     it('moves a workspace file into an existing system directory and blocks symlink-based system removal', async () => {
@@ -377,40 +409,37 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
   });
 
   describe('conversationScope reuse vs manual single-use & approval card sanitization', () => {
-    it('reuses readonly conversationScope in ask without escalating to write or destructive, and isolates across chats', async () => {
+    it('auto-runs readonly in ask, reuses the workspace-write category without escalating to delete, and isolates across chats', async () => {
       const { shell, requestDecision, beforeToolCall } = createHarness('ask', 'always');
 
-      // 1. 首次只读选 always → 记录会话级 readonly scope
+      // 1. 只读命令属于「查看」类，「请求批准」下也不弹窗
       expect(await beforeToolCall(makeCall('ro-a', { command: 'cat a.txt' }))).toBeUndefined();
       await shell.tool.execute('ro-a', { command: 'cat a.txt' });
-      expect(requestDecision).toHaveBeenCalledTimes(1);
-
-      // 2. 另一条不同参数的只读命令复用同一会话只读授权，不再弹窗
       expect(await beforeToolCall(makeCall('ro-b', { command: 'wc -l logs.txt' }))).toBeUndefined();
       const ro2 = await shell.tool.execute('ro-b', { command: 'wc -l logs.txt' });
       expect(ro2.details.exitCode).toBe(0);
-      expect(requestDecision).toHaveBeenCalledTimes(1);
+      expect(requestDecision).not.toHaveBeenCalled();
 
-      // 3. 工作区写入命令不得复用只读授权，必须单独弹窗
+      // 2. 首次工作区写入选 always → 记录会话级「工作区写入」类别
       expect(await beforeToolCall(makeCall('wr-a', { command: 'echo one > w1.txt' }))).toBeUndefined();
       await shell.tool.execute('wr-a', { command: 'echo one > w1.txt' });
-      expect(requestDecision).toHaveBeenCalledTimes(2);
-      expect(requestDecision.mock.calls[1][0].permissions).toEqual(['shell.write']);
+      expect(requestDecision).toHaveBeenCalledTimes(1);
+      expect(requestDecision.mock.calls[0][0].permissions).toEqual(['shell.write']);
 
-      // 4. 第二条不同的工作区写入复用 workspace-write scope
+      // 3. 第二条不同的工作区写入复用同一类别
       expect(await beforeToolCall(makeCall('wr-b', { command: 'echo two > w2.txt' }))).toBeUndefined();
       await shell.tool.execute('wr-b', { command: 'echo two > w2.txt' });
-      expect(requestDecision).toHaveBeenCalledTimes(2);
+      expect(requestDecision).toHaveBeenCalledTimes(1);
 
-      // 5. 删除/动态命令属于 manual，绝不复用只读或写入授权
+      // 4. 删除 / 动态命令属于「删除」类，绝不复用写入授权
       expect(await beforeToolCall(makeCall('rm-a', { command: 'rm del1.txt' }))).toBeUndefined();
       await shell.tool.execute('rm-a', { command: 'rm del1.txt' });
-      expect(requestDecision).toHaveBeenCalledTimes(3);
-      expect(requestDecision.mock.calls[2][0].permissions).toEqual(['shell.destructive']);
+      expect(requestDecision).toHaveBeenCalledTimes(2);
+      expect(requestDecision.mock.calls[1][0].permissions).toEqual(['shell.destructive']);
 
-      // 6. 新对话门禁不共享旧对话的临时授权
+      // 5. 新对话门禁不共享旧对话的授权
       const otherChat = createHarness('ask', 'once');
-      expect(await otherChat.beforeToolCall(makeCall('other-ro', { command: 'cat a.txt' }))).toBeUndefined();
+      expect(await otherChat.beforeToolCall(makeCall('other-wr', { command: 'echo three > w3.txt' }))).toBeUndefined();
       expect(otherChat.requestDecision).toHaveBeenCalledTimes(1);
     });
 
@@ -431,7 +460,7 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       expect(await alwaysHarness.beforeToolCall(makeCall('rm-d2', { command: 'eval "echo dynamic"' }))).toBeUndefined();
       await alwaysHarness.shell.tool.execute('rm-d2', { command: 'eval "echo dynamic"' });
       expect(alwaysHarness.requestDecision).toHaveBeenCalledTimes(1);
-      expect(alwaysHarness.requestDecision.mock.calls[0][0].alwaysScope).toBeUndefined();
+      expect(alwaysHarness.requestDecision.mock.calls[0][0].alwaysScope).toBe('related');
       expect(await alwaysHarness.beforeToolCall(makeCall('rm-d3', { command: 'rm -rf /' }))).toMatchObject({ block: true });
     });
 
@@ -442,7 +471,8 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
         return 'denied';
       });
 
-      const spoofed = `echo "safe\u202e\x1b[31m\rhidden"\n\techo "${'🔥'.repeat(1200)}"`;
+      // 写入命令才会在「请求批准」下弹卡（只读命令自动放行）。
+      const spoofed = `echo "safe\u202e\x1b[31m\rhidden" > spoof.txt\n\techo "${'🔥'.repeat(1200)}"`;
       await beforeToolCall(makeCall('sanitize-1', { command: spoofed }));
       expect(captured).toHaveLength(1);
       const preview = captured[0].sourceCode!;
@@ -770,7 +800,7 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
   });
 
   describe('adversarial readonly bypass & symlink escape defense', () => {
-    it('blocks eval / variable expansion / sed -i under strictReadOnly and escalates them in assist without auto-allow', async () => {
+    it('blocks eval / variable expansion / sed -i under strictReadOnly and escalates them in ask without auto-allow', async () => {
       const adversarial = [
         'eval "echo hack > evil.txt" || true',
         'c=rm; $c a.txt',
@@ -788,9 +818,9 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       }
       expect(strictFull.requestDecision).not.toHaveBeenCalled();
 
-      // 2. strictReadOnly=false + assist：全部必须触发审批，绝不落入 readonly 自动放行
+      // 2. strictReadOnly=false + ask：全部必须触发审批，绝不落入 readonly（查看类）自动放行
       await virtualShellSettings.setValue({ enabled: true, strictReadOnly: false });
-      const assistDeny = createHarness('assist', 'denied');
+      const assistDeny = createHarness('ask', 'denied');
       for (let i = 0; i < adversarial.length; i++) {
         const res = await assistDeny.beforeToolCall(makeCall(`assist-adv-${i}`, { command: adversarial[i] }));
         expect(res, adversarial[i]).toEqual({ block: true, reason: PERMISSION_DENIED_REASON });
@@ -1107,7 +1137,7 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       }, SID_MAIN)).toBe(`${ROOT_MAIN}/report.csv`);
       expect(requestDecision).not.toHaveBeenCalled();
 
-      // 2. 工作区外参数不再静默放行：assist 下须单独人工审批（本用例批准一次，但不执行）
+      // 2. 读取工作区以外属于「查看」类：assist 下自动放行（本用例只过门禁，不执行）
       for (const badCmd of [
         `office2txt "${PROTECTED_SKILL}"`,
         'pdf2txt -p 1-2 ../../other/a.pdf',
@@ -1116,14 +1146,12 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
         const gated = await beforeToolCall(makeCall(`p12-block-${badCmd}`, { command: badCmd }));
         expect(gated, badCmd).toBeUndefined();
       }
-      expect(requestDecision).toHaveBeenCalledTimes(3);
-      expect(requestDecision.mock.calls.every(([req]) => req.permissions[0] === 'shell.globalRead')).toBe(true);
-      requestDecision.mockClear();
+      expect(requestDecision).not.toHaveBeenCalled();
 
-      // 3. 写文件 + emit 置顶指定产物
+      // 3. 写文件 + emit 置顶指定产物（assist 下工作区写入自动放行）
       const writeEmitArgs = { command: 'echo "a,b" > final.csv && echo "tmp" > temp.txt && emit final.csv' };
       expect(await beforeToolCall(makeCall('p12-write-emit', writeEmitArgs))).toBeUndefined();
-      expect(requestDecision).toHaveBeenCalledTimes(1);
+      expect(requestDecision).not.toHaveBeenCalled();
       const writeEmitRes = await shell.tool.execute('p12-write-emit', writeEmitArgs);
       expect(writeEmitRes.details.outputFilePath).toBe(`${ROOT_MAIN}/final.csv`);
     });
@@ -1155,26 +1183,29 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
 
       const escapeFromSub = await beforeToolCall(makeCall('p14-escape', { command: 'cat ../../escape.txt' }));
       expect(escapeFromSub).toBeUndefined();
-      expect(requestDecision.mock.calls.at(-1)?.[0].permissions).toEqual(['shell.globalRead']);
-      requestDecision.mockClear();
+      // 读取工作区以外属于「查看」类，assist 下不弹窗
+      expect(requestDecision).not.toHaveBeenCalled();
 
       // 3. 在 ask 模式下验证审批标题直接展示持久化子目录（.../sub），与执行和 details.cwd 完全一致
       const askHarness = createHarness('ask', 'once');
       expect(await askHarness.beforeToolCall(makeCall('ask-cd', { command: 'cd sub' }))).toBeUndefined();
       await askHarness.shell.tool.execute('ask-cd', { command: 'cd sub' });
-      expect(await askHarness.beforeToolCall(makeCall('ask-ls', { command: 'ls' }))).toBeUndefined();
-      const secondReq = askHarness.requestDecision.mock.calls[1][0];
+      // 只读命令不弹卡，用带写入的命令触发审批卡以核验标题
+      const askLs = { command: 'ls && touch ls-probe.txt' };
+      expect(await askHarness.beforeToolCall(makeCall('ask-ls', askLs))).toBeUndefined();
+      const secondReq = askHarness.requestDecision.mock.calls[0][0];
       expect(secondReq.title).toContain(`${ROOT_MAIN}/sub`);
-      const askLsRes = await askHarness.shell.tool.execute('ask-ls', { command: 'ls' });
+      const askLsRes = await askHarness.shell.tool.execute('ask-ls', askLs);
       expect(askLsRes.details.cwd).toBe(`${ROOT_MAIN}/sub`);
 
       // 4. 外部删除持久化子目录后，下一次调用的分类、审批标题、执行与 details.cwd 自动回退到 workspaceRoot
       await removeTreeSafely(`${ROOT_MAIN}/sub`);
-      expect(await askHarness.beforeToolCall(makeCall('ask-fallback', { command: 'pwd' }))).toBeUndefined();
-      const thirdReq = askHarness.requestDecision.mock.calls[2][0];
+      const askFallback = { command: 'pwd && touch fallback-probe.txt' };
+      expect(await askHarness.beforeToolCall(makeCall('ask-fallback', askFallback))).toBeUndefined();
+      const thirdReq = askHarness.requestDecision.mock.calls[1][0];
       expect(thirdReq.title).toContain(ROOT_MAIN);
       expect(thirdReq.title).not.toContain(`${ROOT_MAIN}/sub`);
-      const fallbackRes = await askHarness.shell.tool.execute('ask-fallback', { command: 'pwd' });
+      const fallbackRes = await askHarness.shell.tool.execute('ask-fallback', askFallback);
       expect(fallbackRes.details.cwd).toBe(ROOT_MAIN);
       expect(fallbackRes.details.stdout.trim()).toBe(ROOT_MAIN);
 
@@ -1312,8 +1343,8 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       expect(runResult(messages)).toBe('Detected price increase from $10 to $12.');
     });
 
-    it('assist policy: workspace-write run_shell pauses for task approval, proceeds on once, and fails runResult on denied', async () => {
-      const approveHarness = createHarness('assist', 'once');
+    it('ask policy: workspace-write run_shell pauses for task approval, proceeds on once, and fails runResult on denied', async () => {
+      const approveHarness = createHarness('ask', 'once');
       const approvedWrite = await invokeToolThroughGate(approveHarness, 'task-wr-ok', {
         command: 'echo updated > out.txt',
       });
@@ -1323,7 +1354,7 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       expect(await readText(`${ROOT_MAIN}/out.txt`)).toBe('updated\n');
       expect(runResult([approvedWrite, reply('Saved out.txt.')])).toBe('Saved out.txt.');
 
-      const denyHarness = createHarness('assist', 'denied');
+      const denyHarness = createHarness('ask', 'denied');
       const deniedWrite = await invokeToolThroughGate(denyHarness, 'task-wr-deny', {
         command: 'echo blocked > out-denied.txt',
       });
@@ -1333,27 +1364,25 @@ describe('run_shell end-to-end (real createPermissionGate + just-bash/browser + 
       expect(() => runResult([deniedWrite, reply('Could not write.')])).toThrow(/denied permission/i);
     });
 
-    it('ask policy: readonly run_shell pauses for task approval and executes under hard readonly VFS lock when approved', async () => {
+    it('ask policy: readonly run_shell runs unattended without approval under hard readonly VFS lock', async () => {
       const harness = createHarness('ask', 'once');
       const roResult = await invokeToolThroughGate(harness, 'task-ask-ro', {
         command: 'diff -u v1.txt v2.txt',
       });
-      expect(harness.requestDecision).toHaveBeenCalledTimes(1);
-      expect(harness.requestDecision.mock.calls[0][0].permissions).toEqual(['shell.readonly']);
+      expect(harness.requestDecision).not.toHaveBeenCalled();
       expect(roResult.isError).toBe(false);
       expect(roResult.details).toMatchObject({ exitCode: 1 });
       expect((roResult.details as { changedFiles?: unknown }).changedFiles).toBeUndefined();
       expect((roResult.details as { undoCheckpointId?: unknown }).undoCheckpointId).toBeUndefined();
       expect(runResult([roResult, reply('Diff checked.')])).toBe('Diff checked.');
 
-      // 拒绝 ask 审批时，任务以 isError=true 失败并传出拒绝原因
+      // 只读命令属于「查看」类：即使用户倾向拒绝，也不会弹卡，任务照常完成
       const deniedHarness = createHarness('ask', 'denied');
       const deniedRo = await invokeToolThroughGate(deniedHarness, 'task-ask-ro-deny', {
         command: 'grep ERROR logs.txt',
       });
-      expect(deniedHarness.requestDecision).toHaveBeenCalledTimes(1);
-      expect(deniedRo.isError).toBe(true);
-      expect(() => runResult([deniedRo, reply('Stopped.')])).toThrow(/denied permission/i);
+      expect(deniedHarness.requestDecision).not.toHaveBeenCalled();
+      expect(deniedRo.isError).toBe(false);
 
       // 在只读硬锁（含严格只读设置）下，任何写操作都会被阻断且工作区零改动
       await virtualShellSettings.setValue({ enabled: true, strictReadOnly: true });

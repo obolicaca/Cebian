@@ -1117,7 +1117,7 @@ describe('TerminalDrawer interactive DOM behavior', () => {
 });
 
 describe('Toolbar terminal toggle visibility', () => {
-  it('renders terminal toggle with aria-pressed only inside a valid non-local session workspace', async () => {
+  it('renders terminal toggle with aria-pressed in any non-local VFS directory', async () => {
     const { window: domWindow } = parseHTML('<html><body></body></html>');
     vi.stubGlobal('window', domWindow);
     try {
@@ -1146,15 +1146,17 @@ describe('Toolbar terminal toggle visibility', () => {
       expect(workspaceSubClosedHtml).toContain('data-testid="vfs-toolbar-terminal-toggle"');
       expect(workspaceSubClosedHtml).toContain('aria-pressed="false"');
 
-      // 非会话工作区或本地附件视图绝不显示终端开关
-      for (const hiddenView of [
+      // 非会话目录也显示终端开关（使用独立终端）
+      for (const globalView of [
         { kind: 'dir' as const, path: '/', entries: [] },
         { kind: 'dir' as const, path: '/workspaces', entries: [] },
         { kind: 'dir' as const, path: '/uploads', entries: [] },
-        { kind: 'dir' as const, path: ROOT, entries: [], local: {} },
       ]) {
-        expect(renderToolbar(hiddenView, false)).not.toContain('data-testid="vfs-toolbar-terminal-toggle"');
+        expect(renderToolbar(globalView, false)).toContain('data-testid="vfs-toolbar-terminal-toggle"');
       }
+      // 本地附件视图绝不显示终端开关
+      expect(renderToolbar({ kind: 'dir' as const, path: ROOT, entries: [], local: {} }, false))
+        .not.toContain('data-testid="vfs-toolbar-terminal-toggle"');
     } finally {
       vi.unstubAllGlobals();
     }

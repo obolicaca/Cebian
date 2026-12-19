@@ -4,7 +4,7 @@
 
 import { Type, type Static } from 'typebox';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
-import { approvalLabel, sanitizeApprovalCode, type ApprovalAction } from '@/lib/agent/approval-policy';
+import { approvalLabel, approvalOrigin, sanitizeApprovalCode, type ApprovalAction } from '@/lib/agent/approval-policy';
 import type { ToolGate } from '@/lib/agent/tool-permissions';
 import { t } from '@/lib/i18n';
 import { resolveVirtualShellSettings, virtualShellSettings } from '@/lib/persistence/storage';
@@ -169,6 +169,15 @@ function approvalTitle(level: Exclude<ShellRiskLevel, 'blocked'>, resolvedCwd: s
 function resolveGlobalShellCwd(sessionId: string, cwd: string): string {
   const abs = cwd.startsWith('/') || cwd === '~' || cwd.startsWith('~/');
   return normalizePath(abs ? cwd : `${workspaceRootForSession(sessionId)}/${cwd}`);
+}
+
+/** 提取联网命令中出现的网站（origin），供「总是允许」按网站复用；无法识别时返回空数组。 */
+function commandOrigins(command: string): string[] {
+  const origins = new Set<string>();
+  for (const match of command.matchAll(/https?:\/\/[^\s'"`|;&<>()]+/giu)) {
+    origins.add(approvalOrigin(match[0]));
+  }
+  return [...origins].sort();
 }
 
 function formatShellToolOutput(result: ShellRunResult): string {
@@ -408,64 +417,60 @@ function createSessionRunShell(sessionId = '', options: CreateSessionRunShellOpt
       if (prepared.kind === 'blocked') {
         return { kind: 'blocked', reason: prepared.reason };
       }
-      const workspaceRoot = workspaceRootForSession(sessionId);
       const sourceCode = sanitizeApprovalCode(prepared.input.command);
       const grantScope = [prepared.input.command, prepared.resolvedCwd, prepared.mode, prepared.scope, prepared.network] as const;
-      if (prepared.network) {
-        // 联网命令（curl / wget）：「请求批准」「帮我批准」下人工审批，「完全访问」自动放行；
-        // 「总是允许」按「联网 + 文件作用域」在本会话内复用。
+      // 统一审批类别（与文件工具一致），按最严格的一类处理：
+      // 删除 / 无法预先看懂的命令 → 删除类；联网 → 联网类（按网站复用）；工作区外写 → 工作区外写入类；
+      // 工作区内写 → 工作区写入类；只读（含读取工作区以外）→ 查看类，任何档位自动放行。
+      if (prepared.level === 'destructiveOrDynamic') {
         return {
-          kind: 'manual',
+          kind: 'delete',
+          title: approvalTitle('destructiveOrDynamic', prepared.resolvedCwd),
+          permissions: ['shell.destructive'],
+          sourceCode,
+          grantScope,
+        };
+      }
+      if (prepared.network) {
+        return {
+          kind: 'publicRequest',
           title: `Run networked shell command (curl/wget) in ${approvalLabel(prepared.resolvedCwd)}`,
           permissions: ['shell.network', ...(prepared.scope === 'global' ? ['shell.globalWrite'] : [])],
           sourceCode,
           grantScope,
-          conversationScope: ['shell:network', prepared.scope],
+          // 识别不出网站时不跨命令复用，避免一次授权覆盖任意网站。
+          conversationScope: (() => {
+            const origins = commandOrigins(prepared.input.command);
+            return origins.length ? ['network', ...origins] : ['network', 'exact', prepared.input.command];
+          })(),
+        };
+      }
+      if (prepared.mode === 'readonly') {
+        return {
+          kind: 'ordinary',
+          title: approvalTitle('readonly', prepared.resolvedCwd),
+          permissions: [prepared.scope === 'global' ? 'shell.globalRead' : 'shell.readonly'],
+          sourceCode,
+          grantScope,
         };
       }
       if (prepared.scope === 'global') {
-        // 读写当前工作区以外的 VFS 路径：「请求批准」「帮我批准」下一律人工审批，「完全访问」自动放行；
-        // 「总是允许」按「工作区外只读 / 读写」类别在本会话内复用。
-        const write = prepared.mode === 'readwrite';
         return {
           kind: 'manual',
-          title: `Run shell command outside the workspace (${write ? 'read/write' : 'read-only'}) in ${approvalLabel(prepared.resolvedCwd)}`,
-          permissions: [write ? 'shell.globalWrite' : 'shell.globalRead'],
+          title: `Run shell command that writes outside the workspace in ${approvalLabel(prepared.resolvedCwd)}`,
+          permissions: ['shell.globalWrite'],
           sourceCode,
           grantScope,
-          conversationScope: [write ? 'shell:global-write' : 'shell:global-read'],
+          conversationScope: ['outside-write'],
         };
       }
-      switch (prepared.level) {
-        case 'readonly':
-          return {
-            kind: 'offlineScript',
-            title: approvalTitle('readonly', prepared.resolvedCwd),
-            permissions: ['shell.readonly'],
-            sourceCode,
-            grantScope,
-            conversationScope: ['shell:readonly', workspaceRoot],
-          };
-        case 'workspaceWrite':
-          return {
-            kind: 'workspaceEdit',
-            title: approvalTitle('workspaceWrite', prepared.resolvedCwd),
-            permissions: ['shell.write'],
-            sourceCode,
-            grantScope,
-            conversationScope: ['shell:workspace-write', workspaceRoot],
-          };
-        case 'destructiveOrDynamic':
-          return {
-            kind: 'manual',
-            title: approvalTitle('destructiveOrDynamic', prepared.resolvedCwd),
-            permissions: ['shell.destructive'],
-            sourceCode,
-            grantScope,
-          };
-        default:
-          return assertNever(prepared.level);
-      }
+      return {
+        kind: 'workspaceEdit',
+        title: approvalTitle('workspaceWrite', prepared.resolvedCwd),
+        permissions: ['shell.write'],
+        sourceCode,
+        grantScope,
+      };
     },
     async check(args, toolCallId) {
       const prepared = await prepareAndClassify(args, toolCallId);

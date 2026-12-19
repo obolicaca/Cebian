@@ -7,7 +7,7 @@ function normalizeApprovalPolicy(value: unknown): ApprovalPolicy {
 type ApprovalAction =
   | { kind: 'blocked'; reason: string }
   | {
-      kind: 'ordinary' | 'offlineScript' | 'workspaceEdit' | 'publicRequest' | 'browserNetwork' | 'manual';
+      kind: 'ordinary' | 'offlineScript' | 'workspaceEdit' | 'publicRequest' | 'browserNetwork' | 'manual' | 'delete';
       title: string;
       permissions: string[];
       /** 可选在审批卡中展示的命令/代码预览（需先经 {@link sanitizeApprovalCode} 清洗并截断）。 */
@@ -19,16 +19,17 @@ type ApprovalAction =
       conversationFamily?: 'page-interaction';
     };
 
+/**
+ * 统一审批规则（见 docs/features/permission-unification-plan.md）：
+ * - `ordinary`（查看类）任何档位都自动放行；
+ * - 请求批准（ask）：其余全部询问；
+ * - 帮我批准（assist）：仅「删除」类（含无法预先看懂的动态命令）询问；
+ * - 完全访问（full）：全部自动放行。
+ */
 function requiresApproval(action: Exclude<ApprovalAction, { kind: 'blocked' }>, policy: ApprovalPolicy): boolean {
-  if (policy === 'full') return false;
-  switch (action.kind) {
-    case 'ordinary': return false;
-    case 'offlineScript':
-    case 'publicRequest': return policy === 'ask';
-    case 'workspaceEdit':
-    case 'browserNetwork':
-    case 'manual': return true;
-  }
+  if (policy === 'full' || action.kind === 'ordinary') return false;
+  if (policy === 'assist') return action.kind === 'delete';
+  return true;
 }
 
 /** 展示目标名称，剔除控制字符和双向文本标记。正文、凭证和脚本源码不进入审批卡。 */

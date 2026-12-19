@@ -84,7 +84,7 @@ describe('approval for opening web tabs', () => {
 
     expect(await gate(tabCall({ action: 'open', url: 'https://example.com/', active: true }))).toBeUndefined();
     expect(await gate(tabCall({ action: 'open', url: 'file:///tmp/example' }))).toMatchObject({ block: true });
-    expect(decide).toHaveBeenCalledTimes(policy === 'full' ? 0 : 1);
+    expect(decide).toHaveBeenCalledTimes(policy === 'ask' ? 1 : 0);
   });
 });
 
@@ -130,7 +130,7 @@ describe('browser and network operations under the three approval policies', () 
     expect(decide.mock.calls.map(call => call[4])).toEqual(['doc-A', 'doc-B', undefined]);
   });
 
-  it.each(['ask', 'assist'] as const)('reuses %s interaction approval across actions, tabs, frames and sites in one conversation', async policy => {
+  it.each(['ask'] as const)('reuses %s interaction approval across actions, tabs, frames and sites in one conversation', async policy => {
     let url = 'https://app.example/first';
     const decide = vi.fn<RequestDecisionFn>();
     const keys = new Set<string>();
@@ -211,7 +211,7 @@ describe('browser and network operations under the three approval policies', () 
     }
   });
 
-  it('remembers implicit capture approval for the active tab only', async () => {
+  it('reuses implicit capture approval across tabs in the conversation', async () => {
     let activeTab = 1;
     const captureVisibleTab = vi.fn(async () => 'data:image/png;base64,example');
     vi.stubGlobal('chrome', {
@@ -223,7 +223,7 @@ describe('browser and network operations under the three approval policies', () 
     });
     try {
       const decide = vi.fn<RequestDecisionFn>(async () => 'always');
-      const gate = createPermissionGate([], decide, () => 'assist');
+      const gate = createPermissionGate([], decide, () => 'ask');
       const capture = async (id: string) => {
         const args = { namespace: 'tabs', method: 'captureVisibleTab', args: [] };
         expect(await gate({
@@ -235,7 +235,7 @@ describe('browser and network operations under the three approval policies', () 
       await capture('capture-2');
       activeTab = 2;
       await capture('capture-3');
-      expect(decide.mock.calls.map(([request]) => request.toolCallId)).toEqual(['capture-1', 'capture-3']);
+      expect(decide.mock.calls.map(([request]) => request.toolCallId)).toEqual(['capture-1']);
       expect(captureVisibleTab.mock.calls).toEqual([[10], [10], [10]]);
     } finally {
       vi.unstubAllGlobals();
@@ -287,7 +287,9 @@ describe('browser and network operations under the three approval policies', () 
           expect(await vfs.readdir(archiveDir)).toEqual([expect.stringMatching(/^browser-test-.*\.zip$/)]);
         }
       }
-      expect(decide).toHaveBeenCalledTimes(policy === 'full' ? 0 : cases.length + 1);
+      // 「请求批准」：未声明范围的浏览器类授权按工具区分，打包的「总是允许」不扩散到 chrome_api；
+      // 「帮我批准」「完全访问」不询问。
+      expect(decide).toHaveBeenCalledTimes(policy === 'ask' ? cases.length + 1 : 0);
       decide.mockClear();
       const repeat = {
         toolCall: { id: 'package-repeat', name: 'package_browser_tabs', arguments: packageArgs },
@@ -307,8 +309,8 @@ describe('browser and network operations under the three approval policies', () 
         const call = { toolCall: { id, name, arguments: args }, args, context: {} } as unknown as BeforeToolCallContext;
         expect(await gate(call)).toBeUndefined();
       }
-      expect(decide.mock.calls.map(([request]) => request.toolCallId)).toEqual(policy === 'full' ? [] : [
-        'script-external-write', 'interaction', 'page-external-write',
+      expect(decide.mock.calls.map(([request]) => request.toolCallId)).toEqual(policy !== 'ask' ? [] : [
+        'page-script', 'script-external-write', 'interaction', 'page-external-write',
       ]);
     } finally {
       readPage.mockRestore();

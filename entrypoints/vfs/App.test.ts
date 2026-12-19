@@ -8,6 +8,7 @@ import { virtualShellSettings } from '@/lib/persistence/storage';
 import { vfs } from '@/lib/persistence/vfs';
 import { workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import {
+  GLOBAL_TERMINAL_SESSION_ID,
   SHELL_TERMINAL_MSG_KIND,
   type ShellTerminalRequest,
   type ShellTerminalResponse,
@@ -321,7 +322,7 @@ describe('VFS App terminal drawer integration', () => {
     await flushUi();
     expect(document.querySelector('main')?.textContent).toContain('created.txt');
 
-    // 3. 关闭抽屉后通过工具栏按钮重新打开，不得回填过期的启动命令或启动 cwd
+    // 3. 关闭抽屉后通过工具栏按钮重新打开：不回填过期的启动命令，cwd 取文件管理器当前目录
     await act(async () => {
       document.querySelector<HTMLButtonElement>('[data-testid="vfs-terminal-close"]')!.click();
     });
@@ -334,10 +335,10 @@ describe('VFS App terminal drawer integration', () => {
 
     const reopenedInput = document.querySelector<HTMLTextAreaElement>('[data-testid="vfs-terminal-input"]')!;
     expect(reopenedInput.value).toBe('');
-    expect(document.querySelector('[data-testid="vfs-terminal-cwd"]')?.textContent).toBe('/');
+    expect(document.querySelector('[data-testid="vfs-terminal-cwd"]')?.textContent).toBe('reports');
   });
 
-  it('silently refreshes FileView (and revokes old blob URL after commit), resets drawer on session switch, and closes drawer outside workspaces', async () => {
+  it('silently refreshes FileView (and revokes old blob URL after commit), resets drawer on session switch, and keeps the terminal available outside workspaces', async () => {
     const notePath = `${ROOT_A}/note.txt`;
     const imgPath = `${ROOT_A}/pixel.png`;
     await vfs.writeFile(notePath, 'before-edit');
@@ -498,14 +499,40 @@ describe('VFS App terminal drawer integration', () => {
     expect(document.querySelector('[data-testid="vfs-terminal-drawer"]')).not.toBeNull();
     expect(document.querySelectorAll('[data-testid="vfs-terminal-entry"]')).toHaveLength(0);
 
-    // 离开会话工作区（导航到 `/`）→ 终端抽屉收起、工具栏开关隐藏
+    // 离开会话工作区（导航到 `/`）→ 切换为独立终端：抽屉保留但重置历史，工具栏开关仍可见
     window.location.hash = '#/';
     await act(async () => {
       window.dispatchEvent(new window.Event('hashchange'));
     });
     await flushUi();
+    expect(document.querySelector('[data-testid="vfs-terminal-drawer"]')).not.toBeNull();
+    expect(document.querySelectorAll('[data-testid="vfs-terminal-entry"]')).toHaveLength(0);
+    expect(document.querySelector('[data-testid="vfs-toolbar-terminal-toggle"]')).not.toBeNull();
+  });
+
+  it('shows the terminal toggle at the VFS root and opens the global terminal with cwd prefilled to /', async () => {
+    setupDom('', '#/');
+
+    const { default: App } = await import('./App');
+    const { createRoot } = await import('react-dom/client');
+    root = createRoot(document.querySelector('#root')!);
+
+    await act(async () => {
+      root.render(createElement(App));
+    });
+    await flushUi();
+
+    const toggle = document.querySelector<HTMLButtonElement>('[data-testid="vfs-toolbar-terminal-toggle"]');
+    expect(toggle).not.toBeNull();
     expect(document.querySelector('[data-testid="vfs-terminal-drawer"]')).toBeNull();
-    expect(document.querySelector('[data-testid="vfs-toolbar-terminal-toggle"]')).toBeNull();
+
+    await act(async () => { toggle!.click(); });
+    await flushUi();
+
+    expect(document.querySelector('[data-testid="vfs-terminal-drawer"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="vfs-terminal-cwd"]')?.textContent).toBe('/');
+    // 非对话目录使用独立终端会话
+    expect(sentRequests.some((r) => r.action !== 'cancel' && r.sessionId === GLOBAL_TERMINAL_SESSION_ID)).toBe(true);
   });
 
   it('remounts FileView on silent refresh for pdf and spreadsheet while keeping text and markdown mounted', async () => {

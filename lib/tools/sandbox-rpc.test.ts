@@ -43,7 +43,7 @@ describe('policy-managed executeInPage RPC', () => {
         const reply = await response.promise;
         if (scenario === 'same document') {
           expect(reply.result).toBe('approved page');
-          expect(authorize).toHaveBeenCalledWith(expect.objectContaining({ kind: 'ordinary', permissions: ['page.executeJs'] }), expect.any(AbortSignal));
+          expect(authorize).toHaveBeenCalledWith(expect.objectContaining({ kind: 'browserNetwork', permissions: ['page.executeJs'] }), expect.any(AbortSignal));
           expect(executeScript).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
             target: { tabId: 7, documentIds: ['approved-document'] },
           }));
@@ -102,7 +102,7 @@ it('lets a Skill create and update files in its workspace while checking deletio
     expect(authorize).not.toHaveBeenCalled();
     expect((await call('unlink', 'backup/status.json')).error).toBe('Deletion denied');
     expect(authorize).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ kind: 'manual', permissions: ['vfs.write'] }),
+      expect.objectContaining({ kind: 'delete', permissions: ['vfs.write'] }),
       expect.any(AbortSignal),
       expect.any(Array),
     );

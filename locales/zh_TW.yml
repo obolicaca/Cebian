@@ -722,8 +722,8 @@ settings:
         privacyTitle: "安全與隱私邊界"
         privacyWorkspace: "僅在目前對話的瀏覽器虛擬工作區（VFS）與純記憶體暫存目錄 /tmp 中執行。"
         privacyNoHost: "無法存取你電腦的真實硬碟、本機檔案或作業系統處理程序。"
-        privacyOffline: "不存取宿主機，也不載入遠端程式碼；僅 curl 與 wget 可連網，AI 每次連網都需你核准（「完整存取」下自動放行）。"
-        privacyProtected: "AI 讀寫目前對話工作區以外的位置（如 ~/.cebian 或其他對話）需你核准；系統初始目錄本身永不可刪除或改名。"
+        privacyOffline: "不存取宿主機，也不載入遠端程式碼；僅 curl 與 wget 可連網，AI 連網依你選擇的核准檔位處理。"
+        privacyProtected: "AI 可讀寫目前對話工作區以外的位置（如 ~/.cebian 或其他對話），依核准檔位處理；系統初始目錄本身永不可刪除或改名。"
         commandsTitle: "內建指令"
         groups:
           search: "搜尋與比對"
@@ -1802,7 +1802,7 @@ chat:
     allowAlways: "永遠允許此技能"
     allowConversationAlways: "總是允許"
     allowConversationAlwaysDescription: "在目前對話中自動通過相同的操作"
-    allowRelatedAlways: "在目前對話中自動通過權限和目標範圍相同的同類操作"
+    allowRelatedAlways: "在目前對話中，之後同一類操作都自動通過，不再詢問"
     allowPageInteractionAlways: "在目前對話中，允許跨分頁、網站和頁面框架進行點擊、輸入、按鍵、捲動、在前景開啟新分頁、重新載入分頁、等待和執行互動序列"
     # 該請求已無法再被回應時顯示（例如待決期間背景被重新啟動）。
     expired: "此授權請求已失效"

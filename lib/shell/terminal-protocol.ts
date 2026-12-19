@@ -14,6 +14,12 @@ import type { ShellFileChange } from './types';
 
 const SHELL_TERMINAL_MSG_KIND = 'cebian:shell-terminal' as const;
 
+/**
+ * 不属于任何对话的「独立终端」使用的保留会话 ID（在文件管理器非对话目录打开终端时使用）。
+ * 永远不会对应真实对话；终端始终以全局作用域执行，并从文件管理器当前目录开始。
+ */
+const GLOBAL_TERMINAL_SESSION_ID = '00000000-0000-4000-8000-000000000000';
+
 /** VFS 终端抽屉读取的会话沙箱当前状态。 */
 interface ShellTerminalState {
   enabled: boolean;
@@ -238,6 +244,7 @@ function buildVfsTerminalUrl(
 // ─── 公开 API ───
 
 export {
+  GLOBAL_TERMINAL_SESSION_ID,
   SHELL_TERMINAL_MSG_KIND,
   buildVfsTerminalUrl,
   isShellTerminalMessage,

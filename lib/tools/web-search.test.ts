@@ -214,7 +214,7 @@ describe('policy-managed search', () => {
     } as unknown as BeforeToolCallContext;
 
     const result = await gate(call);
-    if (policy === 'full') {
+    if (policy !== 'ask') {
       expect(result).toBeUndefined();
       expect(approve).not.toHaveBeenCalled();
     } else {

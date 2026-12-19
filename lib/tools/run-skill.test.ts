@@ -176,7 +176,7 @@ describe('runSkillGate 快照绑定', () => {
   });
 });
 
-it.each(['assist', 'full'] as const)('uses %s for both the Skill entry and a target discovered during execution', async policy => {
+it.each(['ask', 'full'] as const)('uses %s for both the Skill entry and a target discovered during execution', async policy => {
   const session = createSessionRunSkill('12345678-1234-1234-1234-123456789012');
   const args = { skill: SKILL, script: SCRIPT, tabId: 7 };
   const callId = 'nested-approval';
@@ -213,9 +213,30 @@ it.each(['assist', 'full'] as const)('uses %s for both the Skill entry and a tar
   expect(nested.requestId).not.toBe(entry.requestId);
 });
 
-it.each(['ask', 'assist', 'full'] as const)('starts a webpage JavaScript Skill without prompting in %s', async policy => {
+it('asks in assist when a running Skill deletes a file (nested delete class)', async () => {
   const session = createSessionRunSkill('12345678-1234-1234-1234-123456789012');
-  const decide = vi.fn<RequestDecisionFn>().mockResolvedValue('denied');
+  const args = { skill: SKILL, script: SCRIPT, tabId: 7 };
+  const callId = 'nested-unlink';
+  await writeSkill('vfs.write', 'module.exports = await vfs.unlink("status.json");');
+  const requests = vi.fn<RequestDecisionFn>().mockResolvedValue('denied');
+  vi.mocked(executeCode).mockImplementationOnce(async ({ skill }) => {
+    await skill?.authorize?.({ kind: 'delete', title: 'Skill unlink: status.json', permissions: ['vfs.write'] });
+    return { entry: SCRIPT, language: 'javascript', result: 0, stdout: '', stderr: '' };
+  });
+  const gate = createPermissionGate([session.gate], requests, () => 'assist');
+  expect(await gate({
+    toolCall: { type: 'toolCall', id: callId, name: 'run_skill', arguments: args },
+    args,
+    context: { messages: [] },
+  } as unknown as BeforeToolCallContext)).toBeUndefined();
+  await expect(session.tool.execute(callId, args)).rejects.toThrow(/denied/i);
+  expect(requests).toHaveBeenCalledTimes(1);
+  expect(requests.mock.calls[0][0]).toMatchObject({ title: 'Skill unlink: status.json', toolCallId: callId });
+});
+
+it.each(['ask', 'assist', 'full'] as const)('starts a webpage JavaScript Skill with prompts only in ask (%s)', async policy => {
+  const session = createSessionRunSkill('12345678-1234-1234-1234-123456789012');
+  const decide = vi.fn<RequestDecisionFn>().mockResolvedValue('once');
   const gate = createPermissionGate([session.gate], decide, () => policy);
   const id = 'page-skill';
   const args = { skill: SKILL, script: SCRIPT, tabId: 7 };
@@ -234,7 +255,15 @@ it.each(['ask', 'assist', 'full'] as const)('starts a webpage JavaScript Skill w
   expect(await session.tool.execute(id, args)).toMatchObject({
     content: [{ text: expect.stringContaining('"result": 0') }],
   });
-  expect(decide).not.toHaveBeenCalled();
+  // 网页脚本归入「浏览器与外部工具」类：仅「请求批准」询问。
+  if (policy === 'ask') {
+    expect(decide).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ permissions: ['page.executeJs', 'vfs.write'] }), undefined,
+    );
+  } else {
+    expect(decide).not.toHaveBeenCalled();
+  }
+  decide.mockClear();
   await writeSkill('page.executeJs\n    - bgFetch', 'module.exports = await executeInPage("return document.title");');
   const nextId = 'page-skill-with-network-access';
   const result = await gate({
@@ -242,11 +271,10 @@ it.each(['ask', 'assist', 'full'] as const)('starts a webpage JavaScript Skill w
     args,
     context: { messages: [] },
   } as unknown as BeforeToolCallContext);
-  if (policy === 'full') {
-    expect(result).toBeUndefined();
+  expect(result).toBeUndefined();
+  if (policy !== 'ask') {
     expect(decide).not.toHaveBeenCalled();
   } else {
-    expect(result).toMatchObject({ block: true });
     expect(decide).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ permissions: ['page.executeJs', 'bgFetch'] }), undefined,
     );
@@ -256,7 +284,7 @@ it.each(['ask', 'assist', 'full'] as const)('starts a webpage JavaScript Skill w
 it('runs a standalone Skill entry when bundled dependencies exceed the project limit', async () => {
   const session = createSessionRunSkill('12345678-1234-1234-1234-123456789012');
   const decide = vi.fn<RequestDecisionFn>().mockResolvedValue('denied');
-  const gate = createPermissionGate([session.gate], decide, () => 'ask');
+  const gate = createPermissionGate([session.gate], decide, () => 'assist');
   const args = { skill: SKILL, script: SCRIPT, tabId: 7 };
   const call = (id: string) => gate({
     toolCall: { type: 'toolCall', id, name: 'run_skill', arguments: args },

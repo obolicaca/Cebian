@@ -9,7 +9,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { copyText } from '@/lib/ui/clipboard';
 import { t } from '@/lib/i18n';
 import { languageName } from '../lib/highlight';
-import { sessionUuidOf } from '../lib/path-utils';
 import { formatBytes } from '@/lib/utils';
 import { supportsHtmlPreviewScripts } from '../lib/preview-capabilities';
 import type { FileMedia, ViewMode, ViewState } from '../types';
@@ -146,7 +145,8 @@ function Toolbar({
   const meta = describe(view, mode);
   // error 态也保留「复制路径」：用户要把打不开的路径贴出去反馈时正需要它。
   const path = view.path;
-  const canToggleTerminal = !view.local && sessionUuidOf(path) !== null && Boolean(onToggleTerminal);
+  // 任意 VFS 目录都可打开终端（非对话目录使用独立终端）；本地附件预览不提供。
+  const canToggleTerminal = !view.local && Boolean(onToggleTerminal);
   const loaded = view.local ? !!view.local.file : view.kind === 'dir' || view.kind === 'file';
   const media = view.kind === 'file' ? view.media : undefined;
   const textContent = media && 'content' in media ? media.content

@@ -2,8 +2,8 @@ import type { AuthorizeAction } from '@/lib/agent/tool-permissions';
 import type { AgentTool, BeforeToolCallContext } from '@earendil-works/pi-agent-core';
 import { getRawUserText } from '@/lib/agent/message-helpers';
 import { approvalLabel, approvalOrigin, type ApprovalAction, type ApprovalPolicy } from '@/lib/agent/approval-policy';
-import { isProtectedVfsRoot, vfs } from '@/lib/persistence/vfs';
-import { isWorkspacePathForSession, normalizePath } from '@/lib/persistence/vfs-paths';
+import { vfs } from '@/lib/persistence/vfs';
+import { isSystemVfsPath, isWorkspacePathForSession, normalizePath } from '@/lib/persistence/vfs-paths';
 import { assertFileAccess } from '@/lib/browser/file-access';
 import { isInjectablePage } from '@/lib/browser/tab-actions';
 import { isChromeCallAllowed } from './chrome-api-whitelist';
@@ -17,7 +17,11 @@ const ordinary = { kind: 'ordinary', title: '', permissions: [] } as const;
 const blocked = (reason: string): ApprovalAction => ({ kind: 'blocked', reason });
 const manual = (title: string, ...permissions: string[]) => ({ kind: 'manual' as const, title, permissions });
 const browserAction = (title: string, ...permissions: string[]) => ({ kind: 'browserNetwork' as const, title, permissions });
-const pageScriptAction = (title: string, ...permissions: string[]) => ({ kind: 'ordinary' as const, title, permissions });
+const pageScriptAction = (title: string, ...permissions: string[]) => ({ kind: 'browserNetwork' as const, title, permissions });
+/** 工作区以外的写入：「总是允许」按同一类事在本会话内复用。 */
+const OUTSIDE_WRITE_SCOPE = ['outside-write'] as const;
+const outsideWrite = (title: string, ...permissions: string[]): ApprovalAction =>
+  ({ kind: 'manual', title, permissions, conversationScope: OUTSIDE_WRITE_SCOPE });
 
 interface ToolApproval {
   action: ApprovalAction;
@@ -47,7 +51,7 @@ function bindToolApproval(
 ): void {
   if (args && typeof args === 'object') {
     approved.set(args, { callId, signature: JSON.stringify(args), check: revalidate, documentId,
-      anonymousDownload: anonymousDownload ?? action.kind === 'publicRequest', chromeTarget, authorize, signal });
+      anonymousDownload: anonymousDownload ?? false, chromeTarget, authorize, signal });
   }
 }
 
@@ -273,7 +277,8 @@ function chromeAction(namespace: string, method: string, args: unknown): Approva
   const id = details.tabId ?? details.windowId ?? list[0];
   const target = typeof url === 'string' ? ` on ${approvalOrigin(url)}` :
     typeof id === 'number' ? ` (ID ${id})` : '';
-  return manual(`Call chrome.${namespace}.${method}${target}`, `chrome.${namespace}`);
+  // 「总是允许」按浏览器能力（如 Cookie、历史记录、书签）分别记住，不与其他未细分的操作混用。
+  return { ...manual(`Call chrome.${namespace}.${method}${target}`, `chrome.${namespace}`), conversationScope: ['chrome', namespace] };
 }
 
 function scriptApprovalPermissions(language: 'Python' | 'JavaScript', capabilities: string[], mixed: boolean): string[] {
@@ -293,7 +298,7 @@ function scriptApprovalKind(language: 'Python' | 'JavaScript', capabilities: str
     const kind = parsePermission(permission)?.kind;
     return kind === 'pageExecuteJs' || kind === 'vfsRead' || kind === 'vfsWrite';
   })) {
-    return 'ordinary';
+    return 'browserNetwork';
   }
   return 'manual';
 }
@@ -333,8 +338,8 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
       const path = name === tools.TOOL_FS_SAVE_URL ? args.dest
         : name === tools.TOOL_FS_RENAME ? args.old_path : args.path;
       const paths = name === tools.TOOL_FS_RENAME ? [path, args.new_path] : [path];
-      if (paths.some(p => typeof p !== 'string' || !p || p.includes('\0') || isProtectedVfsRoot(p))) {
-        return { action: blocked('The VFS target is invalid or protected.') };
+      if (paths.some(p => typeof p !== 'string' || !p || p.includes('\0') || isSystemVfsPath(p))) {
+        return { action: blocked('The VFS target is invalid or a protected system directory.') };
       }
       const target = path as string;
       if (name === tools.TOOL_FS_RENAME) assertValidMove(target, paths[1] as string);
@@ -349,25 +354,33 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
         case tools.TOOL_FS_CREATE_FILE:
         case tools.TOOL_FS_CREATE_OFFICE: {
           if (targetPath.stat && name === tools.TOOL_FS_CREATE_FILE) return { action: blocked('The file already exists.') };
-          action = { kind: workspace ? 'ordinary' : 'manual', title: `Create ${pathTarget(path)}`, permissions: ['vfs.write'] };
+          // 覆盖已有文件等同删除：「帮我批准」下也要询问。
+          action = targetPath.stat
+            ? { kind: 'delete', title: `Overwrite ${pathTarget(path)}`, permissions: ['vfs.write'] }
+            : workspace
+              ? { kind: 'workspaceEdit', title: `Create ${pathTarget(path)}`, permissions: ['vfs.write'] }
+              : outsideWrite(`Create ${pathTarget(path)}`, 'vfs.write');
           break;
         }
         case tools.TOOL_FS_EDIT_FILE:
-          action = { kind: workspace && targetPath.stat?.isFile() ? 'workspaceEdit' : 'manual',
-            title: `Edit ${pathTarget(path)}`, permissions: ['vfs.write'],
-            conversationScope: workspace && targetPath.stat?.isFile() ? [normalizePath(target)] : undefined };
+          action = workspace && targetPath.stat?.isFile()
+            ? { kind: 'workspaceEdit', title: `Edit ${pathTarget(path)}`, permissions: ['vfs.write'] }
+            : outsideWrite(`Edit ${pathTarget(path)}`, 'vfs.write');
           break;
         case tools.TOOL_FS_DELETE:
-          action = { ...manual(`Delete ${pathTarget(path)}`, 'vfs.write'),
+          action = { kind: 'delete', title: `Delete ${pathTarget(path)}`, permissions: ['vfs.write'],
             grantScope: [args, targetPath.identity] };
           break;
-        case tools.TOOL_FS_RENAME:
-          action = {
-            kind: workspace && targetPath.stat && isWorkspacePathForSession(paths[1] as string, sessionId) &&
-              !otherPaths[0].stat ? 'workspaceEdit' : 'manual',
-            title: `Move ${pathTarget(path)} to ${pathTarget(args.new_path)}`, permissions: ['vfs.write'],
-          };
+        case tools.TOOL_FS_RENAME: {
+          const title = `Move ${pathTarget(path)} to ${pathTarget(args.new_path)}`;
+          // 覆盖已有目标等同删除；工作区内移动归工作区写入；否则归工作区以外写入。
+          action = otherPaths[0].stat
+            ? { kind: 'delete', title, permissions: ['vfs.write'] }
+            : workspace && targetPath.stat && isWorkspacePathForSession(paths[1] as string, sessionId)
+              ? { kind: 'workspaceEdit', title, permissions: ['vfs.write'] }
+              : outsideWrite(title, 'vfs.write');
           break;
+        }
         case tools.TOOL_FS_SAVE_URL: {
           if (!isHttpUrl(args.url)) return { action: blocked('Downloads require an HTTP(S) URL.') };
           const write = targetPath.stat?.isFile() ? 'overwrite' : 'save to';
@@ -387,23 +400,32 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
           if (anonymousDownload && (publicRfc || policy === 'full')) {
             return {
               action: {
-                kind: publicRfc ? 'publicRequest' : 'workspaceEdit',
+                kind: 'publicRequest',
                 title: `Download from ${approvalOrigin(args.url)} to ${pathTarget(path)}`,
                 permissions: ['bgFetch', 'vfs.write'],
+                conversationScope: ['network', approvalOrigin(args.url)],
               },
               anonymousDownload,
               revalidate: check,
             };
           }
-          action = manual(`${httpMethod(init.method ?? 'GET')} ${approvalOrigin(args.url)} and ${write} ${pathTarget(path)}`,
-            'bgFetch', 'vfs.write',
-            ...(init.body !== undefined ? ['Request body'] : []),
-            ...(init.headers !== undefined ? ['Request headers'] : []),
-            ...(init.credentials === 'include' ? ['Browser credentials'] : []));
-          break;
+          // 联网下载：「总是允许」按同一网站复用，不论存到哪个文件。
+          action = {
+            // 覆盖已有文件等同删除：「帮我批准」下也要询问。
+            kind: write === 'overwrite' ? 'delete' : 'publicRequest',
+            title: `${httpMethod(init.method ?? 'GET')} ${approvalOrigin(args.url)} and ${write} ${pathTarget(path)}`,
+            permissions: ['bgFetch', 'vfs.write',
+              ...(init.body !== undefined ? ['Request body'] : []),
+              ...(init.headers !== undefined ? ['Request headers'] : []),
+              ...(init.credentials === 'include' ? ['Browser credentials'] : [])],
+            conversationScope: ['network', approvalOrigin(args.url)],
+          };
+          return { action, anonymousDownload: false, revalidate: check };
         }
         default:
-          action = { kind: workspace ? 'workspaceEdit' : 'manual', title: `Create directory ${pathTarget(path)}`, permissions: ['vfs.write'] };
+          action = workspace
+            ? { kind: 'workspaceEdit', title: `Create directory ${pathTarget(path)}`, permissions: ['vfs.write'] }
+            : outsideWrite(`Create directory ${pathTarget(path)}`, 'vfs.write');
       }
       return { action, revalidate: check };
     }
@@ -501,8 +523,8 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
       const label = name.startsWith('mcp__') && tool ? tool.label : name;
       const action = manual(`Run ${approvalLabel(label)}`, ...(name.startsWith('mcp__') ? ['MCP', ...(Object.keys(args).length ? ['Tool arguments'] : [])] : []));
       const scope = tool && mcpApprovalScopes.get(tool);
-      // 「总是允许」按 MCP 服务器配置 + 工具身份复用：同一工具换参数不再重复审批，服务器配置变更后自动失效。
-      return { action: scope ? { ...action, grantScope: [args, scope], conversationScope: [JSON.stringify(scope)] } : action, documentId: boundPage(tool)?.documentId };
+      // 「总是允许」按同一个外部服务复用（服务配置变更后自动失效）。
+      return { action: scope ? { ...action, grantScope: [args, scope], conversationScope: ['external', JSON.stringify(scope.slice(0, 4))] } : action, documentId: boundPage(tool)?.documentId };
     }
   }
 
@@ -528,13 +550,17 @@ async function classifyToolCall(context: BeforeToolCallContext, sessionId?: stri
     : args.action === 'click' ? 'Click on'
     : 'Interact with';
   const path = typeof args.outputPath === 'string' && args.outputPath ? args.outputPath : undefined;
-  if (path && (path.includes('\0') || isProtectedVfsRoot(path))) return { action: blocked('The VFS target is protected.') };
+  if (path && (path.includes('\0') || isSystemVfsPath(path))) return { action: blocked('The VFS target is a protected system directory.') };
   const output = path ? await identifyVfsPath(path) : undefined;
   const requireWriteApproval = path && (!isWorkspacePathForSession(path, sessionId) || output?.stat);
   const requirePageApproval = name === tools.TOOL_INTERACT && !isRoutinePageInteraction(args);
   const classify = requireWriteApproval || requirePageApproval ? manual
     : name === tools.TOOL_EXECUTE_JS && !path ? pageScriptAction : browserAction;
-  const action = classify(
+  const action = output?.stat
+    // 输出覆盖已有文件等同删除：「帮我批准」下也要询问。
+    ? { kind: 'delete' as const, title: `${verb} ${tab.label} and overwrite ${pathTarget(path)}`, permissions: [
+      ...(name === tools.TOOL_PDF ? ['bgFetch'] : name === tools.TOOL_READ_PAGE ? [] : ['page.executeJs']), 'vfs.write'] }
+    : classify(
     `${verb} ${tab.label}${path ? ` and save to ${pathTarget(path)}` : ''}`,
     ...(name === tools.TOOL_PDF ? ['bgFetch'] : name === tools.TOOL_READ_PAGE ? [] : ['page.executeJs']),
     ...(path ? ['vfs.write'] : []));

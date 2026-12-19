@@ -20,7 +20,8 @@ import {
   type RequestDecisionFn,
 } from '@/lib/agent/tool-permissions';
 import { CHROME_API_WHITELIST } from '@/lib/tools/chrome-api-whitelist';
-import type { BeforeToolCallContext } from '@earendil-works/pi-agent-core';
+import type { AgentTool, BeforeToolCallContext } from '@earendil-works/pi-agent-core';
+import { registerMcpApprovalScope } from '@/lib/tools/tool-approval';
 
 // describePermission 依赖 `t`，而 fakeBrowser 不实现 chrome.i18n.getMessage。
 // Mock 成「回显 key（+ 拼接占位参数）」，这样能直接断言「选了哪个 key、pattern
@@ -301,9 +302,11 @@ describe('describePermission — 权限 token → 人话路由', () => {
 });
 
 describe('turn approval policy', () => {
-  it.each(['ask', 'assist'] as const)('requires one-time approval for unknown operations in %s', async (policy) => {
+  it('requires one-time approval for unknown operations in ask and none in assist', async () => {
     const requestDecision = vi.fn<RequestDecisionFn>(async () => 'once');
-    const gate = createPermissionGate([], requestDecision, () => policy);
+    const gate = createPermissionGate([], requestDecision, () => 'ask');
+    expect(await createPermissionGate([], requestDecision, () => 'assist')(ctx('unknown_tool', 'c0', {}))).toBeUndefined();
+    expect(requestDecision).not.toHaveBeenCalled();
 
     expect(await gate(ctx('unknown_tool', 'c1', { secret: 'private payload' }))).toBeUndefined();
     expect(requestDecision).toHaveBeenCalledWith(expect.objectContaining({
@@ -316,7 +319,8 @@ describe('turn approval policy', () => {
     expect(JSON.stringify(requestDecision.mock.calls)).not.toContain('private payload');
   });
 
-  it.each(['ask', 'assist'] as const)('remembers matching approvals only in the current chat in %s', async policy => {
+  it('remembers approvals across targets of the same tool only in the current chat in ask', async () => {
+    const policy = 'ask';
     const decide = vi.fn<RequestDecisionFn>().mockResolvedValueOnce('always').mockResolvedValue('once');
     const gate = createPermissionGate([], decide, () => policy);
     const tool = (id: string, name: string, scope: string) => ctx(name, id, { scope });
@@ -363,7 +367,7 @@ describe('approval boundaries', () => {
 
   it('shows a download host and destination without exposing its credentials or payload', async () => {
     const requestDecision = vi.fn<RequestDecisionFn>(async () => 'always');
-    const gate = createPermissionGate([], requestDecision, () => 'assist');
+    const gate = createPermissionGate([], requestDecision, () => 'ask');
     expect(await gate(ctx('fs_save_url', 'download', {
       url: 'https://alice:password@example.org/private/key?token=secret#fragment',
       dest: '/tmp/report.json',
@@ -424,7 +428,7 @@ describe('execution after approval', () => {
     const sessionId = '12345678-1234-1234-1234-123456789012';
     const path = `/workspaces/${sessionId}/create-once.txt`;
     const requestDecision = vi.fn<RequestDecisionFn>(async () => 'denied');
-    const gate = createPermissionGate([], requestDecision, () => 'ask', sessionId);
+    const gate = createPermissionGate([], requestDecision, () => 'assist', sessionId);
     const first = { path, content: 'first' };
     const second = { path, content: 'second' };
     try {
@@ -545,7 +549,8 @@ describe('explicit public downloads', () => {
   });
 });
 
-it.each(['ask', 'assist'] as const)('reuses an "always" decision for the same tool with different arguments under %s', async policy => {
+it('reuses an "always" decision for the same tool with different arguments but not for another undeclared tool under ask', async () => {
+  const policy = 'ask';
   const keys = new Set<string>();
   const grants = { has: async (key: string) => keys.has(key), add: async (key: string) => { keys.add(key); } };
   const decide = vi.fn<RequestDecisionFn>(async (_request, _signal, save) => {
@@ -558,9 +563,54 @@ it.each(['ask', 'assist'] as const)('reuses an "always" decision for the same to
   expect(await gate(ctx('mcp__github__get_file_contents', 'third', { path: 'c/d.md' }))).toBeUndefined();
   expect(decide).toHaveBeenCalledTimes(1);
   expect(decide.mock.calls[0][0]).toMatchObject({ allowAlways: true, title: 'Run mcp__github__get_file_contents' });
-  // 不同工具不共享授权。
+  // 未声明服务器范围的其他工具不共享授权。
   expect(await gate(ctx('mcp__github__create_issue', 'other', { title: 'x' }))).toBeUndefined();
   expect(decide).toHaveBeenCalledTimes(2);
+});
+
+it('reuses an "always" decision across tools of the same registered MCP server under ask', async () => {
+  const decide = vi.fn<RequestDecisionFn>(async () => 'always');
+  const gate = createPermissionGate([], decide, () => 'ask');
+  const server = ['server-1', 1, 'http', 'none'];
+  const tools = ['get_file', 'create_issue'].map(name => {
+    const tool = { name: `mcp__github__${name}`, label: name } as unknown as AgentTool<any>;
+    registerMcpApprovalScope(tool, [...server, name, {}]);
+    return tool;
+  });
+  const otherServer = { name: 'mcp__other__get_file', label: 'get_file' } as unknown as AgentTool<any>;
+  registerMcpApprovalScope(otherServer, ['server-2', 1, 'http', 'none', 'get_file', {}]);
+  const call = (tool: AgentTool<any>, id: string) => {
+    const context = ctx(tool.name, id, { q: id });
+    (context.context as { tools: unknown[] }).tools = [tool];
+    return gate(context);
+  };
+  expect(await call(tools[0], 'a')).toBeUndefined();
+  expect(await call(tools[1], 'b')).toBeUndefined();
+  expect(decide).toHaveBeenCalledTimes(1);
+  expect(await call(otherServer, 'c')).toBeUndefined();
+  expect(decide).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ['fs_save_url overwrite', 'fs_save_url', (path: string) => ({ url: 'https://example.com/x.txt', dest: path, save: { overwrite: true } })],
+  ['screenshot outputPath', 'screenshot', (path: string) => ({ tabId: 1, outputPath: path })],
+] as const)('asks in assist when %s replaces an existing file (delete class)', async (_case, name, makeArgs) => {
+  const sessionId = '12345678-1234-1234-1234-123456789012';
+  const path = `/workspaces/${sessionId}/overwrite-${name}.txt`;
+  await vfs.writeFile(path, 'old');
+  vi.stubGlobal('chrome', {
+    tabs: { get: async () => ({ url: 'https://example.com/' }) },
+    webNavigation: { getFrame: async () => ({ url: 'https://example.com/', documentId: 'doc' }) },
+  });
+  try {
+    const decide = vi.fn<RequestDecisionFn>(async () => 'denied');
+    const gate = createPermissionGate([], decide, () => 'assist', sessionId);
+    expect(await gate(ctx(name, 'overwrite', makeArgs(path)))).toMatchObject({ block: true });
+    expect(decide).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+    await vfs.rm(path, { force: true });
+  }
 });
 
 it('applies a mid-turn switch to full access to queued parallel calls', async () => {
@@ -588,12 +638,25 @@ it('re-gates the next call after switching from full access back to ask', async 
   expect(decide).toHaveBeenCalledTimes(1);
 });
 
-it('does not reuse an "always" decision across different displayed targets without a declared scope', async () => {
+it('reuses an "always" delete decision across different targets in the conversation', async () => {
   const decide = vi.fn<RequestDecisionFn>(async () => 'always');
   const gate = createPermissionGate([], decide, () => 'ask');
   expect(await gate(ctx('fs_delete', 'del-a', { path: '/tmp/a.txt' }))).toBeUndefined();
   expect(await gate(ctx('fs_delete', 'del-b', { path: '/tmp/b.txt' }))).toBeUndefined();
-  expect(decide).toHaveBeenCalledTimes(2);
+  expect(decide).toHaveBeenCalledTimes(1);
+});
+
+it('reuses an "always" fs_save_url decision per origin across destinations under ask', async () => {
+  const decide = vi.fn<RequestDecisionFn>(async () => 'always');
+  const gate = createPermissionGate([], decide, () => 'ask');
+  const save = (id: string, url: string, dest: string) => gate(ctx('fs_save_url', id, { url, dest }));
+  expect(await save('first', 'https://raw.example.com/a/SKILL.md', '/home/user/.cebian/skills/demo/SKILL.md')).toBeUndefined();
+  // 同一网站、不同目标路径：不再询问
+  expect(await save('same-origin', 'https://raw.example.com/b/run.js', '/tmp/other-place/run.js')).toBeUndefined();
+  expect(decide).toHaveBeenCalledTimes(1);
+  // 换一个网站：重新询问
+  expect(await save('other-origin', 'https://cdn.example.org/a/SKILL.md', '/home/user/.cebian/skills/demo/SKILL.md')).toBeUndefined();
+  expect(decide.mock.calls.map(([request]) => request.toolCallId)).toEqual(['first', 'other-origin']);
 });
 
 it('does not reuse a "once" decision for later calls', async () => {

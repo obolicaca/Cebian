@@ -262,7 +262,8 @@ async function handleVfsCall(msg: {
       pending.abortCtrl.signal.throwIfAborted();
     });
     if (pending.authorize && msg.method === 'unlink') {
-      await pending.authorize(manual(`Skill ${msg.method}: ${approvalLabel(absPath)}`, 'vfs.write'),
+      // 删除类操作：「帮我批准」下也必须询问用户。
+      await pending.authorize({ kind: 'delete', title: `Skill ${msg.method}: ${approvalLabel(absPath)}`, permissions: ['vfs.write'] },
         pending.abortCtrl.signal, ['vfs', msg.method, absPath, msg.args.slice(1), file?.identity]);
     }
     await guard?.();

@@ -722,8 +722,8 @@ settings:
         privacyTitle: "安全与隐私边界"
         privacyWorkspace: "仅在当前对话的浏览器虚拟工作区（VFS）与纯内存临时目录 /tmp 中运行。"
         privacyNoHost: "无法访问你电脑的真实硬盘、本地文件或操作系统进程。"
-        privacyOffline: "不访问宿主机，也不加载远程代码；仅 curl 与 wget 可联网，AI 每次联网都需你批准（「完全访问」下自动放行）。"
-        privacyProtected: "AI 读写当前对话工作区以外的位置（如 ~/.cebian 或其他对话）需你批准；系统初始目录本身永不可删除或改名。"
+        privacyOffline: "不访问宿主机，也不加载远程代码；仅 curl 与 wget 可联网，AI 联网按你选择的审批档位处理。"
+        privacyProtected: "AI 可读写当前对话工作区以外的位置（如 ~/.cebian 或其他对话），按审批档位处理；系统初始目录本身永不可删除或改名。"
         commandsTitle: "内置命令"
         groups:
           search: "搜索与对比"
@@ -1802,7 +1802,7 @@ chat:
     allowAlways: "始终允许此技能"
     allowConversationAlways: "总是允许"
     allowConversationAlwaysDescription: "在当前对话中自动通过相同的操作"
-    allowRelatedAlways: "在当前对话中自动通过权限和目标范围相同的同类操作"
+    allowRelatedAlways: "在当前对话中，以后同一类操作都自动通过，不再询问"
     allowPageInteractionAlways: "在当前对话中，允许跨标签页、网站和页面框架进行点击、输入、按键、滚动、在前台打开新标签页、刷新标签页、等待和运行交互序列"
     # 该请求已无法再被响应时显示（例如待决期间后台被重启）。
     expired: "此授权请求已失效"

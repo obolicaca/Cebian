@@ -6,6 +6,7 @@ import { vfs } from '@/lib/persistence/vfs';
 import { CEBIAN_MEMORIES_DIR, workspaceRootForSession } from '@/lib/persistence/vfs-paths';
 import { MAX_SHELL_COMMAND_BYTES, createSessionShellRunner, type SessionShellRunner } from '@/lib/shell/runner';
 import {
+  GLOBAL_TERMINAL_SESSION_ID,
   SHELL_TERMINAL_MSG_KIND,
   type ShellTerminalExecResponse,
   type ShellTerminalResetResponse,
@@ -94,6 +95,20 @@ afterEach(async () => {
 });
 
 describe('createShellTerminalController', () => {
+  it('starts the global terminal session at the VFS root', async () => {
+    const { bridge } = createFakeSessionBridge();
+    const controller = trackController(createShellTerminalController({
+      sessions: bridge,
+      onAcquireKeepAlive: vi.fn(),
+      onReleaseKeepAlive: vi.fn(),
+    }));
+    const res = await controller.handleMessage(
+      { kind: SHELL_TERMINAL_MSG_KIND, action: 'state', sessionId: GLOBAL_TERMINAL_SESSION_ID },
+      extensionSender(),
+    );
+    expect(res).toMatchObject({ ok: true, state: { cwd: '/' } });
+  });
+
   it('rejects non-extension-page senders and invalid session/command inputs', async () => {
     const { bridge } = createFakeSessionBridge();
     const controller = trackController(createShellTerminalController({

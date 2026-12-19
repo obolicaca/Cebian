@@ -7,7 +7,7 @@ import type {
 import { t } from '@/lib/i18n';
 import { assertNever } from '@/lib/utils';
 import { parsePermission } from '@/lib/tools/permissions';
-import { TOOL_INTERACT } from '@/lib/tools/names';
+
 import { pageTarget } from '@/lib/tools/page-target';
 import { normalizeApprovalPolicy, requiresApproval, type ApprovalAction, type ApprovalPolicy } from './approval-policy';
 import { bindToolApproval, classifyToolCall } from '@/lib/tools/tool-approval';
@@ -316,25 +316,28 @@ function createPermissionGate(
           requestSignal?.throwIfAborted();
           if (!requiresApproval(action, currentPolicy())) return 'once';
           const exactKey = await conversationGrantKey([toolName, action.kind, action.title, action.permissions, scope]);
-          // 顶层操作的「总是允许」在本会话内复用：工具显式声明 conversationScope 时按其范围复用；
-          // 未声明时按审批卡展示的同一操作（标题已含目标，如路径 / 站点 / 标签页 / 方法）复用，
-          // 避免同一张卡换个参数就重复弹出，同时不把授权扩散到不同目标。嵌套动作仍按精确身份匹配。
-          const declaredScope = scope[0] === 'tool' ? action.conversationScope : undefined;
-          const reusableScope = scope[0] === 'tool' ? (declaredScope ?? ['same-action', action.title]) : undefined;
-          const pageInteraction = !!declaredScope && action.conversationFamily === 'page-interaction';
-          const scopedKey = (kind: typeof action.kind) =>
-            conversationGrantKey(['conversation-scope', toolName, kind, action.permissions, reusableScope]);
-          const key = pageInteraction
-            ? await conversationGrantKey(['conversation-family', 'page-interaction'])
-            : reusableScope ? await scopedKey(action.kind) : exactKey;
+          // 顶层操作的「总是允许」按「同一类事」在本会话内复用，文件工具、命令行、浏览器共用：
+          // 类别 = 审批类别（kind）+ 工具声明的细分范围（如联网的网站、外部工具的服务）；
+          // 网页交互统一归入浏览器类别。嵌套动作仍按精确身份匹配；旧版按目标记录的授权继续有效。
+          const topLevel = scope[0] === 'tool';
+          const declaredScope = topLevel ? action.conversationScope : undefined;
+          const pageInteraction = topLevel && action.conversationFamily === 'page-interaction';
+          // 网页交互族内的动作审批类别不一（点击为 manual、滚动 / 刷新为 browserNetwork），
+          // 因此按族统一记一个键，既保证族内共享，也避免把授权扩散到同 kind 的其他工具。
+          // 工作区写入 / 删除 / 离线脚本跨工具共享（文件工具与命令行同一类）；其余类别未声明细分范围时
+          // 按工具区分，避免把一个工具的「总是允许」扩散到同类别下互不相关的其他工具。
+          const sharedAcrossTools = action.kind === 'workspaceEdit' || action.kind === 'delete' || action.kind === 'offlineScript';
+          const key = !topLevel ? exactKey
+            : pageInteraction ? await conversationGrantKey(['category', 'page-interaction'])
+            : await conversationGrantKey(['category', action.kind,
+              ...(declaredScope ?? (sharedAcrossTools ? [] : ['tool', toolName]))]);
           const hasGrant = async (grant: string) =>
             conversationGrants ? conversationGrants.has(grant) : ephemeralGrants.has(grant);
           if (await hasGrant(key) || key !== exactKey && await hasGrant(exactKey)) return 'once';
           if (pageInteraction) {
-            const previousTargetKey = await conversationGrantKey(['conversation-scope', TOOL_INTERACT, 'manual', ['page.executeJs'], reusableScope]);
-            if (await hasGrant(previousTargetKey)) return 'once';
+            const legacyFamilyKey = await conversationGrantKey(['conversation-family', 'page-interaction']);
+            if (await hasGrant(legacyFamilyKey)) return 'once';
           }
-          if (pageInteraction && await hasGrant(await scopedKey(action.kind))) return 'once';
           requestSignal?.throwIfAborted();
           const request: PermissionRequest = {
             toolCallId,
@@ -345,7 +348,7 @@ function createPermissionGate(
             ...(action.sourceCode !== undefined ? { sourceCode: action.sourceCode } : {}),
             allowAlways: true,
             alwaysInConversation: true,
-            ...(declaredScope ? { alwaysScope: pageInteraction ? 'page-interaction' : 'related' } : {}),
+            ...(topLevel ? { alwaysScope: 'related' as const } : {}),
           };
           const validateGrant = async () => {
             await revalidateBeforeGrant?.();

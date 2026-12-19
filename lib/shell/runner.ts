@@ -52,6 +52,8 @@ interface SessionShellRunnerOptions {
   undoMaxBytes?: number;
   /** 可选只读文档提取边界（默认使用生产实现，测试可注入轻量替身）。 */
   documentExtractor?: ShellDocumentExtractor;
+  /** 初始 / 重置后的默认工作目录（默认会话工作区根）；独立终端传入 `/`，避免凭空创建不存在的会话工作区。 */
+  defaultCwd?: string;
 }
 
 /** 执行器允许调用方收紧的执行上限子集（均受硬上限钳制，不可放宽）。 */
@@ -482,7 +484,8 @@ function createSessionShellRunner(
   }
 
   let sessionTmpFs = createShellTmpFs(tmpMaxBytes);
-  let persistedCwd = workspaceRoot;
+  const defaultCwd = options.defaultCwd ?? workspaceRoot;
+  let persistedCwd = defaultCwd;
   let persistedEnv: Record<string, string> = {};
   let generation = 0;
   let disposed = false;
@@ -517,7 +520,7 @@ function createSessionShellRunner(
     const validated = await validateRealWorkspaceDir(insideWorkspace ? workspaceRoot : '/', candidate);
     if (!validated) {
       if (generation === capturedGen && !disposed && persistedCwd === candidate) {
-        persistedCwd = workspaceRoot;
+        persistedCwd = defaultCwd;
       }
       return workspaceRoot;
     }
@@ -1000,7 +1003,7 @@ function createSessionShellRunner(
           if (hasCandidateCwd && candidateCwd !== undefined) {
             persistedCwd = candidateCwd;
           } else if (removedPersistedCwd !== undefined && persistedCwd === removedPersistedCwd) {
-            persistedCwd = workspaceRoot;
+            persistedCwd = defaultCwd;
           }
           persistedEnv = reconcilePersistedEnv(
             persistedEnv,
@@ -1074,7 +1077,7 @@ function createSessionShellRunner(
           candidateCwd,
         );
         if (!stillValid && generation === capturedGen && !disposed && persistedCwd === candidateCwd) {
-          persistedCwd = workspaceRoot;
+          persistedCwd = defaultCwd;
         }
       }
       return result;
@@ -1088,7 +1091,7 @@ function createSessionShellRunner(
       throw new Error('Shell runner has been disposed.');
     }
     generation += 1;
-    persistedCwd = workspaceRoot;
+    persistedCwd = defaultCwd;
     persistedEnv = {};
     undoStore.clear();
     sessionTmpFs = createShellTmpFs(tmpMaxBytes);
@@ -1098,7 +1101,7 @@ function createSessionShellRunner(
     if (disposed) return;
     disposed = true;
     generation += 1;
-    persistedCwd = workspaceRoot;
+    persistedCwd = defaultCwd;
     persistedEnv = {};
     const reason = createAbortError('Shell runner disposed.');
     while (writeLockQueue.length > 0) {

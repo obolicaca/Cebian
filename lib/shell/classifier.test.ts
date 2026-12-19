@@ -304,9 +304,9 @@ describe('classifyShellCommand (real just-bash AST static risk classifier)', () 
     expect(blockedNetwork.reason).toMatch(/strict read-only/i);
   });
 
-  it('classifies curl / wget as networked high-risk commands and still checks their output paths', () => {
+  it('classifies curl / wget as networked workspace writes and still checks their output paths', () => {
     for (const cmd of ['curl https://example.com', 'wget https://example.com', 'env curl -s https://a.example | jq .']) {
-      expect(classify(cmd), cmd).toEqual({ level: 'destructiveOrDynamic', network: true });
+      expect(classify(cmd), cmd).toEqual({ level: 'workspaceWrite', network: true });
     }
     expect(classify('curl -o ../../escape.txt https://example.com').level).toBe('blocked');
     expect(classify('grep x logs.txt')).toEqual({ level: 'readonly' });

@@ -19,6 +19,7 @@ import {
   type SessionShellRunner,
 } from '@/lib/shell/runner';
 import {
+  GLOBAL_TERMINAL_SESSION_ID,
   isShellTerminalMessage,
   type ShellTerminalResponse,
   type ShellTerminalState,
@@ -104,10 +105,11 @@ function isSecurityViolationMessage(message: string): boolean {
 
 function defaultSessionState(sessionId: string): ShellSessionState {
   const workspaceRoot = workspaceRootForSession(sessionId);
+  const global = sessionId === GLOBAL_TERMINAL_SESSION_ID;
   return {
     workspaceRoot,
-    cwd: workspaceRoot,
-    relativeCwd: '',
+    cwd: global ? '/' : workspaceRoot,
+    relativeCwd: global ? '/' : '',
     envKeys: [],
   };
 }
@@ -132,7 +134,11 @@ function createShellTerminalController(
   options: ShellTerminalControllerOptions = {},
 ): ShellTerminalController {
   const sessions = options.sessions ?? sessionManager;
-  const createRunner = options.createRunner ?? ((sid: string) => createSessionShellRunner(sid));
+  const createRunner = options.createRunner ?? ((sid: string) => createSessionShellRunner(
+    sid,
+    // 独立终端不属于任何对话：默认从 VFS 根目录开始，避免凭空创建保留 ID 的工作区目录。
+    sid === GLOBAL_TERMINAL_SESSION_ID ? { defaultCwd: '/' } : undefined,
+  ));
   const maxStandaloneRunners = options.maxStandaloneRunners ?? DEFAULT_MAX_STANDALONE_RUNNERS;
   const standaloneIdleTtlMs = options.standaloneIdleTtlMs ?? DEFAULT_STANDALONE_IDLE_TTL_MS;
   const holdKeepAlive = options.onAcquireKeepAlive ?? acquireKeepAlive;

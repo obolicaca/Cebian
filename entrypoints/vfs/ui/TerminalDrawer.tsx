@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { resolveVirtualShellSettings, virtualShellSettings } from '@/lib/persistence/storage';
 import {
+  hasForbiddenPathSegment,
   isWorkspacePathForSession,
   normalizePath,
   resolveSessionWorkspacePath,
@@ -210,6 +211,15 @@ function resolveOptionalRelativeCwd(
 ): string | undefined {
   if (typeof rawCwd !== 'string' || rawCwd.trim().length === 0) return undefined;
   const workspaceRoot = workspaceRootForSession(sessionId);
+  const trimmed = rawCwd.trim();
+  // 终端以全局作用域运行：工作区以外的绝对目录原样保留（以 `/` 开头），由后台校验。
+  if (trimmed.startsWith('/')) {
+    const norm = normalizePath(trimmed);
+    if (hasForbiddenPathSegment(norm)) return undefined;
+    if (norm === workspaceRoot) return undefined;
+    if (norm.startsWith(`${workspaceRoot}/`)) return norm.slice(workspaceRoot.length + 1);
+    return norm;
+  }
   try {
     const resolved = resolveSessionWorkspacePath(sessionId, rawCwd.trim());
     if (resolved === workspaceRoot) return undefined;

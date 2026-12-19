@@ -10,6 +10,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { Spinner } from '@/components/ui/spinner';
 import { t } from '@/lib/i18n';
 import {
+  GLOBAL_TERMINAL_SESSION_ID,
   readTerminalLaunchParams,
   type TerminalLaunchParams,
 } from '@/lib/shell/terminal-protocol';
@@ -59,6 +60,9 @@ export default function App() {
     readTerminalLaunchParams(window.location.search),
   );
   const activeSessionId = !view.local ? sessionUuidOf(view.path) : null;
+  // 任意 VFS 目录都可打开终端：对话文件夹内复用该对话的终端，其他目录使用独立终端。
+  const terminalSessionId = !view.local ? (activeSessionId ?? GLOBAL_TERMINAL_SESSION_ID) : null;
+  const currentDir = view.kind === 'dir' ? view.path : (view.path.slice(0, view.path.lastIndexOf('/')) || '/');
 
   // 静默刷新替换掉的旧视图资源（blob URL / pdf.js 文档）延迟到新视图 commit 之后释放，
   // 避免旧 FileView / PdfView 尚未卸载前底层句柄已被销毁。
@@ -73,12 +77,13 @@ export default function App() {
   // 进入合法会话工作区时消费一次 `?terminal=1&cmd=...&cwd=...` 启动参数并清理查询串；
   // 离开会话工作区时收起终端抽屉并清空预填状态。
   useEffect(() => {
-    if (!activeSessionId) {
+    if (!terminalSessionId) {
       pendingLaunchRef.current = null;
       setTerminalOpen(false);
       setTerminalPrefill(null);
       return;
     }
+    if (!activeSessionId) return;
     const launch = pendingLaunchRef.current;
     if (launch?.openTerminal) {
       pendingLaunchRef.current = null;
@@ -95,7 +100,7 @@ export default function App() {
         window.history.replaceState(null, '', window.location.pathname + window.location.hash);
       }
     }
-  }, [activeSessionId]);
+  }, [activeSessionId, terminalSessionId]);
 
   const handleWorkspaceMutated = useCallback(() => {
     refreshViewRef.current?.();
@@ -107,13 +112,18 @@ export default function App() {
   }, []);
 
   const handleToggleTerminal = useCallback(() => {
-    setTerminalOpen((prev) => !prev);
-    setTerminalPrefill(null);
-  }, []);
+    // 打开时从文件管理器当前目录开始。
+    if (!terminalOpen && terminalSessionId) {
+      setTerminalPrefill((p) => ({ sessionId: terminalSessionId, cwd: currentDir, nonce: (p?.nonce ?? 0) + 1 }));
+    } else {
+      setTerminalPrefill(null);
+    }
+    setTerminalOpen(!terminalOpen);
+  }, [terminalOpen, terminalSessionId, currentDir]);
 
   const handlePrefillConsumed = useCallback(() => {
-    setTerminalPrefill((prev) => (prev?.sessionId === activeSessionId ? null : prev));
-  }, [activeSessionId]);
+    setTerminalPrefill((prev) => (prev?.sessionId === terminalSessionId ? null : prev));
+  }, [terminalSessionId]);
   useLayoutEffect(() => {
     if (main.current && view.local) main.current.scrollTop = view.local.folder?.scrollTop ?? 0;
   }, [view]);
@@ -292,8 +302,8 @@ export default function App() {
             onModeChange={setMode}
             isDownloading={isDownloading}
             onDownload={handleDownload}
-            terminalOpen={Boolean(activeSessionId && terminalOpen)}
-            onToggleTerminal={activeSessionId ? handleToggleTerminal : undefined}
+            terminalOpen={Boolean(terminalSessionId && terminalOpen)}
+            onToggleTerminal={terminalSessionId ? handleToggleTerminal : undefined}
           />
         </header>
 
@@ -343,16 +353,16 @@ export default function App() {
           )}
         </main>
 
-        {activeSessionId && terminalOpen && (
+        {terminalSessionId && terminalOpen && (
           <TerminalDrawer
-            key={activeSessionId}
-            sessionId={activeSessionId}
+            key={terminalSessionId}
+            sessionId={terminalSessionId}
             onClose={handleCloseTerminal}
             onNavigate={navigateTo}
             onWorkspaceMutated={handleWorkspaceMutated}
-            prefillCommand={terminalPrefill?.sessionId === activeSessionId ? terminalPrefill.command : undefined}
-            prefillCwd={terminalPrefill?.sessionId === activeSessionId ? terminalPrefill.cwd : undefined}
-            prefillNonce={terminalPrefill?.sessionId === activeSessionId ? terminalPrefill.nonce : undefined}
+            prefillCommand={terminalPrefill?.sessionId === terminalSessionId ? terminalPrefill.command : undefined}
+            prefillCwd={terminalPrefill?.sessionId === terminalSessionId ? terminalPrefill.cwd : undefined}
+            prefillNonce={terminalPrefill?.sessionId === terminalSessionId ? terminalPrefill.nonce : undefined}
             onPrefillConsumed={handlePrefillConsumed}
           />
         )}
