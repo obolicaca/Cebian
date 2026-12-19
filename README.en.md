@@ -147,9 +147,9 @@ If you like Cebian:
 
 If this project has been helpful, you're welcome to buy me a coffee~
 
-[![WeChat Reward](./public/sponsor/wechat-button.png)](./public/sponsor/wechat-qr.jpeg)
-
 [![Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/maotoumao)
+
+[![WeChat Reward](./public/sponsor/wechat-button.png)](./public/sponsor/wechat-qr.jpeg)
 
 ### 🌟 Ultimate Sponsor
 
