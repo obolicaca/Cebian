@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## 1.12.2 - 2026-12-19
+
 ### 新增 / Added
 
 - 新增内置虚拟 Shell 沙箱（`run_shell`），在 Chrome、Edge 与 Firefox 三端均可以当前对话的虚拟工作区（`/workspaces/<sessionId>`）为默认目录、配合独立内存 `/tmp` 运行 `grep`、`rg`、`jq`、`awk`、`sed`、`diff`、`sort`、`uniq`、`find`、`gzip` 等 Unix 管道与文本批处理命令；不访问宿主机文件系统且不新增扩展权限，基于 AST 接入三档审批策略（`ask`、`assist`、`full`）并在只读通道强制启用底层只读锁，非 0 退出码正常返回，超长输出自动溢写至工作区 `.shell-outputs/` 日志。
@@ -41,33 +43,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Added a Virtual shell sandbox panel under Settings → Chat to toggle the sandbox on or off (keeping tool declarations and system prompt guidance in sync), switch between Read & write and Strict read-only modes, and expand the privacy boundary and built-in command reference; settings participate in backup and restore with English, Simplified Chinese, and Traditional Chinese localization.
 - Added an independent 1–3 pane side-by-side multi-model AI sidebar: use the top-left `+` menu to start a new chat or open a new pane on the left, click any pane to highlight it with a theme-colored side border, drag pane headers directly to reorder, resize split dividers (280px minimum, double-click to equalize), browse per-pane embedded history with duplicate-open protection and “Open in new pane”, route webpage selection actions and floating ball deliveries to the active pane (falling back to the rightmost main pane when closed), carry the full layout across Expand/Return tab handoffs, and navigate with `Alt+1/2/3`, `Alt+N`, `Alt+W`, and `Esc`.
 - Added a “When closing the sidebar” setting in Settings → Chat to keep running chats in the background by default or stop them immediately (automatic tasks are always exempt).
-
-### 变更 / Changed
-
-- 优化本地与 WebDAV 备份恢复体系：将悬浮球停靠位置与浏览器 MCP（WebMCP 开关/允许站点白名单与扩展 MCP 源）纳入普通设置迁移；自动省略未改动的内置默认技能并在恢复时防止旧备份反向降级新版默认技能，同时在覆写技能时撤销本机旧权限授权。
-- 精简备份包体积并清理跨环境脏数据：工作区备份严格过滤已删会话的孤儿目录与内部 `.context-archive` 压缩归档；自动任务支持选择是否附带历史执行记录（「完整备份」默认仅留任务规则），导出阶段自动清理孤儿草稿确认、过期一次性调度与运行态字段；导出与恢复双端清洗 `memorySettings.followUpEpoch` 及会话网页记录中的旧 `tabId` / `boundTabId`。
-- 升级「创建备份」与「恢复预览」弹窗：支持在自定义备份中按需选择是否包含 OAuth 登录 Token，清晰区分「导入即用」的长期凭据与「可能需重登」的 OAuth / 会话级凭据；恢复预览补齐资料库、自动任务、工作区文件与非敏感凭据分类统计。
-- 提升全部 6 套主题（浅/深共 12 组）下对话页与辅助文字清晰度：移除已回答提问卡（`AskUserBlock`）与已决策权限卡（`PermissionRequestBlock`）整卡 `opacity-60` 叠灰，改为柔和淡色只读卡片与淡色主题底纹已选按钮（保持主题色文字清晰可见且明确表示不可再操作，交互态提问卡始终提供自由补充输入框），加深全主题 `--muted-foreground` 与代码注释对比度至 WCAG AAA 级，并优化浅色模式字体渲染及思考过程、工具卡片、引用块和底部折叠条文字层级。
-- 统一审批规则：不再按 AI 使用的是文件工具还是命令行区分，改为按操作类别判断。「请求批准」下除查看外都需批准；「帮我批准」下只有删除（含文件工具覆盖已有文件、无法预先看懂的命令）需要批准，其余如工作区内外写入、联网、网页操作、外部工具都自动通过（采用「帮我批准」的自动任务同样适用）；「完全访问」全部自动。「总是允许」改为在当前对话内对同一类操作生效（联网按网站、外部工具按服务、其他浏览器能力按工具区分），修复了同一工具换参数仍反复弹卡的问题，AI 文件工具与命令行共用同一份系统目录保护名单。
-
-- Improved local and WebDAV backup/restore for seamless upgrades and cross-browser migration: included floating ball position and Browser MCP configuration (WebMCP toggle/allowed origins and extension MCP sources) in general settings; automatically omit unmodified built-in skills on export, prevent older backups from downgrading newer built-in skills on restore, and revoke stale local skill grants when skill files are replaced.
-- Reduced backup bloat and stripped environment-specific state: filtered deleted sessions' orphaned workspaces and internal `.context-archive` dumps from workspace backups; made automatic task run history optional (full backup now keeps task rules cleanly by default) while pruning orphaned draft confirmations, expired one-time schedules, and transient run fields; scrubbed `memorySettings.followUpEpoch` and stale session `webPages` `tabId` / `boundTabId` on both export and restore.
-- Upgraded Create Backup and Restore Preview dialogs: added an optional toggle for OAuth login tokens with clear messaging distinguishing ready-to-use long-lived credentials from OAuth / session-scoped logins, and added full category statistics (Library, automatic tasks, workspace files, and non-sensitive credential breakdowns) to the restore preview.
-- Improved chat and theme text legibility across all 6 theme presets (12 light/dark combinations): replaced whole-card `opacity-60` washout on settled ask-user and permission cards with recessed read-only surfaces and soft theme-tinted selected option pills that keep theme-colored text crisp while indicating locked choices (and always provide the free-text reply box on interactive ask-user prompts), raised `--muted-foreground` and syntax comment contrast to WCAG AAA levels, limited `-webkit-font-smoothing: antialiased` to dark mode for crisper light-mode rendering, and strengthened text hierarchy in thinking blocks, tool cards, blockquotes, and composer disclosures.
-- Unified approval rules: approvals now depend on the kind of operation instead of whether the AI uses file tools or the shell. Ask requires approval for everything except viewing; Assist only asks before deletions (including file-tool overwrites of existing files and commands that cannot be understood in advance) and automatically approves writes inside or outside the workspace, network access, page actions, and external tools; Full access approves everything (automatic tasks using Assist follow the same rules). "Always allow" now covers the same kind of operation for the rest of the conversation (network per site, external tools per service, other browser abilities per tool), fixing cards that kept reappearing when the same tool was called with different arguments, and AI file tools and shell commands share one protected system directory list.
-
-### 修复 / Fixed
-
-- 修复在对话表格中划词点击「引用」「复制 Markdown」或「收藏」时因缺少表头行而输出原始 `<table class="...">` HTML/CSS 代码的问题：单格划词直接输出干净文本与行内 Markdown，跨格/多行局部划词输出规范 Markdown 表格行，完整选中含表头表格输出标准 GFM Markdown 表格；同时清理 Markdown 渲染表格/列表等元素上泄露的 `node="[object Object]"` DOM 属性。
-- 修复任务运行中切换到「完全访问」不立即生效、本轮剩余工具调用仍弹审批的问题：切换后后续审批判定立即按新档位执行，已在等待的审批卡自动放行；仅 AI 主动向你提问的卡片仍会等待回答。
-
-- Fixed quoting, copying as Markdown, or favoriting selections inside Markdown tables emitting raw `<table class="...">` HTML/CSS when the table header was not included: single-cell selections now output clean text/inline Markdown, partial multi-cell/multi-row selections output clean Markdown table rows, and full tables with headers output standard GFM Markdown tables; also stopped leaking react-markdown's `node="[object Object]"` prop onto rendered DOM elements.
-- Fixed switching to Full access mid-turn not taking effect until the next message: subsequent approval checks now use the new policy immediately and any waiting approval card is released; only questions the AI asks you still wait for an answer.
-
-## 1.12.2 - 2026-12-17
-
-### 新增 / Added
-
 - 「设置 → 外观」新增 6 套低饱和主题风格（经典默认、苹果黑白灰、护眼羊皮纸、磨砂玻璃、雾感石板蓝、鼠尾草灰绿），全部支持浅色、深色与跟随系统，全仓 12 组语义色阶（含警示、媒体/采集胶囊、全量语法高亮与阴影/遮罩）均达 WCAG AA+/AAA 对比度并实时同步生效于侧边栏、独立设置页、文件浏览器、用户授权页、网页悬浮球、划词工具条、内联结果卡与截图图片编辑器；磨砂玻璃主题支持 `prefers-reduced-transparency` 降级与独立清晰边框。
 - 对话输入框 `/` 菜单整理为「指令」与「技能」两栏，内置系统指令（`new`、`clear`、`compact [保留重点]`、`prune`、`exit`）与自定义提示词同归「指令」下并采用绿色内联胶囊样式，支持在输入框中悬停图标一键移除或回车 / 发送执行。
 - 上下文压缩新增 80% 主动提醒卡片与可展开的压缩结果卡片：达到阈值时可选择「立即压缩（可填保留重点）」「仅轻量瘦身」或「暂不压缩」，接近 92% 硬安全线自动兜底；结果卡片展示前后 Token 对比、节省比例、耗时、结构化摘要与归档索引，并支持「补充重点重新压缩」。
@@ -116,6 +91,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 变更 / Changed
 
+- 优化本地与 WebDAV 备份恢复体系：将悬浮球停靠位置与浏览器 MCP（WebMCP 开关/允许站点白名单与扩展 MCP 源）纳入普通设置迁移；自动省略未改动的内置默认技能并在恢复时防止旧备份反向降级新版默认技能，同时在覆写技能时撤销本机旧权限授权。
+- 精简备份包体积并清理跨环境脏数据：工作区备份严格过滤已删会话的孤儿目录与内部 `.context-archive` 压缩归档；自动任务支持选择是否附带历史执行记录（「完整备份」默认仅留任务规则），导出阶段自动清理孤儿草稿确认、过期一次性调度与运行态字段；导出与恢复双端清洗 `memorySettings.followUpEpoch` 及会话网页记录中的旧 `tabId` / `boundTabId`。
+- 升级「创建备份」与「恢复预览」弹窗：支持在自定义备份中按需选择是否包含 OAuth 登录 Token，清晰区分「导入即用」的长期凭据与「可能需重登」的 OAuth / 会话级凭据；恢复预览补齐资料库、自动任务、工作区文件与非敏感凭据分类统计。
+- 提升全部 6 套主题（浅/深共 12 组）下对话页与辅助文字清晰度：移除已回答提问卡（`AskUserBlock`）与已决策权限卡（`PermissionRequestBlock`）整卡 `opacity-60` 叠灰，改为柔和淡色只读卡片与淡色主题底纹已选按钮（保持主题色文字清晰可见且明确表示不可再操作，交互态提问卡始终提供自由补充输入框），加深全主题 `--muted-foreground` 与代码注释对比度至 WCAG AAA 级，并优化浅色模式字体渲染及思考过程、工具卡片、引用块和底部折叠条文字层级。
+- 统一审批规则：不再按 AI 使用的是文件工具还是命令行区分，改为按操作类别判断。「请求批准」下除查看外都需批准；「帮我批准」下只有删除（含文件工具覆盖已有文件、无法预先看懂的命令）需要批准，其余如工作区内外写入、联网、网页操作、外部工具都自动通过（采用「帮我批准」的自动任务同样适用）；「完全访问」全部自动。「总是允许」改为在当前对话内对同一类操作生效（联网按网站、外部工具按服务、其他浏览器能力按工具区分），修复了同一工具换参数仍反复弹卡的问题，AI 文件工具与命令行共用同一份系统目录保护名单。
+
+- Improved local and WebDAV backup/restore for seamless upgrades and cross-browser migration: included floating ball position and Browser MCP configuration (WebMCP toggle/allowed origins and extension MCP sources) in general settings; automatically omit unmodified built-in skills on export, prevent older backups from downgrading newer built-in skills on restore, and revoke stale local skill grants when skill files are replaced.
+- Reduced backup bloat and stripped environment-specific state: filtered deleted sessions' orphaned workspaces and internal `.context-archive` dumps from workspace backups; made automatic task run history optional (full backup now keeps task rules cleanly by default) while pruning orphaned draft confirmations, expired one-time schedules, and transient run fields; scrubbed `memorySettings.followUpEpoch` and stale session `webPages` `tabId` / `boundTabId` on both export and restore.
+- Upgraded Create Backup and Restore Preview dialogs: added an optional toggle for OAuth login tokens with clear messaging distinguishing ready-to-use long-lived credentials from OAuth / session-scoped logins, and added full category statistics (Library, automatic tasks, workspace files, and non-sensitive credential breakdowns) to the restore preview.
+- Improved chat and theme text legibility across all 6 theme presets (12 light/dark combinations): replaced whole-card `opacity-60` washout on settled ask-user and permission cards with recessed read-only surfaces and soft theme-tinted selected option pills that keep theme-colored text crisp while indicating locked choices (and always provide the free-text reply box on interactive ask-user prompts), raised `--muted-foreground` and syntax comment contrast to WCAG AAA levels, limited `-webkit-font-smoothing: antialiased` to dark mode for crisper light-mode rendering, and strengthened text hierarchy in thinking blocks, tool cards, blockquotes, and composer disclosures.
+- Unified approval rules: approvals now depend on the kind of operation instead of whether the AI uses file tools or the shell. Ask requires approval for everything except viewing; Assist only asks before deletions (including file-tool overwrites of existing files and commands that cannot be understood in advance) and automatically approves writes inside or outside the workspace, network access, page actions, and external tools; Full access approves everything (automatic tasks using Assist follow the same rules). "Always allow" now covers the same kind of operation for the rest of the conversation (network per site, external tools per service, other browser abilities per tool), fixing cards that kept reappearing when the same tool was called with different arguments, and AI file tools and shell commands share one protected system directory list.
 - 统一重构整个「设置中心」（外观、AI 提供商、MCP、对话、页面交互、提示词、技能、记忆、数据、关于及所有子编辑页）与全插件模态弹窗、确认框、下拉菜单及用户授权页为一致的 macOS 分组呼吸卡片体系，精简语言说明文案，统一滑杆数值胶囊、药丸单选组与小圆角克制层级，保留 100% 原有设置与交互能力；文件图标强调色、代码高亮与拖拽指示线随当前主题自适应。
 - 上下文压缩升级为水线微压缩前置、高保真头尾序列化、8 段结构化账本与关闭冗余深度思考的并发分块归约，并将被折叠的大工具输出与压缩前历史自动归档至会话工作区以支持后续按需回查；「设置 → 对话 → 上下文压缩」新增触发方式（提醒我确认 / 静默自动压缩）与自动微压缩开关。
 - 新对话欢迎页的「整理我的标签页」改为直接按悬浮球的标签页分类设置分组当前窗口标签页并支持撤销；悬浮球的「总结当前页面」与「提取页面要点」改为向侧边栏 Agent 发送标准提示词，完整启用读页等工具能力。
@@ -146,6 +132,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### 修复 / Fixed
 
+- 修复在对话表格中划词点击「引用」「复制 Markdown」或「收藏」时因缺少表头行而输出原始 `<table class="...">` HTML/CSS 代码的问题：单格划词直接输出干净文本与行内 Markdown，跨格/多行局部划词输出规范 Markdown 表格行，完整选中含表头表格输出标准 GFM Markdown 表格；同时清理 Markdown 渲染表格/列表等元素上泄露的 `node="[object Object]"` DOM 属性。
+- 修复任务运行中切换到「完全访问」不立即生效、本轮剩余工具调用仍弹审批的问题：切换后后续审批判定立即按新档位执行，已在等待的审批卡自动放行；仅 AI 主动向你提问的卡片仍会等待回答。
+
+- Fixed quoting, copying as Markdown, or favoriting selections inside Markdown tables emitting raw `<table class="...">` HTML/CSS when the table header was not included: single-cell selections now output clean text/inline Markdown, partial multi-cell/multi-row selections output clean Markdown table rows, and full tables with headers output standard GFM Markdown tables; also stopped leaking react-markdown's `node="[object Object]"` prop onto rendered DOM elements.
+- Fixed switching to Full access mid-turn not taking effect until the next message: subsequent approval checks now use the new policy immediately and any waiting approval card is released; only questions the AI asks you still wait for an answer.
 - 修复系统明暗模式与 Cebian 主题不一致时，GitHub 等纯单色网站图标在浅色主题下发白隐形或在深色主题下发黑不可见的问题，自动按像素极性随当前主题反色适配。
 - 修复 Firefox 环境下缺少 `chrome.sidePanel` 导致后台启动报错及悬浮球切换异常的问题。
 - 修复划词工具条右键拖拽手柄卡死、可被拖出视口以及在 RTL 或竖排网页中页面注入控件布局错乱的问题。

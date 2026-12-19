@@ -3,6 +3,10 @@ name: Build and Upload Artifacts
 on:
   workflow_dispatch:
     inputs:
+      ref:
+        description: 'Git ref to build (branch, tag, or SHA; defaults to the branch selected above)'
+        required: false
+        type: string
       browser:
         description: 'Target browser'
         required: true
@@ -26,6 +30,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -74,6 +80,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - name: Package each skill directory
         run: |
