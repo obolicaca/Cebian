@@ -22,6 +22,7 @@ import { copyText } from '@/lib/ui/clipboard';
 import { selectionToMarkdown } from '@/lib/ui/selection-markdown';
 import { windowAroundSelection } from '@/lib/ui/selection-context';
 import { setupToolbarTooltips } from '@/lib/ui/toolbar-tooltip.js';
+import { clampToViewport } from '@/lib/ui/viewport-clamp';
 import { truncate } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import type { PreviewRect } from '@/lib/ui/vfs-preview-protocol';
@@ -263,23 +264,29 @@ function SelectionToolbar({ root, path, htmlPreview, previewSelection }: Selecti
       const custom = dragPosRef.current;
       if (custom) {
         setPosition({
-          left: Math.max(GAP, Math.min(custom.left, vw - width - GAP)),
-          top: Math.max(GAP, Math.min(custom.top, vh - height - GAP)),
+          left: clampToViewport(custom.left, width, vw, GAP),
+          top: clampToViewport(custom.top, height, vh, GAP),
         });
         return;
       }
-      const leftFor = (rect: DOMRect) => Math.max(GAP, Math.min(rect.left + rect.width / 2 - width / 2, vw - width - GAP));
+      const leftFor = (rect: DOMRect) => clampToViewport(rect.left + rect.width / 2 - width / 2, width, vw, GAP);
       const above = { left: leftFor(anchor.first), top: anchor.first.top - height - GAP };
       const below = { left: leftFor(anchor.last), top: anchor.last.bottom + GAP };
       const fitsAbove = above.top >= GAP;
       const fitsBelow = below.top <= vh - height - GAP;
       const pos = toolbarPlacement === 'below' ? (fitsBelow ? below : above) : fitsAbove ? above : below;
-      setPosition({ left: pos.left, top: Math.max(GAP, Math.min(pos.top, vh - height - GAP)) });
+      setPosition({ left: pos.left, top: clampToViewport(pos.top, height, vh, GAP) });
     };
     place();
     const observer = new ResizeObserver(place);
     observer.observe(bar);
-    return () => observer.disconnect();
+    // 视口变化（窗口缩放 / 侧栏开合）时重排：沙箱中继锚点不随 resize 刷新，
+    // 不重排会沿用旧视口坐标，窄窗下右侧按钮被裁掉点不到。
+    window.addEventListener('resize', place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', place);
+    };
   }, [anchor, toolbarPlacement, card]);
 
   const showBar = enabled && !card && Boolean(anchor);

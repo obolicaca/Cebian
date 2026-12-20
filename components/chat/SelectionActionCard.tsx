@@ -3,6 +3,7 @@ import { label } from '@/lib/page-actions/ball-labels';
 import type { SelectionSource } from '@/lib/page-actions/selection-translation';
 import { selectionSource, translateLocally } from './selection-translation';
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -13,6 +14,7 @@ import {
 } from 'react';
 import { Copy, Check, Files, Loader2, Mic, RotateCcw, Send, X, PanelRight, Quote } from 'lucide-react';
 import { Tooltip as TooltipPrimitive } from 'radix-ui';
+import { clampToViewport } from '@/lib/ui/viewport-clamp';
 import Markdown from 'react-markdown';
 import type { Root, PhrasingContent } from 'mdast';
 import { visit, SKIP } from 'unist-util-visit';
@@ -343,8 +345,15 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
     }
   };
   const title = t('pageActions.toolbar.chat');
-  const left = dragPosition?.left ?? Math.max(GAP, Math.min(lines.last.left, window.innerWidth - CHAT_WIDTH - GAP));
-  const top = dragPosition?.top ?? Math.max(GAP, Math.min(lines.last.bottom + GAP, window.innerHeight - 440));
+  const [, setViewportTick] = useState(0);
+  useEffect(() => {
+    const onResize = () => setViewportTick(tick => tick + 1);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const chatWidth = Math.min(CHAT_WIDTH, window.innerWidth - 2 * GAP);
+  const left = clampToViewport(dragPosition?.left ?? lines.last.left, chatWidth, window.innerWidth, GAP);
+  const top = clampToViewport(dragPosition?.top ?? lines.last.bottom + GAP, 440, window.innerHeight, GAP);
   const micLabel = t(dictation.active ? 'chat.composer.voiceStop' : 'chat.composer.voiceStart');
   const copyReply = (value: string, key: string) => {
     void copyText(value).then((ok) => { if (ok) setCopied(key); });
@@ -355,7 +364,7 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
       className={`cebian-selection-chat${inSidebar ? ' sidebar' : ''}`}
       data-theme={inSidebar ? undefined : isDark ? 'dark' : 'light'}
       data-theme-preset={inSidebar ? undefined : preset}
-      style={{ ...cardStyle, width: CHAT_WIDTH, left, top, maxHeight: `min(660px, calc(100dvh - ${top + GAP}px))`,
+      style={{ ...cardStyle, width: chatWidth, left, top, maxHeight: `min(660px, calc(100dvh - ${top + GAP}px))`,
         background: 'var(--surface)', color: 'var(--ink)', borderColor: 'var(--line)', borderRadius: 16, cursor: 'move',
         overflow: 'visible' }}
       onPointerDown={(event) => {
@@ -371,8 +380,8 @@ export function SelectionChatCard({ text, lines, onClose, copyText, inSidebar, m
         if (active?.id !== event.pointerId) return;
         const rect = event.currentTarget.getBoundingClientRect();
         setDragPosition({
-          left: Math.max(GAP, Math.min(event.clientX - active.x, window.innerWidth - rect.width - GAP)),
-          top: Math.max(GAP, Math.min(event.clientY - active.y, window.innerHeight - rect.height - GAP)),
+          left: clampToViewport(event.clientX - active.x, rect.width, window.innerWidth, GAP),
+          top: clampToViewport(event.clientY - active.y, rect.height, window.innerHeight, GAP),
         });
       }}
       onLostPointerCapture={() => { drag.current = null; }}
@@ -610,13 +619,12 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
   // （top 固定、向下生长），否则放首行上方并锚底边（bottom 固定、向上生长）——流式增高不跳。
   // 选区首末行可能都在视口外（长选区自动滚动后），锚定边要夹在视口内，至少露出
   // MIN_CARD_HEIGHT；两侧都放不下时宁可盖住部分选区，也不能让卡片开到屏幕外。
-  useLayoutEffect(() => {
+  const placeCard = useCallback(() => {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const w = Math.min(CARD_WIDTH, vw - 2 * GAP);
     const { first, last } = lines;
-    const leftFor = (rect: DOMRect) =>
-      Math.max(GAP, Math.min(rect.left + rect.width / 2 - w / 2, vw - w - GAP));
+    const leftFor = (rect: DOMRect) => clampToViewport(rect.left + rect.width / 2 - w / 2, w, vw, GAP);
     const clampEdge = (edge: number) => Math.max(GAP, Math.min(edge, vh - MIN_CARD_HEIGHT - GAP));
     const spaceBelow = vh - last.bottom - GAP;
     const spaceAbove = first.top - GAP;
@@ -626,6 +634,11 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
       setPlacement({ left: leftFor(first), bottom: clampEdge(vh - first.top + GAP) });
     }
   }, [lines]);
+  useLayoutEffect(() => {
+    placeCard();
+    window.addEventListener('resize', placeCard);
+    return () => window.removeEventListener('resize', placeCard);
+  }, [placeCard]);
 
   // 展示与复制都用后处理后的文本（没配脚本或脚本失败时就是原始输出）。
   const shown = transformed ?? content;
@@ -665,8 +678,8 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
       if (ev.pointerId !== pointerId) return;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const left = Math.max(GAP, Math.min(ev.clientX - offsetX, vw - w - GAP));
-      const top = Math.max(GAP, Math.min(ev.clientY - offsetY, vh - h - GAP));
+      const left = clampToViewport(ev.clientX - offsetX, w, vw, GAP);
+      const top = clampToViewport(ev.clientY - offsetY, h, vh, GAP);
       setDragPos({ left, top });
     };
     const cleanup = () => {
@@ -701,7 +714,10 @@ export function ResultCard({ actionId, quoteRequestId, title, text, vars, lines,
     // 首帧尚未算出位置时先隐藏，避免闪到 (0,0)。
     visibility: anchored ? 'visible' : 'hidden',
     ...(dragPos
-      ? { left: dragPos.left, top: dragPos.top }
+      ? {
+          left: clampToViewport(dragPos.left, Math.min(CARD_WIDTH, window.innerWidth - 2 * GAP), window.innerWidth, GAP),
+          top: clampToViewport(dragPos.top, MIN_CARD_HEIGHT, window.innerHeight, GAP),
+        }
       : placement
         ? 'top' in placement
           ? { left: placement.left, top: placement.top }

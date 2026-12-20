@@ -3,6 +3,7 @@
 // 调用方持有 dragPosRef（自定义位置，重排时优先）与 draggingRef（拖拽中抑制选区结算）。
 
 import { useCallback, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { clampToViewport } from '@/lib/ui/viewport-clamp';
 
 interface ToolbarPosition {
   left: number;
@@ -70,11 +71,9 @@ function useToolbarDrag(options: ToolbarDragOptions) {
     const onPointerMove = (moveEvent: PointerEvent) => {
       if (moveEvent.pointerId !== pointerId) return;
       const currentBar = barRef.current;
-      const maxLeft = Math.max(gap, window.innerWidth - (currentBar?.offsetWidth ?? 0) - gap);
-      const maxTop = Math.max(gap, window.innerHeight - (currentBar?.offsetHeight ?? 0) - gap);
       const next = {
-        left: Math.min(maxLeft, Math.max(gap, base.left + (moveEvent.clientX - startX))),
-        top: Math.min(maxTop, Math.max(gap, base.top + (moveEvent.clientY - startY))),
+        left: clampToViewport(base.left + (moveEvent.clientX - startX), currentBar?.offsetWidth ?? 0, window.innerWidth, gap),
+        top: clampToViewport(base.top + (moveEvent.clientY - startY), currentBar?.offsetHeight ?? 0, window.innerHeight, gap),
       };
       dragPosRef.current = next;
       optionsRef.current.onMove(next);
