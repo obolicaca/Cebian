@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## 1.12.3 - 2026-12-20
+
 ### 新增 / Added
 
 - VFS 文件管理器支持预览内直接编辑：HTML / Markdown 预览点击即改（HTML 编辑态加载禁脚本干净副本，普通点击放光标、Ctrl/Cmd+点击开链接；Markdown 保留 frontmatter，数学 / 内嵌 HTML 块提示到源码视图改），CSV 预览支持单元格编辑与增删行，纯文本 / 代码文件直接可编辑；JSON / YAML / SVG 点击预览跳到可编辑源码视图；图片 / 视频 / PDF / 附件快照保持只读；Firefox 的 HTML 预览退化为源码编辑。
@@ -39,6 +41,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 设置页文件编辑器的自动保存防抖从 500ms 调整为 1 秒，与 VFS 文件编辑共用同一保存管线。
 
 - The settings file editor's autosave debounce changed from 500ms to 1 second, sharing the same save pipeline as VFS file editing.
+
+### 修复 / Fixed
+
+- 修复 VFS 划词「收藏」报「资料库操作失败」、以及「总结 / 翻译 / 解释 / 对话」后「在侧边栏继续」报「无法打开标签页」的问题：VFS 文件来源的收藏与侧边栏会话交接在 Chrome / Vivaldi 真实环境验证通过。
+- 修复窄窗口下划词工具条溢出视口、「对话 / 收藏」点不到的问题：视口变化时工具条与结果 / 对话卡片自动重排并夹取在视口内，卡片宽度随窄视口收窄。
+- 修复 Windows Vivaldi 下 Shift+Enter / Ctrl+Enter 在输入框被当成发送的问题：Enter 修饰键兜底扩展到所有平台，换行与发送行为与 macOS 一致。
+
+- Fixed VFS selection "Favorite" failing with a library error and "Continue in sidebar" after summarize / translate / explain / chat failing to open the sidebar: VFS-sourced favorites and sidebar handoff now work, verified against real Chrome / Vivaldi profiles.
+- Fixed the selection toolbar overflowing the viewport in narrow windows where "Chat / Favorite" became unclickable: the toolbar and result / chat cards reposition on viewport changes and clamp inside the viewport, and cards shrink to fit narrow viewports.
+- Fixed Shift+Enter / Ctrl+Enter sending instead of inserting a line break in the composer on Windows Vivaldi: the Enter modifier-key fallback now applies on all platforms, matching macOS behavior.
 
 ## 1.12.2 - 2026-12-19
 
