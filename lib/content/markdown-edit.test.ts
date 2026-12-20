@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { planMarkdownEdit, splitMarkdownFrontmatter, markdownBlockHtml, htmlBlockToMarkdown } from '@/lib/content/markdown-edit';
+import { planMarkdownEdit, splitMarkdownFrontmatter, joinMarkdownFrontmatter, markdownBlockHtml, htmlBlockToMarkdown } from '@/lib/content/markdown-edit';
 
 describe('planMarkdownEdit', () => {
   it('按顶层块切分，块源码拼接等于原文', () => {
@@ -30,6 +30,12 @@ describe('planMarkdownEdit', () => {
     const plan = planMarkdownEdit('$$\nx^2\n$$\n');
     expect(plan.blocks[0].editable).toBe(false);
     expect(plan.blocks[0].reason).toBe('math');
+  });
+
+  it('空正文规划为单个空可编辑块，满足拼接不变量', () => {
+    const plan = planMarkdownEdit('');
+    expect(plan.blocks).toEqual([{ source: '', editable: true }]);
+    expect(plan.blocks.map(block => block.source).join('')).toBe('');
   });
 });
 
@@ -105,6 +111,14 @@ describe('splitMarkdownFrontmatter', () => {
     expect(frontmatter + body).toBe(content);
     expect(body).toBe('body\r\n');
   });
+
+  it('无尾随换行的仅 frontmatter 文件拼回非空正文时自动补换行保护分隔符', () => {
+    const { frontmatter } = splitMarkdownFrontmatter('---\ntitle: T\n---');
+    expect(joinMarkdownFrontmatter(frontmatter, 'hello')).toBe('---\ntitle: T\n---\nhello');
+    expect(joinMarkdownFrontmatter('---\r\ntitle: T\r\n---', 'hello')).toBe('---\r\ntitle: T\r\n---\r\nhello');
+    expect(joinMarkdownFrontmatter('---\ntitle: T\n---', '')).toBe('---\ntitle: T\n---');
+    expect(joinMarkdownFrontmatter('---\ntitle: T\n---\n', 'hello')).toBe('---\ntitle: T\n---\nhello');
+  });
 });
 
 describe('markdown block round-trip', () => {
@@ -145,5 +159,19 @@ describe('markdown block round-trip', () => {
     const html = markdownBlockHtml('Some **bold** text.\n');
     const edited = html.replace('bold', 'strong-word');
     expect(htmlBlockToMarkdown(edited)).toBe('Some **strong-word** text.');
+  });
+
+  it('空块渲染为可点击占位段落，回转仍为空串不标脏', () => {
+    const html = markdownBlockHtml('');
+    expect(html).toBe('<p><br></p>');
+    expect(htmlBlockToMarkdown(html)).toBe('');
+  });
+
+  it('单块内换行新增标题后回转保留两块结构，且不转义实时生成的标题', () => {
+    expect(htmlBlockToMarkdown('<h3>原标题</h3><h2>nihao</h2>')).toBe('### 原标题\n\n## nihao');
+  });
+
+  it('回转时剥离行内编辑辅助用的零宽空格', () => {
+    expect(htmlBlockToMarkdown('<p><strong>粗体</strong>\u200B后续文字</p>')).toBe('**粗体**后续文字');
   });
 });

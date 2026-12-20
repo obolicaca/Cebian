@@ -1882,16 +1882,8 @@ chat:
     truncated: "Output truncated."
     truncatedWithSpill: "Output truncated. View or download the full log above."
     fullOutputLog: "Full output log"
+    files: "Files"
     error: "Error"
-    # $1 = count of created files
-    changedCreated: "+$1 created"
-    # $1 = count of modified files
-    changedModified: "~$1 modified"
-    # $1 = count of deleted files
-    changedDeleted: "-$1 deleted"
-    # $1 = count of additional changed files not yet shown
-    moreFiles: "+$1 more"
-    showLessFiles: "Show less"
     undo: "Undo changes"
     undoing: "Undoing…"
     undone: "Undone"
@@ -2021,6 +2013,7 @@ chat:
   session:
     loading: "Loading session…"
     modelError: "Model returned an error"
+    modelProductNotActivated: "This model is not activated on the upstream provider account. Activate it in your provider console and try again."
     # Toast after forking a chat (issue #60). $1 = chat title (the fork keeps the source title, so this names the source)
     forked: "New chat forked from \"$1\""
     forkFailed: "Fork failed"

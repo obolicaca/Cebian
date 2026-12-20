@@ -18,6 +18,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### 新增 / Added
+
+- VFS `.md` 预览态页内编辑支持实时 Markdown 语法渲染与自由新起行：输入标题（`# `–`###### `）、无序/有序/任务列表、引用（`> `）、分割线（`---`）、围栏代码块以及加粗、斜体、删除线、行内代码、链接与图片时实时转换并保持光标位置，兼容中文输入法，支持点击任意块间空白或文末直接新起空行、任务复选框点击勾选、标题回车起新段、块首退格降级及空文件直接点击编辑。
+- Magpie 模型思考档位支持全协议与自定义地址自动发现与冷启动同步：拉取 `/v1/models` 声明的 `reasoning_levels`（含 `none`、缺省档位、`xhigh`/`max`/`ultra` 与显式空数组 `[]`）按端点隔离缓存，对话发请求前自动补齐目录并夹取至合法档位；上游返回「模型未开通（`product is not activated`）」时给出清晰的中文/英文提示并保留原始详情。
+
+- VFS `.md` in-preview editing now supports live Markdown syntax rendering and free-form new lines: typing headings (`# `–`###### `), bullet/ordered/task lists, blockquotes (`> `), thematic breaks (`---`), fenced code blocks, and inline bold, italic, strikethrough, code, links, and images converts in real time while preserving caret position and IME composition, with click-between-blocks / end-of-doc new paragraphs, clickable task checkboxes, Enter-after-heading new paragraphs, Backspace block downgrade, and direct editing on empty files.
+- Magpie thinking-level auto-discovery now supports custom URLs, all Magpie protocols, and background cold-start sync: declared `reasoning_levels` (including `none`, sparse tiers, `xhigh`/`max`/`ultra`, and explicit empty arrays `[]`) are cached per endpoint and clamped before sending; upstream "product is not activated" errors now display a clear localized hint alongside the raw error details.
+
+### 变更 / Changed
+
+- 重构对话页 Shell 工具卡片（`ShellToolCard`）与普通工具卡片（`ToolCard`）的视觉与排版：折叠态统一收束为极简单行命令/工具栏，不再在折叠态下方额外平铺产物文件条或变更计数徽章；展开态统一展示命令、复用主题图标的文件预览与轻量化下载行、全部变更文件列表与一键撤销、以及 `stdout` / `stderr`。
+
+- Redesigned chat Shell tool cards (`ShellToolCard`) and standard tool cards (`ToolCard`): collapsed cards now stay a single clean header row without extra artifact strips or change-count badges underneath; expanded cards unify command, themed file preview/download rows, the full changed-files list with one-click undo, and `stdout` / `stderr`.
+
+### 修复 / Fixed
+
+- 修复 VFS `.md` 预览态页内编辑换行输入后点击空白处失焦导致内容反复重复追加的问题，确保分块提交后非焦点块 DOM 与最新分块结果严格同步。
+- 修复 VFS HTML 预览编辑在同内容回声下吞掉后续更新、使用元素选取器污染用户 HTML 文件以及快速切换视图丢失防抖编辑的问题；修复 CSV/TSV 表格编辑在输入法组合态回车误提交、多行单元格丢失换行以及结构化预览划词误跳源码视图的问题。
+
+- Fixed VFS `.md` in-preview editing repeatedly duplicating newly entered lines on blur by keeping non-focused editable block DOMs strictly synced with the latest split blocks after commit.
+- Fixed VFS HTML preview editing swallowing subsequent updates after identical echoes, element picker overlays polluting saved HTML files, and losing debounced edits on quick view switches; fixed CSV/TSV cell editing committing during IME composition, stripping newlines in multiline cells, and structured previews jumping to source view when dragging a text selection.
+
 ## 1.12.3 - 2026-12-20
 
 ### 新增 / Added

@@ -30,16 +30,13 @@ Upstream official store builds (published by the upstream author; versioned sepa
 
 ## 🚀 Latest fork updates
 
-**v1.12.2** (2026-12-19) · [Release downloads](https://github.com/obolicaca/Cebian/releases/latest)
+**v1.12.3+** (2026-12-20) · [Release downloads](https://github.com/obolicaca/Cebian/releases/latest)
 
-1. **Virtual shell sandbox** — the AI can run Unix pipelines such as `grep`, `jq`, `awk`, and `sed` inside the browser's virtual file system, with `curl`/`wget` networking and read/write access to the whole VFS (system directories protected) — no access to your computer's files and no new permissions; ships with a terminal tool card and a File Manager "terminal drawer", plus a settings toggle and a strict read-only mode.
-2. **1–3 pane multi-model sidebar** — independent side-by-side chats, drag to reorder and resize, shortcuts like `Alt+1/2/3`, and a new "keep running in the background when the sidebar closes" policy.
-3. **6 new themes** — Classic Default, Apple Mono, Parchment, Frosted Glass, Mist Slate, and Sage Green, each supporting Light / Dark / System, with text contrast across all 12 theme combinations raised to WCAG AAA.
-4. **Unified approval rules** — approvals now depend on the kind of operation instead of the tool type: Assist only asks before deletions, overwrites, or commands it cannot understand in advance; "Always allow" covers the same kind of operation, and switching to Full access mid-run takes effect immediately.
-5. **Context compaction upgrade** — an interactive 80% reminder card, optional focus notes, and compaction reports showing token savings and archive indexes; the composer `/` menu is split into Commands and Skills.
-6. **Translation & floating ball upgrades** — selection translation with a choice of AI models or translation services, 10 keyless services, bilingual preview and vocabulary learning; the floating ball can send summaries into chat, read pages bilingually, group tabs, and show running-status dots.
-7. **Backup & restore improvements** — older backups can no longer downgrade newer built-in skills, floating ball and browser MCP settings are included, OAuth tokens are optional, and backup size is trimmed with cross-environment state cleaned up.
-8. **Bug fixes** — quoting or copying Markdown from table selections no longer emits raw HTML; fixed Firefox background startup errors, monochrome site favicons invisible under mismatched light/dark themes, and selection-toolbar drag freezes.
+1. **VFS in-preview editing & live Markdown rendering** — click to edit HTML / Markdown / CSV previews with autosave; `.md` previews support real-time rendering for headings, lists, clickable task checkboxes, blockquotes, thematic breaks, code blocks, and inline syntax with IME support, click-between-blocks / end-of-doc new lines, and a fix for blur duplication; hardened HTML sandbox editing (picker isolation & blur flush), CSV multiline / IME Enter handling, and selection-safe JSON/YAML previews.
+2. **VFS selection toolbar, element picker & screenshots** — full selection toolbar and VFS favorites inside the File Manager, `@`-mentioning VFS tabs with full body, plus element picking (including inside HTML preview sandboxes) and region screenshots.
+3. **Shell & tool card redesign** — collapsed cards stay a single clean header row; expanded Shell cards unify artifacts, spill logs, and all changed files into one "Files" section (artifact cards with download on top, undo aligned in the section header).
+4. **Magpie thinking-level auto-discovery** — supports custom Magpie URLs, all Magpie protocols, and background cold-start sync with per-endpoint catalog caching for `reasoning_levels` (`none`, sparse tiers, `xhigh`/`max`/`ultra`, and explicit `[]`) plus automatic clamping; upstream "product is not activated" errors show a clear localized notice alongside raw details.
+5. **Narrow viewport & cross-platform fixes** — clamped the selection toolbar and result cards inside narrow viewports, and extended the `Shift+Enter` / `Ctrl+Enter` fallback across all platforms (fixing Windows Vivaldi).
 
 Full bilingual changelog: [CHANGELOG.md](./CHANGELOG.md).
 
@@ -47,12 +44,12 @@ Full bilingual changelog: [CHANGELOG.md](./CHANGELOG.md).
 
 ## 📥 Download & install
 
-Latest version: **v1.12.2** · [All releases](https://github.com/obolicaca/Cebian/releases)
+Latest version: **v1.12.3** · [All releases](https://github.com/obolicaca/Cebian/releases)
 
 | Browser | Package |
 | :-- | :-- |
-| Chrome / Edge | [cebian-1.12.2-chrome.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.2/cebian-1.12.2-chrome.zip) |
-| Firefox | [cebian-1.12.2-firefox.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.2/cebian-1.12.2-firefox.zip) |
+| Chrome / Edge | [cebian-1.12.3-chrome.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.3/cebian-1.12.3-chrome.zip) |
+| Firefox | [cebian-1.12.3-firefox.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.3/cebian-1.12.3-firefox.zip) |
 
 Install steps (load an unpacked extension):
 
@@ -69,7 +66,8 @@ Install steps (load an unpacked extension):
 
 | Version | Date | Summary | Link |
 | :-- | :-- | :-- | :-- |
-| **v1.12.2** | 2026-12-19 | Virtual shell sandbox, 1–3 pane sidebar, 6 new themes, unified approvals | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.2) |
+| **v1.12.3** | 2026-12-20 | VFS live Markdown & preview editing, Shell card redesign, Magpie thinking auto-discovery, viewport/Enter fixes | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.3) |
+| v1.12.2 | 2026-12-19 | Virtual shell sandbox, 1–3 pane sidebar, 6 new themes, unified approvals | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.2) |
 | v1.12.1 | 2026-12-12 | MCP config import and snippet favorites (upstream release) | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.1) |
 | v1.12.0 | 2026-12-11 | MCP connection management, follow-up suggestions, session webpages (upstream release) | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.0) |
 | v1.11.0 | 2026-12-06 | Automatic tasks, Office document read/write, archive import (upstream release) | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.11.0) |

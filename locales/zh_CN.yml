@@ -1876,16 +1876,8 @@ chat:
     truncated: "输出已截断。"
     truncatedWithSpill: "输出已截断，可在上方查看或下载完整日志。"
     fullOutputLog: "完整输出日志"
+    files: "文件"
     error: "错误"
-    # $1 = 新增文件数量
-    changedCreated: "+$1 新增"
-    # $1 = 修改文件数量
-    changedModified: "~$1 修改"
-    # $1 = 删除文件数量
-    changedDeleted: "-$1 删除"
-    # $1 = 折叠隐藏的其余变更文件数量
-    moreFiles: "另有 $1 个"
-    showLessFiles: "收起"
     undo: "撤销本次改动"
     undoing: "撤销中…"
     undone: "已撤销"
@@ -2012,6 +2004,7 @@ chat:
   session:
     loading: "加载会话中…"
     modelError: "模型返回错误"
+    modelProductNotActivated: "该模型尚未在上游提供商账号下开通，请前往对应控制台开通服务后再试。"
     # 分叉成功后的提示（issue #60）。$1 = 会话标题（分叉沿用源标题，故即源会话标题）
     forked: "已从「$1」分叉出新会话"
     forkFailed: "分叉失败"

@@ -20,6 +20,8 @@ function (editable) {
   var EDIT = 'vfs-preview-edit';
   var OPEN_LINK = 'vfs-preview-open-link';
   var BOOT_ID = 'cebian-vfs-bootstrap';
+  var PICKER_HOST_ID = 'cebian-picker-host';
+  var PICKER_CURSOR_ID = 'cebian-picker-cursor';
 
   function send(message) { parent.postMessage(message, '*'); }
   function rectOf(rect) { return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }; }
@@ -73,11 +75,31 @@ function (editable) {
       }
     }, true);
     var debounce = null;
+    function isPickerNode(node) {
+      if (!node || node.nodeType !== 1) return false;
+      return node.id === PICKER_HOST_ID || node.id === PICKER_CURSOR_ID
+        || (node.closest && Boolean(node.closest('#' + PICKER_HOST_ID)));
+    }
+    function isPickerOnlyMutation(records) {
+      for (var i = 0; i < records.length; i++) {
+        var record = records[i];
+        if (isPickerNode(record.target)) continue;
+        if (record.type === 'childList') {
+          var nodes = Array.from(record.addedNodes).concat(Array.from(record.removedNodes));
+          if (nodes.length > 0 && nodes.every(isPickerNode)) continue;
+        }
+        return false;
+      }
+      return true;
+    }
     function serialize() {
-      // 剥掉引导脚本自身：保存的是原始 HTML + 用户改动，不含注入物。
+      // 剥掉引导脚本自身与元素选取器临时节点：保存的是原始 HTML + 用户改动，不含注入物。
       var clone = document.documentElement.cloneNode(true);
-      var boot = clone.querySelector('#' + BOOT_ID);
-      if (boot) boot.remove();
+      var injectedIds = [BOOT_ID, PICKER_HOST_ID, PICKER_CURSOR_ID];
+      for (var j = 0; j < injectedIds.length; j++) {
+        var el = clone.querySelector('#' + injectedIds[j]);
+        if (el) el.remove();
+      }
       // 剥掉编辑态注入的禁脚本 meta CSP（不属于用户文件）。
       var metas = clone.querySelectorAll('meta[http-equiv="Content-Security-Policy"]');
       for (var i = 0; i < metas.length; i++) {
@@ -89,10 +111,21 @@ function (editable) {
       if (debounce) clearTimeout(debounce);
       debounce = setTimeout(function () { debounce = null; serialize(); }, 300);
     }
-    var observer = new MutationObserver(schedule);
+    function flush() {
+      if (!debounce) return;
+      clearTimeout(debounce);
+      debounce = null;
+      serialize();
+    }
+    var observer = new MutationObserver(function (records) {
+      if (isPickerOnlyMutation(records)) return;
+      schedule();
+    });
     function start() {
       observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true });
       document.addEventListener('input', schedule);
+      window.addEventListener('blur', flush);
+      window.addEventListener('pagehide', flush);
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
     else start();
@@ -161,7 +194,7 @@ function (editable) {
   function runPicker(hint) {
     if (teardownPicker) teardownPicker();
     var host = document.createElement('div');
-    host.id = 'cebian-picker-host';
+    host.id = PICKER_HOST_ID;
     host.style.cssText = 'all:initial !important;position:fixed !important;inset:0 !important;pointer-events:auto !important;z-index:2147483647 !important;';
     var shadow = host.attachShadow({ mode: 'closed' });
     var style = document.createElement('style');
@@ -185,6 +218,7 @@ function (editable) {
     tooltip.append(tooltipLabel, tooltipDims);
     shadow.append(overlay, highlight, tooltip);
     var cursorStyle = document.createElement('style');
+    cursorStyle.id = PICKER_CURSOR_ID;
     cursorStyle.textContent = '*, *::before, *::after { cursor: crosshair !important; }';
     (document.head || document.documentElement).appendChild(cursorStyle);
     document.documentElement.appendChild(host);

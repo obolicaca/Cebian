@@ -125,7 +125,7 @@ function FileView({ path, media, mode, editor, htmlRelay }: {
     case 'html':
       // Firefox 静态沙箱拿不到 iframe 文档，无法页内编辑：点击预览跳可编辑源码。
       if (mode === 'preview' && editor && !supportsHtmlPreviewScripts && editor.onEditSource) {
-        return <div role="button" tabIndex={0} className="absolute inset-0 cursor-text" onClick={editor.onEditSource}
+        return <div role="button" tabIndex={0} className="absolute inset-0 cursor-text" onClick={() => { if (!window.getSelection()?.toString()) editor.onEditSource?.(); }}
           onKeyDown={event => { if (event.key === 'Enter') editor.onEditSource?.(); }}
           title={t('vfs.editor.clickToEditSource')}>
           <HtmlPreview html={media.content} title={name} />
@@ -147,7 +147,7 @@ function FileView({ path, media, mode, editor, htmlRelay }: {
     case 'svg':
       return mode === 'preview'
         ? (editor?.onEditSource
-            ? <div role="button" tabIndex={0} className="absolute inset-0 cursor-text" onClick={editor.onEditSource}
+            ? <div role="button" tabIndex={0} className="absolute inset-0 cursor-text" onClick={() => { if (!window.getSelection()?.toString()) editor.onEditSource?.(); }}
                 onKeyDown={event => { if (event.key === 'Enter') editor.onEditSource?.(); }}
                 title={t('vfs.editor.clickToEditSource')}>
                 <MediaView media={media} name={name} />

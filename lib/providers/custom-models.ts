@@ -4,7 +4,7 @@ import { t } from '@/lib/i18n';
 import { dashScopeThinkingProfile, GLM_53_LEVELS } from './dashscope-models';
 import { BAILIAN_ID, bailianConfig } from './bailian';
 import { magpieProtocol, readMagpieModelDetails } from './magpie';
-import { readModelCapabilities, type RemoteModelEntry } from './model-capabilities';
+import { hasDeclaredThinkingLevels, readModelCapabilities, type RemoteModelEntry } from './model-capabilities';
 import { applyMagpieThinking, type MagpieThinkingCatalog } from './magpie-thinking';
 
 /** Prefix used to distinguish custom providers from built-in ones */
@@ -79,7 +79,12 @@ export function toModel(config: CustomProviderConfig, model: CustomModelDef): Mo
   if (config.id === BAILIAN_ID && /^qwen[\d.]+-omni-/i.test(model.modelId)) {
     base.samplingParams = { ...base.samplingParams, modalities: ['text'] };
   }
-  if (model.thinkingLevelMap) base.thinkingLevelMap = model.thinkingLevelMap;
+  if (model.thinkingLevelMap) {
+    base.thinkingLevelMap = model.thinkingLevelMap;
+    if (api === 'openai-completions' && !hasDeclaredThinkingLevels(model.thinkingLevelMap)) {
+      base.compat = { ...base.compat, supportsReasoningEffort: false };
+    }
+  }
   if (model.capabilityOverrides?.reasoning) base.reasoning = model.reasoning;
   // 用户自定义请求头并进 model.headers（pi-ai 会合并进请求头）；仅非空时附加
   if (config.headers && Object.keys(config.headers).length > 0) {
@@ -126,15 +131,21 @@ export function applyFetchedSelection(
     const contextWindow = model.contextWindow === undefined ? details?.contextWindow : model.contextWindow;
     const maxTokens = model.maxTokens === undefined ? details?.maxTokens : model.maxTokens;
     const toolCalling = model.toolCalling ?? details?.toolCalling;
+    const nextReasoning = model.capabilityOverrides?.reasoning ? model.reasoning : caps.reasoning ?? model.reasoning;
+    const nextThinkingLevelMap = model.capabilityOverrides?.reasoning
+      ? model.thinkingLevelMap
+      : nextReasoning === false
+        ? undefined
+        : caps.thinkingLevelMap ?? model.thinkingLevelMap;
     return {
       ...model,
       name: model.name === model.modelId ? details?.name ?? model.name : model.name,
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(toolCalling !== undefined ? { toolCalling } : {}),
-      reasoning: model.capabilityOverrides?.reasoning ? model.reasoning : caps.reasoning ?? model.reasoning,
+      reasoning: nextReasoning,
       image: model.capabilityOverrides?.image ? model.image : caps.image ?? model.image,
-      thinkingLevelMap: caps.thinkingLevelMap ?? model.thinkingLevelMap,
+      ...(nextThinkingLevelMap ? { thinkingLevelMap: nextThinkingLevelMap } : { thinkingLevelMap: undefined }),
     };
   });
   const present = new Set(kept.map(m => m.modelId));

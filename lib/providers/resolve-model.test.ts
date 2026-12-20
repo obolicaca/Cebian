@@ -4,8 +4,9 @@ import { getSupportedThinkingLevels } from '@earendil-works/pi-ai';
 import type { Api, Model } from '@earendil-works/pi-ai';
 import { resolveModel } from '@/lib/providers/resolve-model';
 import { customProviderKey } from '@/lib/providers/custom-models';
-import { readMagpieThinking, type MagpieThinkingCatalog } from '@/lib/providers/magpie-thinking';
-import { clampChatThinkingLevel } from '@/lib/providers/thinking-levels';
+import { readMagpieThinking, upsertMagpieSnapshot, type MagpieThinkingCatalog } from '@/lib/providers/magpie-thinking';
+import { NO_DECLARED_THINKING_LEVELS } from '@/lib/providers/model-capabilities';
+import { clampChatThinkingLevel, getChatThinkingLevels } from '@/lib/providers/thinking-levels';
 import type {
   ProviderCredentials,
   CustomProviderConfig,
@@ -109,6 +110,80 @@ describe('resolveModel — Magpie thinking catalog', () => {
     expect(clampChatThinkingLevel(model, 'ultra')).toBe('ultra');
     const ultraOnly = { fetchedAt: 1, models: readMagpieThinking([{ id: modelId, reasoning_levels: ['ultra'] }]) };
     expect(clampChatThinkingLevel(resolve(modelId, config, ultraOnly), 'medium')).toBe('ultra');
+  });
+
+  it('supports custom Magpie URLs and multiple protocols with per-endpoint snapshot isolation', () => {
+    const customUrl = 'https://magpie.example/v1';
+    const customMagpie: CustomProviderConfig = {
+      ...config,
+      baseUrl: customUrl,
+      magpieProtocol: 'anthropic-messages',
+      models: [
+        { modelId: 'vendor/NewModel', name: 'New Model', reasoning: true },
+        { modelId: 'qwen-cn/qwen4-max', name: 'Qwen4 Max', reasoning: true },
+        { modelId: 'qwen-cn/glm-5.4', name: 'GLM-5.4', reasoning: true },
+        { modelId: 'qwen-cn/qwen3.8-max', name: 'Qwen3.8 Max', reasoning: true },
+        { modelId: 'qwen-cn/MiniMax/MiniMax-M3', name: 'MiniMax-M3', reasoning: true },
+      ],
+    };
+    const multiCatalog = upsertMagpieSnapshot(catalog, customUrl, {
+      fetchedAt: 2,
+      models: readMagpieThinking([
+        { id: 'vendor/NewModel', reasoning: true, reasoning_levels: ['low', 'max'] },
+        { id: 'qwen-cn/qwen4-max', reasoning: true, reasoning_levels: ['none', 'low', 'high', 'xhigh'] },
+        { id: 'qwen-cn/glm-5.4', reasoning: true, reasoning_levels: ['low', 'high', 'max'] },
+        { id: 'qwen-cn/qwen3.8-max', reasoning: true, reasoning_levels: ['low', 'medium', 'xhigh'] },
+        { id: 'qwen-cn/MiniMax/MiniMax-M3', reasoning: true, reasoning_levels: [] },
+      ]),
+    });
+
+    // 同名模型在不同端点下各自命中对应快照，互不串用
+    expect(getChatThinkingLevels(resolve('vendor/NewModel', config, multiCatalog))).toEqual(['off', 'high']);
+    expect(getChatThinkingLevels(resolve('vendor/NewModel', customMagpie, multiCatalog))).toEqual(['low', 'max']);
+
+    // Google GenAI 协议的 /v1beta 路径归一化到同一目录键
+    const geminiMagpie: CustomProviderConfig = {
+      ...customMagpie,
+      baseUrl: 'https://magpie.example/v1beta',
+      magpieProtocol: 'google-generative-ai',
+    };
+    expect(getChatThinkingLevels(resolve('qwen-cn/qwen4-max', geminiMagpie, multiCatalog))).toEqual(['off', 'low', 'high', 'xhigh']);
+
+    const qwen4 = resolve('qwen-cn/qwen4-max', customMagpie, multiCatalog);
+    expect(getChatThinkingLevels(qwen4)).toEqual(['off', 'low', 'high', 'xhigh']);
+    expect(clampChatThinkingLevel(qwen4, 'medium')).toBe('high');
+
+    const glm54 = resolve('qwen-cn/glm-5.4', customMagpie, multiCatalog);
+    expect(getChatThinkingLevels(glm54)).toEqual(['low', 'high', 'max']);
+    expect(clampChatThinkingLevel(glm54, 'medium')).toBe('high');
+    expect(clampChatThinkingLevel(glm54, 'off')).toBe('low');
+
+    const qwen38 = resolve('qwen-cn/qwen3.8-max', customMagpie, multiCatalog);
+    expect(getChatThinkingLevels(qwen38)).toEqual(['low', 'medium', 'xhigh']);
+    expect(clampChatThinkingLevel(qwen38, 'high')).toBe('xhigh');
+
+    const m3 = resolve('qwen-cn/MiniMax/MiniMax-M3', customMagpie, multiCatalog);
+    expect(getChatThinkingLevels(m3)).toEqual([]);
+    expect(clampChatThinkingLevel(m3, 'medium')).toBe('off');
+  });
+
+  it('restores supportsReasoningEffort when catalog upgrades a previously empty-level model', () => {
+    const provider: CustomProviderConfig = {
+      ...config,
+      models: [{
+        modelId: 'vendor/Upgraded',
+        name: 'Upgraded',
+        reasoning: true,
+        thinkingLevelMap: NO_DECLARED_THINKING_LEVELS,
+      }],
+    };
+    const snapshot: MagpieThinkingCatalog = {
+      fetchedAt: 1,
+      models: readMagpieThinking([{ id: 'vendor/Upgraded', reasoning: true, reasoning_levels: ['low', 'high'] }]),
+    };
+    const model = resolve('vendor/Upgraded', provider, snapshot);
+    expect(getSupportedThinkingLevels(model)).toEqual(['low', 'high']);
+    expect((model.compat as { supportsReasoningEffort?: boolean } | undefined)?.supportsReasoningEffort).toBeUndefined();
   });
 });
 

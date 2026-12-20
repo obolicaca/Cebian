@@ -1876,16 +1876,8 @@ chat:
     truncated: "輸出已截斷。"
     truncatedWithSpill: "輸出已截斷，可在上方檢視或下載完整記錄檔。"
     fullOutputLog: "完整輸出記錄"
+    files: "檔案"
     error: "錯誤"
-    # $1 = 新增檔案數量
-    changedCreated: "+$1 新增"
-    # $1 = 修改檔案數量
-    changedModified: "~$1 修改"
-    # $1 = 刪除檔案數量
-    changedDeleted: "-$1 刪除"
-    # $1 = 摺疊隱藏的其餘變更檔案數量
-    moreFiles: "另有 $1 個"
-    showLessFiles: "收合"
     undo: "復原本次變更"
     undoing: "復原中…"
     undone: "已復原"
@@ -2012,6 +2004,7 @@ chat:
   session:
     loading: "載入工作階段…"
     modelError: "模型回傳錯誤"
+    modelProductNotActivated: "此模型尚未在上游供應商帳號下開通，請前往對應主控台開通服務後再試。"
     # 分叉成功後的提示（issue #60）。$1 = 對話標題（分叉沿用來源標題，故即來源對話標題）
     forked: "已從「$1」分叉出新對話"
     forkFailed: "分叉失敗"

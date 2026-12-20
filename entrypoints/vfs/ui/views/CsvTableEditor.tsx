@@ -4,7 +4,7 @@
  * 每次改动对**源文件全量解析**后应用变换再序列化写回（预览截断只影响展示，
  * 不截断写回——否则超限的行列会被静默丢掉）；超预览上限的部分提示去源码视图。
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import { parseDelimitedTable, serializeTable, setTableCell, appendTableRow, removeTableRow, type TableRow } from '@/lib/content/delimited-table';
@@ -22,7 +22,7 @@ interface CsvTableEditorProps {
 }
 
 function CsvTableEditor({ rows, content, delimiter, rowLimit, columnLimit, onChange, readOnly }: CsvTableEditorProps) {
-  const [editing, setEditing] = useState<{ row: number; col: number } | null>(null);
+  const [editing, setEditing] = useState<{ row: number; col: number; multiline: boolean } | null>(null);
   const [draft, setDraft] = useState('');
 
   // 全量解析失败（畸形引号等）时退回不可编辑：预览侧 tablePreview 已展示错误。
@@ -31,20 +31,28 @@ function CsvTableEditor({ rows, content, delimiter, rowLimit, columnLimit, onCha
     catch { return null; }
   }, [content, delimiter]);
 
+  const truncated = rowLimit || columnLimit;
+  const editable = !readOnly && table !== null;
+
   const write = (nextRows: TableRow[]) => {
     if (!table) return;
     onChange(serializeTable({ ...table, rows: nextRows }, delimiter));
   };
 
   const commit = () => {
-    if (!editing || !table) return;
+    if (!editing || !editable || !table) return;
     const next = setTableCell(table.rows, editing.row, editing.col, draft);
     setEditing(null);
     if (next !== table.rows) write(next);
   };
 
-  const truncated = rowLimit || columnLimit;
-  const editable = !readOnly && table !== null;
+  // 只读切换或外部重载导致编辑坐标越界时自动退出编辑态。
+  useEffect(() => {
+    if (!editing) return;
+    if (!editable || editing.row >= rows.length || editing.col >= (rows[editing.row]?.length ?? 0)) {
+      setEditing(null);
+    }
+  }, [editing, editable, rows]);
 
   return (
     <div className="overflow-x-auto p-4" data-quote-source="">
@@ -60,22 +68,42 @@ function CsvTableEditor({ rows, content, delimiter, rowLimit, columnLimit, onCha
                     className="border px-3 py-1.5 align-top whitespace-pre-wrap cursor-text min-w-16"
                     onClick={() => {
                       if (isEditing || !editable) return;
-                      setEditing({ row: rowIndex, col: colIndex });
+                      setEditing({ row: rowIndex, col: colIndex, multiline: cell.includes('\n') });
                       setDraft(cell);
                     }}
                   >
                     {isEditing ? (
-                      <input
-                        autoFocus
-                        className="w-full min-w-24 bg-transparent outline-none border-b border-primary"
-                        value={draft}
-                        onChange={event => setDraft(event.target.value)}
-                        onBlur={commit}
-                        onKeyDown={event => {
-                          if (event.key === 'Enter') commit();
-                          if (event.key === 'Escape') setEditing(null);
-                        }}
-                      />
+                      editing.multiline ? (
+                        <textarea
+                          autoFocus
+                          rows={Math.min(6, draft.split('\n').length + 1)}
+                          className="w-full min-w-32 bg-transparent outline-none border-b border-primary resize-y"
+                          value={draft}
+                          onChange={event => setDraft(event.target.value)}
+                          onBlur={commit}
+                          onKeyDown={event => {
+                            if (event.nativeEvent.isComposing) return;
+                            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                              event.preventDefault();
+                              commit();
+                            }
+                            if (event.key === 'Escape') setEditing(null);
+                          }}
+                        />
+                      ) : (
+                        <input
+                          autoFocus
+                          className="w-full min-w-24 bg-transparent outline-none border-b border-primary"
+                          value={draft}
+                          onChange={event => setDraft(event.target.value)}
+                          onBlur={commit}
+                          onKeyDown={event => {
+                            if (event.nativeEvent.isComposing) return;
+                            if (event.key === 'Enter') commit();
+                            if (event.key === 'Escape') setEditing(null);
+                          }}
+                        />
+                      )
                     ) : cell}
                   </td>
                 );

@@ -30,16 +30,13 @@
 
 ## 🚀 本分支最新更新
 
-**v1.12.2**（2026-12-19）· [Release 下载页](https://github.com/obolicaca/Cebian/releases/latest)
+**v1.12.3+**（2026-12-20）· [Release 下载页](https://github.com/obolicaca/Cebian/releases/latest)
 
-1. **虚拟 Shell 沙箱** — AI 可在浏览器内的虚拟文件系统运行 `grep`、`jq`、`awk`、`sed` 等 Unix 管道命令，支持 `curl`/`wget` 联网与全 VFS 读写（系统目录受保护），不访问电脑文件、不新增权限；配套终端工具卡片与文件管理器「终端抽屉」，设置中可一键开关或切换「严格只读模式」。
-2. **1–3 栏多模型侧边栏** — 并排独立对话、拖拽换位与调宽、`Alt+1/2/3` 等快捷键，新增「关闭侧边栏时后台继续」策略。
-3. **6 套新主题** — 经典默认、苹果黑白灰、护眼羊皮纸、磨砂玻璃、雾感石板蓝、鼠尾草灰绿，均支持浅色 / 深色 / 跟随系统，全部 12 组主题文字对比度提升至 WCAG AAA 级。
-4. **审批规则统一** — 按操作类别而非工具类型审批，「帮我批准」只在删除、覆盖或无法预先看懂的命令时询问；「总是允许」对同类操作生效，运行中切换「完全访问」立即生效。
-5. **上下文压缩升级** — 80% 主动提醒卡片、可保留重点、压缩结果展示 Token 节省与归档索引；输入框 `/` 菜单分「指令 / 技能」两栏。
-6. **翻译与悬浮球增强** — 划词翻译可选 AI 模型或翻译服务，10 家免配置服务、双语预览与单词学习；悬浮球支持总结入对话、双语阅读、标签页分类与运行状态点提示。
-7. **备份恢复优化** — 防止旧备份降级新版内置技能，纳入悬浮球与浏览器 MCP 配置，可选是否包含 OAuth Token，备份体积精简并清理跨环境脏数据。
-8. **问题修复** — 表格划词「引用 / 复制 Markdown」不再输出原始 HTML；修复 Firefox 后台启动报错、单色网站图标在明暗主题下不可见、划词工具条拖拽卡死等问题。
+1. **VFS 预览态页内编辑与实时 Markdown 渲染** — HTML / Markdown / CSV 预览直接点击编辑并自动保存；`.md` 预览支持标题、列表、任务复选框、引用、分割线、代码块与行内格式的实时语法渲染、中文输入法兼容、点击任意块间空白/文末自由新起行，并修复失焦重复追加问题；同步加固 HTML 沙箱编辑（元素选取隔离与切视图防抖刷盘）、CSV 多行与输入法回车保护、JSON/YAML 划词防误跳源码。
+2. **VFS 划词工具条、元素选取与侧边栏截图** — VFS 内容区支持完整划词动作与收藏来源记录，侧边栏 `@` 引用 VFS 文件直带正文，支持在 VFS 页（含 HTML 沙箱内）元素指针选取与区域截图。
+3. **Shell / 工具卡片视觉重构** — 折叠态统一收束为极简单行命令/工具栏；展开态将产物文件、溢写日志与全部变更文件整合进统一「文件」分区（产物置顶卡片带下载，撤销按钮对齐分区标题右侧），信息层级更清爽。
+4. **Magpie 思考档位全自动发现与适配** — 支持自定义 Magpie 地址、全协议与后台冷启动同步，按端点隔离缓存 `/v1/models` 声明的 `reasoning_levels`（含 `none`、稀疏档位、`xhigh`/`max`/`ultra` 与显式空数组 `[]`）并自动夹取；上游模型未开通（`product is not activated`）时给出清晰可读提示。
+5. **窄窗与跨平台交互修复** — 修复窄窗口下划词工具条与结果卡片溢出视口、以及 Windows Vivaldi 下 `Shift+Enter` / `Ctrl+Enter` 误触发发送的问题。
 
 完整双语更新日志见 [CHANGELOG.md](./CHANGELOG.md)。
 
@@ -47,12 +44,12 @@
 
 ## 📥 下载与安装
 
-最新版本：**v1.12.2** · [全部 Release](https://github.com/obolicaca/Cebian/releases)
+最新版本：**v1.12.3** · [全部 Release](https://github.com/obolicaca/Cebian/releases)
 
 | 浏览器 | 安装包 |
 | :-- | :-- |
-| Chrome / Edge | [cebian-1.12.2-chrome.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.2/cebian-1.12.2-chrome.zip) |
-| Firefox | [cebian-1.12.2-firefox.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.2/cebian-1.12.2-firefox.zip) |
+| Chrome / Edge | [cebian-1.12.3-chrome.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.3/cebian-1.12.3-chrome.zip) |
+| Firefox | [cebian-1.12.3-firefox.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.3/cebian-1.12.3-firefox.zip) |
 
 安装步骤（加载已解压的扩展）：
 
@@ -69,7 +66,8 @@
 
 | 版本 | 日期 | 摘要 | 链接 |
 | :-- | :-- | :-- | :-- |
-| **v1.12.2** | 2026-12-19 | 虚拟 Shell 沙箱、1–3 栏侧边栏、6 套新主题与审批规则统一 | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.2) |
+| **v1.12.3** | 2026-12-20 | VFS 预览编辑与实时 Markdown 渲染、Shell 卡片重构、Magpie 思考档位自动适配与划词/换行修复 | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.3) |
+| v1.12.2 | 2026-12-19 | 虚拟 Shell 沙箱、1–3 栏侧边栏、6 套新主题与审批规则统一 | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.2) |
 | v1.12.1 | 2026-12-12 | MCP 配置导入与片段收藏（上游发布） | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.1) |
 | v1.12.0 | 2026-12-11 | MCP 连接管理、追问建议与会话网页（上游发布） | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.0) |
 | v1.11.0 | 2026-12-06 | 自动任务、办公文档读写与压缩包导入（上游发布） | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.11.0) |

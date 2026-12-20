@@ -48,7 +48,12 @@ function hasRawHtml(source: string): boolean {
 }
 
 function planMarkdownEdit(source: string): MarkdownEditPlan {
-  const blocks = splitMarkdownBlocks(source).map(blockSource => {
+  const rawBlocks = splitMarkdownBlocks(source);
+  // 空正文提供一个空可编辑块，既保持 blocks.join('') === source，也让空文档可在预览态直接输入。
+  if (rawBlocks.length === 0) {
+    return { blocks: [{ source: '', editable: true }] };
+  }
+  const blocks = rawBlocks.map(blockSource => {
     if (hasMath(blockSource)) return { source: blockSource, editable: false, reason: 'math' as const };
     if (hasRawHtml(blockSource)) return { source: blockSource, editable: false, reason: 'raw-html' as const };
     return { source: blockSource, editable: true };
@@ -65,6 +70,16 @@ function splitMarkdownFrontmatter(content: string): { frontmatter: string; body:
   const match = content.match(/^---\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/);
   if (!match) return { frontmatter: '', body: content };
   return { frontmatter: match[0], body: content.slice(match[0].length) };
+}
+
+/**
+ * 拼接 frontmatter 前缀与正文：若 frontmatter 结尾无换行（如仅含 `---\n---` 的文件）
+ * 且正文非空，自动补一个与 frontmatter 行尾风格一致的换行，避免破坏闭合分隔符。
+ */
+function joinMarkdownFrontmatter(frontmatter: string, body: string): string {
+  if (!frontmatter || !body || frontmatter.endsWith('\n')) return frontmatter + body;
+  const eol = frontmatter.includes('\r\n') ? '\r\n' : '\n';
+  return frontmatter + eol + body;
 }
 
 // ─── 块级 Markdown → HTML（供 contenteditable 渲染；与回转规则互逆） ───
@@ -121,7 +136,7 @@ function renderNode(node: MdNode, inline: InlineRenderer): string {
     case 'listItem': {
       const content = (node.children ?? []).map(child => renderNode(child, inline)).join('');
       if (node.checked != null) {
-        return `<li><input type="checkbox" disabled${node.checked ? ' checked' : ''}> ${content.replace(/^<p>|<\/p>$/g, '')}</li>`;
+        return `<li><input type="checkbox"${node.checked ? ' checked' : ''}> ${content.replace(/^<p>|<\/p>$/g, '')}</li>`;
       }
       return `<li>${content}</li>`;
     }
@@ -145,6 +160,7 @@ function renderNode(node: MdNode, inline: InlineRenderer): string {
  *  `resolveImageUrl` 把 VFS 相对路径映射成可加载的 blob URL（仅显示用）；回转经
  *  `data-cebian-src` 还原原始路径，源文件不被 blob URL 污染。 */
 function markdownBlockHtml(source: string, resolveImageUrl?: (url: string) => string | undefined): string {
+  if (!source.trim()) return '<p><br></p>';
   const tree = parser.parse(source) as unknown as MdNode;
   const render: InlineRenderer = nodes => (nodes ?? []).map(node => {
     if (node.type === 'image' && resolveImageUrl) {
@@ -173,9 +189,13 @@ function htmlBlockToMarkdown(html: string): string {
       return `![${alt}](${src})`;
     },
   });
+  // 移除行内实时编辑用于脱离格式标签的零宽空格，避免污染源文件；
   // 任务列表插件输出 `-   [x]  text`（多空格），归一为单空格，与源格式一致。
-  return converter.turndown(html).replace(/^(\s*-\s+)\[([ xX])\]\s+/gm, '- [$2] ').trim();
+  return converter.turndown(html)
+    .replace(/\u200B/g, '')
+    .replace(/^(\s*-\s+)\[([ xX])\]\s+/gm, '- [$2] ')
+    .trim();
 }
 
-export { planMarkdownEdit, splitMarkdownFrontmatter, markdownBlockHtml, htmlBlockToMarkdown };
+export { planMarkdownEdit, splitMarkdownFrontmatter, joinMarkdownFrontmatter, markdownBlockHtml, htmlBlockToMarkdown };
 export type { MarkdownEditBlock, MarkdownEditPlan, MarkdownEditBlockReason };

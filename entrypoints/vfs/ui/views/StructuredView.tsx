@@ -102,7 +102,7 @@ export default function StructuredView({ ext, content, onChange, onEditSource, r
         }).join('\n\n');
       } else formatted = formatJsonSource(source);
       return onEditSource
-        ? <div role="button" tabIndex={0} className="cursor-text" data-quote-source="" onClick={onEditSource}
+        ? <div role="button" tabIndex={0} className="cursor-text" data-quote-source="" onClick={() => { if (!window.getSelection()?.toString()) onEditSource(); }}
             onKeyDown={event => { if (event.key === 'Enter') onEditSource(); }}
             title={t('vfs.editor.clickToEditSource')}>
             <TextView content={formatted} />

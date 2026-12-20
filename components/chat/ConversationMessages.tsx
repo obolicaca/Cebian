@@ -348,11 +348,23 @@ function ConversationMessages({
             <ThinkingBlock key={`t-${idx}-${i}`} content={block.thinking} isLive={isStreaming} />
           ))}
           {text && <AgentTextBlock content={text} streaming={isStreaming} fileOutputPaths={archivedPaths ?? fileOutputs.get(idx)} archivedFilePaths={archivedFilePaths} />}
-          {isError && (
-            <div className="text-sm text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2 mt-2 whitespace-pre-wrap break-all">
-              {assistantMsg.errorMessage ?? t('chat.session.modelError')}
-            </div>
-          )}
+          {isError && (() => {
+            const isProductNotActivated = Boolean(
+              assistantMsg.errorMessage && /\bproduct is not activated\b/i.test(assistantMsg.errorMessage),
+            );
+            return (
+              <div className="text-sm text-destructive bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2 mt-2 whitespace-pre-wrap break-all space-y-1">
+                {isProductNotActivated && (
+                  <div className="font-medium">
+                    {t('chat.session.modelProductNotActivated')}
+                  </div>
+                )}
+                <div className={isProductNotActivated ? 'text-xs opacity-80' : undefined}>
+                  {assistantMsg.errorMessage ?? t('chat.session.modelError')}
+                </div>
+              </div>
+            );
+          })()}
           {/* Generic tool rendering */}
           {toolCalls.map((tc) => {
             const uiInfo = uiToolRegistry.get(tc.name);

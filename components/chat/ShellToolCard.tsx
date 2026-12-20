@@ -5,7 +5,6 @@ import {
   Check,
   ChevronRight,
   Copy,
-  FileText,
   Folder,
   Loader2,
   ScrollText,
@@ -15,6 +14,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { browser } from 'wxt/browser';
+import { ToolOutputFileRow } from '@/components/chat/ToolCard';
 import { Button } from '@/components/ui/button';
 import { downloadFile } from '@/lib/browser/downloads';
 import { t } from '@/lib/i18n';
@@ -40,8 +40,6 @@ import { assertNever, isValidSessionId, oneLine } from '@/lib/utils';
 
 type ShellToolStatus = 'running' | 'done' | 'error' | 'cancelled';
 type ShellUndoUiState = 'idle' | 'pending' | 'conflict' | 'undone' | 'expired';
-
-const MAX_VISIBLE_CHANGED_FILES = 8;
 
 interface ShellToolCardProps {
   status: ShellToolStatus;
@@ -299,7 +297,7 @@ function InlineCopyButton({
       type="button"
       variant="ghost"
       size="xs"
-      className="h-5 px-1.5 text-[0.68rem] text-muted-foreground hover:text-foreground"
+      className="h-6 px-2 text-[0.7rem] text-muted-foreground hover:text-foreground"
       aria-label={copied ? t('common.copied') : label}
       title={copied ? t('common.copied') : label}
       data-testid={testId}
@@ -315,9 +313,9 @@ function InlineCopyButton({
 
 /**
  * `run_shell` 专属终端工具卡片：
- * - 折叠态展示执行状态图标、终端图标、`$ <单行命令>`、非 0 退出码徽章与耗时；
- * - 下方挂载产物文件与超长输出溢写日志的 VFS 预览链接与下载按钮；
- * - 展开态分区展示命令（含非根 `cwd` 与一键复制）、`stdout`（含截断提示与复制）以及独立高亮的 `stderr`。
+ * - 折叠态保持极简单行：执行状态图标、终端图标、`$ <单行命令>`、非 0 退出码徽章与耗时；
+ * - 展开态分区展示命令（含非根 `cwd` 与一键复制）、产物/溢写日志预览与下载、全部变更文件与
+ *   一键撤销、`stdout`（含截断提示与复制）以及独立高亮的 `stderr`。
  */
 function ShellToolCard({
   status,
@@ -332,13 +330,10 @@ function ShellToolCard({
   defaultOpen = false,
 }: ShellToolCardProps) {
   const bodyId = useId();
-  const artifactLinkId = useId();
-  const spillLinkId = useId();
   const [open, setOpen] = useState(defaultOpen);
   const [downloadingPaths, setDownloadingPaths] = useState<ReadonlySet<string>>(() => new Set());
   const [undoState, setUndoState] = useState<ShellUndoUiState>('idle');
   const [conflictPaths, setConflictPaths] = useState<string[]>([]);
-  const [showAllChanges, setShowAllChanges] = useState(false);
   const inFlightDownloadsRef = useRef<Set<string>>(new Set());
   const inFlightUndoRef = useRef(false);
   const undoEpochRef = useRef(0);
@@ -358,7 +353,6 @@ function ShellToolCard({
     inFlightUndoRef.current = false;
     setUndoState('idle');
     setConflictPaths([]);
-    setShowAllChanges(false);
   }, [undoCheckpointId, sessionId]);
 
   const safeArgs = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
@@ -371,25 +365,26 @@ function ShellToolCard({
   const durationLabel = formatShellDuration(details?.durationMs);
 
   const outputFilename = outputFilePath?.split('/').pop();
+  const hasArtifactRow = Boolean(outputFilePath && outputFilename);
+  const artifactSubLabel = outputFilePath && outputFilename
+    ? (() => {
+        const rel = formatChangedFileLabel(outputFilePath, sessionId);
+        return rel !== outputFilename ? rel : undefined;
+      })()
+    : undefined;
   const distinctSpillPath = spillPath && spillPath !== outputFilePath ? spillPath : undefined;
   const spillFilename = distinctSpillPath?.split('/').pop();
   const hasSpillRow = Boolean(distinctSpillPath && spillFilename);
 
   const changedFiles = status !== 'running' ? (details?.changedFiles ?? []) : [];
-  let createdCount = 0;
-  let modifiedCount = 0;
-  let deletedCount = 0;
-  for (const change of changedFiles) {
-    if (change.kind === 'created') createdCount += 1;
-    else if (change.kind === 'modified') modifiedCount += 1;
-    else if (change.kind === 'deleted') deletedCount += 1;
-  }
+  const normalizedArtifactPath = hasArtifactRow && outputFilePath ? normalizePath(outputFilePath) : undefined;
+  // 产物文件已置顶为带下载的独立卡片，变更列表中去重避免同一文件连续出现两次。
+  const remainingChangedFiles = normalizedArtifactPath
+    ? changedFiles.filter((change) => normalizePath(change.path) !== normalizedArtifactPath)
+    : changedFiles;
   const canShowUndo = status !== 'running' && !archivedFilePaths && Boolean(undoCheckpointId && onUndo);
   const hasChangesRow = changedFiles.length > 0 || canShowUndo;
-  const visibleChangedFiles = showAllChanges
-    ? changedFiles
-    : changedFiles.slice(0, MAX_VISIBLE_CHANGED_FILES);
-  const hiddenChangedCount = Math.max(0, changedFiles.length - visibleChangedFiles.length);
+  const hasFilesSection = hasArtifactRow || hasSpillRow || hasChangesRow;
 
   async function handleUndo(force: boolean) {
     if (!undoCheckpointId || !onUndo || inFlightUndoRef.current) return;
@@ -494,7 +489,7 @@ function ShellToolCard({
       data-testid="shell-tool-card"
       data-status={status}
       data-exit-code={details !== undefined ? String(details.exitCode) : undefined}
-      className="border border-border rounded-lg overflow-hidden text-[0.8rem] min-w-0"
+      className="border border-border/80 rounded-lg overflow-hidden text-[0.8rem] min-w-0 bg-card"
     >
       {/* Collapsed header: status icon, terminal icon, command summary, exit badge, duration, chevron */}
       <button
@@ -502,23 +497,23 @@ function ShellToolCard({
         aria-expanded={open}
         aria-controls={open ? bodyId : undefined}
         data-testid="shell-card-toggle"
-        className="w-full flex items-center gap-2 px-3.5 py-2.5 bg-card hover:bg-accent/50 transition-colors text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="w-full flex items-center gap-2 px-3 py-2 bg-card hover:bg-accent/40 transition-colors text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         onClick={() => setOpen((prev) => !prev)}
       >
         {status === 'running' && (
-          <Loader2 className="size-4 text-primary animate-spin shrink-0" aria-hidden="true" />
+          <Loader2 className="size-3.5 text-primary animate-spin shrink-0" aria-hidden="true" />
         )}
         {status === 'done' && (
-          <Check className="size-4 text-success shrink-0" aria-hidden="true" />
+          <Check className="size-3.5 text-success shrink-0" aria-hidden="true" />
         )}
         {status === 'error' && (
-          <X className="size-4 text-destructive shrink-0" aria-hidden="true" />
+          <X className="size-3.5 text-destructive shrink-0" aria-hidden="true" />
         )}
         {status === 'cancelled' && (
-          <Ban className="size-4 text-muted-foreground shrink-0" aria-hidden="true" />
+          <Ban className="size-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
         )}
 
-        <Terminal className="size-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
+        <Terminal className="size-3.5 text-muted-foreground/80 shrink-0" aria-hidden="true" />
 
         {commandSummary ? (
           <span
@@ -526,7 +521,7 @@ function ShellToolCard({
             title={commandSummary}
             className="min-w-0 flex-1 flex items-center gap-1.5 font-mono text-xs text-foreground/90"
           >
-            <span className="text-muted-foreground/70 select-none shrink-0" aria-hidden="true">$</span>
+            <span className="text-muted-foreground/60 select-none shrink-0" aria-hidden="true">$</span>
             <span className="truncate" data-testid="shell-card-command">
               {commandSummary}
             </span>
@@ -541,7 +536,7 @@ function ShellToolCard({
           <span
             dir="ltr"
             data-testid="shell-card-exit-code"
-            className="shrink-0 rounded border border-warning/35 bg-warning/10 px-1.5 py-0.5 font-mono text-[0.68rem] font-medium tabular-nums text-warning"
+            className="shrink-0 rounded-md border border-warning/30 bg-warning/8 px-1.5 py-px font-mono text-[0.68rem] font-medium tabular-nums text-warning"
           >
             {t('chat.shell.exitCode', [String(details.exitCode)])}
           </span>
@@ -551,296 +546,27 @@ function ShellToolCard({
           <span
             dir="ltr"
             data-testid="shell-card-duration"
-            className="shrink-0 font-mono text-[0.68rem] tabular-nums text-muted-foreground/80"
+            className="shrink-0 font-mono text-[0.68rem] tabular-nums text-muted-foreground/75"
           >
             {durationLabel}
           </span>
         )}
 
         <ChevronRight
-          className={`size-3.5 text-muted-foreground/50 shrink-0 transition-transform duration-150 ${open ? 'rotate-90' : ''}`}
+          className={`size-3.5 text-muted-foreground/60 shrink-0 transition-transform duration-150 ${open ? 'rotate-90' : ''}`}
           aria-hidden="true"
         />
       </button>
 
-      {/* User artifact row: VFS preview link + Download button */}
-      {outputFilePath && outputFilename && (
-        <div
-          data-testid="shell-card-artifact"
-          className="flex items-center gap-2 border-t border-border px-3.5 py-1.5 bg-card/40"
-        >
-          <FileText className="size-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
-          <a
-            id={artifactLinkId}
-            dir="ltr"
-            className="min-w-0 flex-1 truncate text-info underline"
-            href={browser.runtime.getURL('/vfs.html') + fileOutputHash(outputFilePath)}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={outputFilename}
-          >
-            {outputFilename}
-          </a>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-describedby={artifactLinkId}
-            data-testid="shell-card-artifact-download"
-            disabled={downloadingPaths.has(outputFilePath)}
-            onClick={() => void downloadOutput(outputFilePath, outputFilename)}
-          >
-            {t('common.download')}
-          </Button>
-        </div>
-      )}
-
-      {/* Oversized spill log row: separate full output log link + Download button */}
-      {hasSpillRow && distinctSpillPath && spillFilename && (
-        <div
-          data-testid="shell-card-spill"
-          className="flex items-center gap-2 border-t border-border px-3.5 py-1.5 bg-card/40"
-        >
-          <ScrollText className="size-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {t('chat.shell.fullOutputLog')}
-          </span>
-          <a
-            id={spillLinkId}
-            dir="ltr"
-            className="min-w-0 flex-1 truncate font-mono text-xs text-info underline"
-            href={browser.runtime.getURL('/vfs.html') + fileOutputHash(distinctSpillPath)}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={spillFilename}
-          >
-            {spillFilename}
-          </a>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-describedby={spillLinkId}
-            data-testid="shell-card-spill-download"
-            disabled={downloadingPaths.has(distinctSpillPath)}
-            onClick={() => void downloadOutput(distinctSpillPath, spillFilename)}
-          >
-            {t('common.download')}
-          </Button>
-        </div>
-      )}
-
-      {/* Workspace changed-files summary badges, file links & one-click CoW undo */}
-      {hasChangesRow && (
-        <div
-          data-testid="shell-card-changes"
-          className="border-t border-border px-3.5 py-2 bg-card/40 space-y-2"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5" data-testid="shell-card-change-badges">
-              {createdCount > 0 && (
-                <span
-                  data-testid="shell-card-changes-created"
-                  className="inline-flex items-center rounded border border-success/30 bg-success/10 px-1.5 py-0.5 font-mono text-[0.68rem] font-medium tabular-nums text-success"
-                >
-                  {t('chat.shell.changedCreated', [String(createdCount)])}
-                </span>
-              )}
-              {modifiedCount > 0 && (
-                <span
-                  data-testid="shell-card-changes-modified"
-                  className="inline-flex items-center rounded border border-warning/35 bg-warning/10 px-1.5 py-0.5 font-mono text-[0.68rem] font-medium tabular-nums text-warning"
-                >
-                  {t('chat.shell.changedModified', [String(modifiedCount)])}
-                </span>
-              )}
-              {deletedCount > 0 && (
-                <span
-                  data-testid="shell-card-changes-deleted"
-                  className="inline-flex items-center rounded border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 font-mono text-[0.68rem] font-medium tabular-nums text-destructive"
-                >
-                  {t('chat.shell.changedDeleted', [String(deletedCount)])}
-                </span>
-              )}
-            </div>
-
-            {canShowUndo && (
-              <div className="flex items-center gap-1.5 shrink-0">
-                {undoState === 'undone' ? (
-                  <span
-                    data-testid="shell-card-undone"
-                    className="inline-flex items-center gap-1 rounded border border-border/60 bg-muted/60 px-1.5 py-0.5 text-[0.68rem] text-muted-foreground"
-                  >
-                    <Check className="size-3 text-success" aria-hidden="true" />
-                    <span>{t('chat.shell.undone')}</span>
-                  </span>
-                ) : undoState === 'expired' ? (
-                  <span
-                    data-testid="shell-card-undo-expired"
-                    className="text-[0.68rem] text-muted-foreground/80"
-                  >
-                    {t('chat.shell.undoExpired')}
-                  </span>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    data-testid="shell-card-undo"
-                    className="h-6 px-2 text-[0.7rem] text-muted-foreground hover:text-foreground"
-                    disabled={undoState === 'pending' || undoState === 'conflict'}
-                    onClick={() => void handleUndo(false)}
-                  >
-                    {undoState === 'pending'
-                      ? <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-                      : <Undo2 className="size-3" aria-hidden="true" />}
-                    <span>{undoState === 'pending' ? t('chat.shell.undoing') : t('chat.shell.undo')}</span>
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {visibleChangedFiles.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5" data-testid="shell-card-changed-files">
-              {visibleChangedFiles.map((change) => {
-                const label = formatChangedFileLabel(change.path, sessionId);
-                const href = resolveChangedFileHref(
-                  change,
-                  sessionId,
-                  archivedFilePaths,
-                  undoState === 'undone',
-                );
-                const symbol = changeSymbol(change.kind);
-                const toneClass = change.kind === 'created'
-                  ? 'text-success'
-                  : change.kind === 'modified'
-                    ? 'text-warning'
-                    : 'text-destructive';
-
-                if (href) {
-                  return (
-                    <a
-                      key={`${change.kind}:${change.path}`}
-                      dir="ltr"
-                      data-testid="shell-card-changed-file-link"
-                      data-change-kind={change.kind}
-                      className="inline-flex max-w-full items-center gap-1 rounded border border-border/60 bg-muted/35 px-1.5 py-0.5 font-mono text-[0.68rem] text-info hover:underline"
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={label}
-                    >
-                      <span className={`shrink-0 ${toneClass}`} aria-hidden="true">{symbol}</span>
-                      <span className="truncate">{label}</span>
-                    </a>
-                  );
-                }
-
-                return (
-                  <span
-                    key={`${change.kind}:${change.path}`}
-                    dir="ltr"
-                    data-testid="shell-card-changed-file-label"
-                    data-change-kind={change.kind}
-                    title={label}
-                    className="inline-flex max-w-full items-center gap-1 rounded border border-border/50 bg-muted/25 px-1.5 py-0.5 font-mono text-[0.68rem] text-muted-foreground"
-                  >
-                    <span className={`shrink-0 ${toneClass}`} aria-hidden="true">{symbol}</span>
-                    <span className={`truncate ${change.kind === 'deleted' && undoState !== 'undone' ? 'line-through' : ''}`}>
-                      {label}
-                    </span>
-                  </span>
-                );
-              })}
-
-              {hiddenChangedCount > 0 && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  data-testid="shell-card-changes-more"
-                  className="h-5 px-1.5 text-[0.68rem] text-muted-foreground hover:text-foreground"
-                  onClick={() => setShowAllChanges(true)}
-                >
-                  {t('chat.shell.moreFiles', [String(hiddenChangedCount)])}
-                </Button>
-              )}
-
-              {showAllChanges && changedFiles.length > MAX_VISIBLE_CHANGED_FILES && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  data-testid="shell-card-changes-less"
-                  className="h-5 px-1.5 text-[0.68rem] text-muted-foreground hover:text-foreground"
-                  onClick={() => setShowAllChanges(false)}
-                >
-                  {t('chat.shell.showLessFiles')}
-                </Button>
-              )}
-            </div>
-          )}
-
-          {undoState === 'conflict' && (
-            <div
-              data-testid="shell-card-undo-conflict"
-              className="rounded-md border border-warning/35 bg-warning/10 px-2.5 py-2 space-y-2"
-            >
-              <div className="flex items-start gap-1.5 text-xs text-warning">
-                <AlertTriangle className="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{t('chat.shell.undoConflictTitle')}</span>
-              </div>
-              {conflictPaths.length > 0 && (
-                <ul
-                  dir="ltr"
-                  data-testid="shell-card-undo-conflict-files"
-                  className="space-y-0.5 pl-5 list-disc font-mono text-[0.68rem] text-foreground/85"
-                >
-                  {conflictPaths.map((path) => (
-                    <li key={path} className="break-all">
-                      {formatChangedFileLabel(path, sessionId)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="xs"
-                  data-testid="shell-card-undo-force"
-                  onClick={() => void handleUndo(true)}
-                >
-                  {t('chat.shell.undoOverwrite')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  data-testid="shell-card-undo-cancel"
-                  onClick={() => {
-                    setConflictPaths([]);
-                    setUndoState('idle');
-                  }}
-                >
-                  {t('common.cancel')}
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Expandable body: command, stdout, stderr, and fallback error/result */}
+      {/* Expandable body: command, artifact/spill files, all changed files & undo, stdout, stderr */}
       {open && (
-        <div id={bodyId} className="border-t border-border overflow-hidden divide-y divide-border/50">
+        <div id={bodyId} className="border-t border-border/50 overflow-hidden divide-y divide-border/50 bg-muted/15">
           {/* Command block */}
           {commandBody && (
-            <div className="px-3.5 py-2.5 bg-card/60 space-y-1.5">
+            <div className="px-3 py-2.5 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="text-[0.65rem] font-medium text-muted-foreground/70">
+                  <span className="text-[0.68rem] font-medium text-muted-foreground">
                     {hasCommand ? t('chat.shell.command') : t('chat.tool.args')}
                   </span>
                   {relativeCwd && (
@@ -848,7 +574,7 @@ function ShellToolCard({
                       dir="ltr"
                       data-testid="shell-card-cwd"
                       title={rawCwd}
-                      className="inline-flex max-w-[14rem] items-center gap-1 rounded border border-border/60 bg-muted/60 px-1.5 py-px font-mono text-[0.65rem] text-muted-foreground"
+                      className="inline-flex max-w-[14rem] items-center gap-1 rounded-md border border-border/50 bg-muted/50 px-1.5 py-px font-mono text-[0.65rem] text-muted-foreground"
                     >
                       <Folder className="size-2.5 shrink-0" aria-hidden="true" />
                       <span className="truncate">{relativeCwd}</span>
@@ -863,7 +589,7 @@ function ShellToolCard({
                       rel="noopener noreferrer"
                       data-testid="shell-card-open-terminal"
                       title={t('chat.shell.openInTerminal')}
-                      className="inline-flex h-5 items-center gap-1 rounded px-1.5 text-[0.68rem] text-muted-foreground hover:bg-accent hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[0.7rem] text-muted-foreground hover:bg-accent hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <Terminal className="size-3 shrink-0" aria-hidden="true" />
                       <span>{t('chat.shell.openInTerminal')}</span>
@@ -878,10 +604,197 @@ function ShellToolCard({
               </div>
               <pre
                 dir="ltr"
-                className="max-h-40 overflow-y-auto rounded-md border border-border/60 bg-muted/40 px-2.5 py-2 font-mono text-xs text-foreground/90 whitespace-pre-wrap break-all"
+                className="max-h-40 overflow-y-auto rounded-md border border-border/50 bg-background/75 dark:bg-muted/35 px-2.5 py-2 font-mono text-xs text-foreground/90 whitespace-pre-wrap break-all"
               >
                 <code>{commandBody}</code>
               </pre>
+            </div>
+          )}
+
+          {/* Unified Files section (Direction A): header with Files + Undo, artifact/spill cards on top, changed files below */}
+          {hasFilesSection && (
+            <div
+              data-testid={hasChangesRow ? 'shell-card-changes' : undefined}
+              className="px-3 py-2.5 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[0.68rem] font-medium text-muted-foreground">
+                  {t('chat.shell.files')}
+                </span>
+                {canShowUndo && (
+                  <div className="flex items-center shrink-0">
+                    {undoState === 'undone' ? (
+                      <span
+                        data-testid="shell-card-undone"
+                        className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-muted/50 px-1.5 py-0.5 text-[0.68rem] text-muted-foreground"
+                      >
+                        <Check className="size-3 text-success" aria-hidden="true" />
+                        <span>{t('chat.shell.undone')}</span>
+                      </span>
+                    ) : undoState === 'expired' ? (
+                      <span
+                        data-testid="shell-card-undo-expired"
+                        className="text-[0.68rem] text-muted-foreground/80"
+                      >
+                        {t('chat.shell.undoExpired')}
+                      </span>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        data-testid="shell-card-undo"
+                        className="h-6 px-2 gap-1 text-[0.7rem] text-muted-foreground hover:text-foreground"
+                        disabled={undoState === 'pending' || undoState === 'conflict'}
+                        onClick={() => void handleUndo(false)}
+                      >
+                        {undoState === 'pending'
+                          ? <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                          : <Undo2 className="size-3" aria-hidden="true" />}
+                        <span>{undoState === 'pending' ? t('chat.shell.undoing') : t('chat.shell.undo')}</span>
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {(hasArtifactRow || hasSpillRow || remainingChangedFiles.length > 0) && (
+                <div
+                  data-testid={remainingChangedFiles.length > 0 ? 'shell-card-changed-files' : undefined}
+                  className="max-h-56 overflow-y-auto rounded-md bg-muted/35 dark:bg-muted/25 p-1 space-y-1"
+                >
+                  {hasArtifactRow && outputFilePath && outputFilename && (
+                    <ToolOutputFileRow
+                      variant="card"
+                      href={browser.runtime.getURL('/vfs.html') + fileOutputHash(outputFilePath)}
+                      filename={outputFilename}
+                      subLabel={artifactSubLabel}
+                      downloading={downloadingPaths.has(outputFilePath)}
+                      onDownload={() => void downloadOutput(outputFilePath, outputFilename)}
+                      rowTestId="shell-card-artifact"
+                      downloadTestId="shell-card-artifact-download"
+                    />
+                  )}
+
+                  {hasSpillRow && distinctSpillPath && spillFilename && (
+                    <ToolOutputFileRow
+                      variant="card"
+                      href={browser.runtime.getURL('/vfs.html') + fileOutputHash(distinctSpillPath)}
+                      filename={spillFilename}
+                      subLabel={t('chat.shell.fullOutputLog')}
+                      icon={<ScrollText className="size-3.5 text-muted-foreground" />}
+                      mono
+                      downloading={downloadingPaths.has(distinctSpillPath)}
+                      onDownload={() => void downloadOutput(distinctSpillPath, spillFilename)}
+                      rowTestId="shell-card-spill"
+                      downloadTestId="shell-card-spill-download"
+                    />
+                  )}
+
+                  {remainingChangedFiles.length > 0 && (
+                    <div className="space-y-0.5">
+                      {remainingChangedFiles.map((change) => {
+                        const label = formatChangedFileLabel(change.path, sessionId);
+                        const href = resolveChangedFileHref(
+                          change,
+                          sessionId,
+                          archivedFilePaths,
+                          undoState === 'undone',
+                        );
+                        const symbol = changeSymbol(change.kind);
+                        const toneClass = change.kind === 'created'
+                          ? 'text-success'
+                          : change.kind === 'modified'
+                            ? 'text-warning'
+                            : 'text-destructive';
+
+                        if (href) {
+                          return (
+                            <a
+                              key={`${change.kind}:${change.path}`}
+                              dir="ltr"
+                              data-testid="shell-card-changed-file-link"
+                              data-change-kind={change.kind}
+                              className="flex items-center gap-1.5 rounded px-2 py-0.5 font-mono text-[0.7rem] text-foreground/80 hover:bg-accent/70 hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                              href={href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={label}
+                            >
+                              <span className={`w-3 text-center shrink-0 font-semibold ${toneClass}`} aria-hidden="true">{symbol}</span>
+                              <span className="min-w-0 flex-1 truncate">{label}</span>
+                            </a>
+                          );
+                        }
+
+                        return (
+                          <span
+                            key={`${change.kind}:${change.path}`}
+                            dir="ltr"
+                            data-testid="shell-card-changed-file-label"
+                            data-change-kind={change.kind}
+                            title={label}
+                            className="flex items-center gap-1.5 rounded px-2 py-0.5 font-mono text-[0.7rem] text-muted-foreground"
+                          >
+                            <span className={`w-3 text-center shrink-0 font-semibold ${toneClass}`} aria-hidden="true">{symbol}</span>
+                            <span className={`min-w-0 flex-1 truncate ${change.kind === 'deleted' && undoState !== 'undone' ? 'line-through' : ''}`}>
+                              {label}
+                            </span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {undoState === 'conflict' && (
+                <div
+                  data-testid="shell-card-undo-conflict"
+                  className="rounded-md border border-warning/30 bg-warning/8 px-2.5 py-2 space-y-2"
+                >
+                  <div className="flex items-start gap-1.5 text-xs text-warning">
+                    <AlertTriangle className="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{t('chat.shell.undoConflictTitle')}</span>
+                  </div>
+                  {conflictPaths.length > 0 && (
+                    <ul
+                      dir="ltr"
+                      data-testid="shell-card-undo-conflict-files"
+                      className="space-y-0.5 pl-5 list-disc font-mono text-[0.68rem] text-foreground/85"
+                    >
+                      {conflictPaths.map((path) => (
+                        <li key={path} className="break-all">
+                          {formatChangedFileLabel(path, sessionId)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="xs"
+                      data-testid="shell-card-undo-force"
+                      onClick={() => void handleUndo(true)}
+                    >
+                      {t('chat.shell.undoOverwrite')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      data-testid="shell-card-undo-cancel"
+                      onClick={() => {
+                        setConflictPaths([]);
+                        setUndoState('idle');
+                      }}
+                    >
+                      {t('common.cancel')}
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -889,9 +802,9 @@ function ShellToolCard({
           {details && (
             <>
               {details.stdout.length > 0 && (
-                <div className="px-3.5 py-2.5 bg-card/60 space-y-1.5">
+                <div className="px-3 py-2.5 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[0.65rem] font-medium text-muted-foreground/70 font-mono">
+                    <span className="text-[0.68rem] font-medium text-muted-foreground font-mono">
                       {t('chat.shell.stdout')}
                     </span>
                     <InlineCopyButton
@@ -903,7 +816,7 @@ function ShellToolCard({
                   <pre
                     dir="ltr"
                     data-testid="shell-card-stdout"
-                    className="max-h-56 overflow-y-auto rounded-md border border-border/60 bg-muted/30 px-2.5 py-2 font-mono text-xs text-foreground/90 whitespace-pre-wrap break-all"
+                    className="max-h-56 overflow-y-auto rounded-md border border-border/50 bg-background/75 dark:bg-muted/35 px-2.5 py-2 font-mono text-xs text-foreground/90 whitespace-pre-wrap break-all"
                   >
                     <code>{details.stdout}</code>
                   </pre>
@@ -911,9 +824,9 @@ function ShellToolCard({
               )}
 
               {details.stderr.length > 0 && (
-                <div className="px-3.5 py-2.5 bg-card/60 space-y-1.5">
+                <div className="px-3 py-2.5 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[0.65rem] font-medium text-destructive font-mono">
+                    <span className="text-[0.68rem] font-medium text-destructive font-mono">
                       {t('chat.shell.stderr')}
                     </span>
                     <InlineCopyButton
@@ -933,7 +846,7 @@ function ShellToolCard({
               )}
 
               {details.stdout.length === 0 && details.stderr.length === 0 && !showFallbackResult && (
-                <div className="px-3.5 py-2 bg-card/60 text-xs text-muted-foreground/80">
+                <div className="px-3 py-2 text-xs text-muted-foreground/80">
                   {t('chat.shell.noOutput')}
                 </div>
               )}
@@ -941,7 +854,7 @@ function ShellToolCard({
               {details.truncated && (
                 <div
                   data-testid="shell-card-truncated"
-                  className="px-3.5 py-2 bg-muted/30 text-[0.72rem] text-muted-foreground"
+                  className="px-3 py-2 bg-muted/25 text-[0.72rem] text-muted-foreground"
                 >
                   {hasSpillRow ? t('chat.shell.truncatedWithSpill') : t('chat.shell.truncated')}
                 </div>
@@ -951,10 +864,10 @@ function ShellToolCard({
 
           {/* Fallback when structured details are absent (historical or thrown tool error) */}
           {showFallbackResult && result && (
-            <div className="px-3.5 py-2.5 bg-card/60 space-y-1.5">
+            <div className="px-3 py-2.5 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span
-                  className={`text-[0.65rem] font-medium ${status === 'error' ? 'text-destructive' : 'text-muted-foreground/70'}`}
+                  className={`text-[0.68rem] font-medium ${status === 'error' ? 'text-destructive' : 'text-muted-foreground'}`}
                 >
                   {status === 'error' ? t('chat.shell.error') : t('chat.tool.result')}
                 </span>
@@ -970,7 +883,7 @@ function ShellToolCard({
                 className={`max-h-56 overflow-y-auto rounded-md border px-2.5 py-2 font-mono text-xs whitespace-pre-wrap break-all ${
                   status === 'error'
                     ? 'border-destructive/25 bg-destructive/8 text-destructive'
-                    : 'border-border/60 bg-muted/30 text-muted-foreground'
+                    : 'border-border/50 bg-background/75 dark:bg-muted/35 text-muted-foreground'
                 }`}
               >
                 <code>{result}</code>

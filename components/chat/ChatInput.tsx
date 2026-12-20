@@ -53,7 +53,7 @@ import type { CompactionStrategy, ContextUsage, FollowUpSuggestionView, QueuedPr
 import { getChatThinkingLevels, clampChatThinkingLevel } from '@/lib/providers/thinking-levels';
 import { resolveModel } from '@/lib/providers/resolve-model';
 import { findCustomProvider } from '@/lib/providers/custom-models';
-import { usesLocalMagpieThinking, REFRESH_MAGPIE_THINKING, MAGPIE_THINKING_RETRY_DELAY } from '@/lib/providers/magpie-thinking';
+import { usesMagpieThinking, REFRESH_MAGPIE_THINKING, MAGPIE_THINKING_RETRY_DELAY } from '@/lib/providers/magpie-thinking';
 import { magpieThinkingCatalog } from '@/lib/persistence/session-storage';
 import { isUsableModel } from '@/lib/providers/usable-models';
 import { startElementPicker, cancelElementPicker } from '@/lib/browser/element-picker';
@@ -420,7 +420,8 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
   const selectedProviderKey = currentModel?.provider;
   const selectedModelId = currentModel?.modelId;
   const selectedProvider = selectedProviderKey && findCustomProvider(customProviderList, selectedProviderKey);
-  const refreshThinking = !!selectedProvider && usesLocalMagpieThinking(selectedProvider) &&
+  const selectedBaseUrl = selectedProvider ? selectedProvider.baseUrl : undefined;
+  const refreshThinking = !!selectedProvider && usesMagpieThinking(selectedProvider) &&
     selectedProvider.models.some(model => model.modelId === selectedModelId);
   useEffect(() => {
     if (!refreshThinking || !selectedProviderKey) return;
@@ -450,7 +451,7 @@ export const ChatInput = forwardRef<ChatInputHandle, (ChatInputProps & { taskDra
       clearTimeout(retryTimer);
       window.removeEventListener('focus', refresh);
     };
-  }, [refreshThinking, selectedProviderKey, selectedModelId]);
+  }, [refreshThinking, selectedProviderKey, selectedModelId, selectedBaseUrl]);
   // 任务运行中发送按钮使用设置项，键盘回车固定排队。
   const [defaultDelivery] = useStorageItem(followUpDelivery, 'queue');
   const buttonDelivery = approvalPending ? 'queue' : defaultDelivery;

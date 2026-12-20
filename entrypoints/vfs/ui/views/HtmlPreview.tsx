@@ -64,8 +64,10 @@ function HtmlPreview({ html, title, editable = false, onEdit, onOpenLink, onPrev
   const onPreviewPickRef = useRef(onPreviewPick);
   const onPreviewPickCancelRef = useRef(onPreviewPickCancel);
   const pickerRequestRef = useRef(pickerRequest);
-  // 编辑态下沙箱回传的是用户改动，不能再喂回 render（会重建 iframe 丢光标）。
-  const suppressRenderRef = useRef(false);
+  // 记录最近一次由沙箱回传的 HTML 与上次下发的 editable，仅两者均未变化时跳过重载
+  // （避免布尔标记在同内容回声下卡死，导致后续真实外部更新或只读切换被吞掉）。
+  const lastEmittedHtmlRef = useRef<string | null>(null);
+  const lastRenderedEditableRef = useRef(editable);
   htmlRef.current = html;
   editableRef.current = editable;
   onEditRef.current = onEdit;
@@ -85,6 +87,8 @@ function HtmlPreview({ html, title, editable = false, onEdit, onOpenLink, onPrev
     if (!frame) return;
     const send = () => {
       // targetOrigin 只能是 '*'：沙箱页 origin 不透明，没有可指定的值；收件方是我们自己创建的窗口。
+      lastEmittedHtmlRef.current = null;
+      lastRenderedEditableRef.current = editableRef.current;
       frame.contentWindow?.postMessage({ type: 'vfs-preview-render', html: htmlRef.current, editable: editableRef.current }, '*');
       // 沙箱自发重载后选取态已丢失：宿主若仍在选取，重新下发启动。
       if (pickerRequestRef.current) {
@@ -99,7 +103,7 @@ function HtmlPreview({ html, title, editable = false, onEdit, onOpenLink, onPrev
         readyRef.current = true;
         send();
       } else if (data?.type === 'vfs-preview-edit' && typeof data.html === 'string') {
-        suppressRenderRef.current = true;
+        lastEmittedHtmlRef.current = data.html;
         onEditRef.current?.(data.html);
       } else if (data?.type === 'vfs-preview-open-link' && typeof data.href === 'string') {
         onOpenLinkRef.current?.(data.href);
@@ -141,10 +145,11 @@ function HtmlPreview({ html, title, editable = false, onEdit, onOpenLink, onPrev
 
   useLayoutEffect(() => {
     if (!supportsHtmlPreviewScripts || !readyRef.current) return;
-    if (suppressRenderRef.current) {
-      suppressRenderRef.current = false;
+    if (html === lastEmittedHtmlRef.current && editable === lastRenderedEditableRef.current) {
       return;
     }
+    lastEmittedHtmlRef.current = null;
+    lastRenderedEditableRef.current = editable;
     frameRef.current?.contentWindow?.postMessage({ type: 'vfs-preview-render', html, editable }, '*');
   }, [html, editable]);
 

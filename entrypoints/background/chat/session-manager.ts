@@ -24,6 +24,9 @@ import type { Session } from '@/lib/shims/pi-harness/session/session';
 import { SessionError, type Entry } from '@/lib/shims/pi-harness/session/types';
 import type { Api, AssistantMessage, Message, Model } from '@earendil-works/pi-ai';
 import { clampChatThinkingLevel, sdkThinkingLevel, ultraRequestModel } from '@/lib/providers/thinking-levels';
+import { findCustomProvider } from '@/lib/providers/custom-models';
+import { lookupMagpieSnapshot, usesMagpieThinking } from '@/lib/providers/magpie-thinking';
+import { refreshMagpieThinking } from '../providers/magpie-thinking';
 import { createCebianAgent, requestPreamble, type AgentPreamble } from '../agent/factory';
 import { composeUserMessage, composeSystemPrompt } from '../agent/prompt-composer';
 import { resolveSelectedSkills, type SelectedSkill, type ResolvedSkill } from '@/lib/ai-config/selected-skills';
@@ -865,7 +868,7 @@ class SessionManager {
   private async resolveSessionModel(
     identity?: ModelIdentity,
   ): Promise<{ model: Model<Api>; provider: string; modelId: string } | null> {
-    const [globalModel, creds, customProvs, catalog] = await Promise.all([
+    const [globalModel, creds, customProvs, initialCatalog] = await Promise.all([
       identity ? Promise.resolve(null) : lastSelectedModel.getValue(),
       providerCredentials.getValue(),
       customProvidersStorage.getValue(),
@@ -873,6 +876,26 @@ class SessionManager {
     ]);
     const modelCfg = identity ?? globalModel;
     if (!modelCfg) return null;
+
+    let catalog = initialCatalog;
+    // 冷启动或刚切到新 Magpie 模型时，若缓存缺失或未包含该模型，先按需同步一次目录（超时自动降级）。
+    const customCfg = findCustomProvider(customProvs, modelCfg.provider);
+    const modelDef = customCfg?.models.find((m) => m.modelId === modelCfg.modelId);
+    if (customCfg && modelDef && usesMagpieThinking(customCfg) && !modelDef.capabilityOverrides?.reasoning) {
+      const snapshot = lookupMagpieSnapshot(catalog, customCfg.baseUrl);
+      if (!snapshot?.models.some((entry) => entry.id === modelCfg.modelId)) {
+        const cred = creds[modelCfg.provider];
+        const apiKey = cred?.authType === 'apiKey' ? cred.apiKey : '';
+        const refreshed = await refreshMagpieThinking(modelCfg.modelId, {
+          baseUrl: customCfg.baseUrl,
+          apiKey,
+          headers: customCfg.headers,
+        }).catch(() => false);
+        if (refreshed) {
+          catalog = await magpieThinkingCatalog.getValue().catch(() => catalog);
+        }
+      }
+    }
 
     const model = resolveModel(modelCfg, creds, customProvs, catalog);
     if (!model) return null;

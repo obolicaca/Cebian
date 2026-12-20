@@ -129,6 +129,8 @@ describe('applyFetchedSelection', () => {
     ['qwen-cn/antdigital/Ling-3.1-flash', 'Ling 3.1 Flash', 262_144, 32_768, false, ['none', 'low', 'medium', 'high']],
     ['qwen-cn/kimi-k3.1-pro', 'kimi-k3.1-pro', 1_048_576, 1_048_576, true, ['low', 'medium', 'high', 'max']],
     ['qwen-cn/kimi/kimi-k3.1-pro-highspeed', 'Kimi K3.1 Pro Highspeed', 1_048_576, 1_048_576, true, ['low', 'high', 'max']],
+    ['qwen-cn/qwen4-max', 'Qwen4 Max', 256_000, 32_768, true, ['none', 'low', 'high', 'xhigh']],
+    ['qwen-cn/qwen3.8-max', 'Qwen3.8 Max', 256_000, 32_768, false, ['low', 'medium', 'xhigh']],
   ] as const)('uses the declared Magpie capabilities for %s', (id, name, contextWindow, maxTokens, image, efforts) => {
     const baseUrl = magpieBaseUrl('openai-completions');
     const [definition] = applyFetchedSelection([], [id], new Set([id]), [{
@@ -140,6 +142,32 @@ describe('applyFetchedSelection', () => {
     expect(definition.toolCalling).toBe(true);
     expect(supportsToolCalling(model)).toBe(true);
     expect(getSupportedThinkingLevels(model)).toEqual(efforts.map(level => level === 'none' ? 'off' : level));
+  });
+
+  it('models with reasoning: true and explicit empty reasoning_levels: [] disable custom effort sending', () => {
+    const baseUrl = magpieBaseUrl('openai-completions');
+    const id = 'qwen-cn/MiniMax/MiniMax-M3';
+    const [definition] = applyFetchedSelection([], [id], new Set([id]), [{
+      id, display_name: 'MiniMax-M3', reasoning: true, reasoning_levels: [], supported_reasoning_levels: [],
+    }], baseUrl);
+    const model = toModel({ id: 'magpie', name: 'Magpie', baseUrl, models: [] }, definition);
+    expect(model.reasoning).toBe(true);
+    expect(getSupportedThinkingLevels(model)).toEqual([]);
+    expect((model.compat as { supportsReasoningEffort?: boolean } | undefined)?.supportsReasoningEffort).toBe(false);
+
+    // 刷新已有模型时，若远端改为 reasoning: false 或空档位，清除过期旧映射（手动覆写除外）
+    const stale: CustomModelDef = { modelId: id, name: 'MiniMax-M3', reasoning: true, thinkingLevelMap: { high: 'high' } };
+    const [shrunk] = applyFetchedSelection([stale], [id], new Set([id]), [{ id, reasoning: true, reasoning_levels: [] }], baseUrl);
+    expect(getSupportedThinkingLevels(toModel({ id: 'magpie', name: 'Magpie', baseUrl, models: [] }, shrunk))).toEqual([]);
+
+    const [disabled] = applyFetchedSelection([stale], [id], new Set([id]), [{ id, reasoning: false }], baseUrl);
+    expect(disabled.reasoning).toBe(false);
+    expect(disabled.thinkingLevelMap).toBeUndefined();
+
+    const overridden: CustomModelDef = { ...stale, capabilityOverrides: { reasoning: true } };
+    const [kept] = applyFetchedSelection([overridden], [id], new Set([id]), [{ id, reasoning: false }], baseUrl);
+    expect(kept.reasoning).toBe(true);
+    expect(kept.thinkingLevelMap).toEqual({ high: 'high' });
   });
 
   it('refreshes legacy flags while preserving explicit user overrides', () => {

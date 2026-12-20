@@ -245,9 +245,22 @@ describe('ShellToolCard rendering', () => {
     expect(runningHtml).not.toContain('data-testid="shell-card-duration"');
   });
 
-  it('renders distinct artifact and spill log rows with VFS preview links and deduplicates identical paths', () => {
+  it('keeps artifact and spill rows hidden while collapsed, and renders deduplicated rows when expanded', () => {
     const artifactPath = `${WORKSPACE_ROOT}/reports/summary.csv`;
     const spillPath = `${WORKSPACE_ROOT}/.shell-outputs/call-1.log`;
+    const collapsedHtml = renderToStaticMarkup(
+      createElement(ShellToolCard, {
+        status: 'done',
+        args: { command: 'cat big.csv > reports/summary.csv' },
+        details: makeDetails({ truncated: true, outputFilePath: artifactPath, spillPath }),
+        outputFilePath: artifactPath,
+        spillPath,
+        sessionId: SESSION_ID,
+      }),
+    );
+    expect(collapsedHtml).not.toContain('data-testid="shell-card-artifact"');
+    expect(collapsedHtml).not.toContain('data-testid="shell-card-spill"');
+
     const html = renderToStaticMarkup(
       createElement(ShellToolCard, {
         status: 'done',
@@ -256,6 +269,7 @@ describe('ShellToolCard rendering', () => {
         outputFilePath: artifactPath,
         spillPath,
         sessionId: SESSION_ID,
+        defaultOpen: true,
       }),
     );
 
@@ -276,6 +290,7 @@ describe('ShellToolCard rendering', () => {
         outputFilePath: artifactPath,
         spillPath: artifactPath,
         sessionId: SESSION_ID,
+        defaultOpen: true,
       }),
     );
     expect(dedupHtml).toContain('data-testid="shell-card-artifact"');
@@ -641,6 +656,7 @@ describe('ShellToolCard interactive DOM behavior', () => {
         outputFilePath: artifactPath,
         spillPath,
         sessionId: SESSION_ID,
+        defaultOpen: true,
       }));
     });
 
@@ -717,17 +733,12 @@ describe('ShellToolCard interactive DOM behavior', () => {
         details,
         sessionId: SESSION_ID,
         onUndo,
+        defaultOpen: true,
       }));
     });
 
-    expect(document.querySelector('[data-testid="shell-card-changes-created"]')?.textContent)
-      .toBe('chat.shell.changedCreated(1)');
-    expect(document.querySelector('[data-testid="shell-card-changes-modified"]')?.textContent)
-      .toBe('chat.shell.changedModified(1)');
-    expect(document.querySelector('[data-testid="shell-card-changes-deleted"]')?.textContent)
-      .toBe('chat.shell.changedDeleted(1)');
-
-    // 新增与修改文件渲染可点击 VFS 链接，删除文件渲染无死链的普通标签
+    // 新增与修改文件渲染可点击 VFS 链接，删除文件渲染无死链的普通标签（不再展示汇总计数徽章）
+    expect(document.querySelector('[data-testid="shell-card-changes-created"]')).toBeNull();
     const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-testid="shell-card-changed-file-link"]'));
     expect(links.map((a) => a.getAttribute('href'))).toEqual([
       expect.stringContaining(`/vfs.html${fileOutputHash(createdPath)}`),
@@ -753,7 +764,7 @@ describe('ShellToolCard interactive DOM behavior', () => {
     expect(postUndoLinks.some((a) => a.getAttribute('data-change-kind') === 'created')).toBe(false);
   });
 
-  it('collapses long changed-files lists with +N more toggle and hides undo on archived cards', async () => {
+  it('shows all changed files when expanded and hides undo on archived cards', async () => {
     const manyChanges = Array.from({ length: 10 }, (_, idx) => ({
       path: `${WORKSPACE_ROOT}/file-${idx + 1}.txt`,
       kind: 'created' as const,
@@ -765,18 +776,12 @@ describe('ShellToolCard interactive DOM behavior', () => {
         details: makeDetails({ changedFiles: manyChanges, undoCheckpointId: 'cp-many' }),
         sessionId: SESSION_ID,
         onUndo: vi.fn(),
+        defaultOpen: true,
       }));
     });
 
-    expect(document.querySelectorAll('[data-testid="shell-card-changed-file-link"]')).toHaveLength(8);
-    const moreBtn = document.querySelector<HTMLButtonElement>('[data-testid="shell-card-changes-more"]')!;
-    expect(moreBtn.textContent).toBe('chat.shell.moreFiles(2)');
-
-    await act(async () => { moreBtn.click(); });
+    // 展开后直接展示全部变更文件，不再二次折叠隐藏
     expect(document.querySelectorAll('[data-testid="shell-card-changed-file-link"]')).toHaveLength(10);
-    const lessBtn = document.querySelector<HTMLButtonElement>('[data-testid="shell-card-changes-less"]')!;
-    await act(async () => { lessBtn.click(); });
-    expect(document.querySelectorAll('[data-testid="shell-card-changed-file-link"]')).toHaveLength(8);
 
     // 归档/快照视图即使传入 onUndo 也隐藏撤销按钮，且未归档文件不生成死链
     await act(async () => {
@@ -787,6 +792,7 @@ describe('ShellToolCard interactive DOM behavior', () => {
         sessionId: SESSION_ID,
         archivedFilePaths: { [`${WORKSPACE_ROOT}/file-1.txt`]: '/home/user/.cebian/favorites/fav-1/file-1.txt' },
         onUndo: vi.fn(),
+        defaultOpen: true,
       }));
     });
     expect(document.querySelector('[data-testid="shell-card-undo"]')).toBeNull();
@@ -814,6 +820,7 @@ describe('ShellToolCard interactive DOM behavior', () => {
         details,
         sessionId: SESSION_ID,
         onUndo,
+        defaultOpen: true,
       }));
     });
 
@@ -870,6 +877,7 @@ describe('ShellToolCard interactive DOM behavior', () => {
         details,
         sessionId: SESSION_ID,
         onUndo,
+        defaultOpen: true,
       }));
     });
 
@@ -903,6 +911,7 @@ describe('ShellToolCard interactive DOM behavior', () => {
         details: { ...details, undoCheckpointId: 'cp-already' },
         sessionId: SESSION_ID,
         onUndo: onUndoAlready,
+        defaultOpen: true,
       }));
     });
     await act(async () => {
@@ -923,6 +932,7 @@ describe('ShellToolCard interactive DOM behavior', () => {
         details: { ...details, undoCheckpointId: 'cp-cancelled' },
         sessionId: SESSION_ID,
         onUndo: onUndoCancelled,
+        defaultOpen: true,
       }));
     });
     await act(async () => {
@@ -954,6 +964,7 @@ describe('ShellToolCard interactive DOM behavior', () => {
         details: baseDetails,
         sessionId: SESSION_ID,
         onUndo,
+        defaultOpen: true,
       }));
     });
 
@@ -970,6 +981,7 @@ describe('ShellToolCard interactive DOM behavior', () => {
         details: { ...baseDetails, undoCheckpointId: 'cp-new' },
         sessionId: SESSION_ID,
         onUndo,
+        defaultOpen: true,
       }));
     });
     expect(document.querySelector<HTMLButtonElement>('[data-testid="shell-card-undo"]')!.disabled).toBe(false);
@@ -999,6 +1011,7 @@ describe('ShellToolCard interactive DOM behavior', () => {
         details: { ...baseDetails, undoCheckpointId: 'cp-new' },
         sessionId: OTHER_SESSION_ID,
         onUndo,
+        defaultOpen: true,
       }));
     });
     expect(document.querySelector<HTMLButtonElement>('[data-testid="shell-card-undo"]')!.disabled).toBe(false);
@@ -1014,7 +1027,7 @@ describe('ShellToolCard interactive DOM behavior', () => {
 });
 
 describe('ConversationMessages wiring for TOOL_RUN_SHELL', () => {
-  it('renders ShellToolCard with parsed details, artifact link, spill link, and respects archivedFilePaths', () => {
+  it('renders ShellToolCard with parsed details, artifact link, spill link, and respects archivedFilePaths', async () => {
     const artifactPath = `${WORKSPACE_ROOT}/reports/out.csv`;
     const spillPath = `${WORKSPACE_ROOT}/.shell-outputs/tc-shell-1.log`;
     const details = makeDetails({
@@ -1061,6 +1074,7 @@ describe('ConversationMessages wiring for TOOL_RUN_SHELL', () => {
       },
     ] as unknown as readonly BroadcastMessage[];
 
+    // 折叠态仅渲染单行命令栏，不平铺产物、日志或变更区
     const liveHtml = renderToStaticMarkup(
       createElement(ConversationMessages, {
         messages,
@@ -1088,26 +1102,68 @@ describe('ConversationMessages wiring for TOOL_RUN_SHELL', () => {
     expect(liveHtml).toContain('data-status="done"');
     expect(liveHtml).toContain('data-exit-code="1"');
     expect(liveHtml).toContain('42ms');
-    expect(liveHtml).toContain('data-testid="shell-card-artifact"');
-    expect(liveHtml).toContain(`/vfs.html${fileOutputHash(artifactPath)}`);
-    expect(liveHtml).toContain('data-testid="shell-card-spill"');
-    expect(liveHtml).toContain(`/vfs.html${fileOutputHash(spillPath)}`);
-    expect(liveHtml).toContain('data-testid="shell-card-changes"');
-    expect(liveHtml).toContain('data-testid="shell-card-undo"');
+    expect(liveHtml).not.toContain('data-testid="shell-card-artifact"');
+    expect(liveHtml).not.toContain('data-testid="shell-card-spill"');
+    expect(liveHtml).not.toContain('data-testid="shell-card-changes"');
 
-    // 收藏快照视图：用户产物映射到归档副本，未归档的内部溢写日志不生成死链，且隐藏撤销按钮
-    const archivedCopy = `/home/user/.cebian/favorites/fav-1/out.csv`;
-    const archivedHtml = renderToStaticMarkup(
-      createElement(ConversationMessages, {
-        messages,
-        sessionId: SESSION_ID,
-        archivedFilePaths: { [artifactPath]: archivedCopy },
-      }),
-    );
-    expect(archivedHtml).toContain('data-testid="shell-card-artifact"');
-    expect(archivedHtml).toContain(`/vfs.html${fileOutputHash(archivedCopy)}`);
-    expect(archivedHtml).not.toContain('data-testid="shell-card-spill"');
-    expect(archivedHtml).toContain('data-testid="shell-card-changes"');
-    expect(archivedHtml).not.toContain('data-testid="shell-card-undo"');
+    // 交互展开后，实时视图展示产物、溢写日志、全部变更文件与撤销按钮；归档快照视图隐藏溢写与撤销并映射到归档副本
+    const { window } = parseHTML('<html><body><main></main></body></html>');
+    for (const key of ['window', 'document', 'HTMLElement', 'HTMLButtonElement', 'Event', 'MutationObserver', 'Node', 'Element']) {
+      vi.stubGlobal(key, window[key]);
+    }
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const container = document.querySelector('main')!;
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(createElement(ConversationMessages, {
+          messages,
+          sessionId: SESSION_ID,
+          live: {
+            pendingTools: new Map(),
+            pendingPermissions: new Map(),
+            resolveTool: vi.fn(),
+            resolvePermission: vi.fn(),
+            undoShellCheckpoint: vi.fn(),
+            branchInfo: {},
+            isAgentRunning: false,
+            isCompacting: false,
+            effectiveRunning: false,
+            quoteMessage: vi.fn(),
+            messageActions: () => ({}),
+            handleEdit: vi.fn(),
+            handleRetry: vi.fn(),
+            handleFork: vi.fn(),
+            handleSwitchBranch: vi.fn(),
+          },
+        }));
+      });
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[data-testid="shell-card-toggle"]')!.click();
+      });
+      expect(container.innerHTML).toContain('data-testid="shell-card-artifact"');
+      expect(container.innerHTML).toContain(`/vfs.html${fileOutputHash(artifactPath)}`);
+      expect(container.innerHTML).toContain('data-testid="shell-card-spill"');
+      expect(container.innerHTML).toContain(`/vfs.html${fileOutputHash(spillPath)}`);
+      expect(container.innerHTML).toContain('data-testid="shell-card-changes"');
+      expect(container.innerHTML).toContain('data-testid="shell-card-undo"');
+
+      const archivedCopy = `/home/user/.cebian/favorites/fav-1/out.csv`;
+      await act(async () => {
+        root.render(createElement(ConversationMessages, {
+          messages,
+          sessionId: SESSION_ID,
+          archivedFilePaths: { [artifactPath]: archivedCopy },
+        }));
+      });
+      expect(container.innerHTML).toContain('data-testid="shell-card-artifact"');
+      expect(container.innerHTML).toContain(`/vfs.html${fileOutputHash(archivedCopy)}`);
+      expect(container.innerHTML).not.toContain('data-testid="shell-card-spill"');
+      expect(container.innerHTML).toContain('data-testid="shell-card-changes"');
+      expect(container.innerHTML).not.toContain('data-testid="shell-card-undo"');
+    } finally {
+      await act(async () => { root.unmount(); });
+      vi.unstubAllGlobals();
+    }
   });
 });
