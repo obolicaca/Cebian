@@ -646,7 +646,17 @@ describe('ShellToolCard interactive DOM behavior', () => {
       }
       return Promise.reject(new Error(`Unexpected path: ${path}`));
     });
-    vi.mocked(downloadFile).mockResolvedValue(undefined as never);
+    const downloadedPayloads: Array<{ name: string; bytes: Uint8Array }> = [];
+    vi.mocked(downloadFile).mockImplementation(async (name, content) => {
+      const resolved = typeof content === 'function' ? await content() : content;
+      const bytes = resolved instanceof Uint8Array
+        ? resolved
+        : resolved instanceof Blob
+          ? new Uint8Array(await resolved.arrayBuffer())
+          : new Uint8Array();
+      downloadedPayloads.push({ name, bytes });
+      return true;
+    });
 
     await act(async () => {
       root.render(createElement(ShellToolCard, {
@@ -694,12 +704,12 @@ describe('ShellToolCard interactive DOM behavior', () => {
     });
     expect(artifactBtn.disabled).toBe(false);
     expect(downloadFile).toHaveBeenCalledTimes(2);
-    expect(downloadFile).toHaveBeenCalledWith('call-9.log', expect.any(Blob), 'application/octet-stream');
-    expect(downloadFile).toHaveBeenCalledWith('summary.csv', expect.any(Blob), 'application/octet-stream');
-    for (const [, content] of vi.mocked(downloadFile).mock.calls) {
-      expect(content).toBeInstanceOf(Blob);
-      expect((content as Blob).type).toBe('application/octet-stream');
-    }
+    expect(downloadFile).toHaveBeenCalledWith('call-9.log', expect.any(Function), 'application/octet-stream');
+    expect(downloadFile).toHaveBeenCalledWith('summary.csv', expect.any(Function), 'application/octet-stream');
+    expect(downloadedPayloads).toEqual([
+      { name: 'call-9.log', bytes: new TextEncoder().encode('full spill log') },
+      { name: 'summary.csv', bytes: new TextEncoder().encode('col1,col2\n1,2\n') },
+    ]);
     expect(toastError).not.toHaveBeenCalled();
 
     // 下载失败（如文件已被删除）应弹出错误 toast 并恢复按钮

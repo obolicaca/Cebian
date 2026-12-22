@@ -21,6 +21,7 @@ import {
 } from '@/lib/ai-config/skill-transfer';
 import { showConfirm, showDialog } from '@/lib/ui/dialog';
 import { filePicker, pickFiles, pickFolderFiles, pickerCancelled } from '@/lib/browser/file-picker';
+import { downloadFile } from '@/lib/browser/downloads';
 import { vfs, normalizePath } from '@/lib/persistence/vfs';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu';
@@ -96,25 +97,28 @@ export function SkillsSection() {
 
   const exportSkills = useCallback(async (names?: readonly string[], single?: string) => {
     try {
-      const pickerWindow = window as Window & {
-        showSaveFilePicker?: (options: {
-          suggestedName: string;
-          types: { description: string; accept: Record<string, string[]> }[];
-        }) => Promise<FileSystemFileHandle>;
-      };
-      if (!pickerWindow.showSaveFilePicker) throw new Error('Save picker is unavailable');
       const date = new Date().toISOString().slice(0, 10);
-      const handle = await pickerWindow.showSaveFilePicker({
-        suggestedName: single ? `${single}.cebian-skill.zip` : `cebian-skills-${names ? 'selected' : 'backup'}-${date}.zip`,
-        types: [{ description: 'ZIP', accept: { 'application/zip': ['.zip'] } }],
-      });
-      const { blob, count } = single
-        ? { blob: await exportSkillPackage(`${normalizePath(CEBIAN_SKILLS_DIR)}/${single}`), count: 1 }
-        : await exportAllSkillsPackage(names);
-      await blob.stream().pipeTo(await handle.createWritable());
-      toast.success(single ? t('settings.skills.exportSuccess', [single]) : t('settings.skills.exportAllSuccess', count));
+      const filename = single
+        ? `${single}.cebian-skill.zip`
+        : `cebian-skills-${names ? 'selected' : 'backup'}-${date}.zip`;
+      let exportedCount = 1;
+      const saved = await downloadFile(
+        filename,
+        async () => {
+          if (single) {
+            exportedCount = 1;
+            return await exportSkillPackage(`${normalizePath(CEBIAN_SKILLS_DIR)}/${single}`);
+          }
+          const result = await exportAllSkillsPackage(names);
+          exportedCount = result.count;
+          return result.blob;
+        },
+        'application/zip',
+      );
+      if (saved) {
+        toast.success(single ? t('settings.skills.exportSuccess', [single]) : t('settings.skills.exportAllSuccess', exportedCount));
+      }
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
       if (!names && !single && err instanceof SkillPackageError && err.code === 'missingEntry') {
         toast(t('settings.skills.exportEmpty'));
         return;

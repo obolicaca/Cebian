@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { TaskStatusDot } from '@/components/common/TaskStatusDot';
 import type { TaskStatus } from '@/lib/agent/task-activity';
 import { historyMarkdownFilename, loadHistoryMarkdown } from '@/lib/agent/history-markdown';
+import { downloadFile } from '@/lib/browser/downloads';
 import { copyText } from '@/lib/ui/clipboard';
 import { Button } from '@/components/ui/button';
 import { InlineRenameInput } from '@/components/common/InlineRenameInput';
@@ -22,14 +23,6 @@ import {
 import type { SessionMeta } from '@/lib/ipc/protocol';
 import { t } from '@/lib/i18n';
 
-type SavePickerWindow = Window & {
-  showSaveFilePicker?(options: {
-    suggestedName: string;
-    types: { description: string; accept: Record<string, string[]> }[];
-    excludeAcceptAllOption: boolean;
-  }): Promise<FileSystemFileHandle>;
-};
-
 async function exportConversation(session: SessionMeta, action: 'copy' | 'download') {
   try {
     if (action === 'copy') {
@@ -37,18 +30,12 @@ async function exportConversation(session: SessionMeta, action: 'copy' | 'downlo
       return;
     }
 
-    // Open the picker before reading IndexedDB, while the menu's user activation is live.
-    const pickerWindow = window as SavePickerWindow;
-    if (!pickerWindow.showSaveFilePicker) throw new Error('Save picker is unavailable');
-    const handle = await pickerWindow.showSaveFilePicker({
-      suggestedName: historyMarkdownFilename(session.title, session.id),
-      types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md'] } }],
-      excludeAcceptAllOption: true,
-    });
-    const markdown = await loadHistoryMarkdown(session.id);
-    await new Blob([markdown], { type: 'text/markdown;charset=utf-8' }).stream().pipeTo(await handle.createWritable());
-  } catch (error) {
-    if (action === 'download' && error instanceof DOMException && error.name === 'AbortError') return;
+    await downloadFile(
+      historyMarkdownFilename(session.title, session.id),
+      () => loadHistoryMarkdown(session.id),
+      'text/markdown;charset=utf-8',
+    );
+  } catch {
     toast.error(t('common.session.exportMarkdownFailed'));
   }
 }

@@ -232,7 +232,7 @@ function UpdateCheckRow({ status, onRecheck }: UpdateCheckRowProps) {
         >
           <p className="text-xs">{t('settings.about.updateAvailable', [status.latest])}</p>
           <Button size="sm" onClick={() => {
-            const filename = status.downloadUrl.split('/').at(-1) || 'cebian.zip';
+            const filename = filenameFromUrl(status.downloadUrl, 'cebian.zip');
             void saveDownload(status.downloadUrl, filename).catch(() => toast.error(t('common.downloadFailed')));
           }}>
             {t('settings.about.downloadUpdate')}
@@ -241,6 +241,16 @@ function UpdateCheckRow({ status, onRecheck }: UpdateCheckRowProps) {
       )}
     </div>
   );
+}
+
+function filenameFromUrl(url: string, fallback: string): string {
+  try {
+    const segment = new URL(url).pathname.split('/').at(-1);
+    if (!segment) return fallback;
+    return decodeURIComponent(segment) || fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 // ─── Brand icons (inline SVG, simple-icons paths under CC0) ───

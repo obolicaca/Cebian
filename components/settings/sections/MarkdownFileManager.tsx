@@ -10,8 +10,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { TaskSelect } from '@/components/tasks/TaskSelect';
 import { showConfirm } from '@/lib/ui/dialog';
 import {
-  getMarkdownConflicts, isMarkdownFilename, listMarkdownFilenames, MARKDOWN_IMPORT_ACCEPT, readInstalledMarkdown,
-  readMarkdownImports, resolveMarkdownImport, writeMarkdownExport, type ConflictChoice, type MarkdownFile,
+  buildMarkdownExport, getMarkdownConflicts, isMarkdownFilename, listMarkdownFilenames, MARKDOWN_IMPORT_ACCEPT,
+  readInstalledMarkdown, readMarkdownImports, resolveMarkdownImport, type ConflictChoice, type MarkdownFile,
 } from '@/lib/ai-config/prompt-transfer';
 import { FileWorkspace, type FileWorkspaceAction, type FileWorkspaceHandle } from './FileWorkspace';
 import { encodeRelPath, normalizePath, vfs } from '@/lib/persistence/vfs';
@@ -19,13 +19,9 @@ import { settingsFilePanelWidth } from '@/lib/persistence/storage';
 import type { SettingsOutletContext } from '@/components/settings/SettingsLayout';
 import { t } from '@/lib/i18n';
 import { filePicker, pickFiles, pickFolderFiles, pickerCancelled } from '@/lib/browser/file-picker';
+import { downloadFile } from '@/lib/browser/downloads';
 
-type SavePickerWindow = Window & {
-  showSaveFilePicker?: (options: {
-    suggestedName: string;
-    types: { description: string; accept: Record<string, string[]> }[];
-  }) => Promise<FileSystemFileHandle>;
-};
+const EMPTY_MARKDOWN_EXPORT = Symbol('empty-markdown-export');
 
 interface ImportRow {
   file: MarkdownFile;
@@ -78,18 +74,19 @@ export function MarkdownFileManager({ section, directory, newFileTemplate, works
 
   const exportFiles = async (filenames?: readonly string[]) => {
     const zip = filenames?.length !== 1;
-    const picker = window as SavePickerWindow;
+    const filename = zip ? (matchName ? 'cebian-prompts.zip' : 'cebian-memories.zip') : filenames[0];
     try {
-      if (!picker.showSaveFilePicker) throw new Error('Save picker unavailable');
-      const handle = await picker.showSaveFilePicker({
-        suggestedName: zip ? (matchName ? 'cebian-prompts.zip' : 'cebian-memories.zip') : filenames[0],
-        types: zip
-          ? [{ description: 'ZIP', accept: { 'application/zip': ['.zip'] } }]
-          : [{ description: 'Markdown', accept: { 'text/markdown': ['.md'] } }],
-      });
-      await writeMarkdownExport(root, filenames ?? await listMarkdownFilenames(root), handle, zip);
+      await downloadFile(
+        filename,
+        async () => {
+          const blob = await buildMarkdownExport(root, filenames ?? await listMarkdownFilenames(root), zip);
+          if (!blob) throw EMPTY_MARKDOWN_EXPORT;
+          return blob;
+        },
+        zip ? 'application/zip' : 'text/markdown;charset=utf-8',
+      );
     } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) toast.error(t(`settings.${section}.exportFailed`));
+      if (error !== EMPTY_MARKDOWN_EXPORT) toast.error(t(`settings.${section}.exportFailed`));
     }
   };
 

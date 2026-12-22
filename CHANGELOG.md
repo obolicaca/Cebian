@@ -36,9 +36,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - 修复 VFS `.md` 预览态页内编辑换行输入后点击空白处失焦导致内容反复重复追加的问题，确保分块提交后非焦点块 DOM 与最新分块结果严格同步。
 - 修复 VFS HTML 预览编辑在同内容回声下吞掉后续更新、使用元素选取器污染用户 HTML 文件以及快速切换视图丢失防抖编辑的问题；修复 CSV/TSV 表格编辑在输入法组合态回车误提交、多行单元格丢失换行以及结构化预览划词误跳源码视图的问题。
+- 修复全仓下载文件（VFS 预览页、资料库、工具卡片、图片预览、备份等）在 macOS Chromium / Vivaldi 下保存对话框显示随机 UUID 且丢失扩展名的问题：统一在 `lib/browser/downloads.ts` 优先使用 `showSaveFilePicker`（支持异步内容提供器保住用户手势，且不限制 `types` 避免系统改写扩展名），在降级与后台/远程下载路径补充 `onDeterminingFilename` 文件名强化，并将 Skills / Prompts / Memory / 会话导出收敛到统一保存链路以兼容 Firefox。
 
 - Fixed VFS `.md` in-preview editing repeatedly duplicating newly entered lines on blur by keeping non-focused editable block DOMs strictly synced with the latest split blocks after commit.
 - Fixed VFS HTML preview editing swallowing subsequent updates after identical echoes, element picker overlays polluting saved HTML files, and losing debounced edits on quick view switches; fixed CSV/TSV cell editing committing during IME composition, stripping newlines in multiline cells, and structured previews jumping to source view when dragging a text selection.
+- Fixed downloaded files across the extension (VFS preview, Library, tool cards, image preview, backups, etc.) showing a random UUID and losing their extension in the macOS Chromium / Vivaldi save dialog: `lib/browser/downloads.ts` now prefers `showSaveFilePicker` with async content providers (preserving user activation and omitting `types` so macOS never rewrites extensions), reinforces filenames via `onDeterminingFilename` on fallback/background/remote downloads, and unifies Skills / Prompts / Memory / session exports with Firefox fallback support.
 
 ## 1.12.3 - 2026-12-20
 

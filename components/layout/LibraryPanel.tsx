@@ -385,9 +385,11 @@ function LibraryPanel({ view, onView, onClose, onSource, displayActions }: Libra
 
   async function download(path: string, name: string, isDirectory = false) {
     try {
-      const bytes = isDirectory ? await zipDirectory(path) : await vfs.readFile(path);
-      const blob = new Blob([bytes as BlobPart], { type: isDirectory ? 'application/zip' : 'application/octet-stream' });
-      await downloadFile(isDirectory ? zipNameFor(path) : name, blob, blob.type);
+      await downloadFile(
+        isDirectory ? zipNameFor(path) : name,
+        async () => (isDirectory ? await zipDirectory(path) : await vfs.readFile(path)) as Uint8Array,
+        isDirectory ? 'application/zip' : 'application/octet-stream',
+      );
     } catch {
       toast.error(t('vfs.library.actionFailed'));
     }

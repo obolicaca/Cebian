@@ -450,12 +450,14 @@ function ShellToolCard({
       return next;
     });
     try {
-      if (!(await vfs.stat(path)).isFile()) throw new Error('Expected a regular file');
-      const data = await vfs.readFile(path);
-      if (!(data instanceof Uint8Array)) throw new Error('Expected file bytes');
       await downloadFile(
         name,
-        new Blob([data as BlobPart], { type: 'application/octet-stream' }),
+        async () => {
+          if (!(await vfs.stat(path)).isFile()) throw new Error('Expected a regular file');
+          const data = await vfs.readFile(path);
+          if (!(data instanceof Uint8Array)) throw new Error('Expected file bytes');
+          return data;
+        },
         'application/octet-stream',
       );
     } catch {

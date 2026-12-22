@@ -178,9 +178,9 @@ export function BackupPanel() {
       setCreateOpen(false);
       if (!beginBusy()) return;
       try {
-        const bytes = await createBackup(options);
         if (createTarget === 'webdav') {
           if (!config) throw new Error(t('settings.backup.webdav.notConfigured'));
+          const bytes = await createBackup(options);
           const name = backupFileName(options.name);
           await uploadSnapshot(config, name, bytes);
           toast.success(t('settings.backup.webdav.uploadSuccess'));
@@ -188,7 +188,7 @@ export function BackupPanel() {
         } else {
           const saved = await downloadFile(
             backupFileName(options.name),
-            new Blob([bytes as BlobPart], { type: 'application/zip' }),
+            () => createBackup(options),
             'application/zip',
           );
           if (saved) toast.success(t('settings.backup.create.success'));

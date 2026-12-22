@@ -292,15 +292,19 @@ export default function App() {
         const file = snapshot.local.file;
         if (file) await downloadFile(file.name, file, file.type);
       } else if (snapshot.kind === 'file') {
-        const data = (await vfs.readFile(snapshot.path)) as unknown as Uint8Array;
         const name = snapshot.path.split('/').pop() || 'file';
-        // 包成 Blob——`downloadFile` 接受 ArrayBuffer/Blob/string 而不直接接受 Uint8Array。
-        // `as BlobPart` 见 load-view.ts 同处注释。通用 octet-stream 防止浏览器改写扩展名
-        // （如 .md → .txt）。
-        await downloadFile(name, new Blob([data as BlobPart], { type: 'application/octet-stream' }), 'application/octet-stream');
+        // 传入异步提供器，确保先在用户手势内弹出保存框，再读取 VFS 内容。
+        await downloadFile(
+          name,
+          async () => (await vfs.readFile(snapshot.path)) as unknown as Uint8Array,
+          'application/octet-stream',
+        );
       } else if (snapshot.kind === 'dir') {
-        const data = await zipDirectory(snapshot.path);
-        await downloadFile(zipNameFor(snapshot.path), new Blob([data as BlobPart], { type: 'application/zip' }), 'application/zip');
+        await downloadFile(
+          zipNameFor(snapshot.path),
+          () => zipDirectory(snapshot.path),
+          'application/zip',
+        );
       }
     } catch (err) {
       console.error('[vfs.download]', err);

@@ -124,17 +124,16 @@ export function resolveMarkdownImport(incoming: MarkdownFile, files: readonly Ma
   return { filename, name, content: serializeFrontmatter({ ...data, name }, body) };
 }
 
-export async function writeMarkdownExport(root: string, filenames: readonly string[], handle: FileSystemFileHandle, zip: boolean) {
+export async function buildMarkdownExport(root: string, filenames: readonly string[], zip: boolean): Promise<Blob | null> {
   const files = await Promise.all(filenames.map(async (filename) => {
     if (!isMarkdownFilename(filename)) throw new Error(filename);
     const content = await readMarkdownText(root, filename);
     return [filename, content] as const;
   }));
-  if (!files.length) return;
-  const blob = zip
+  if (!files.length) return null;
+  return zip
     ? new Blob([zipSync(Object.fromEntries(files.map(([name, text]) => [name, strToU8(text)]))) as BlobPart], { type: 'application/zip' })
     : new Blob([files[0][1]], { type: 'text/markdown;charset=utf-8' });
-  await blob.stream().pipeTo(await handle.createWritable());
 }
 
 export { MARKDOWN_IMPORT_ACCEPT };

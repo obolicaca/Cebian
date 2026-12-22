@@ -26,8 +26,11 @@ export function SettingsFilePreview({ path }: { path: string }) {
       <span className="truncate">{path.split('/').pop()}</span>
       <button className="ml-auto mr-3 shrink-0 underline" onClick={async () => {
         try {
-          const bytes = await vfs.readFile(absolute) as unknown as Uint8Array;
-          await downloadFile(absolute.split('/').pop()!, new Blob([bytes as BlobPart]), 'application/octet-stream');
+          await downloadFile(
+            absolute.split('/').pop() || 'file',
+            async () => (await vfs.readFile(absolute)) as unknown as Uint8Array,
+            'application/octet-stream',
+          );
         } catch { toast.error(t('common.downloadFailed')); }
       }}>{t('common.download')}</button>
       <a className="shrink-0 underline" target="_blank" rel="noreferrer" href={browser.runtime.getURL('/vfs.html') + '#' + encodeURIComponent(absolute)}>VFS ↗</a>
