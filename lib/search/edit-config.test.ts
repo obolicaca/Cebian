@@ -173,25 +173,25 @@ describe('moveSearchEngine', () => {
     const custom = customEngine({ enabled: false });
     const before = config({ custom: [custom], builtin: { brave: { enabled: false } } });
     const moved = moveSearchEngine(before, custom.id, 'bing');
-    expect(moved.order).toEqual([custom.id, 'bing', 'brave', 'google', 'duckduckgo', 'baidu']);
-    expect(enabledSearchEngines(moved).map(e => e.id)).toEqual(['bing', 'google', 'duckduckgo', 'baidu']);
+    expect(moved.order).toEqual([custom.id, 'bing', 'brave', 'google', 'duckduckgo', 'baidu', 'sogou', 'sogou-weixin']);
+    expect(enabledSearchEngines(moved).map(e => e.id)).toEqual(['bing', 'google', 'duckduckgo', 'baidu', 'sogou', 'sogou-weixin']);
     const active = enabledSearchEngines(setSearchEngineEnabled(moved, custom.id, true));
-    expect(preferSearchEngine(active, 'baidu').map(e => e.id)).toEqual(['baidu', custom.id, 'bing', 'google', 'duckduckgo']);
-    expect(active.map(e => e.id)).toEqual([custom.id, 'bing', 'google', 'duckduckgo', 'baidu']);
-    expect(moveSearchEngine(moved, custom.id, 'baidu').order).toEqual(['bing', 'brave', 'google', 'duckduckgo', 'baidu', custom.id]);
+    expect(preferSearchEngine(active, 'baidu').map(e => e.id)).toEqual(['baidu', custom.id, 'bing', 'google', 'duckduckgo', 'sogou', 'sogou-weixin']);
+    expect(active.map(e => e.id)).toEqual([custom.id, 'bing', 'google', 'duckduckgo', 'baidu', 'sogou', 'sogou-weixin']);
+    expect(moveSearchEngine(moved, custom.id, 'sogou-weixin').order).toEqual(['bing', 'brave', 'google', 'duckduckgo', 'baidu', 'sogou', 'sogou-weixin', custom.id]);
     expect(moveSearchEngine(moved, custom.id, 'deleted')).toBe(moved);
     expect(moveSearchEngine(moved, custom.id, custom.id)).toBe(moved);
   });
 
   it('落库的是完整顺序：上移 google 后 order 含全部 id', () => {
     const next = moveSearchEngine(config({ custom: [customEngine()] }), 'google', -1);
-    expect(next.order).toEqual(['bing', 'google', 'brave', 'duckduckgo', 'baidu', 'custom-aaaaaaaaaaaa']);
+    expect(next.order).toEqual(['bing', 'google', 'brave', 'duckduckgo', 'baidu', 'sogou', 'sogou-weixin', 'custom-aaaaaaaaaaaa']);
   });
 
   it('已在两端或未知 id → 原样返回', () => {
     const cfg = config();
     expect(moveSearchEngine(cfg, 'bing', -1)).toBe(cfg);
-    expect(moveSearchEngine(cfg, 'baidu', 1)).toBe(cfg);
+    expect(moveSearchEngine(cfg, 'sogou-weixin', 1)).toBe(cfg);
     expect(moveSearchEngine(cfg, 'ghost', 1)).toBe(cfg);
   });
 });

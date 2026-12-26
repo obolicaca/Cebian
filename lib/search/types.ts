@@ -9,7 +9,7 @@
  * 内置引擎 id 的单一真理源：类型由数组推导，守卫复用同一数组，defaults.ts 的注册表
  * 用 `satisfies Record<BuiltinSearchEngineId, …>` 保持穷尽。数组顺序即缺省的回退顺序。
  */
-const BUILTIN_SEARCH_ENGINE_IDS = ['bing', 'brave', 'google', 'duckduckgo', 'baidu'] as const;
+const BUILTIN_SEARCH_ENGINE_IDS = ['bing', 'brave', 'google', 'duckduckgo', 'baidu', 'sogou', 'sogou-weixin'] as const;
 
 type BuiltinSearchEngineId = (typeof BUILTIN_SEARCH_ENGINE_IDS)[number];
 

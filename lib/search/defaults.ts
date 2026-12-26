@@ -169,12 +169,114 @@ const BAIDU: BuiltinSearchEngineDef = {
 }`,
 };
 
+const SOGOU: BuiltinSearchEngineDef = {
+  id: 'sogou',
+  getName: () => t('settings.chat.search.engines.sogou.name'),
+  getWhen: () => t('settings.chat.search.engines.sogou.when'),
+  urlTemplate: 'https://www.sogou.com/sogou?ie=utf8&query={query}',
+  extract: `function extract({ document }) {
+  if (
+    /antispider|captcha|verify/i.test(document.location?.pathname || '') ||
+    document.querySelector('#seccodeImage, #seccodeInput, #captcha, form[name="authform"]')
+  ) {
+    return { status: 'blocked', results: [] };
+  }
+  const root = document.querySelector('#main .results');
+  if (!root) return { status: 'empty', results: [] };
+
+  const results = [];
+  const seen = new Set();
+
+  for (const heading of root.querySelectorAll('.vrwrap h3.vr-title')) {
+    const link = heading.querySelector('a[href]');
+    if (!link) continue;
+
+    const title = (link.textContent || '').replace(/\\s+/g, ' ').trim();
+    const href = link.getAttribute('linkurl') || link.getAttribute('href');
+    if (!title || !href) continue;
+
+    let url;
+    try {
+      url = new URL(href, document.baseURI);
+    } catch {
+      continue;
+    }
+
+    if (!['http:', 'https:'].includes(url.protocol)) continue;
+    if (url.hostname === 'www.sogou.com' && ['/sogou', '/web'].includes(url.pathname)) continue;
+    if (seen.has(url.href)) continue;
+
+    const summary = heading.parentElement?.querySelector(
+      '[class*="__summary"], .space-txt, .star-wiki, .str_info, .ft'
+    );
+    const snippet = (summary?.textContent || '').replace(/\\s+/g, ' ').trim();
+
+    seen.add(url.href);
+    results.push({ title, url: url.href, snippet });
+  }
+
+  return { status: 'ok', results };
+}`,
+};
+
+const SOGOU_WEIXIN: BuiltinSearchEngineDef = {
+  id: 'sogou-weixin',
+  getName: () => t('settings.chat.search.engines.sogouWeixin.name'),
+  getWhen: () => t('settings.chat.search.engines.sogouWeixin.when'),
+  urlTemplate: 'https://www.sogou.com/iweixin?tab=weixin_vertical&query={query}',
+  extract: `function extract({ document }) {
+  if (
+    /antispider|captcha|verify/i.test(document.location?.pathname || '') ||
+    document.querySelector('#seccodeImage, #seccodeInput, #captcha, form[name="authform"]')
+  ) {
+    return { status: 'blocked', results: [] };
+  }
+  const root = document.querySelector('#pc-search-results');
+  if (!root) return { status: 'empty', results: [] };
+
+  const text = (element) => (element?.textContent || '').replace(/\\s+/g, ' ').trim();
+  const results = [];
+  const seen = new Set();
+
+  for (const card of root.querySelectorAll('article')) {
+    const link = card.querySelector('a[data-log*="title"][href]');
+    const title = text(link);
+    if (!link || !title) continue;
+
+    let url;
+    try {
+      url = new URL(link.href, document.baseURI);
+    } catch {
+      continue;
+    }
+
+    if (url.hostname !== 'mp.weixin.qq.com' || !['http:', 'https:'].includes(url.protocol)) continue;
+    if (seen.has(url.href)) continue;
+    seen.add(url.href);
+
+    const summary = text(card.querySelector('[data-log*="summary"]'));
+    const metadata = Array.from(
+      card.querySelectorAll('[data-log*="metainfo"] span'), text
+    ).filter(Boolean).join(' · ');
+
+    const snippet = [metadata, summary].filter(Boolean).join(' | ');
+    results.push({ title, url: url.href, snippet });
+  }
+
+  // The #pc-search-results shell can mount before <article> cards hydrate;
+  // returning empty lets web_search poll briefly until cards render.
+  return { status: results.length ? 'ok' : 'empty', results };
+}`,
+};
+
 const REGISTRY = {
   bing: BING,
   brave: BRAVE,
   google: GOOGLE,
   duckduckgo: DUCKDUCKGO,
   baidu: BAIDU,
+  sogou: SOGOU,
+  'sogou-weixin': SOGOU_WEIXIN,
 } satisfies Record<BuiltinSearchEngineId, BuiltinSearchEngineDef>;
 
 /** 按 id 取内置引擎定义；`Object.hasOwn` 拒绝原型键。 */

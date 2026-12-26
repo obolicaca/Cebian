@@ -89,16 +89,16 @@ describe('isSearchEngineHost', () => {
 });
 
 describe('listSearchEngineIds / listSearchEngines', () => {
-  it('缺省顺序：内置在前（bing → brave → google → duckduckgo → baidu），自定义按数组序补后', () => {
+  it('缺省顺序：内置在前（bing → brave → google → duckduckgo → baidu → sogou → sogou-weixin），自定义按数组序补后', () => {
     const ids = listSearchEngineIds(config({ custom: [customEngine()] }));
-    expect(ids).toEqual(['bing', 'brave', 'google', 'duckduckgo', 'baidu', 'custom-aaaaaaaaaaaa']);
+    expect(ids).toEqual(['bing', 'brave', 'google', 'duckduckgo', 'baidu', 'sogou', 'sogou-weixin', 'custom-aaaaaaaaaaaa']);
   });
 
   it('order 里认得的 id 在前，未列出的按缺省补后，不存在 / 重复的 id 忽略', () => {
     const ids = listSearchEngineIds(
       config({ custom: [customEngine()], order: ['google', 'ghost', 'google', 'custom-aaaaaaaaaaaa'] }),
     );
-    expect(ids).toEqual(['google', 'custom-aaaaaaaaaaaa', 'bing', 'brave', 'duckduckgo', 'baidu']);
+    expect(ids).toEqual(['google', 'custom-aaaaaaaaaaaa', 'bing', 'brave', 'duckduckgo', 'baidu', 'sogou', 'sogou-weixin']);
   });
 
   it('非法 id、与内置重名、重复的自定义引擎在边界丢弃', () => {
@@ -143,7 +143,7 @@ describe('listSearchEngineIds / listSearchEngines', () => {
     const enabled = enabledSearchEngines(
       config({ builtin: { bing: { enabled: false } }, custom: [customEngine({ enabled: false })] }),
     );
-    expect(enabled.map((e) => e.id)).toEqual(['brave', 'google', 'duckduckgo', 'baidu']);
+    expect(enabled.map((e) => e.id)).toEqual(['brave', 'google', 'duckduckgo', 'baidu', 'sogou', 'sogou-weixin']);
   });
 });
 

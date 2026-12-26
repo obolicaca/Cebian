@@ -22,9 +22,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - VFS `.md` 预览态页内编辑支持实时 Markdown 语法渲染与自由新起行：输入标题（`# `–`###### `）、无序/有序/任务列表、引用（`> `）、分割线（`---`）、围栏代码块以及加粗、斜体、删除线、行内代码、链接与图片时实时转换并保持光标位置，兼容中文输入法，支持点击任意块间空白或文末直接新起空行、任务复选框点击勾选、标题回车起新段、块首退格降级及空文件直接点击编辑。
 - Magpie 模型思考档位支持全协议与自定义地址自动发现与冷启动同步：拉取 `/v1/models` 声明的 `reasoning_levels`（含 `none`、缺省档位、`xhigh`/`max`/`ultra` 与显式空数组 `[]`）按端点隔离缓存，对话发请求前自动补齐目录并夹取至合法档位；上游返回「模型未开通（`product is not activated`）」时给出清晰的中文/英文提示并保留原始详情。
+- 联网搜索新增「搜狗」与「搜狗微信」两个默认内置搜索引擎，支持在对话 `web_search` 工具与网页划词工具栏搜索中使用；划词搜索与设置页的搜索引擎顺序及开关保持联动，搜索微信公众号内容时优先使用已启用的「搜狗微信」。
 
 - VFS `.md` in-preview editing now supports live Markdown syntax rendering and free-form new lines: typing headings (`# `–`###### `), bullet/ordered/task lists, blockquotes (`> `), thematic breaks (`---`), fenced code blocks, and inline bold, italic, strikethrough, code, links, and images converts in real time while preserving caret position and IME composition, with click-between-blocks / end-of-doc new paragraphs, clickable task checkboxes, Enter-after-heading new paragraphs, Backspace block downgrade, and direct editing on empty files.
 - Magpie thinking-level auto-discovery now supports custom URLs, all Magpie protocols, and background cold-start sync: declared `reasoning_levels` (including `none`, sparse tiers, `xhigh`/`max`/`ultra`, and explicit empty arrays `[]`) are cached per endpoint and clamped before sending; upstream "product is not activated" errors now display a clear localized hint alongside the raw error details.
+- Added "Sogou" and "Sogou WeChat" as built-in default web search engines for both the chat `web_search` tool and page selection toolbar search; selection search now follows the engine order and enabled state configured in Settings and prefers the enabled "Sogou WeChat" engine for WeChat Official Account queries.
 
 ### 变更 / Changed
 

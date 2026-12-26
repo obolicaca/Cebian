@@ -788,6 +788,12 @@ settings:
         baidu:
           name: "Baidu"
           when: "Chinese queries"
+        sogou:
+          name: "Sogou"
+          when: "Chinese web search for news, official sites, and technical documentation"
+        sogouWeixin:
+          name: "Sogou WeChat"
+          when: "Public WeChat Official Account articles (titles, summaries, account names, and publish dates)"
   prompts:
     import: "Import"
     importFolder: "Import folder"

@@ -783,6 +783,12 @@ settings:
         baidu:
           name: "百度"
           when: "中文查詢"
+        sogou:
+          name: "搜狗"
+          when: "中文網頁搜尋，適用於中文資訊、官網與技術資料查詢"
+        sogouWeixin:
+          name: "搜狗微信"
+          when: "搜尋微信公眾號公開文章，查詢文章標題、摘要、公眾號名稱與發布日期"
   prompts:
     import: "匯入"
     importFolder: "匯入資料夾"

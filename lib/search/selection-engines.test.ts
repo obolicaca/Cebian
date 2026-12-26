@@ -7,16 +7,39 @@ vi.mock('@/lib/i18n', () => ({ t: (key: string) => key }));
 describe('selection search engines', () => {
   const configured = enabledSearchEngines({ builtin: {}, custom: [] });
 
-  it('prefers Baidu, Bing China and 360 for Chinese queries', () => {
+  it('prefers configured Chinese engines in Settings order followed by 360', () => {
     const result = selectionSearchEngines(configured, '\u91d1\u5c71\u529e\u516c WPS');
-    expect(result.slice(0, 3).map((engine) => new URL(engine.urlTemplate).host))
-      .toEqual(['www.baidu.com', 'cn.bing.com', 'www.so.com']);
+    expect(result.slice(0, 4).map((engine) => new URL(engine.urlTemplate).host))
+      .toEqual(['cn.bing.com', 'www.baidu.com', 'www.sogou.com', 'www.so.com']);
   });
 
-  it('prefers the named platform and retains general fallbacks', () => {
+  it('respects Settings order when Sogou is moved first for Chinese queries', () => {
+    const sogouFirst = enabledSearchEngines({
+      builtin: {},
+      custom: [],
+      order: ['sogou', 'bing', 'baidu'],
+    });
+    const result = selectionSearchEngines(sogouFirst, '\u963f\u91cc\u4e91\u767e\u70bc API');
+    expect(result.slice(0, 3).map((engine) => engine.id))
+      .toEqual(['sogou', 'bing', 'baidu']);
+  });
+
+  it('uses configured sogou-weixin first for WeChat queries without duplicates', () => {
     const result = selectionSearchEngines(configured, '\u5fae\u4fe1\u516c\u4f17\u53f7');
-    expect(result.slice(0, 2).map((engine) => new URL(engine.urlTemplate).host))
-      .toEqual(['weixin.sogou.com', 'www.baidu.com']);
+    expect(result[0].id).toBe('sogou-weixin');
+    expect(result.filter((engine) => engine.id === 'sogou-weixin')).toHaveLength(1);
+    expect(result.slice(0, 3).map((engine) => new URL(engine.urlTemplate).pathname))
+      .toEqual(['/iweixin', '/search', '/s']);
+  });
+
+  it('does not force WeChat search when sogou-weixin is disabled in Settings', () => {
+    const withoutWeixin = enabledSearchEngines({
+      builtin: { 'sogou-weixin': { enabled: false } },
+      custom: [],
+    });
+    const result = selectionSearchEngines(withoutWeixin, '\u5fae\u4fe1\u516c\u4f17\u53f7');
+    expect(result.some((engine) => engine.id === 'sogou-weixin')).toBe(false);
+    expect(result[0].id).toBe('bing');
   });
 
   it('keeps the configured order for ordinary non-Chinese searches', () => {
