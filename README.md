@@ -30,13 +30,13 @@
 
 ## 🚀 本分支最新更新
 
-**v1.12.3+**（2026-12-20）· [Release 下载页](https://github.com/obolicaca/Cebian/releases/latest)
+**v1.12.4**（2026-12-26）· [Release 下载页](https://github.com/obolicaca/Cebian/releases/latest)
 
-1. **VFS 预览态页内编辑与实时 Markdown 渲染** — HTML / Markdown / CSV 预览直接点击编辑并自动保存；`.md` 预览支持标题、列表、任务复选框、引用、分割线、代码块与行内格式的实时语法渲染、中文输入法兼容、点击任意块间空白/文末自由新起行，并修复失焦重复追加问题；同步加固 HTML 沙箱编辑（元素选取隔离与切视图防抖刷盘）、CSV 多行与输入法回车保护、JSON/YAML 划词防误跳源码。
-2. **VFS 划词工具条、元素选取与侧边栏截图** — VFS 内容区支持完整划词动作与收藏来源记录，侧边栏 `@` 引用 VFS 文件直带正文，支持在 VFS 页（含 HTML 沙箱内）元素指针选取与区域截图。
-3. **Shell / 工具卡片视觉重构** — 折叠态统一收束为极简单行命令/工具栏；展开态将产物文件、溢写日志与全部变更文件整合进统一「文件」分区（产物置顶卡片带下载，撤销按钮对齐分区标题右侧），信息层级更清爽。
-4. **Magpie 思考档位全自动发现与适配** — 支持自定义 Magpie 地址、全协议与后台冷启动同步，按端点隔离缓存 `/v1/models` 声明的 `reasoning_levels`（含 `none`、稀疏档位、`xhigh`/`max`/`ultra` 与显式空数组 `[]`）并自动夹取；上游模型未开通（`product is not activated`）时给出清晰可读提示。
-5. **窄窗与跨平台交互修复** — 修复窄窗口下划词工具条与结果卡片溢出视口、以及 Windows Vivaldi 下 `Shift+Enter` / `Ctrl+Enter` 误触发发送的问题。
+1. **内置「搜狗」与「搜狗微信」搜索引擎** — 联网搜索新增「搜狗」与「搜狗微信」两个默认内置引擎，支持对话 `web_search` 工具与网页划词工具栏搜索；划词搜索与设置页搜索引擎顺序及开关保持联动，搜索微信公众号内容时优先使用已启用的「搜狗微信」。
+2. **VFS 预览态实时 Markdown 渲染与编辑加固** — `.md` 预览态页内编辑支持标题、列表、任务复选框、引用、分割线、围栏代码块与行内格式的实时语法渲染、中文输入法兼容、点击任意块间空白/文末自由新起行，并修复失焦重复追加问题；同步修复 HTML 沙箱编辑回声/元素选取污染/切视图防抖丢改、CSV/TSV 输入法回车与多行换行、结构化预览划词误跳源码。
+3. **Shell / 工具卡片视觉重构** — 折叠态统一收束为极简单行命令/工具栏，不再额外平铺产物条或变更计数徽章；展开态统一展示命令、复用主题图标的文件预览与轻量化下载行、全部变更文件列表与一键撤销、以及 `stdout` / `stderr`。
+4. **Magpie 思考档位全自动发现与适配** — 支持自定义 Magpie 地址、全协议与后台冷启动同步，按端点隔离缓存 `/v1/models` 声明的 `reasoning_levels`（含 `none`、稀疏档位、`xhigh`/`max`/`ultra` 与显式空数组 `[]`）并自动夹取；上游返回「模型未开通（`product is not activated`）」时给出清晰可读提示。
+5. **全仓下载与导出原文件名保留修复** — 修复 VFS 预览页、资料库、工具卡片、图片预览、备份等下载在 macOS Chromium / Vivaldi 下保存对话框显示随机 UUID 且丢失扩展名的问题，统一优先使用 `showSaveFilePicker` 并在降级/后台路径强化文件名，同时将 Skills / Prompts / Memory / 会话导出收敛到统一保存链路以兼容 Firefox。
 
 完整双语更新日志见 [CHANGELOG.md](./CHANGELOG.md)。
 
@@ -44,12 +44,12 @@
 
 ## 📥 下载与安装
 
-最新版本：**v1.12.3** · [全部 Release](https://github.com/obolicaca/Cebian/releases)
+最新版本：**v1.12.4** · [全部 Release](https://github.com/obolicaca/Cebian/releases)
 
 | 浏览器 | 安装包 |
 | :-- | :-- |
-| Chrome / Edge | [cebian-1.12.3-chrome.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.3/cebian-1.12.3-chrome.zip) |
-| Firefox | [cebian-1.12.3-firefox.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.3/cebian-1.12.3-firefox.zip) |
+| Chrome / Edge | [cebian-1.12.4-chrome.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.4/cebian-1.12.4-chrome.zip) |
+| Firefox | [cebian-1.12.4-firefox.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.4/cebian-1.12.4-firefox.zip) |
 
 安装步骤（加载已解压的扩展）：
 
@@ -66,7 +66,8 @@
 
 | 版本 | 日期 | 摘要 | 链接 |
 | :-- | :-- | :-- | :-- |
-| **v1.12.3** | 2026-12-20 | VFS 预览编辑与实时 Markdown 渲染、Shell 卡片重构、Magpie 思考档位自动适配与划词/换行修复 | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.3) |
+| **v1.12.4** | 2026-12-26 | 内置搜狗/搜狗微信搜索、VFS 实时 Markdown 渲染与编辑加固、Shell 卡片重构、Magpie 思考档位适配与全仓下载原文件名修复 | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.4) |
+| v1.12.3 | 2026-12-20 | VFS 预览编辑与实时 Markdown 渲染、Shell 卡片重构、Magpie 思考档位自动适配与划词/换行修复 | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.3) |
 | v1.12.2 | 2026-12-19 | 虚拟 Shell 沙箱、1–3 栏侧边栏、6 套新主题与审批规则统一 | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.2) |
 | v1.12.1 | 2026-12-12 | MCP 配置导入与片段收藏（上游发布） | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.1) |
 | v1.12.0 | 2026-12-11 | MCP 连接管理、追问建议与会话网页（上游发布） | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.0) |

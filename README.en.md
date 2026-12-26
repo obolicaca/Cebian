@@ -30,13 +30,13 @@ Upstream official store builds (published by the upstream author; versioned sepa
 
 ## 🚀 Latest fork updates
 
-**v1.12.3+** (2026-12-20) · [Release downloads](https://github.com/obolicaca/Cebian/releases/latest)
+**v1.12.4** (2026-12-26) · [Release downloads](https://github.com/obolicaca/Cebian/releases/latest)
 
-1. **VFS in-preview editing & live Markdown rendering** — click to edit HTML / Markdown / CSV previews with autosave; `.md` previews support real-time rendering for headings, lists, clickable task checkboxes, blockquotes, thematic breaks, code blocks, and inline syntax with IME support, click-between-blocks / end-of-doc new lines, and a fix for blur duplication; hardened HTML sandbox editing (picker isolation & blur flush), CSV multiline / IME Enter handling, and selection-safe JSON/YAML previews.
-2. **VFS selection toolbar, element picker & screenshots** — full selection toolbar and VFS favorites inside the File Manager, `@`-mentioning VFS tabs with full body, plus element picking (including inside HTML preview sandboxes) and region screenshots.
-3. **Shell & tool card redesign** — collapsed cards stay a single clean header row; expanded Shell cards unify artifacts, spill logs, and all changed files into one "Files" section (artifact cards with download on top, undo aligned in the section header).
-4. **Magpie thinking-level auto-discovery** — supports custom Magpie URLs, all Magpie protocols, and background cold-start sync with per-endpoint catalog caching for `reasoning_levels` (`none`, sparse tiers, `xhigh`/`max`/`ultra`, and explicit `[]`) plus automatic clamping; upstream "product is not activated" errors show a clear localized notice alongside raw details.
-5. **Narrow viewport & cross-platform fixes** — clamped the selection toolbar and result cards inside narrow viewports, and extended the `Shift+Enter` / `Ctrl+Enter` fallback across all platforms (fixing Windows Vivaldi).
+1. **Built-in Sogou & Sogou WeChat search engines** — added "Sogou" and "Sogou WeChat" as default built-in web search engines for both the chat `web_search` tool and page selection toolbar search; selection search follows the engine order and enabled state configured in Settings and prefers the enabled "Sogou WeChat" engine for WeChat Official Account queries.
+2. **VFS live Markdown rendering & preview editing fixes** — `.md` in-preview editing now renders headings, lists, clickable task checkboxes, blockquotes, thematic breaks, fenced code blocks, and inline syntax in real time with IME support, click-between-blocks / end-of-doc new lines, and a fix for blur duplication; hardened HTML sandbox editing (echo handling, picker isolation & blur flush), CSV/TSV IME Enter / multiline cells, and selection-safe structured previews.
+3. **Shell & tool card redesign** — collapsed cards stay a single clean header row without extra artifact strips or change-count badges; expanded cards unify command, themed file preview/download rows, the full changed-files list with one-click undo, and `stdout` / `stderr`.
+4. **Magpie thinking-level auto-discovery** — supports custom Magpie URLs, all Magpie protocols, and background cold-start sync with per-endpoint catalog caching for `reasoning_levels` (`none`, sparse tiers, `xhigh`/`max`/`ultra`, and explicit `[]`) plus automatic clamping; upstream "product is not activated" errors display a clear localized notice alongside raw details.
+5. **Original filename preservation across downloads & exports** — fixed downloads across VFS preview, Library, tool cards, image preview, and backups showing random UUIDs and losing extensions in the macOS Chromium / Vivaldi save dialog via `showSaveFilePicker` and `onDeterminingFilename` reinforcement, while unifying Skills / Prompts / Memory / session exports with Firefox fallback support.
 
 Full bilingual changelog: [CHANGELOG.md](./CHANGELOG.md).
 
@@ -44,12 +44,12 @@ Full bilingual changelog: [CHANGELOG.md](./CHANGELOG.md).
 
 ## 📥 Download & install
 
-Latest version: **v1.12.3** · [All releases](https://github.com/obolicaca/Cebian/releases)
+Latest version: **v1.12.4** · [All releases](https://github.com/obolicaca/Cebian/releases)
 
 | Browser | Package |
 | :-- | :-- |
-| Chrome / Edge | [cebian-1.12.3-chrome.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.3/cebian-1.12.3-chrome.zip) |
-| Firefox | [cebian-1.12.3-firefox.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.3/cebian-1.12.3-firefox.zip) |
+| Chrome / Edge | [cebian-1.12.4-chrome.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.4/cebian-1.12.4-chrome.zip) |
+| Firefox | [cebian-1.12.4-firefox.zip](https://github.com/obolicaca/Cebian/releases/download/v1.12.4/cebian-1.12.4-firefox.zip) |
 
 Install steps (load an unpacked extension):
 
@@ -66,7 +66,8 @@ Install steps (load an unpacked extension):
 
 | Version | Date | Summary | Link |
 | :-- | :-- | :-- | :-- |
-| **v1.12.3** | 2026-12-20 | VFS live Markdown & preview editing, Shell card redesign, Magpie thinking auto-discovery, viewport/Enter fixes | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.3) |
+| **v1.12.4** | 2026-12-26 | Built-in Sogou / Sogou WeChat search, VFS live Markdown & editing fixes, Shell card redesign, Magpie thinking auto-discovery, download filename fixes | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.4) |
+| v1.12.3 | 2026-12-20 | VFS live Markdown & preview editing, Shell card redesign, Magpie thinking auto-discovery, viewport/Enter fixes | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.3) |
 | v1.12.2 | 2026-12-19 | Virtual shell sandbox, 1–3 pane sidebar, 6 new themes, unified approvals | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.2) |
 | v1.12.1 | 2026-12-12 | MCP config import and snippet favorites (upstream release) | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.1) |
 | v1.12.0 | 2026-12-11 | MCP connection management, follow-up suggestions, session webpages (upstream release) | [Release](https://github.com/obolicaca/Cebian/releases/tag/v1.12.0) |
